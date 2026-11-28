@@ -25,6 +25,9 @@ struct ItemToolbar: ToolbarContent {
     /// (Mateusz 2026-11-26). The plain restoration is no entry: the phone
     /// does it by itself when the card opens (2026-11-27).
     var proWaiting = false
+    /// Past this person's day of "Restauracja": the entry dimmed, saying so
+    /// (Mateusz 2026-11-28).
+    var proSpent = false
     /// "Popraw kadr" / "Przytnij zdjęcie": the corners of the work on its
     /// museum photograph, on a screen of their own (Mateusz 2026-11-14).
     var correctCut: (() -> Void)? = nil
@@ -130,7 +133,7 @@ struct ItemToolbar: ToolbarContent {
                         }
                     }
                 }
-                if recover != nil || restorePro != nil || proWaiting { Divider() }
+                if recover != nil || restorePro != nil || proWaiting || proSpent { Divider() }
                 if let recover {
                     Button(action: recover) {
                         Label {
@@ -162,6 +165,16 @@ struct ItemToolbar: ToolbarContent {
                         } icon: {
                             // A menu's icons stand still: no wheel, the
                             // entry dimmed (Mateusz 2026-11-26).
+                            LowRes.proMenuImage
+                        }
+                    }
+                    .disabled(true)
+                } else if proSpent {
+                    Button {} label: {
+                        Label {
+                            Text(bound: LowRes.proName)
+                            Text(bound: "Limit na dziś wykorzystany. Kolejne jutro.")
+                        } icon: {
                             LowRes.proMenuImage
                         }
                     }
@@ -269,6 +282,7 @@ struct ItemToolbar: ToolbarContent {
 struct MenuOffer: Equatable {
     var pictureSide: Int?
     var pro: Bool
+    var proSpent: Bool
     var proWaiting: Bool
     var recover: Bool
     var recoveryKind: ColourRecovery.Kind

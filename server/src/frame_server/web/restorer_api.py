@@ -211,7 +211,7 @@ async def restore_item_pro(item_id: str, svc: Svc, user: CurrentUser) -> ProOrde
         stored = svc.users.user(user.id) or user
         limit = stored.pro_a_day()
         raise HTTPException(
-            429, f"Na dziś to już {limit} {_works(limit)} w Restauracji PRO. Kolejne jutro."
+            429, f"Na dziś to już {limit} {_works(limit)} w Restauracji. Kolejne jutro."
         )
     if not svc.restorer.pro_enabled():
         raise HTTPException(409, "Restauracja potrzebuje klucza Google w Konfiguracji.")

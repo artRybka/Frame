@@ -49,6 +49,10 @@ struct DiscoverView: View {
                 }
             }
             .sheet(isPresented: $showingAccess) { MyAccessView() }
+            // `-screen access -demoRole guest`: a guest's "Mój dostęp".
+            .onChange(of: model.isGuest, initial: true) { _, guest in
+                if guest, LaunchRoute.screen == "access" { showingAccess = true }
+            }
             .navigationDestination(for: String.self) { id in
                 ItemDetailView(itemID: id)
             }

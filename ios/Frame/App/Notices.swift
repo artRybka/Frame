@@ -52,7 +52,8 @@ final class Notices {
 
     func done(_ title: String, _ detail: String? = nil) { post(.done, title, detail) }
     /// With an `action`, the card stays until it is tapped or closed.
-    func info(_ title: String, _ detail: String? = nil, action: Notice.Action? = nil) {
+    @discardableResult
+    func info(_ title: String, _ detail: String? = nil, action: Notice.Action? = nil) -> Notice.ID {
         post(.info, title, detail, action: action)
     }
     func warn(_ title: String, _ detail: String? = nil) { post(.warning, title, detail) }
@@ -196,13 +197,15 @@ final class Notices {
 
     // MARK: Private
 
-    private func post(_ kind: Notice.Kind, _ title: String, _ detail: String?, action: Notice.Action? = nil) {
+    @discardableResult
+    private func post(_ kind: Notice.Kind, _ title: String, _ detail: String?, action: Notice.Action? = nil) -> Notice.ID {
         let notice = Notice(kind: kind, title: title, detail: detail, action: action)
         withAnimation(.snappy) {
             clear(sameSlotAs: kind, except: notice.id)
             items.append(notice)
         }
         settle(notice)
+        return notice.id
     }
 
     /// One confirmation and one warning or error at a time.

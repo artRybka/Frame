@@ -3391,6 +3391,9 @@ struct StudyView: Codable, Hashable, Sendable {
     /// server before "Przygotuj na później").
     var costUsd: Double
     var laterCostUsd: Double? = nil
+    /// Studies this person may still order today, after this one (nil: no
+    /// limit); "Mój dostęp" and the card's button follow it.
+    var studiesLeft: Int? = nil
 
     static let pending: Set<String> = ["waiting", "sources", "writing", "details"]
 
