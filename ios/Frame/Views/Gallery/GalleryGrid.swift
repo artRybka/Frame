@@ -11,7 +11,7 @@ import UIKit
 /// tile is reckoned, not measured (10:48: "siatka nie może skakać i
 /// przeskakiwać - musi być ułożona"). It is laid out for some rows above
 /// the screen's top too (`GridMetrics.rowsAbove`).
-struct GalleryGrid: View {
+struct GalleryGrid: View, Equatable {
     /// Empty cells before the first work: the work shown lies in the
     /// middle column.
     let lead: Int
@@ -58,6 +58,15 @@ struct GalleryGrid: View {
         self.pick = pick
         self.more = more
         _row = State(initialValue: Int(max(start, 0) / max(metrics.pitch, 1)))
+    }
+
+    /// The same grid: the same works with the same pictures, laid the
+    /// same. What it calls back is the view's own, whichever copy.
+    nonisolated static func == (a: GalleryGrid, b: GalleryGrid) -> Bool {
+        guard a.lead == b.lead, a.metrics == b.metrics, a.start == b.start, a.locked == b.locked,
+              a.stock === b.stock, a.track === b.track, a.works.count == b.works.count
+        else { return false }
+        return zip(a.works, b.works).allSatisfy { $0.id == $1.id && $0.item.pictureVersion == $1.item.pictureVersion }
     }
 
     private struct Cell: Identifiable {

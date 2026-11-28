@@ -141,6 +141,29 @@ final class GalleryTests: XCTestCase {
         XCTAssertEqual(GalleryView.history(before: 4), 4)
     }
 
+    /// A grid laid once keeps every work in its square (Mateusz
+    /// 2026-11-28: "dzieło na siatce się podmienia"): come back to from
+    /// another of its works, its first work is the same.
+    func testAGridLaidBeforeKeepsItsFirstWork() {
+        // Never laid: as `history` says.
+        XCTAssertEqual(GalleryView.kept(first: nil, for: 7), GalleryView.history(before: 7))
+        // Laid with the work at 3 its first: so it stays.
+        for index in 3 ... 60 {
+            XCTAssertEqual(index - GalleryView.kept(first: 3, for: index), 3)
+        }
+        // A work before its first: laid anew round that one.
+        XCTAssertEqual(GalleryView.kept(first: 3, for: 2), GalleryView.history(before: 2))
+    }
+
+    /// A frame that came late is a short wait on a way, never a leap.
+    func testALateFrameIsNoLeap() {
+        let frame = 1.0 / 120
+        XCTAssertEqual(Coast.pace(frame, frame: frame), frame, accuracy: 1e-9)
+        XCTAssertEqual(Coast.pace(0.07, frame: frame), frame * Coast.most, accuracy: 1e-9)
+        XCTAssertEqual(Coast.pace(0.07, frame: 1.0 / 60), 2.0 / 60, accuracy: 1e-9)
+        XCTAssertEqual(Coast.pace(-1, frame: frame), 0)
+    }
+
     func testSwipeZoneIsLearntFromTheSwipesUp() {
         // Nothing learnt yet: near the middle of the screen.
         XCTAssertEqual(SwipeZone.line([]), SwipeZone.first)

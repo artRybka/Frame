@@ -204,14 +204,25 @@ struct WindowZoom: ViewModifier {
 /// on after a swipe and slowing as a flicked list does.
 @MainActor final class Coast: NSObject {
     private var link: CADisplayLink?
-    private var start: CFTimeInterval = 0
+    private var last: CFTimeInterval?
+    private var clock: CFTimeInterval = 0
     private var step: ((CFTimeInterval) -> Bool)?
 
-    /// `step` is given the seconds since the start; false ends it.
+    /// The most its clock goes on between two steps, in frames of the
+    /// screen: a frame that came late is a short wait, never a leap on
+    /// the way (Mateusz 2026-11-28 13:04, of the ways to the grid and out
+    /// of it: "nie jest płynne … coś dziwnie przeskakuje"; out of a tile
+    /// the pages were laid for some 70 ms after the tap, and the way began
+    /// a fifth gone).
+    nonisolated static let most: Double = 2
+
+    /// `step` is given the seconds since the start, as the frames shown
+    /// count them (`most`); false ends it.
     func run(_ step: @escaping (CFTimeInterval) -> Bool) {
         stop()
         self.step = step
-        start = CACurrentMediaTime()
+        clock = 0
+        last = nil
         let link = CADisplayLink(target: self, selector: #selector(tick))
         link.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
         link.add(to: .main, forMode: .common)
@@ -226,11 +237,20 @@ struct WindowZoom: ViewModifier {
 
     var running: Bool { link != nil }
 
+    /// How far the clock goes on for a frame due `gone` seconds after the
+    /// one before, each `frame` seconds long.
+    nonisolated static func pace(_ gone: CFTimeInterval, frame: CFTimeInterval) -> CFTimeInterval {
+        min(max(gone, 0), max(frame, 1.0 / 120) * most)
+    }
+
     @objc private func tick(_ link: CADisplayLink) {
         guard let step else { return }
         let ran = self.link
+        let frame = link.targetTimestamp - link.timestamp
+        clock += Self.pace(last.map { link.targetTimestamp - $0 } ?? frame, frame: frame)
+        last = link.targetTimestamp
         // Ended, unless the step started another run itself.
-        if !step(max(link.targetTimestamp - start, 0)), self.link === ran { stop() }
+        if !step(clock), self.link === ran { stop() }
     }
 }
 

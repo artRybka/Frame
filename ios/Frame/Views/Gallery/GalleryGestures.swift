@@ -15,6 +15,10 @@ struct SideSwipe: UIGestureRecognizerRepresentable {
     /// for a swipe leftward.
     var fromEdge = false
     var leftward = false
+    /// A scroll under it waits till this swipe has said no: taken by both,
+    /// Galeria's pages ran on to the work before while the grid came
+    /// (Mateusz 2026-11-28 13:04: "dzieło na siatce się podmienia").
+    var holds = false
     var on = true
     let action: () -> Void
 
@@ -22,7 +26,7 @@ struct SideSwipe: UIGestureRecognizerRepresentable {
     static let far: CGFloat = 50
 
     func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator {
-        Coordinator(fromEdge: fromEdge, leftward: leftward)
+        Coordinator(fromEdge: fromEdge, leftward: leftward, holds: holds)
     }
 
     func makeUIGestureRecognizer(context: Context) -> UIPanGestureRecognizer {
@@ -68,12 +72,14 @@ struct SideSwipe: UIGestureRecognizerRepresentable {
         static let edge: CGFloat = 44
         let fromEdge: Bool
         let leftward: Bool
+        let holds: Bool
         /// This swipe has done what it does.
         var taken = false
 
-        init(fromEdge: Bool, leftward: Bool) {
+        init(fromEdge: Bool, leftward: Bool, holds: Bool = false) {
             self.fromEdge = fromEdge
             self.leftward = leftward
+            self.holds = holds
         }
 
         func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
@@ -93,6 +99,12 @@ struct SideSwipe: UIGestureRecognizerRepresentable {
         func gestureRecognizer(
             _ recognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer
         ) -> Bool { true }
+
+        func gestureRecognizer(
+            _ recognizer: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer
+        ) -> Bool {
+            holds && other is UIPanGestureRecognizer && other.view is UIScrollView
+        }
     }
 }
 
