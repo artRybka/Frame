@@ -365,7 +365,7 @@ struct GalleryView: View {
             ended: { scale, speed in unpinched(scale, speed) }
         ))
         .gesture(HoldPull(
-            on: !grid, ready: { canHold },
+            on: !grid, offEdge: SideSwipe.Coordinator.edge, ready: { canHold },
             pressing: { pressed = $0 ? work.id : nil },
             began: { hold() }, moved: { held($0) }, ended: { letGo() }
         ))

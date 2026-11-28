@@ -289,6 +289,10 @@ struct GalleryPinch: UIGestureRecognizerRepresentable {
 /// hold `last` seconds after the last of them.
 struct HoldPull: UIGestureRecognizerRepresentable {
     var on = true
+    /// No hold begins this near the screen's left edge (points): a swipe
+    /// from that edge starts there, and its slow start set the hold's
+    /// taps off (run 34).
+    var offEdge: CGFloat = 0
     /// A hold can begin now: asked before the first tap and before the hold.
     let ready: () -> Bool
     /// The finger lies and the taps have begun (true), till it lifts or
@@ -333,7 +337,7 @@ struct HoldPull: UIGestureRecognizerRepresentable {
             if coordinator.pressing { pressing(false) }
             coordinator.pressing = false
             coordinator.origin = at
-            guard ready() else { return }
+            guard at.x > offEdge, ready() else { return }
             coordinator.pressing = true
             pressing(true)
             coordinator.soft.prepare()
@@ -426,6 +430,11 @@ struct TwoFingerMove: UIGestureRecognizerRepresentable {
     func handleUIGestureRecognizerAction(_ recognizer: UIPanGestureRecognizer, context: Context) {
         switch recognizer.state {
         case .began:
+            // The scroll had one of the two fingers already: let go of it.
+            if let pan = context.coordinator.scroll?.panGestureRecognizer, pan.state == .began || pan.state == .changed {
+                pan.isEnabled = false
+                pan.isEnabled = true
+            }
             began()
         case .changed:
             let move = recognizer.translation(in: nil)
@@ -438,6 +447,9 @@ struct TwoFingerMove: UIGestureRecognizerRepresentable {
     }
 
     @MainActor final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        /// The scroll the work lies in.
+        weak var scroll: UIScrollView?
+
         func gestureRecognizer(
             _ recognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer
         ) -> Bool { true }
@@ -446,9 +458,12 @@ struct TwoFingerMove: UIGestureRecognizerRepresentable {
         /// fingers are this one's, and it cannot be made to wait for a
         /// swipe of two that a single finger never begins.
         func gestureRecognizer(_ recognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
-            var view = recognizer.view
+            // From what is touched: the recognizer itself lies on a view
+            // above the scroll (the navigation stack's).
+            var view = touch.view
             while let now = view {
                 if let scroll = now as? UIScrollView {
+                    self.scroll = scroll
                     if scroll.panGestureRecognizer.maximumNumberOfTouches != 1 {
                         scroll.panGestureRecognizer.maximumNumberOfTouches = 1
                     }
