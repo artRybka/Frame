@@ -54,6 +54,11 @@ struct GalleryView: View {
     @State private var gridFirst = 0
     @State private var gridLead = 0
     @State private var gridStart: CGFloat = 0
+    /// A grid was laid before: its first work stays its first (`layGrid`).
+    @State private var gridKept = false
+    /// The work whose tile was tapped, and how far the grid was scrolled
+    /// then: back from that work, the grid lies as it was left.
+    @State private var gridLeft: (id: String, offset: CGFloat)?
     /// Fingers spread on a tile: the grid does not scroll meanwhile.
     @State private var gridLocked = false
     /// The pages drawn over the grid: on the way out of a work always, on
@@ -377,7 +382,7 @@ struct GalleryView: View {
         // in the corner any more (23:02: "usuwamy guzik siatki z rogu …
         // dodajemy gest od lewej krawędzi ekranu w prawo który pokaże
         // siatkę").
-        .gesture(SideSwipe(fromEdge: true, on: !gridOpen && peek == nil && pressed == nil) { showGrid() })
+        .gesture(SideSwipe(fromEdge: true, holds: true, on: !gridOpen && peek == nil && pressed == nil) { showGrid() })
         .accessibilityAction(named: "Pokaż siatkę") { showGrid() }
         .id(work.id)
     }
@@ -465,6 +470,14 @@ struct GalleryView: View {
         return most - (most - 1) % GridMetrics.columns
     }
 
+    /// The same for a grid laid before with the work at `first` its first:
+    /// that one stays the first while the work at `index` is in it, so no
+    /// work changes its square between two looks at the grid.
+    nonisolated static func kept(first: Int?, for index: Int) -> Int {
+        guard let first, first >= 0, index >= first else { return history(before: index) }
+        return index - first
+    }
+
     private var wall: some View {
         GalleryGrid(
             lead: gridLead, works: Array(works.dropFirst(gridFirst)), metrics: metrics, start: gridStart,
@@ -472,6 +485,9 @@ struct GalleryView: View {
             pick: { closeGrid(on: $0) },
             more: { Task { await more(count: Self.gridBatch) } }
         )
+        // Not made again when only the bars come or go: every tile on the
+        // screen was, in the first frame of the way (run 28).
+        .equatable()
         .gesture(GalleryPinch(
             began: { spread(at: $0) },
             changed: { spreading($0) },
@@ -483,15 +499,20 @@ struct GalleryView: View {
     }
 
     /// The grid laid out under the pages, unseen yet: the work at `index`
-    /// in its middle column, its row's top `top` points below the screen's
-    /// (above it, when less than 0), the works seen before it above. The
-    /// camera stands on the page still. Gives how far the grid is scrolled
-    /// when it lies so.
+    /// with its row's top `top` points below the screen's (above it, when
+    /// less than 0), the works seen before it above. The first time the
+    /// work lies in the middle column; after that every work stays in the
+    /// square it had, whichever work the grid is come back to (Mateusz
+    /// 2026-11-28 13:04: "dzieło na siatce się podmienia"; laid anew round
+    /// each work shown, all of them had moved a square or two since he
+    /// left it). The camera stands on the page still. Gives how far the
+    /// grid is scrolled when it lies so.
     @discardableResult
     private func layGrid(at index: Int, top: CGFloat) -> CGFloat {
         let metrics = metrics
-        // The work in the middle column, a full row before it (`history`).
-        let seen = Self.history(before: index)
+        // As it was laid before, while the work is one of its own; else
+        // the work in the middle column, a full row before it (`history`).
+        let seen = Self.kept(first: gridKept ? gridFirst : nil, for: index)
         let lead = 0
         let cell = metrics.cell(lead + seen)
         // The grid cannot lie lower than its own first row at the top.
@@ -505,6 +526,7 @@ struct GalleryView: View {
         camera.on = true
         withTransaction(Self.quiet) {
             gridFirst = index - seen
+            gridKept = true
             gridLead = lead
             gridStart = cell.minY - top
             windowShown = true
@@ -675,7 +697,13 @@ struct GalleryView: View {
         guard hand == .idle, !grid, peek == nil, path.isEmpty, area.height > 0, let index = shownIndex else { return }
         hand = way
         pulling = true
-        layGrid(at: index, top: metrics.pitch)
+        // Back from a work come to by its tile: the grid as it was left.
+        var top = metrics.pitch
+        if let left = gridLeft, left.id == works[index].id, gridKept, index >= gridFirst {
+            top = metrics.cell(index - gridFirst).minY - left.offset
+        }
+        gridLeft = nil
+        layGrid(at: index, top: top)
         GalleryLog.note("drawn back by \(way) at \(index)")
     }
 
@@ -713,7 +741,9 @@ struct GalleryView: View {
     /// 07:09: "szklaną ikonkę pokazania siatki - kolejny sposób na wejście
     /// w siatkę 3x3"): as a swipe down from the top, by itself.
     private func showGrid() {
-        guard hand == .idle, !grid else { return }
+        // Not while the pages move: turned off then, their scroll ran on
+        // by itself inside the page drawing back.
+        guard hand == .idle, !grid, lies(at: shown?.id) else { return }
         drawBack(.gone)
         guard hand == .gone else { return }
         ticks += 1
@@ -848,6 +878,7 @@ struct GalleryView: View {
         camera.pose(1)
         camera.on = true
         returning = work.id
+        gridLeft = (work.id, track.offset)
         withTransaction(Self.quiet) {
             windowShown = readyPage == work.id && position == work.id && lies(at: work.id)
             position = work.id
