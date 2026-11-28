@@ -33,7 +33,7 @@ struct GalleryJoke: Codable, Equatable, Sendable {
 @MainActor @Observable final class JokeTurn {
     /// The film, in the app itself.
     nonisolated static let film = Bundle.main.url(forResource: "GalleryJoke", withExtension: "mp4")
-    /// What the film is shown as, a work like the others.
+    /// What the film is read out as (VoiceOver).
     nonisolated static let title = "Autoportret"
     nonisolated static let artist = "Rembrandt van Rijn"
     /// How long after the film's end Galeria goes on, and how long the
@@ -43,8 +43,9 @@ struct GalleryJoke: Codable, Equatable, Sendable {
     /// The film's first frame stands so long before it plays, and the
     /// phone is made loud enough meanwhile (Mateusz 2026-11-28 20:24:
     /// "Pierwszą klatkę filmu zatrzymaj na 1,5 sekundy. W tym czasie
-    /// podnieś głośność i dopiero odtwórz film").
-    nonisolated static let stands: Duration = .milliseconds(1500)
+    /// podnieś głośność i dopiero odtwórz film"; 21:29: "Pierwsza klatka
+    /// 0,8 s a nie 1,5").
+    nonisolated static let stands: Duration = .milliseconds(800)
     /// The least the film is heard at, of the phone's loudest: a quieter
     /// phone is turned up to it for the film and back after (20:23: "A jak
     /// ktoś ma ściszony dźwięk to nic z tym nie zrobimy?").
@@ -229,13 +230,12 @@ struct GalleryJoke: Codable, Equatable, Sendable {
     }
 }
 
-/// The film on its work's page: a card as the pages are, with a title and
-/// an artist as a work has. Its first frame till it plays.
+/// The film on its work's page: a card as the pages are, with nothing
+/// written on it. Its first frame till it plays.
 struct JokeFilm: View {
     let turn: JokeTurn
     /// The card's cut, as the page under has it.
     let foot: CGFloat
-    let insets: EdgeInsets
 
     var body: some View {
         GeometryReader { geo in
@@ -254,15 +254,8 @@ struct JokeFilm: View {
                     FilmLayer(player: player)
                     Loudness(slider: turn.volume).frame(width: 1, height: 1).opacity(0.02).allowsHitTesting(false)
                 }
-                // As a work's own: only on the page shown, coming in gently
-                // (its shade made the card's edge under the work before it
-                // black, run 37).
-                if turn.playing {
-                    GalleryCaptionText(title: JokeTurn.title, artist: JokeTurn.artist)
-                        .padding(.bottom, max(insets.bottom, 34))
-                        .frame(width: geo.size.width, height: geo.size.height, alignment: .bottom)
-                        .transition(.opacity.animation(.easeOut(duration: 0.4).delay(0.1)))
-                }
+                // No title or artist on it (Mateusz 2026-11-28 21:29:
+                // "Upewnij się że u dołu nie ma napisów").
             }
             .frame(width: geo.size.width, height: geo.size.height)
             .clipShape(CardCut(foot: foot, corner: StackedPage.corner(geo.size)))
