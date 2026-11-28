@@ -170,7 +170,11 @@ are one cut: Galeria asks for both by the picture's version
 (`GalleryView.thumb(of:)`, `Item.originalRef`) and drops its stock when a
 work is cut down (`taken`); a page looked at never changes its picture
 (`GalleryPage`'s `Recut`), and two pictures of different shapes are never
-laid out as one (`arrived`). The point a work is cut about
+laid out as one (`arrived`). What a page looks like pressed and on
+the way to the whole work is drawn from two animated numbers and nothing
+else (`CardScene`, `press` and `way`; Mateusz 2026-11-28): never a task
+with a wait, a state or an animation of its own for a part of it, and a
+change there is looked at on film with `ios/scripts/film-jumps.py`. The point a work is cut about
 (`SubjectFocus`, `subject: true`): of a subject much wider than the screen
 it is the part Vision's attention map is heaviest in (`telling`), not the
 middle of its box (Mateusz 2026-11-26). The simulator on CI gives one and
