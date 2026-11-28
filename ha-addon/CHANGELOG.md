@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.145.420
+
+- Galeria, siatka: po powrocie do siatki każde dzieło leży w tym samym
+  kwadracie co przedtem. Dotąd siatka układała się na nowo wokół
+  oglądanego dzieła i wszystkie przesuwały się o kwadrat lub dwa. Po
+  wejściu w dzieło z kafelka i powrocie siatka jest też przewinięta tak,
+  jak została.
+- Galeria: wyjście z kafelka w dzieło i droga do siatki bez skoku na
+  starcie. Klatka, która przyszła później, jest krótkim czekaniem, a nie
+  przeskokiem drogi (z kafelka droga zaczynała się w jednej piątej,
+  a z kafelka kilka rzędów niżej nawet w połowie).
+- Galeria: przeciągnięcie od lewej krawędzi do siatki nie przewija już
+  jednocześnie do poprzedniego dzieła. Przedtem w zmniejszającą się
+  kartę wjeżdżało poprzednie dzieło, a kafelek na środku pokazywał je do
+  końca drogi i dopiero wtedy zmieniał się we właściwe.
+- Galeria: pasek kart nie buduje już od nowa wszystkich kafelków siatki
+  w pierwszej klatce drogi.
+
 ## 1.145.419
 
 - Galeria: wciśnięcie karty i droga do całego dzieła zrobione od nowa.
