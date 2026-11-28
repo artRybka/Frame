@@ -683,6 +683,11 @@ struct ItemDetailView: View {
                             GeometryReader { box in
                                 Glow(edges: edgeGlow, size: box.size, offset: .zero)
                                     .opacity(scheme == .light ? 0.62 : 1)
+                                    // Gone as the card is drawn back to Galeria's
+                                    // whole work, which has none: there at full,
+                                    // the page under showed in one frame, lighter
+                                    // (the probe's run 27).
+                                    .modifier(LeftBehind(leave: leave))
                                     .frame(width: box.size.width, height: box.size.height)
                             }
                         }
@@ -1733,6 +1738,7 @@ struct ItemDetailView: View {
                     GeometryReader { box in
                         Glow(edges: edgeGlow, size: box.size, offset: .zero)
                             .opacity(scheme == .light ? 0.62 : 1)
+                            .modifier(LeftBehind(leave: leave))
                             .frame(width: box.size.width, height: box.size.height)
                     }
                     .transition(.opacity)
