@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.145.422
+
+- Karta dzieła, pełny ekran: po wyborze innej kopii pełny ekran pokazuje
+  tę samą kopię co karta. Dotąd, gdy telefon sam poprawił mały obraz
+  (zwykła restauracja), a potem wybrano kopię z innego źródła, pełny
+  ekran dalej pokazywał poprawiony obraz sprzed wyboru (Mona Lisa:
+  WikiArt z brzegami deski zamiast wybranej kopii z Luwru).
+
 ## 1.145.421
 
 - Galeria: bez czarnego pasa z boku przy wejściu w siatkę po szybkim
