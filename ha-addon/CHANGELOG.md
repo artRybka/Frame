@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.145.427
+
+- Galeria, żart właściciela: pierwsza klatka filmu stoi 0,8 s zamiast
+  1,5 s, a cichszy telefon jest podgłaśniany do 30% zamiast do połowy.
+
 ## 1.145.426
 
 - Galeria: żart właściciela. W Konfiguracji → Wyświetlanie włącza się „Żart

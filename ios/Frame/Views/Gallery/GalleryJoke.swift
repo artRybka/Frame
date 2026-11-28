@@ -43,12 +43,14 @@ struct GalleryJoke: Codable, Equatable, Sendable {
     /// The film's first frame stands so long before it plays, and the
     /// phone is made loud enough meanwhile (Mateusz 2026-11-28 20:24:
     /// "Pierwszą klatkę filmu zatrzymaj na 1,5 sekundy. W tym czasie
-    /// podnieś głośność i dopiero odtwórz film").
-    nonisolated static let stands: Duration = .milliseconds(1500)
+    /// podnieś głośność i dopiero odtwórz film"; 21:29: "Pierwsza klatka
+    /// 0,8 s a nie 1,5").
+    nonisolated static let stands: Duration = .milliseconds(800)
     /// The least the film is heard at, of the phone's loudest: a quieter
     /// phone is turned up to it for the film and back after (20:23: "A jak
-    /// ktoś ma ściszony dźwięk to nic z tym nie zrobimy?").
-    nonisolated static let loud: Float = 0.5
+    /// ktoś ma ściszony dźwięk to nic z tym nie zrobimy?"; 21:32: "głośność
+    /// na 30%").
+    nonisolated static let loud: Float = 0.3
 
     private static let keptKey = "gallery.joke"
 
@@ -256,7 +258,8 @@ struct JokeFilm: View {
                 }
                 // As a work's own: only on the page shown, coming in gently
                 // (its shade made the card's edge under the work before it
-                // black, run 37).
+                // black, run 37). It stays (Mateusz 2026-11-28 21:30: "Podpis
+                // autora był ok").
                 if turn.playing {
                     GalleryCaptionText(title: JokeTurn.title, artist: JokeTurn.artist)
                         .padding(.bottom, max(insets.bottom, 34))
