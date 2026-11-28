@@ -6,6 +6,10 @@
   ruchu palca. Dzieło maleje w stronę swojego kafelka razem z palcem,
   puszczone kończy drogę sprężyście, a cofnięcie palca wraca do dzieła.
   Dotąd nic się nie działo, dopóki palec nie został puszczony.
+- Galeria: dwa palce przesuwają dzieło pod ekranem, do jego krawędzi.
+  Kadr zostaje tam, gdzie został puszczony, dopóki dzieło jest oglądane;
+  po przejściu do innego dzieła i w siatce wraca zwykły. Szczypnięcie do
+  siatki działa jak dotąd.
 
 ## 1.145.422
 
