@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.145.421
+
+- Galeria: bez czarnego pasa z boku przy wejściu w siatkę po szybkim
+  przerzucaniu dzieł. Odkąd siatka trzyma kwadraty, dzieło nie zawsze
+  trafia do środkowej kolumny, a droga w biegu nadal celowała w środek.
+- Galeria: wejście w siatkę przeciągnięciem od lewej krawędzi i wyjście
+  z kafelka w dzieło są sprężyste: ruszają od razu, mijają cel o włos
+  i wracają.
+- Galeria: to samo dzieło nie trafia już dwa razy na listę. Jego drugi
+  kafelek w siatce był czarny i nie reagował na stuknięcie.
+- Galeria: siatka po szybkim przerzucaniu nie płynie dalej niż do
+  ostatniego wczytanego dzieła (dalej był ekran samych kolorowych pól).
+
 ## 1.145.420
 
 - Galeria, siatka: po powrocie do siatki każde dzieło leży w tym samym
