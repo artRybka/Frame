@@ -1,4 +1,5 @@
 import AVFoundation
+import MediaPlayer
 import SwiftUI
 import UIKit
 
@@ -39,6 +40,15 @@ struct GalleryJoke: Codable, Equatable, Sendable {
     /// film's card takes to go up off the next work.
     nonisolated static let rest: Duration = .seconds(1)
     nonisolated static let leave: Double = 0.5
+    /// The film's first frame stands so long before it plays, and the
+    /// phone is made loud enough meanwhile (Mateusz 2026-11-28 20:24:
+    /// "Pierwszą klatkę filmu zatrzymaj na 1,5 sekundy. W tym czasie
+    /// podnieś głośność i dopiero odtwórz film").
+    nonisolated static let stands: Duration = .milliseconds(1500)
+    /// The least the film is heard at, of the phone's loudest: a quieter
+    /// phone is turned up to it for the film and back after (20:23: "A jak
+    /// ktoś ma ściszony dźwięk to nic z tym nie zrobimy?").
+    nonisolated static let loud: Float = 0.5
 
     private static let keptKey = "gallery.joke"
 
@@ -68,6 +78,31 @@ struct GalleryJoke: Codable, Equatable, Sendable {
     private(set) var leaving = false
     private(set) var player: AVPlayer?
     @ObservationIgnored private var making = false
+    /// The system's own volume slider, on the film's page while it plays:
+    /// the only way an app turns the phone up, and with it on the screen
+    /// the system shows no volume mark of its own.
+    @ObservationIgnored let volume = MPVolumeView(frame: CGRect(x: -400, y: -400, width: 200, height: 40))
+
+    private var slider: UISlider? { volume.subviews.compactMap { $0 as? UISlider }.first }
+
+    /// The phone turned up to `loud` if it is quieter; gives what it was
+    /// at, to be put back.
+    private func turnUp() -> Float? {
+        let now = AVAudioSession.sharedInstance().outputVolume
+        guard now < Self.loud - 0.01, let slider else { return nil }
+        slider.setValue(Self.loud, animated: false)
+        slider.sendActions(for: .valueChanged)
+        GalleryLog.note("the joke turns the phone up from \(now)")
+        return now
+    }
+
+    /// Back to where it was, unless a hand has changed it meanwhile.
+    private func turnBack(to before: Float?) {
+        guard let before, let slider else { return }
+        guard abs(AVAudioSession.sharedInstance().outputVolume - Self.loud) < 0.04 else { return }
+        slider.setValue(before, animated: false)
+        slider.sendActions(for: .valueChanged)
+    }
 
     private static func kept() -> GalleryJoke {
         guard let data = UserDefaults.standard.data(forKey: keptKey),
@@ -141,6 +176,13 @@ struct GalleryJoke: Codable, Equatable, Sendable {
             try? sound.setCategory(.ambient)
         }
         await player.seek(to: .zero)
+        // Its first frame stands, and the phone is turned up under it: not
+        // at once, the slider is only just on the screen.
+        try? await Task.sleep(for: Self.stands / 3)
+        if Task.isCancelled { return }
+        let before = turnUp()
+        try? await Task.sleep(for: Self.stands * 2 / 3)
+        if Task.isCancelled { turnBack(to: before); return }
         player.play()
         let ended = Ended()
         let watch = NotificationCenter.default.addObserver(
@@ -153,7 +195,7 @@ struct GalleryJoke: Codable, Equatable, Sendable {
         let most = Int((long.isFinite ? long : 10) + 8) * 10
         while !ended.isSet, ticks < most {
             try? await Task.sleep(for: .milliseconds(100))
-            if Task.isCancelled { return }
+            if Task.isCancelled { turnBack(to: before); return }
             if player.currentItem?.status == .failed { break }
             if UIApplication.shared.applicationState == .active {
                 ticks += 1
@@ -166,6 +208,7 @@ struct GalleryJoke: Codable, Equatable, Sendable {
         withAnimation(.easeInOut(duration: Self.leave)) { leaving = true }
         try? await Task.sleep(for: .seconds(Self.leave + 0.05))
         player.pause()
+        turnBack(to: before)
         var quiet = Transaction()
         quiet.disablesAnimations = true
         looked = 0
@@ -209,6 +252,7 @@ struct JokeFilm: View {
                 // little down), and that card's foot was black (run 36).
                 if turn.playing, let player = turn.player {
                     FilmLayer(player: player)
+                    Loudness(slider: turn.volume).frame(width: 1, height: 1).opacity(0.02).allowsHitTesting(false)
                 }
                 // As a work's own: only on the page shown, coming in gently
                 // (its shade made the card's edge under the work before it
@@ -228,6 +272,20 @@ struct JokeFilm: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(JokeTurn.artist), \(JokeTurn.title)")
     }
+}
+
+/// The system's volume slider, in the window and out of sight.
+private struct Loudness: UIViewRepresentable {
+    let slider: MPVolumeView
+
+    func makeUIView(context: Context) -> UIView {
+        let view = UIView()
+        view.clipsToBounds = false
+        view.addSubview(slider)
+        return view
+    }
+
+    func updateUIView(_ view: UIView, context: Context) {}
 }
 
 /// The player's own layer, filling the page as a work cut to the screen.

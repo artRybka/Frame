@@ -8,8 +8,9 @@
   pojawia się film z ożywionym autoportretem Rembrandta, u wszystkich
   domowników i gości, u właściciela też. Filmu nie da się przewinąć,
   cofnąć ani zamknąć; sekundę po jego końcu Galeria sama przechodzi do
-  kolejnego dzieła. Film mówi także przy wyciszonym dzwonku, a dzieła
-  liczą się od nowa po każdym zamknięciu aplikacji. Wymaga serwera
+  kolejnego dzieła. Pierwsza klatka filmu stoi 1,5 s, w tym czasie cichszy
+  telefon jest podgłaśniany do połowy (po filmie głośność wraca), film
+  mówi także przy wyciszonym dzwonku, a dzieła liczą się od nowa po każdym zamknięciu aplikacji. Wymaga serwera
   i aplikacji w tej wersji.
 
 ## 1.145.425
