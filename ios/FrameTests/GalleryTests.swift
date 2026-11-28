@@ -170,6 +170,23 @@ final class GalleryTests: XCTestCase {
         XCTAssertLessThan(GalleryCamera.between(page, tile, 1.02).width, tile.width)
     }
 
+    /// Two fingers move a work under the screen as far as its own edges.
+    func testAWorkMovedStillFillsTheScreen() {
+        // Twice as wide as the box, cut about its middle: 100 points of
+        // room either side, none up or down.
+        let fill = Fill(picture: CGSize(width: 400, height: 400), box: CGSize(width: 200, height: 400), focus: .center)
+        XCTAssertEqual(fill.held(CGSize(width: 30, height: 50)), CGSize(width: 30, height: 0))
+        XCTAssertEqual(fill.held(CGSize(width: 500, height: 0)).width, 100)
+        XCTAssertEqual(fill.held(CGSize(width: -500, height: 0)).width, -100)
+        let moved = fill.shifted(by: CGSize(width: 500, height: 0))
+        XCTAssertEqual(moved.offset.width, fill.offset.width + 100)
+        XCTAssertEqual(moved.size, fill.size)
+        // Cut about its left edge already: no further that way.
+        let left = Fill(picture: CGSize(width: 400, height: 400), box: CGSize(width: 200, height: 400), focus: UnitPoint(x: 0, y: 0.5))
+        XCTAssertEqual(left.held(CGSize(width: 50, height: 0)).width, 0)
+        XCTAssertEqual(left.held(CGSize(width: -500, height: 0)).width, -200)
+    }
+
     /// A frame that came late is a short wait on a way, never a leap.
     func testALateFrameIsNoLeap() {
         let frame = 1.0 / 120

@@ -20,7 +20,20 @@ struct SideSwipe: UIGestureRecognizerRepresentable {
     /// (Mateusz 2026-11-28 13:04: "dzieło na siatce się podmienia").
     var holds = false
     var on = true
+    /// The finger leads it (Mateusz 2026-11-28 16:49: "Brakuje jakiegoś
+    /// feedbacku przy rozpoczęciu przeciągania od lewej do prawej"): told
+    /// from the swipe's first move, of every step and of the letting go,
+    /// and `action` is not called.
+    var led: Led?
     let action: () -> Void
+
+    struct Led {
+        let began: () -> Void
+        /// How far the finger has gone along (points).
+        let changed: (CGFloat) -> Void
+        /// Let go: how far it went and how fast it was going (points a second).
+        let ended: (_ move: CGFloat, _ speed: CGFloat) -> Void
+    }
 
     /// How far the finger goes before a swipe is one (points).
     static let far: CGFloat = 50
@@ -46,6 +59,16 @@ struct SideSwipe: UIGestureRecognizerRepresentable {
         let speed = recognizer.velocity(in: recognizer.view)
         let along = leftward ? -move.x : move.x, pace = leftward ? -speed.x : speed.x
         let sideways = along > abs(move.y) * 1.5
+        if let led {
+            switch recognizer.state {
+            case .began: led.began()
+            case .changed: led.changed(along)
+            case .ended: led.ended(along, pace)
+            case .cancelled, .failed: led.ended(0, 0)
+            default: break
+            }
+            return
+        }
         if leftward {
             let coordinator = context.coordinator
             switch recognizer.state {
@@ -190,6 +213,10 @@ struct DownSwipe: UIGestureRecognizerRepresentable {
 /// the grid; on a tile in the grid, into that work.
 struct GalleryPinch: UIGestureRecognizerRepresentable {
     var on = true
+    /// How much the fingers' span changes before it is a pinch at all (of
+    /// the span at first): two fingers moving a work about (`TwoFingerMove`)
+    /// never keep quite the same span.
+    var after: CGFloat = 0
     /// Where the fingers are, on the screen.
     let began: (CGPoint) -> Void
     /// How far apart the fingers are, of what they were at first.
@@ -212,14 +239,26 @@ struct GalleryPinch: UIGestureRecognizerRepresentable {
     }
 
     func handleUIGestureRecognizerAction(_ recognizer: UIPinchGestureRecognizer, context: Context) {
+        let coordinator = context.coordinator
         switch recognizer.state {
         case .began:
-            began(recognizer.location(in: nil))
+            coordinator.from = after > 0 ? nil : 1
+            if after <= 0 { began(recognizer.location(in: nil)) }
         case .changed:
-            changed(recognizer.scale)
+            if coordinator.from == nil {
+                guard abs(recognizer.scale - 1) >= after else { return }
+                // From here on, as if the fingers had just come down.
+                coordinator.from = recognizer.scale
+                began(recognizer.location(in: nil))
+            }
+            changed(recognizer.scale / (coordinator.from ?? 1))
         case .ended:
-            ended(recognizer.scale, recognizer.velocity)
+            guard let from = coordinator.from else { return }
+            coordinator.from = nil
+            ended(recognizer.scale / from, recognizer.velocity)
         case .cancelled, .failed:
+            guard coordinator.from != nil else { return }
+            coordinator.from = nil
             ended(1, 0)
         default:
             break
@@ -227,6 +266,9 @@ struct GalleryPinch: UIGestureRecognizerRepresentable {
     }
 
     @MainActor final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        /// The scale it was taken as a pinch at; nil till then.
+        var from: CGFloat?
+
         func gestureRecognizer(
             _ recognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer
         ) -> Bool { true }
@@ -247,6 +289,10 @@ struct GalleryPinch: UIGestureRecognizerRepresentable {
 /// hold `last` seconds after the last of them.
 struct HoldPull: UIGestureRecognizerRepresentable {
     var on = true
+    /// No hold begins this near the screen's left edge (points): a swipe
+    /// from that edge starts there, and its slow start set the hold's
+    /// taps off (run 34).
+    var offEdge: CGFloat = 0
     /// A hold can begin now: asked before the first tap and before the hold.
     let ready: () -> Bool
     /// The finger lies and the taps have begun (true), till it lifts or
@@ -291,7 +337,7 @@ struct HoldPull: UIGestureRecognizerRepresentable {
             if coordinator.pressing { pressing(false) }
             coordinator.pressing = false
             coordinator.origin = at
-            guard ready() else { return }
+            guard at.x > offEdge, ready() else { return }
             coordinator.pressing = true
             pressing(true)
             coordinator.soft.prepare()
@@ -352,5 +398,80 @@ struct HoldPull: UIGestureRecognizerRepresentable {
         func gestureRecognizer(
             _ recognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer
         ) -> Bool { true }
+    }
+}
+
+/// Two fingers moved together across a work: the work moves under the
+/// screen with them (Mateusz 2026-11-28 17:07: "kładąc 2 palce można było
+/// przesuwać dzieło"). The pages' own scroll is left to one finger.
+struct TwoFingerMove: UIGestureRecognizerRepresentable {
+    var on = true
+    let began: () -> Void
+    /// How far the fingers have gone (points).
+    let changed: (CGSize) -> Void
+    let ended: () -> Void
+
+    func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
+
+    func makeUIGestureRecognizer(context: Context) -> UIPanGestureRecognizer {
+        let pan = UIPanGestureRecognizer()
+        pan.delegate = context.coordinator
+        pan.cancelsTouchesInView = false
+        pan.minimumNumberOfTouches = 2
+        pan.maximumNumberOfTouches = 2
+        pan.isEnabled = on
+        return pan
+    }
+
+    func updateUIGestureRecognizer(_ recognizer: UIPanGestureRecognizer, context: Context) {
+        if recognizer.isEnabled != on { recognizer.isEnabled = on }
+    }
+
+    func handleUIGestureRecognizerAction(_ recognizer: UIPanGestureRecognizer, context: Context) {
+        switch recognizer.state {
+        case .began:
+            // The scroll had one of the two fingers already: let go of it.
+            if let pan = context.coordinator.scroll?.panGestureRecognizer, pan.state == .began || pan.state == .changed {
+                pan.isEnabled = false
+                pan.isEnabled = true
+            }
+            began()
+        case .changed:
+            let move = recognizer.translation(in: nil)
+            changed(CGSize(width: move.x, height: move.y))
+        case .ended, .cancelled, .failed:
+            ended()
+        default:
+            break
+        }
+    }
+
+    @MainActor final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        /// The scroll the work lies in.
+        weak var scroll: UIScrollView?
+
+        func gestureRecognizer(
+            _ recognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer
+        ) -> Bool { true }
+
+        /// The scroll this lies in takes one finger only from now on: two
+        /// fingers are this one's, and it cannot be made to wait for a
+        /// swipe of two that a single finger never begins.
+        func gestureRecognizer(_ recognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+            // From what is touched: the recognizer itself lies on a view
+            // above the scroll (the navigation stack's).
+            var view = touch.view
+            while let now = view {
+                if let scroll = now as? UIScrollView {
+                    self.scroll = scroll
+                    if scroll.panGestureRecognizer.maximumNumberOfTouches != 1 {
+                        scroll.panGestureRecognizer.maximumNumberOfTouches = 1
+                    }
+                    break
+                }
+                view = now.superview
+            }
+            return true
+        }
     }
 }
