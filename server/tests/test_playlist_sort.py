@@ -4,6 +4,8 @@ playlist: the app's grid and the frame (when it does not shuffle) follow it
 
 from __future__ import annotations
 
+import time
+
 from conftest import jpeg_bytes
 from fastapi.testclient import TestClient
 
@@ -237,6 +239,12 @@ def test_the_app_sets_the_order_and_the_frame_follows(service) -> None:
         playlist_id = made["playlist"]["id"]
         assert made["playlist"]["sort"] == {"key": "artist", "reverse": False}
         assert client.post(f"/api/playlists/{playlist_id}/play").status_code == 202
+        # The play's own first picture is drawn after the response: let it
+        # finish, or it fills the queue again after the sort has emptied it.
+        deadline = time.monotonic() + 30
+        while svc._tasks and time.monotonic() < deadline:
+            time.sleep(0.01)
+        assert not svc._tasks
 
         detail = client.put(
             f"/api/playlists/{playlist_id}/sort", json={"key": "year", "reverse": True}

@@ -32,6 +32,7 @@ struct GalleryView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.colorScheme) private var scheme
     @Environment(\.displayScale) private var displayScale
+    @Environment(\.scenePhase) private var scenePhase
     /// The works not seen yet when the app was last left: shown at once on
     /// the next launch while the server is asked for more (Mateusz
     /// 2026-11-23: "czarny ekran zaraz po otwarciu").
@@ -107,6 +108,14 @@ struct GalleryView: View {
     @State private var cutHere: Set<String> = []
     /// Scrolled to the work it starts with (`begin`): shown from then on.
     @State private var begun = false
+    /// The owner's joke: a film that comes as the next work (`JokeTurn`).
+    @State private var joke = JokeTurn()
+    @State private var onScreen = false
+
+    private struct Asked: Equatable {
+        let shown: Bool
+        let active: Bool
+    }
 
     private enum Hand {
         /// `gone`: on its way to the grid with no finger's say any more
@@ -171,7 +180,7 @@ struct GalleryView: View {
             .overlay(alignment: .topTrailing) {
                 // Its own for each work: swiped to a work given a heart
                 // before, the red is there already, not pouring in.
-                if let shown, heartShown { heartButton(shown).id(shown.id).transition(.opacity) }
+                if let shown, heartShown, !joke.playing { heartButton(shown).id(shown.id).transition(.opacity) }
             }
             .overlay {
                 if works.isEmpty { emptyState }
@@ -188,7 +197,7 @@ struct GalleryView: View {
             .animation(.easeInOut(duration: 0.2), value: shown?.id)
             .sensoryFeedback(.impact(weight: .medium), trigger: ticks)
             .toolbarVisibility(.hidden, for: .navigationBar)
-            .toolbarVisibility(bars || !path.isEmpty ? .visible : .hidden, for: .tabBar)
+            .toolbarVisibility((bars || !path.isEmpty) && !joke.playing ? .visible : .hidden, for: .tabBar)
             .statusBarHidden(!bars)
             .navigationDestination(for: String.self) { id in
                 ItemDetailView(itemID: id)
@@ -197,8 +206,8 @@ struct GalleryView: View {
         // Its stock waits while another tab is up: the covers there go
         // first (Mateusz 2026-11-27: "Miniaturki okładek playlist i w
         // odkrywaj wczytują się wolniej").
-        .onAppear { ImageLoader.holdAhead(false) }
-        .onDisappear { ImageLoader.holdAhead(true) }
+        .onAppear { ImageLoader.holdAhead(false); onScreen = true }
+        .onDisappear { ImageLoader.holdAhead(true); onScreen = false }
         .task {
             // Those kept from the last launch: their thumbnails too.
             prefetch(works)
@@ -241,9 +250,29 @@ struct GalleryView: View {
                 try? await Task.sleep(for: .seconds(4))
             }
         }
+        // What the owner set, for everyone: asked whenever Galeria comes.
+        .task(id: Asked(shown: onScreen, active: scenePhase == .active)) {
+            guard onScreen, scenePhase == .active, !joke.playing else { return }
+            if let set = try? await model.backend.galleryJoke() { joke.joke = set }
+            if !joke.joke.on { joke.drop() }
+        }
+        .task(id: joke.playing) { await joke.play() }
+        // The work Galeria begins with is looked at too, and the one the
+        // film's card went up off.
+        .onChange(of: begun) { _, _ in lookedAtShown() }
+        .onChange(of: joke.playing) { _, now in if !now { lookedAtShown() } }
         .onChange(of: position) { _, id in
             guard let id, let index = works.firstIndex(where: { $0.id == id }) else { return }
             if begun { remember() }
+            if begun, !grid {
+                if id == joke.page, hand == .idle, path.isEmpty, peek == nil {
+                    pressed = nil
+                    joke.begin()
+                } else {
+                    joke.look([id])
+                    placeJoke(after: index, keep: true)
+                }
+            }
             if index >= works.count - Self.ahead { Task { await more() } }
             cutAhead()
         }
@@ -274,7 +303,7 @@ struct GalleryView: View {
         }
         .scrollTargetBehavior(.paging)
         .scrollPosition(id: $position)
-        .scrollDisabled(pulling || grid)
+        .scrollDisabled(pulling || grid || joke.playing)
         .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y } action: { _, y in scrolled(y) }
         .onScrollGeometryChange(for: CGFloat.self) { $0.contentSize.height } action: { _, tall in flow.tall = tall }
         .onScrollGeometryChange(for: [CGFloat].self) {
@@ -303,7 +332,7 @@ struct GalleryView: View {
         .background {
             if carded, !StackedPage.left(8), works.indices.contains(underAt) {
                 // Always there: pressed, the page's own black lies over it.
-                StackUnder(work: works[underAt])
+                StackUnder(work: works[underAt], instead: works[underAt].id == joke.page ? joke.poster : nil)
             }
         }
         .modifier(WindowZoom(camera: camera))
@@ -337,6 +366,14 @@ struct GalleryView: View {
             below: index + 1 < works.count ? works[index + 1] : nil,
             ready: { pageReady(work.id) }
         )
+        // The joke's film, a card as this page is, till it has gone up off it.
+        .overlay {
+            if joke.page == work.id {
+                JokeFilm(turn: joke, foot: carded ? StackedPage.peek : 0, insets: insets)
+                    .ignoresSafeArea()
+                    .transition(.identity)
+            }
+        }
         // A card on a stack, the next work's edge under it (`StackedPage`).
         .modifier(StackedPage(
             on: carded,
@@ -349,23 +386,23 @@ struct GalleryView: View {
         .contentShape(Rectangle())
         // One tap does nothing; two give a heart (Mateusz 2026-11-24
         // 19:12: "pojedyncze kliknięcie na pełnym ekranie nie robi nic").
-        .onTapGesture(count: 2) { heart(work) }
+        .onTapGesture(count: 2) { if !joke.playing { heart(work) } }
         // UIKit's gestures, beside the scroll, never holding it back
         // (14:06: "nie łapie machnięcia palca").
         .gesture(DownSwipe(
-            on: !gridOpen,
+            on: !gridOpen && !joke.playing,
             began: { drawBack(.swipe) },
             changed: { dragged($0) },
             ended: { move, speed in dropped(move, speed) }
         ))
         .gesture(GalleryPinch(
-            on: !gridOpen,
+            on: !gridOpen && !joke.playing,
             began: { _ in drawBack(.pinch) },
             changed: { pinched($0) },
             ended: { scale, speed in unpinched(scale, speed) }
         ))
         .gesture(HoldPull(
-            on: !grid, offEdge: SideSwipe.Coordinator.edge, ready: { canHold },
+            on: !grid && !joke.playing, offEdge: SideSwipe.Coordinator.edge, ready: { canHold },
             pressing: { pressed = $0 ? work.id : nil },
             began: { hold() }, moved: { held($0) }, ended: { letGo() }
         ))
@@ -375,7 +412,7 @@ struct GalleryView: View {
         // i przechodził do „Odkrywaj”?"). Not with a work held.
         // Only from the screen's right edge (Mateusz 2026-11-27 23:02: "tak
         // żeby działał tylko od krawędzi a nie jak teraz np. od środka").
-        .gesture(SideSwipe(fromEdge: true, leftward: true, on: !gridOpen && peek == nil && pressed == nil) {
+        .gesture(SideSwipe(fromEdge: true, leftward: true, on: !gridOpen && peek == nil && pressed == nil && !joke.playing) {
             leaveForDiscover()
         })
         // From the left edge rightward, the grid: there is no button for it
@@ -386,12 +423,12 @@ struct GalleryView: View {
             // Not off while the page is pressed: a slow start from the
             // edge is a press first, and turned off in the middle of the
             // touch the swipe never began (run 33).
-            fromEdge: true, holds: true, on: !gridOpen && peek == nil,
+            fromEdge: true, holds: true, on: !gridOpen && peek == nil && !joke.playing,
             led: SideSwipe.Led(
                 began: { edgeBegan() }, changed: { edgeDragged($0) }, ended: { move, speed in edgeDropped(move, speed) }
             )
         ) {})
-        .accessibilityAction(named: "Pokaż siatkę") { showGrid() }
+        .accessibilityAction(named: "Pokaż siatkę") { if !joke.playing { showGrid() } }
         .id(work.id)
     }
 
@@ -678,7 +715,7 @@ struct GalleryView: View {
         // skacze?").
         GalleryLog.trace("pages at \(String(format: "%.1f", y))")
         if returning != nil { showWindow() }
-        guard !grid, hand == .idle, peek == nil, path.isEmpty else { return }
+        guard !grid, hand == .idle, peek == nil, path.isEmpty, !joke.playing else { return }
         guard let index = run.scrolled(to: y, height: area.height), works.indices.contains(index) else { return }
         sweep(to: index)
     }
@@ -941,6 +978,12 @@ struct GalleryView: View {
         camera.on = true
         returning = work.id
         gridLeft = (work.id, track.offset)
+        // The works the grid showed are looked at too, and the joke's film
+        // comes after the work gone back to.
+        let rows = Int(((track.offset + area.height) / max(metrics.pitch, 1)).rounded(.up))
+        let last = min(gridFirst - gridLead + rows * GridMetrics.columns, works.count)
+        joke.look(works[gridFirst ..< max(last, gridFirst)].map(\.id))
+        placeJoke(after: index, keep: false)
         withTransaction(Self.quiet) {
             windowShown = readyPage == work.id && position == work.id && lies(at: work.id)
             position = work.id
@@ -949,6 +992,23 @@ struct GalleryView: View {
         withAnimation(GalleryPage.toWhole) { bars = false }
         GalleryLog.note("aimed at \(index), tile at \(Int(camera.tile.minY)), page \(windowShown ? "ready" : "to come")")
         return true
+    }
+
+    /// The joke's film on the page after the work at `index`, once enough
+    /// works were looked at. Swiped on, the page that wears it keeps it
+    /// while it lies ahead (put on the page just left by a swipe back, it
+    /// would come over a work still seen); back from the grid it is always
+    /// the next page.
+    private func placeJoke(after index: Int, keep: Bool) {
+        guard joke.due, !joke.playing else { return }
+        let ahead = joke.page.flatMap { page in works.firstIndex { $0.id == page } }.map { $0 > index } ?? false
+        joke.place(on: index + 1 < works.count ? works[index + 1].id : nil, keep: keep && ahead)
+    }
+
+    private func lookedAtShown() {
+        guard begun, !grid, let shown, let index = shownIndex else { return }
+        joke.look([shown.id])
+        placeJoke(after: index, keep: true)
     }
 
     /// A page has its picture and the point it is cut about.
@@ -1058,7 +1118,7 @@ struct GalleryView: View {
     }
 
     /// A hold can begin: the phone taps towards it only then (`HoldPull`).
-    private var canHold: Bool { hand == .idle && !grid && path.isEmpty && peek == nil && shown != nil }
+    private var canHold: Bool { hand == .idle && !grid && path.isEmpty && peek == nil && shown != nil && !joke.playing }
 
     /// The finger drawn up from the hold: the work follows a little, and
     /// far enough the phone taps again and the work's card comes out from
@@ -2792,37 +2852,7 @@ private struct GalleryCaption: View {
     private var item: Item { work.item }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(bound: title)
-                .font(.serif(26, weight: .semibold))
-                .foregroundStyle(Theme.ink)
-                .fixedSize(horizontal: false, vertical: true)
-                .lineLimit(3)
-            if !item.artist.isEmpty {
-                Text(bound: Names.artist(item.artist))
-                    .font(.serif(19))
-                    .foregroundStyle(Theme.ink)
-                    .lineLimit(1)
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, Theme.gutter + 2)
-        .padding(.top, 70)
-        .padding(.bottom, 12)
-        .background(alignment: .bottom) {
-            LinearGradient(
-                stops: [
-                    .init(color: .black.opacity(0), location: 0),
-                    .init(color: .black.opacity(0.55), location: 0.45),
-                    .init(color: .black.opacity(0.8), location: 1),
-                ],
-                startPoint: .top, endPoint: .bottom
-            )
-            .padding(.bottom, -140)  // to the screen's foot
-            .allowsHitTesting(false)
-        }
-        // Light text on the shade in both modes.
-        .environment(\.colorScheme, .dark)
+        GalleryCaptionText(title: title, artist: item.artist)
     }
 
     private var title: String {
@@ -2914,3 +2944,43 @@ private struct GalleryWaiting: View {
     }
 }
 
+/// The caption's own look: a title and an artist on a shade (the joke's
+/// film has one too, `JokeFilm`).
+struct GalleryCaptionText: View {
+    let title: String
+    let artist: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(bound: title)
+                .font(.serif(26, weight: .semibold))
+                .foregroundStyle(Theme.ink)
+                .fixedSize(horizontal: false, vertical: true)
+                .lineLimit(3)
+            if !artist.isEmpty {
+                Text(bound: Names.artist(artist))
+                    .font(.serif(19))
+                    .foregroundStyle(Theme.ink)
+                    .lineLimit(1)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, Theme.gutter + 2)
+        .padding(.top, 70)
+        .padding(.bottom, 12)
+        .background(alignment: .bottom) {
+            LinearGradient(
+                stops: [
+                    .init(color: .black.opacity(0), location: 0),
+                    .init(color: .black.opacity(0.55), location: 0.45),
+                    .init(color: .black.opacity(0.8), location: 1),
+                ],
+                startPoint: .top, endPoint: .bottom
+            )
+            .padding(.bottom, -140)  // to the screen's foot
+            .allowsHitTesting(false)
+        }
+        // Light text on the shade in both modes.
+        .environment(\.colorScheme, .dark)
+    }
+}

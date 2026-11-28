@@ -173,6 +173,10 @@ protocol FrameBackend: Sendable {
     /// The next works of the asking person's Galeria (`GET /api/gallery`):
     /// their hearts, works like them and new ones, none given lately.
     func gallery(count: Int) async throws -> [RemoteItem]
+    /// The owner's joke in Galeria, as everyone's app plays it (`GET` and
+    /// `PUT /api/gallery/joke`; the owner sets it).
+    func galleryJoke() async throws -> GalleryJoke
+    func saveGalleryJoke(_ joke: GalleryJoke) async throws -> GalleryJoke
 
     func settings() async throws -> FrameSettings
     func saveSettings(_ settings: FrameSettings) async throws -> FrameSettings

@@ -127,3 +127,27 @@ def test_a_hearted_work_comes_only_as_a_heart(tmp_path: Path, monkeypatch) -> No
         ids = [i.id for i in got]
         assert ids and not set(ids) & set(liked)
         assert set(ids) <= set(others)
+
+
+def test_the_joke_is_the_owners_and_everyone_reads_it(tmp_path: Path) -> None:
+    app = _app(tmp_path)
+    with TestClient(app) as client:
+        assert client.get("/api/gallery/joke", headers=OWNER).json() == {"on": False, "after": 30}
+        put = client.put("/api/gallery/joke", json={"on": True, "after": 12}, headers=OWNER)
+        assert put.status_code == 200, put.text
+        invite = client.post(
+            "/api/users/invites", json={"name": "Paulina", "role": "guest"}, headers=OWNER
+        )
+        assert invite.status_code == 200, invite.text
+        joined = client.post(
+            "/api/join", json={"code": invite.json()["code"], "device": "iPhone Pauliny"}
+        )
+        member = {"Authorization": f"Bearer {joined.json()['token']}"}
+        assert client.get("/api/gallery/joke", headers=member).json() == {"on": True, "after": 12}
+        no = client.put("/api/gallery/joke", json={"on": False, "after": 12}, headers=member)
+        assert no.status_code == 403
+        bad = client.put("/api/gallery/joke", json={"on": True, "after": 0}, headers=OWNER)
+        assert bad.status_code == 422
+    # Kept over a start of the server.
+    with TestClient(_app(tmp_path)) as client:
+        assert client.get("/api/gallery/joke", headers=OWNER).json() == {"on": True, "after": 12}

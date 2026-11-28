@@ -1860,6 +1860,73 @@ struct FunSection: View {
     }
 }
 
+/// Konfiguracja → Wyświetlanie: the owner's joke in Galeria, for everyone and the
+/// owner too (`GalleryJoke`). Saved as soon as changed; not shown while the
+/// server has none to tell of (an older one).
+struct GalleryJokeSection: View {
+    @Environment(AppModel.self) private var model
+    @State private var joke: GalleryJoke?
+    @State private var failed = false
+
+    private func save(_ change: (inout GalleryJoke) -> Void) {
+        guard var new = joke else { return }
+        change(&new)
+        guard new != joke else { return }
+        let before = joke
+        joke = new
+        Task {
+            do {
+                joke = try await model.backend.saveGalleryJoke(new)
+                failed = false
+            } catch {
+                joke = before
+                failed = true
+            }
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            if let joke {
+                SectionHeader(title: "Żart w Galerii", subtitle: "U wszystkich domowników i gości, u Ciebie też")
+                Card {
+                    VStack(alignment: .leading, spacing: 14) {
+                        Toggle(isOn: Binding(get: { joke.on }, set: { on in save { $0.on = on } })) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Ożywiony autoportret")
+                                Text(bound: "Po obejrzeniu ustawionej liczby dzieł jako kolejne dzieło przychodzi film. Nie da się go przewinąć ani zamknąć, a sekundę po jego końcu Galeria sama idzie dalej.")
+                                    .font(.caption)
+                                    .foregroundStyle(Theme.inkSoft)
+                            }
+                        }
+                        .tint(Theme.ink)
+                        if joke.on {
+                            Divider()
+                            Stepper {
+                                HStack {
+                                    Text("Po ilu dziełach")
+                                    Spacer()
+                                    Text("\(joke.after)").monospacedDigit().foregroundStyle(Theme.inkSoft)
+                                }
+                            } onIncrement: {
+                                save { $0.after = $0.stepped(up: true) }
+                            } onDecrement: {
+                                save { $0.after = $0.stepped(up: false) }
+                            }
+                        }
+                        if failed {
+                            Text(bound: "Nie udało się zapisać. Spróbuj jeszcze raz.")
+                                .font(.caption)
+                                .foregroundStyle(Theme.inkSoft)
+                        }
+                    }
+                }
+            }
+        }
+        .task { joke = try? await model.backend.galleryJoke() }
+    }
+}
+
 /// Konfiguracja → Źródła dzieł: where the server takes art from. Saved as
 /// soon as switched. The museums' keys are in Klucze i certyfikaty
 /// (`SourceKeysSection`); here only which of them still lack one.

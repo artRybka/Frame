@@ -1,0 +1,311 @@
+import AVFoundation
+import MediaPlayer
+import SwiftUI
+import UIKit
+
+/// The owner's little joke in Galeria (Mateusz 2026-11-28: "Chciałbym dodać
+/// jeszcze mały żarcik"): after so many works looked at, on the whole
+/// screen or in the grid, a film comes on the whole screen as if it were
+/// the next work, for everyone and the owner too. It cannot be swiped
+/// past, gone back from or left; a second after its end Galeria goes on to
+/// the next work by itself. Set in Konfiguracja → Wyświetlanie (`GET` and `PUT
+/// /api/gallery/joke`).
+struct GalleryJoke: Codable, Equatable, Sendable {
+    var on = false
+    /// Works looked at before the film comes.
+    var after = 30
+
+    static let afterRange = 3 ... 500
+    /// What Konfiguracja's stepper goes by.
+    static let afterStep = 5
+
+    /// One step of the stepper from `after`: to the next multiple of the
+    /// step, within the range.
+    func stepped(up: Bool) -> Int {
+        let step = Self.afterStep
+        let next = up ? (after / step + 1) * step : (after - 1) / step * step
+        return min(max(next, Self.afterRange.lowerBound), Self.afterRange.upperBound)
+    }
+}
+
+/// The joke's turn in Galeria: the works counted, the page that wears the
+/// film, and the film played.
+@MainActor @Observable final class JokeTurn {
+    /// The film, in the app itself.
+    nonisolated static let film = Bundle.main.url(forResource: "GalleryJoke", withExtension: "mp4")
+    /// What the film is shown as, a work like the others.
+    nonisolated static let title = "Autoportret"
+    nonisolated static let artist = "Rembrandt van Rijn"
+    /// How long after the film's end Galeria goes on, and how long the
+    /// film's card takes to go up off the next work.
+    nonisolated static let rest: Duration = .seconds(1)
+    nonisolated static let leave: Double = 0.5
+    /// The film's first frame stands so long before it plays, and the
+    /// phone is made loud enough meanwhile (Mateusz 2026-11-28 20:24:
+    /// "Pierwszą klatkę filmu zatrzymaj na 1,5 sekundy. W tym czasie
+    /// podnieś głośność i dopiero odtwórz film").
+    nonisolated static let stands: Duration = .milliseconds(1500)
+    /// The least the film is heard at, of the phone's loudest: a quieter
+    /// phone is turned up to it for the film and back after (20:23: "A jak
+    /// ktoś ma ściszony dźwięk to nic z tym nie zrobimy?").
+    nonisolated static let loud: Float = 0.5
+
+    private static let keptKey = "gallery.joke"
+
+    /// As the server had it last: Galeria starts by it before it is asked.
+    var joke: GalleryJoke = JokeTurn.kept() {
+        didSet {
+            guard joke != oldValue else { return }
+            if let data = try? JSONEncoder().encode(joke) { UserDefaults.standard.set(data, forKey: Self.keptKey) }
+        }
+    }
+
+    /// Works looked at since the film was last played, or since the app
+    /// was opened: counted anew for each person whenever they close it
+    /// (Mateusz 2026-11-28 20:16: "ustawmy go jako resetujący dla każdego
+    /// użytkownika gdy zamknie aplikację").
+    private(set) var looked = 0
+    @ObservationIgnored private var seen: Set<String> = []
+
+    /// The work whose page wears the film: the one after the work shown.
+    private(set) var page: String?
+    /// The film's first frame, shown till the film plays and under the
+    /// card before it.
+    private(set) var poster: UIImage?
+    /// Being played: nothing in Galeria answers a finger.
+    private(set) var playing = false
+    /// The film's card going up off the work under it.
+    private(set) var leaving = false
+    private(set) var player: AVPlayer?
+    @ObservationIgnored private var making = false
+    /// The system's own volume slider, on the film's page while it plays:
+    /// the only way an app turns the phone up, and with it on the screen
+    /// the system shows no volume mark of its own.
+    @ObservationIgnored let volume = MPVolumeView(frame: CGRect(x: -400, y: -400, width: 200, height: 40))
+
+    private var slider: UISlider? { volume.subviews.compactMap { $0 as? UISlider }.first }
+
+    /// The phone turned up to `loud` if it is quieter; gives what it was
+    /// at, to be put back.
+    private func turnUp() -> Float? {
+        let now = AVAudioSession.sharedInstance().outputVolume
+        guard now < Self.loud - 0.01, let slider else { return nil }
+        slider.setValue(Self.loud, animated: false)
+        slider.sendActions(for: .valueChanged)
+        GalleryLog.note("the joke turns the phone up from \(now)")
+        return now
+    }
+
+    /// Back to where it was, unless a hand has changed it meanwhile.
+    private func turnBack(to before: Float?) {
+        guard let before, let slider else { return }
+        guard abs(AVAudioSession.sharedInstance().outputVolume - Self.loud) < 0.04 else { return }
+        slider.setValue(before, animated: false)
+        slider.sendActions(for: .valueChanged)
+    }
+
+    private static func kept() -> GalleryJoke {
+        guard let data = UserDefaults.standard.data(forKey: keptKey),
+              let kept = try? JSONDecoder().decode(GalleryJoke.self, from: data)
+        else { return GalleryJoke() }
+        return kept
+    }
+
+    /// The film is to come with the next work.
+    var due: Bool { joke.on && Self.film != nil && looked >= joke.after }
+
+    /// Works looked at, each once.
+    func look(_ ids: some Sequence<String>) {
+        guard joke.on, !playing else { return }
+        var new = 0
+        for id in ids where seen.insert(id).inserted { new += 1 }
+        guard new > 0 else { return }
+        looked += new
+    }
+
+    /// The film is put on `id`'s page, once its first frame is had. A page
+    /// that wears it already keeps it while `keep` says so.
+    func place(on id: String?, keep: Bool) {
+        guard due, !playing else { return }
+        if page != nil, keep { return }
+        guard let id else { page = nil; return }
+        if poster != nil, player != nil { page = id; return }
+        page = nil
+        guard !making, let film = Self.film else { return }
+        making = true
+        Task {
+            defer { making = false }
+            let maker = AVAssetImageGenerator(asset: AVURLAsset(url: film))
+            maker.appliesPreferredTrackTransform = true
+            maker.requestedTimeToleranceBefore = .zero
+            maker.requestedTimeToleranceAfter = .zero
+            guard let first = try? await maker.image(at: .zero).image else { return }
+            let player = AVPlayer(url: film)
+            player.actionAtItemEnd = .pause
+            self.player = player
+            poster = UIImage(cgImage: first)
+            if due, !playing, page == nil { page = id }
+        }
+    }
+
+    /// The film is not to come: turned off meanwhile.
+    func drop() {
+        guard !playing else { return }
+        page = nil
+    }
+
+    /// The page that wears the film is the one shown.
+    func begin() {
+        guard page != nil, !playing, player != nil else { return }
+        playing = true
+        GalleryLog.note("the joke begins after \(looked) works")
+    }
+
+    /// The film played to its end, a second's rest, and its card gone up:
+    /// the work under it is the next one. Gone on by itself too when the
+    /// film cannot be played, never holding Galeria for good.
+    func play() async {
+        guard playing, let player else { return }
+        // Heard with the ringer off too (20:16: "Ma mówić zawsze").
+        let sound = AVAudioSession.sharedInstance()
+        try? sound.setCategory(.playback, mode: .moviePlayback)
+        try? sound.setActive(true)
+        defer {
+            // Whatever played before goes on.
+            try? sound.setActive(false, options: .notifyOthersOnDeactivation)
+            try? sound.setCategory(.ambient)
+        }
+        await player.seek(to: .zero)
+        // Its first frame stands, and the phone is turned up under it: not
+        // at once, the slider is only just on the screen.
+        try? await Task.sleep(for: Self.stands / 3)
+        if Task.isCancelled { return }
+        let before = turnUp()
+        try? await Task.sleep(for: Self.stands * 2 / 3)
+        if Task.isCancelled { turnBack(to: before); return }
+        player.play()
+        let ended = Ended()
+        let watch = NotificationCenter.default.addObserver(
+            forName: AVPlayerItem.didPlayToEndTimeNotification, object: player.currentItem, queue: .main
+        ) { _ in ended.set() }
+        defer { NotificationCenter.default.removeObserver(watch) }
+        let long = (try? await player.currentItem?.asset.load(.duration).seconds) ?? 10
+        // Counted while the app runs: put aside, the film waits.
+        var ticks = 0
+        let most = Int((long.isFinite ? long : 10) + 8) * 10
+        while !ended.isSet, ticks < most {
+            try? await Task.sleep(for: .milliseconds(100))
+            if Task.isCancelled { turnBack(to: before); return }
+            if player.currentItem?.status == .failed { break }
+            if UIApplication.shared.applicationState == .active {
+                ticks += 1
+                if player.rate == 0, !ended.isSet { player.play() }
+            }
+        }
+        try? await Task.sleep(for: Self.rest)
+        if Task.isCancelled { return }
+        GalleryLog.note("the joke goes")
+        withAnimation(.easeInOut(duration: Self.leave)) { leaving = true }
+        try? await Task.sleep(for: .seconds(Self.leave + 0.05))
+        player.pause()
+        turnBack(to: before)
+        var quiet = Transaction()
+        quiet.disablesAnimations = true
+        looked = 0
+        seen = []
+        player.seek(to: .zero) { _ in }
+        withTransaction(quiet) {
+            page = nil
+            playing = false
+            leaving = false
+        }
+    }
+
+    private final class Ended: @unchecked Sendable {
+        private let lock = NSLock()
+        private var value = false
+        var isSet: Bool { lock.withLock { value } }
+        func set() { lock.withLock { value = true } }
+    }
+}
+
+/// The film on its work's page: a card as the pages are, with a title and
+/// an artist as a work has. Its first frame till it plays.
+struct JokeFilm: View {
+    let turn: JokeTurn
+    /// The card's cut, as the page under has it.
+    let foot: CGFloat
+    let insets: EdgeInsets
+
+    var body: some View {
+        GeometryReader { geo in
+            ZStack {
+                Color.black
+                if let poster = turn.poster {
+                    Image(uiImage: poster)
+                        .resizable()
+                        .scaledToFill()
+                        .frame(width: geo.size.width, height: geo.size.height)
+                }
+                // Only while it plays: under the card before it, the
+                // player's layer was not laid as the page is (scaled, a
+                // little down), and that card's foot was black (run 36).
+                if turn.playing, let player = turn.player {
+                    FilmLayer(player: player)
+                    Loudness(slider: turn.volume).frame(width: 1, height: 1).opacity(0.02).allowsHitTesting(false)
+                }
+                // As a work's own: only on the page shown, coming in gently
+                // (its shade made the card's edge under the work before it
+                // black, run 37).
+                if turn.playing {
+                    GalleryCaptionText(title: JokeTurn.title, artist: JokeTurn.artist)
+                        .padding(.bottom, max(insets.bottom, 34))
+                        .frame(width: geo.size.width, height: geo.size.height, alignment: .bottom)
+                        .transition(.opacity.animation(.easeOut(duration: 0.4).delay(0.1)))
+                }
+            }
+            .frame(width: geo.size.width, height: geo.size.height)
+            .clipShape(CardCut(foot: foot, corner: StackedPage.corner(geo.size)))
+            // Up off the work under it, as a card swiped away.
+            .offset(y: turn.leaving ? -geo.size.height : 0)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(JokeTurn.artist), \(JokeTurn.title)")
+    }
+}
+
+/// The system's volume slider, in the window and out of sight.
+private struct Loudness: UIViewRepresentable {
+    let slider: MPVolumeView
+
+    func makeUIView(context: Context) -> UIView {
+        let view = UIView()
+        view.clipsToBounds = false
+        view.addSubview(slider)
+        return view
+    }
+
+    func updateUIView(_ view: UIView, context: Context) {}
+}
+
+/// The player's own layer, filling the page as a work cut to the screen.
+private struct FilmLayer: UIViewRepresentable {
+    let player: AVPlayer
+
+    final class Screen: UIView {
+        override static var layerClass: AnyClass { AVPlayerLayer.self }
+        var film: AVPlayerLayer { layer as! AVPlayerLayer }
+    }
+
+    func makeUIView(context: Context) -> Screen {
+        let view = Screen()
+        view.isUserInteractionEnabled = false
+        view.film.videoGravity = .resizeAspectFill
+        view.film.player = player
+        return view
+    }
+
+    func updateUIView(_ view: Screen, context: Context) {
+        if view.film.player !== player { view.film.player = player }
+    }
+}

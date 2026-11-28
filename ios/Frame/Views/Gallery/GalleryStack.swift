@@ -318,6 +318,9 @@ struct CardCut: Shape {
 struct StackUnder: View {
     @Environment(AppModel.self) private var model
     let work: RemoteItem
+    /// Shown in its place: the first frame of the joke's film, when that
+    /// is what comes next (`JokeTurn`).
+    var instead: UIImage?
     @State private var picture: UIImage?
 
     /// As a page's thumbnail (`GalleryPage.thumbPixel`): the one the page
@@ -339,7 +342,7 @@ struct StackUnder: View {
             let size = CGSize(width: geo.size.width * scale, height: (geo.size.height - StackedPage.peek) * scale)
             let corner = max(ScreenCorner.radius(of: geo.size) - StackedPage.peek, 20) * scale
             Group {
-                if let picture = picture ?? kept {
+                if let picture = instead ?? picture ?? kept {
                     Image(uiImage: picture)
                         .resizable()
                         .scaledToFill()
