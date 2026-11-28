@@ -203,9 +203,15 @@ struct JokeFilm: View {
                 if turn.playing, let player = turn.player {
                     FilmLayer(player: player)
                 }
-                GalleryCaptionText(title: JokeTurn.title, artist: JokeTurn.artist)
-                    .padding(.bottom, max(insets.bottom, 34))
-                    .frame(width: geo.size.width, height: geo.size.height, alignment: .bottom)
+                // As a work's own: only on the page shown, coming in gently
+                // (its shade made the card's edge under the work before it
+                // black, run 37).
+                if turn.playing {
+                    GalleryCaptionText(title: JokeTurn.title, artist: JokeTurn.artist)
+                        .padding(.bottom, max(insets.bottom, 34))
+                        .frame(width: geo.size.width, height: geo.size.height, alignment: .bottom)
+                        .transition(.opacity.animation(.easeOut(duration: 0.4).delay(0.1)))
+                }
             }
             .frame(width: geo.size.width, height: geo.size.height)
             .clipShape(CardCut(foot: foot, corner: StackedPage.corner(geo.size)))
