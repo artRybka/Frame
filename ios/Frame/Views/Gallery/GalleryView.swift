@@ -637,7 +637,12 @@ struct GalleryView: View {
                 gridSettled(on: id)
                 Task { await stockUp(from: index) }
             }
-            let to = min(max(start + swift * (gone(t) - gone(zoom)), 0), track.most)
+            // No further than the last work's row at the screen's foot:
+            // past it there are only the places of works to come, a
+            // screen of plain colours when no more do.
+            let rows = CGFloat((gridLead + works.count - gridFirst + GridMetrics.columns - 1) / GridMetrics.columns)
+            let last = max(rows * metrics.pitch + GalleryGrid.foot - screen.height, 0)
+            let to = min(max(start + swift * (gone(t) - gone(zoom)), 0), min(track.most, max(last, start)))
             // Where the tile is now, and where the scroll was a frame ago.
             GalleryLog.trace(
                 "sweep \(Int(t * 1000)) ms: top \(Int(tile.minY - (to - start))), grid at \(Int(track.offset)) to \(Int(to))"
@@ -1213,7 +1218,10 @@ struct GalleryView: View {
               let data = UserDefaults.standard.data(forKey: rememberedKey),
               let works = try? JSONDecoder().decode([RemoteItem].self, from: data)
         else { return [] }
-        return works
+        // Each once: the same work twice was two pages and two tiles of
+        // one id (`more`).
+        var have = Set<String>()
+        return works.filter { have.insert($0.id).inserted }
     }
 
     /// The works from the one before the one shown on: those two were
@@ -1280,8 +1288,12 @@ struct GalleryView: View {
         do {
             let next = try await model.backend.gallery(count: count)
             failed = false
-            let have = Set(works.map(\.id))
-            let fresh = next.filter { !have.contains($0.id) }
+            // Each once, also within what came: a batch that crossed from
+            // one round of the works into the next brought a work twice,
+            // and its second tile in the grid was black and dead to a
+            // tap (run 31).
+            var have = Set(works.map(\.id))
+            let fresh = next.filter { have.insert($0.id).inserted }
             works += fresh
             // Ready for the grid well before it is needed.
             prefetch(fresh)
