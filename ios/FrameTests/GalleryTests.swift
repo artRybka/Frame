@@ -158,7 +158,7 @@ final class GalleryTests: XCTestCase {
     /// The owner's joke: the film is in the app, and comes after as many
     /// works looked at as he set, each counted once.
     @MainActor func testTheJokeComesAfterTheWorksSet() throws {
-        let kept = ["gallery.joke", "gallery.joke.looked"]
+        let kept = ["gallery.joke"]
         kept.forEach { UserDefaults.standard.removeObject(forKey: $0) }
         defer { kept.forEach { UserDefaults.standard.removeObject(forKey: $0) } }
         XCTAssertNotNil(JokeTurn.film)
@@ -175,13 +175,14 @@ final class GalleryTests: XCTestCase {
         XCTAssertFalse(turn.due)
         turn.look(["b", "c"])
         XCTAssertTrue(turn.due)
-        // Over a launch: the count and what he set are kept.
+        // Not begun while no page wears the film.
+        turn.begin()
+        XCTAssertFalse(turn.playing)
+        // Over a launch what he set is kept, and the works are counted anew.
         let again = JokeTurn()
         XCTAssertEqual(again.joke, told)
-        XCTAssertTrue(again.due)
-        // Not begun while no page wears the film.
-        again.begin()
-        XCTAssertFalse(again.playing)
+        XCTAssertEqual(again.looked, 0)
+        XCTAssertFalse(again.due)
         // Konfiguracja's steps: by fives, within the range.
         XCTAssertEqual(GalleryJoke(on: true, after: 30).stepped(up: true), 35)
         XCTAssertEqual(GalleryJoke(on: true, after: 30).stepped(up: false), 25)

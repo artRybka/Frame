@@ -41,7 +41,6 @@ struct GalleryJoke: Codable, Equatable, Sendable {
     nonisolated static let leave: Double = 0.5
 
     private static let keptKey = "gallery.joke"
-    private static let lookedKey = "gallery.joke.looked"
 
     /// As the server had it last: Galeria starts by it before it is asked.
     var joke: GalleryJoke = JokeTurn.kept() {
@@ -51,8 +50,11 @@ struct GalleryJoke: Codable, Equatable, Sendable {
         }
     }
 
-    /// Works looked at since the film was last played, over launches.
-    private(set) var looked = UserDefaults.standard.integer(forKey: JokeTurn.lookedKey)
+    /// Works looked at since the film was last played, or since the app
+    /// was opened: counted anew for each person whenever they close it
+    /// (Mateusz 2026-11-28 20:16: "ustawmy go jako resetujący dla każdego
+    /// użytkownika gdy zamknie aplikację").
+    private(set) var looked = 0
     @ObservationIgnored private var seen: Set<String> = []
 
     /// The work whose page wears the film: the one after the work shown.
@@ -84,7 +86,6 @@ struct GalleryJoke: Codable, Equatable, Sendable {
         for id in ids where seen.insert(id).inserted { new += 1 }
         guard new > 0 else { return }
         looked += new
-        UserDefaults.standard.set(looked, forKey: Self.lookedKey)
     }
 
     /// The film is put on `id`'s page, once its first frame is had. A page
@@ -130,8 +131,15 @@ struct GalleryJoke: Codable, Equatable, Sendable {
     /// film cannot be played, never holding Galeria for good.
     func play() async {
         guard playing, let player else { return }
-        // Heard as the phone's other sounds are: not with the ringer off.
-        try? AVAudioSession.sharedInstance().setCategory(.ambient)
+        // Heard with the ringer off too (20:16: "Ma mówić zawsze").
+        let sound = AVAudioSession.sharedInstance()
+        try? sound.setCategory(.playback, mode: .moviePlayback)
+        try? sound.setActive(true)
+        defer {
+            // Whatever played before goes on.
+            try? sound.setActive(false, options: .notifyOthersOnDeactivation)
+            try? sound.setCategory(.ambient)
+        }
         await player.seek(to: .zero)
         player.play()
         let ended = Ended()
@@ -162,7 +170,6 @@ struct GalleryJoke: Codable, Equatable, Sendable {
         quiet.disablesAnimations = true
         looked = 0
         seen = []
-        UserDefaults.standard.set(0, forKey: Self.lookedKey)
         player.seek(to: .zero) { _ in }
         withTransaction(quiet) {
             page = nil
