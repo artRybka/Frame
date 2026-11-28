@@ -886,6 +886,8 @@ class Library:
         #: The works' Polish titles, folded, by id, and when they were read
         #: (:meth:`polish_titles`).
         self._polish_titles: tuple[float, dict[str, tuple[str, str]]] | None = None
+        self._polish_titles_lock = threading.Lock()
+        self._polish_titles_reading = False
         self._term_index_lock = threading.Lock()
         self._term_index_building = False
         self._term_index_built_at = 0.0
@@ -2663,10 +2665,38 @@ class Library:
     def polish_titles(self) -> dict[str, tuple[str, str]]:
         """The works' Polish titles (their ``pl_text`` notes), as written
         and folded, by id: read again after :data:`POLISH_TITLES_FRESH`
-        seconds."""
+        seconds, in a thread of its own while the ones read before are
+        given (each work's summary asks for them, some on the event loop:
+        a read of every note there held the whole server 51 s after a
+        start, 2026-11-28). Only the first read is waited for, once."""
         kept = self._polish_titles
-        if kept is not None and time.monotonic() - kept[0] < POLISH_TITLES_FRESH:
+        if kept is not None:
+            if time.monotonic() - kept[0] >= POLISH_TITLES_FRESH:
+                self._polish_titles_later()
             return kept[1]
+        with self._polish_titles_lock:
+            kept = self._polish_titles
+            if kept is not None:
+                return kept[1]
+            return self._read_polish_titles()
+
+    def _polish_titles_later(self) -> None:
+        with self._polish_titles_lock:
+            if self._polish_titles_reading:
+                return
+            self._polish_titles_reading = True
+
+        def read() -> None:
+            try:
+                self._read_polish_titles()
+            except Exception:
+                log.exception("library: the Polish titles not read again")
+            finally:
+                self._polish_titles_reading = False
+
+        threading.Thread(target=read, name="polish-titles", daemon=True).start()
+
+    def _read_polish_titles(self) -> dict[str, tuple[str, str]]:
         titles: dict[str, tuple[str, str]] = {}
         for item_id, note in self.notes(PL_TEXT).items():
             title = " ".join(str(note.data.get("title") or "").split())

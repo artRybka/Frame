@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.145.427
+
+- „Sprawdź kadry” szybciej: po „Zatwierdź” (i „Bez kadru”) następne
+  dzieło pojawia się od razu, a serwer dostaje zatwierdzenie w tle (gdyby
+  odmówił, dzieło wraca z komunikatem); zdjęcia dwóch następnych dzieł
+  wczytują się zawczasu. Dotąd każde zatwierdzenie czekało 3–8 s, bo
+  serwer odsyła całą listę (ok. 3000 dzieł).
+- Galeria kadruje w tle tylko cztery dzieła przed pokazanym i tylko wtedy,
+  gdy jest na ekranie. Dotąd przechodziła po wszystkich wczytanych (setki),
+  także pod innymi kartami, a każde to pełne zdjęcie z muzeum i nowy kadr
+  na serwerze, po kilka sekund.
+- Serwer: lista „Sprawdź kadry” i „Ucz kadrowania” składana poza pętlą
+  zdarzeń, a polskie tytuły dzieł wczytywane jako pierwsze po starcie i
+  odświeżane w tle. Zaraz po dzisiejszym restarcie lista kadrów czytała
+  wszystkie polskie teksty w pętli i zatrzymała cały serwer na 51 s.
+
 ## 1.145.426
 
 - Galeria: żart właściciela. W Konfiguracji → Wyświetlanie włącza się „Żart

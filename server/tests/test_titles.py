@@ -110,3 +110,39 @@ def test_an_artists_title_is_found_in_other_languages_by_what_the_work_shows(
     assert {i.id for i in found} == {"aic:1", "aic:2"}
     alone = library.query(PlaylistRules(title="Bathers"))[1]
     assert {i.id for i in alone} == {"aic:1"}
+
+
+def test_polish_titles_read_again_behind_the_ones_read_before(service: FrameService) -> None:
+    """Only the first read is waited for: past their time the titles read
+    before are given and read again in a thread (a summary asks for them
+    on the event loop too; 2026-11-28 a read there held the server 51 s)."""
+    import time
+
+    from frame_server.library import repo
+
+    def pl(item: Item, title: str) -> None:
+        service.library.save_note(
+            Note(
+                item_id=item.id,
+                kind="pl_text",
+                model="m",
+                prompt_version="x",
+                source_hash="h",
+                data={"title": title},
+            )
+        )
+
+    night = _work(service, 1, "The Starry Night")
+    pl(night, "Gwiaździsta noc")
+    assert service.library.polish_titles()[night.id][0] == "Gwiaździsta noc"
+    sunflowers = _work(service, 2, "Sunflowers")
+    pl(sunflowers, "Słoneczniki")
+    kept = service.library._polish_titles
+    assert kept is not None
+    service.library._polish_titles = (kept[0] - repo.POLISH_TITLES_FRESH - 1, kept[1])
+    assert sunflowers.id not in service.library.polish_titles()
+    for _ in range(200):
+        if sunflowers.id in service.library.polish_titles():
+            break
+        time.sleep(0.01)
+    assert service.library.polish_titles()[sunflowers.id][0] == "Słoneczniki"

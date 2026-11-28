@@ -104,6 +104,8 @@ struct GalleryView: View {
     @State private var cutting: Task<Void, Never>?
     /// Works looked at for a cut here since the app started.
     @MainActor private static var looked: Set<String> = []
+    /// How many works past the one shown are cut down ahead (`cutAhead`).
+    static let cutSpan = 4
     /// Works cut down here, whose pictures Galeria has had anew already.
     @State private var cutHere: Set<String> = []
     /// Scrolled to the work it starts with (`begin`): shown from then on.
@@ -206,7 +208,7 @@ struct GalleryView: View {
         // Its stock waits while another tab is up: the covers there go
         // first (Mateusz 2026-11-27: "Miniaturki okładek playlist i w
         // odkrywaj wczytują się wolniej").
-        .onAppear { ImageLoader.holdAhead(false); onScreen = true }
+        .onAppear { ImageLoader.holdAhead(false); onScreen = true; cutAhead() }
         .onDisappear { ImageLoader.holdAhead(true); onScreen = false }
         .task {
             // Those kept from the last launch: their thumbnails too.
@@ -1427,13 +1429,21 @@ struct GalleryView: View {
     /// Galerię kadruj w tle (usuwaj zbędne tło)"): the server looks first,
     /// then, on the owner's phone, its own model. Not the one shown: what
     /// is looked at does not change (`GalleryPage`).
+    ///
+    /// Only the next `cutSpan` and only while Galeria is up: it went through
+    /// every work fetched, a few hundred, also under other tabs, each a full
+    /// photograph and its cut made again on the server, seconds apiece
+    /// (Mateusz 2026-11-28: "Sprawdź kadry … Każdy kolejny doczytuje się
+    /// powoli"). Each move of the shown work goes on with it.
     private func cutAhead() {
-        guard cutting == nil else { return }
+        guard cutting == nil, onScreen else { return }
         cutting = Task {
             defer { cutting = nil }
-            while !Task.isCancelled {
+            while !Task.isCancelled, onScreen {
                 let at = works.firstIndex { $0.id == position } ?? 0
-                guard let next = works.dropFirst(at + 1).first(where: { !Self.looked.contains($0.id) }) else { return }
+                guard let next = works.dropFirst(at + 1).prefix(Self.cutSpan)
+                    .first(where: { !Self.looked.contains($0.id) })
+                else { return }
                 Self.looked.insert(next.id)
                 guard let cut = await cutDown(next.item) else { continue }
                 cutHere.insert(cut.id)
