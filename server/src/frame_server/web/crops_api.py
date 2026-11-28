@@ -116,7 +116,13 @@ async def phone_found(item_id: str, found: PhoneFound, svc: Svc) -> Found:
 
 @router.get("/review", response_model=Review)
 async def review(svc: Svc) -> Review:
-    cut, unsure = await run_in_threadpool(svc.phone_crops.review)
+    # All of it in a thread: a summary reads the works' Polish titles, and
+    # read on the event loop they held the whole server (2026-11-28).
+    return await run_in_threadpool(_review, svc)
+
+
+def _review(svc: FrameService) -> Review:
+    cut, unsure = svc.phone_crops.review()
     sure = svc.phone_crops.sure([i.id for i in cut + unsure])
     return Review(
         cut=[ItemSummary.of(i) for i in cut],
@@ -170,8 +176,12 @@ async def teach(
     kind: Annotated[int, Query(ge=0, le=2)] = 0,
 ) -> Teach:
     """Photographs of one kind (0 painting, 1 drawing, 2 print) for his word."""
-    works, told = await run_in_threadpool(svc.phone_crops.to_teach, limit, kind)
-    return Teach(works=[ItemSummary.of(i) for i in works], told=told)
+
+    def made() -> Teach:
+        works, told = svc.phone_crops.to_teach(limit, kind)
+        return Teach(works=[ItemSummary.of(i) for i in works], told=told)
+
+    return await run_in_threadpool(made)
 
 
 @router.post("/teach/{item_id:item}", response_model=Teach)
