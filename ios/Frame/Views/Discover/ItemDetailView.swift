@@ -1334,6 +1334,8 @@ struct ItemDetailView: View {
                     // Past this person's day: dimmed, saying why, not a
                     // refusal after the tap (Mateusz 2026-11-28).
                     .disabled(model.studiesSpent)
+                    // `ActionButtonStyle` looks the same disabled: dimmed here.
+                    .opacity(model.studiesSpent ? 0.45 : 1)
                     if model.studiesSpent {
                         studyNote(AppModel.studiesSpentNote)
                     }
