@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.145.423
+
+- Galeria: przeciągnięcie od lewej krawędzi prowadzi dzieło od pierwszego
+  ruchu palca. Dzieło maleje w stronę swojego kafelka razem z palcem,
+  puszczone kończy drogę sprężyście, a cofnięcie palca wraca do dzieła.
+  Dotąd nic się nie działo, dopóki palec nie został puszczony.
+
 ## 1.145.422
 
 - Karta dzieła, pełny ekran: po wyborze innej kopii pełny ekran pokazuje

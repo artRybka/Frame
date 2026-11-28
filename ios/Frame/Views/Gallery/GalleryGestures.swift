@@ -20,7 +20,20 @@ struct SideSwipe: UIGestureRecognizerRepresentable {
     /// (Mateusz 2026-11-28 13:04: "dzieło na siatce się podmienia").
     var holds = false
     var on = true
+    /// The finger leads it (Mateusz 2026-11-28 16:49: "Brakuje jakiegoś
+    /// feedbacku przy rozpoczęciu przeciągania od lewej do prawej"): told
+    /// from the swipe's first move, of every step and of the letting go,
+    /// and `action` is not called.
+    var led: Led?
     let action: () -> Void
+
+    struct Led {
+        let began: () -> Void
+        /// How far the finger has gone along (points).
+        let changed: (CGFloat) -> Void
+        /// Let go: how far it went and how fast it was going (points a second).
+        let ended: (_ move: CGFloat, _ speed: CGFloat) -> Void
+    }
 
     /// How far the finger goes before a swipe is one (points).
     static let far: CGFloat = 50
@@ -46,6 +59,16 @@ struct SideSwipe: UIGestureRecognizerRepresentable {
         let speed = recognizer.velocity(in: recognizer.view)
         let along = leftward ? -move.x : move.x, pace = leftward ? -speed.x : speed.x
         let sideways = along > abs(move.y) * 1.5
+        if let led {
+            switch recognizer.state {
+            case .began: led.began()
+            case .changed: led.changed(along)
+            case .ended: led.ended(along, pace)
+            case .cancelled, .failed: led.ended(0, 0)
+            default: break
+            }
+            return
+        }
         if leftward {
             let coordinator = context.coordinator
             switch recognizer.state {

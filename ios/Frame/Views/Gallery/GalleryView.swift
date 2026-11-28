@@ -112,7 +112,7 @@ struct GalleryView: View {
         /// `gone`: on its way to the grid with no finger's say any more
         /// (drawn all the way while the finger still lies, or asked for
         /// by the grid's button).
-        case idle, sweep, swipe, gone, pinch, spread, back
+        case idle, sweep, swipe, edge, gone, pinch, spread, back
     }
 
     /// Works asked for at once, and how near the end the next are asked for.
@@ -382,7 +382,12 @@ struct GalleryView: View {
         // in the corner any more (23:02: "usuwamy guzik siatki z rogu …
         // dodajemy gest od lewej krawędzi ekranu w prawo który pokaże
         // siatkę").
-        .gesture(SideSwipe(fromEdge: true, holds: true, on: !gridOpen && peek == nil && pressed == nil) { showGrid() })
+        .gesture(SideSwipe(
+            fromEdge: true, holds: true, on: !gridOpen && peek == nil && pressed == nil,
+            led: SideSwipe.Led(
+                began: { edgeBegan() }, changed: { edgeDragged($0) }, ended: { move, speed in edgeDropped(move, speed) }
+            )
+        ) {})
         .accessibilityAction(named: "Pokaż siatkę") { showGrid() }
         .id(work.id)
     }
@@ -763,6 +768,43 @@ struct GalleryView: View {
         guard hand == .gone else { return }
         ticks += 1
         settle(toGrid: true, seconds: Self.sprungToGrid, curve: { GalleryCamera.sprung($0) }, sprung: true)
+    }
+
+    /// How far a finger goes rightward from the left edge for the whole
+    /// way to the tile.
+    static let edgeFull: CGFloat = 240
+
+    /// A swipe rightward from the left edge: the work draws back under
+    /// the finger from its first move, as with the swipe down from the
+    /// top; till 1.145.421 nothing moved before the finger let go (Mateusz
+    /// 2026-11-28 16:49).
+    private func edgeBegan() {
+        // Not while the pages move (`showGrid`).
+        guard hand == .idle, !grid, lies(at: shown?.id) else { return }
+        drawBack(.edge)
+        if hand == .edge { ticks += 1 }
+    }
+
+    private func edgeDragged(_ move: CGFloat) {
+        guard hand == .edge else { return }
+        let z = min(max(move / Self.edgeFull, 0), 1)
+        camera.pose(z)
+        guard z >= 1 else { return }
+        hand = .gone
+        gridSettled(on: shown?.id)
+    }
+
+    /// Let go: on to the grid as a spring, or back when the finger had
+    /// hardly moved or was going back.
+    private func edgeDropped(_ move: CGFloat, _ speed: CGFloat) {
+        guard hand == .edge else { return }
+        let toGrid = speed > 250 || (move > 40 && speed > -250)
+        GalleryLog.note("edge swipe let go at \(Int(camera.z * 100))%, \(Int(speed)) pt/s: \(toGrid ? "the grid" : "back")")
+        if toGrid {
+            settle(toGrid: true, seconds: Self.sprungToGrid, curve: { GalleryCamera.sprung($0) }, sprung: true)
+        } else {
+            settle(toGrid: false, seconds: 0.3, curve: { GalleryCamera.ease($0) })
+        }
     }
 
     private func pinched(_ scale: CGFloat) {
