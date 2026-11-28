@@ -7,8 +7,10 @@ import UIKit
 /// jeszcze mały żarcik"): after so many works looked at, on the whole
 /// screen or in the grid, a film comes on the whole screen as if it were
 /// the next work, for everyone and the owner too. It cannot be swiped
-/// past, gone back from or left; a second after its end Galeria goes on to
-/// the next work by itself. Set in Konfiguracja → Wyświetlanie (`GET` and `PUT
+/// past, gone back from or left while it plays; after its end it stays as
+/// it ended, and a swipe goes on from it as from any work (22:17: "Nie
+/// przewijaj też na końcu automatycznie po zakończeniu filmu. Pozwól by
+/// zrobił to użytkownik"). Set in Konfiguracja → Wyświetlanie (`GET` and `PUT
 /// /api/gallery/joke`).
 struct GalleryJoke: Codable, Equatable, Sendable {
     var on = false
@@ -36,16 +38,11 @@ struct GalleryJoke: Codable, Equatable, Sendable {
     /// What the film is shown as, a work like the others.
     nonisolated static let title = "Autoportret"
     nonisolated static let artist = "Rembrandt van Rijn"
-    /// How long after the film's end Galeria goes on, and how long the
-    /// film's card takes to go up off the next work.
-    nonisolated static let rest: Duration = .seconds(1)
-    nonisolated static let leave: Double = 0.5
-    /// The film's first frame stands so long before it plays, and the
-    /// phone is made loud enough meanwhile (Mateusz 2026-11-28 20:24:
-    /// "Pierwszą klatkę filmu zatrzymaj na 1,5 sekundy. W tym czasie
-    /// podnieś głośność i dopiero odtwórz film"; 21:29: "Pierwsza klatka
-    /// 0,8 s a nie 1,5").
-    nonisolated static let stands: Duration = .milliseconds(800)
+    /// The film plays as soon as its page is the one shown (Mateusz
+    /// 2026-11-28 22:17: "Jednak startuj wideo od razu. Bez zwłoki 0,8 s";
+    /// its first frame stood 1.5 s, then 0.8 s, before). The phone is
+    /// turned up this long into it: the slider is only just on the screen.
+    nonisolated static let turnsUp: Duration = .milliseconds(120)
     /// The least the film is heard at, of the phone's loudest: a quieter
     /// phone is turned up to it for the film and back after (20:23: "A jak
     /// ktoś ma ściszony dźwięk to nic z tym nie zrobimy?"; 21:32: "głośność
@@ -76,8 +73,12 @@ struct GalleryJoke: Codable, Equatable, Sendable {
     private(set) var poster: UIImage?
     /// Being played: nothing in Galeria answers a finger.
     private(set) var playing = false
-    /// The film's card going up off the work under it.
-    private(set) var leaving = false
+    /// Played to its end and still on its page, as it ended: a swipe goes
+    /// on from it, and it is gone once its page is left.
+    private(set) var over = false
+    /// On the page shown, playing or played: only a swipe to another work
+    /// answers.
+    var shown: Bool { playing || over }
     private(set) var player: AVPlayer?
     @ObservationIgnored private var making = false
     /// The system's own volume slider, on the film's page while it plays:
@@ -128,7 +129,7 @@ struct GalleryJoke: Codable, Equatable, Sendable {
     /// The film is put on `id`'s page, once its first frame is had. A page
     /// that wears it already keeps it while `keep` says so.
     func place(on id: String?, keep: Bool) {
-        guard due, !playing else { return }
+        guard due, !shown else { return }
         if page != nil, keep { return }
         guard let id else { page = nil; return }
         if poster != nil, player != nil { page = id; return }
@@ -146,25 +147,24 @@ struct GalleryJoke: Codable, Equatable, Sendable {
             player.actionAtItemEnd = .pause
             self.player = player
             poster = UIImage(cgImage: first)
-            if due, !playing, page == nil { page = id }
+            if due, !shown, page == nil { page = id }
         }
     }
 
     /// The film is not to come: turned off meanwhile.
     func drop() {
-        guard !playing else { return }
+        guard !shown else { return }
         page = nil
     }
 
     /// The page that wears the film is the one shown.
     func begin() {
-        guard page != nil, !playing, player != nil else { return }
+        guard page != nil, !shown, player != nil else { return }
         playing = true
         GalleryLog.note("the joke begins after \(looked) works")
     }
 
-    /// The film played to its end, a second's rest, and its card gone up:
-    /// the work under it is the next one. Gone on by itself too when the
+    /// The film played to its end, where it stays. Let go too when the
     /// film cannot be played, never holding Galeria for good.
     func play() async {
         guard playing, let player else { return }
@@ -178,19 +178,15 @@ struct GalleryJoke: Codable, Equatable, Sendable {
             try? sound.setCategory(.ambient)
         }
         await player.seek(to: .zero)
-        // Its first frame stands, and the phone is turned up under it: not
-        // at once, the slider is only just on the screen.
-        try? await Task.sleep(for: Self.stands / 3)
-        if Task.isCancelled { return }
-        let before = turnUp()
-        try? await Task.sleep(for: Self.stands * 2 / 3)
-        if Task.isCancelled { turnBack(to: before); return }
         player.play()
         let ended = Ended()
         let watch = NotificationCenter.default.addObserver(
             forName: AVPlayerItem.didPlayToEndTimeNotification, object: player.currentItem, queue: .main
         ) { _ in ended.set() }
         defer { NotificationCenter.default.removeObserver(watch) }
+        try? await Task.sleep(for: Self.turnsUp)
+        if Task.isCancelled { return }
+        let before = turnUp()
         let long = (try? await player.currentItem?.asset.load(.duration).seconds) ?? 10
         // Counted while the app runs: put aside, the film waits.
         var ticks = 0
@@ -204,23 +200,30 @@ struct GalleryJoke: Codable, Equatable, Sendable {
                 if player.rate == 0, !ended.isSet { player.play() }
             }
         }
-        try? await Task.sleep(for: Self.rest)
-        if Task.isCancelled { return }
-        GalleryLog.note("the joke goes")
-        withAnimation(.easeInOut(duration: Self.leave)) { leaving = true }
-        try? await Task.sleep(for: .seconds(Self.leave + 0.05))
+        GalleryLog.note("the joke is over")
         player.pause()
         turnBack(to: before)
-        var quiet = Transaction()
-        quiet.disablesAnimations = true
         looked = 0
         seen = []
-        player.seek(to: .zero) { _ in }
+        var quiet = Transaction()
+        quiet.disablesAnimations = true
+        withTransaction(quiet) {
+            over = true
+            playing = false
+        }
+    }
+
+    /// Its page was left: the work under it is a work again.
+    func gone() {
+        guard over else { return }
+        GalleryLog.note("the joke goes")
+        var quiet = Transaction()
+        quiet.disablesAnimations = true
         withTransaction(quiet) {
             page = nil
-            playing = false
-            leaving = false
+            over = false
         }
+        player?.seek(to: .zero) { _ in }
     }
 
     private final class Ended: @unchecked Sendable {
@@ -252,7 +255,7 @@ struct JokeFilm: View {
                 // Only while it plays: under the card before it, the
                 // player's layer was not laid as the page is (scaled, a
                 // little down), and that card's foot was black (run 36).
-                if turn.playing, let player = turn.player {
+                if turn.shown, let player = turn.player {
                     FilmLayer(player: player)
                     Loudness(slider: turn.volume).frame(width: 1, height: 1).opacity(0.02).allowsHitTesting(false)
                 }
@@ -260,7 +263,7 @@ struct JokeFilm: View {
                 // (its shade made the card's edge under the work before it
                 // black, run 37). It stays (Mateusz 2026-11-28 21:30: "Podpis
                 // autora był ok").
-                if turn.playing {
+                if turn.shown {
                     GalleryCaptionText(title: JokeTurn.title, artist: JokeTurn.artist)
                         .padding(.bottom, max(insets.bottom, 34))
                         .frame(width: geo.size.width, height: geo.size.height, alignment: .bottom)
@@ -269,8 +272,6 @@ struct JokeFilm: View {
             }
             .frame(width: geo.size.width, height: geo.size.height)
             .clipShape(CardCut(foot: foot, corner: StackedPage.corner(geo.size)))
-            // Up off the work under it, as a card swiped away.
-            .offset(y: turn.leaving ? -geo.size.height : 0)
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(JokeTurn.artist), \(JokeTurn.title)")

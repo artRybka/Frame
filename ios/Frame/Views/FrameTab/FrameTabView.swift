@@ -1894,7 +1894,7 @@ struct GalleryJokeSection: View {
                         Toggle(isOn: Binding(get: { joke.on }, set: { on in save { $0.on = on } })) {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text("Ożywiony autoportret")
-                                Text(bound: "Po obejrzeniu ustawionej liczby dzieł jako kolejne dzieło przychodzi film. Nie da się go przewinąć ani zamknąć, a sekundę po jego końcu Galeria sama idzie dalej.")
+                                Text(bound: "Po obejrzeniu ustawionej liczby dzieł jako kolejne dzieło przychodzi film. Dopóki gra, nie da się go przewinąć ani zamknąć.")
                                     .font(.caption)
                                     .foregroundStyle(Theme.inkSoft)
                             }

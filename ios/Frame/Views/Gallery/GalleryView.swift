@@ -180,7 +180,7 @@ struct GalleryView: View {
             .overlay(alignment: .topTrailing) {
                 // Its own for each work: swiped to a work given a heart
                 // before, the red is there already, not pouring in.
-                if let shown, heartShown, !joke.playing { heartButton(shown).id(shown.id).transition(.opacity) }
+                if let shown, heartShown, !joke.shown { heartButton(shown).id(shown.id).transition(.opacity) }
             }
             .overlay {
                 if works.isEmpty { emptyState }
@@ -197,7 +197,7 @@ struct GalleryView: View {
             .animation(.easeInOut(duration: 0.2), value: shown?.id)
             .sensoryFeedback(.impact(weight: .medium), trigger: ticks)
             .toolbarVisibility(.hidden, for: .navigationBar)
-            .toolbarVisibility((bars || !path.isEmpty) && !joke.playing ? .visible : .hidden, for: .tabBar)
+            .toolbarVisibility((bars || !path.isEmpty) && !joke.shown ? .visible : .hidden, for: .tabBar)
             .statusBarHidden(!bars)
             .navigationDestination(for: String.self) { id in
                 ItemDetailView(itemID: id)
@@ -252,15 +252,14 @@ struct GalleryView: View {
         }
         // What the owner set, for everyone: asked whenever Galeria comes.
         .task(id: Asked(shown: onScreen, active: scenePhase == .active)) {
-            guard onScreen, scenePhase == .active, !joke.playing else { return }
+            guard onScreen, scenePhase == .active, !joke.shown else { return }
             if let set = try? await model.backend.galleryJoke() { joke.joke = set }
             if !joke.joke.on { joke.drop() }
         }
         .task(id: joke.playing) { await joke.play() }
-        // The work Galeria begins with is looked at too, and the one the
-        // film's card went up off.
+        // The work Galeria begins with is looked at too.
         .onChange(of: begun) { _, _ in lookedAtShown() }
-        .onChange(of: joke.playing) { _, now in if !now { lookedAtShown() } }
+        .onChange(of: joke.shown) { _, now in if !now { lookedAtShown() } }
         .onChange(of: position) { _, id in
             guard let id, let index = works.firstIndex(where: { $0.id == id }) else { return }
             if begun { remember() }
@@ -315,6 +314,8 @@ struct GalleryView: View {
             GalleryLog.trace("pages' scroll \(phase)")
             // At rest, the work after the one shown, whatever the swipe said.
             if phase == .idle, let at = shownIndex, underAt != at + 1 { underAt = at + 1 }
+            // The joke's film, played, goes once its page is left.
+            if phase == .idle, joke.over, position != joke.page { joke.gone() }
         }
         .onChange(of: shownIndex, initial: true) { _, at in
             if let at, hand == .idle, underAt != at + 1, abs(underAt - at - 1) > 1 { underAt = at + 1 }
@@ -386,23 +387,23 @@ struct GalleryView: View {
         .contentShape(Rectangle())
         // One tap does nothing; two give a heart (Mateusz 2026-11-24
         // 19:12: "pojedyncze kliknięcie na pełnym ekranie nie robi nic").
-        .onTapGesture(count: 2) { if !joke.playing { heart(work) } }
+        .onTapGesture(count: 2) { if !joke.shown { heart(work) } }
         // UIKit's gestures, beside the scroll, never holding it back
         // (14:06: "nie łapie machnięcia palca").
         .gesture(DownSwipe(
-            on: !gridOpen && !joke.playing,
+            on: !gridOpen && !joke.shown,
             began: { drawBack(.swipe) },
             changed: { dragged($0) },
             ended: { move, speed in dropped(move, speed) }
         ))
         .gesture(GalleryPinch(
-            on: !gridOpen && !joke.playing,
+            on: !gridOpen && !joke.shown,
             began: { _ in drawBack(.pinch) },
             changed: { pinched($0) },
             ended: { scale, speed in unpinched(scale, speed) }
         ))
         .gesture(HoldPull(
-            on: !grid && !joke.playing, offEdge: SideSwipe.Coordinator.edge, ready: { canHold },
+            on: !grid && !joke.shown, offEdge: SideSwipe.Coordinator.edge, ready: { canHold },
             pressing: { pressed = $0 ? work.id : nil },
             began: { hold() }, moved: { held($0) }, ended: { letGo() }
         ))
@@ -412,7 +413,7 @@ struct GalleryView: View {
         // i przechodził do „Odkrywaj”?"). Not with a work held.
         // Only from the screen's right edge (Mateusz 2026-11-27 23:02: "tak
         // żeby działał tylko od krawędzi a nie jak teraz np. od środka").
-        .gesture(SideSwipe(fromEdge: true, leftward: true, on: !gridOpen && peek == nil && pressed == nil && !joke.playing) {
+        .gesture(SideSwipe(fromEdge: true, leftward: true, on: !gridOpen && peek == nil && pressed == nil && !joke.shown) {
             leaveForDiscover()
         })
         // From the left edge rightward, the grid: there is no button for it
@@ -423,12 +424,12 @@ struct GalleryView: View {
             // Not off while the page is pressed: a slow start from the
             // edge is a press first, and turned off in the middle of the
             // touch the swipe never began (run 33).
-            fromEdge: true, holds: true, on: !gridOpen && peek == nil && !joke.playing,
+            fromEdge: true, holds: true, on: !gridOpen && peek == nil && !joke.shown,
             led: SideSwipe.Led(
                 began: { edgeBegan() }, changed: { edgeDragged($0) }, ended: { move, speed in edgeDropped(move, speed) }
             )
         ) {})
-        .accessibilityAction(named: "Pokaż siatkę") { if !joke.playing { showGrid() } }
+        .accessibilityAction(named: "Pokaż siatkę") { if !joke.shown { showGrid() } }
         .id(work.id)
     }
 
@@ -715,7 +716,7 @@ struct GalleryView: View {
         // skacze?").
         GalleryLog.trace("pages at \(String(format: "%.1f", y))")
         if returning != nil { showWindow() }
-        guard !grid, hand == .idle, peek == nil, path.isEmpty, !joke.playing else { return }
+        guard !grid, hand == .idle, peek == nil, path.isEmpty, !joke.shown else { return }
         guard let index = run.scrolled(to: y, height: area.height), works.indices.contains(index) else { return }
         sweep(to: index)
     }
@@ -1000,7 +1001,7 @@ struct GalleryView: View {
     /// would come over a work still seen); back from the grid it is always
     /// the next page.
     private func placeJoke(after index: Int, keep: Bool) {
-        guard joke.due, !joke.playing else { return }
+        guard joke.due, !joke.shown else { return }
         let ahead = joke.page.flatMap { page in works.firstIndex { $0.id == page } }.map { $0 > index } ?? false
         joke.place(on: index + 1 < works.count ? works[index + 1].id : nil, keep: keep && ahead)
     }
@@ -1118,7 +1119,7 @@ struct GalleryView: View {
     }
 
     /// A hold can begin: the phone taps towards it only then (`HoldPull`).
-    private var canHold: Bool { hand == .idle && !grid && path.isEmpty && peek == nil && shown != nil && !joke.playing }
+    private var canHold: Bool { hand == .idle && !grid && path.isEmpty && peek == nil && shown != nil && !joke.shown }
 
     /// The finger drawn up from the hold: the work follows a little, and
     /// far enough the phone taps again and the work's card comes out from
