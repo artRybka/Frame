@@ -112,7 +112,7 @@ struct GalleryView: View {
         /// `gone`: on its way to the grid with no finger's say any more
         /// (drawn all the way while the finger still lies, or asked for
         /// by the grid's button).
-        case idle, sweep, swipe, gone, pinch, spread, back
+        case idle, sweep, swipe, edge, gone, pinch, spread, back
     }
 
     /// Works asked for at once, and how near the end the next are asked for.
@@ -359,13 +359,13 @@ struct GalleryView: View {
             ended: { move, speed in dropped(move, speed) }
         ))
         .gesture(GalleryPinch(
-            on: !gridOpen,
+            on: !gridOpen, after: 0.12,
             began: { _ in drawBack(.pinch) },
             changed: { pinched($0) },
             ended: { scale, speed in unpinched(scale, speed) }
         ))
         .gesture(HoldPull(
-            on: !grid, ready: { canHold },
+            on: !grid, offEdge: SideSwipe.Coordinator.edge, ready: { canHold },
             pressing: { pressed = $0 ? work.id : nil },
             began: { hold() }, moved: { held($0) }, ended: { letGo() }
         ))
@@ -382,7 +382,15 @@ struct GalleryView: View {
         // in the corner any more (23:02: "usuwamy guzik siatki z rogu …
         // dodajemy gest od lewej krawędzi ekranu w prawo który pokaże
         // siatkę").
-        .gesture(SideSwipe(fromEdge: true, holds: true, on: !gridOpen && peek == nil && pressed == nil) { showGrid() })
+        .gesture(SideSwipe(
+            // Not off while the page is pressed: a slow start from the
+            // edge is a press first, and turned off in the middle of the
+            // touch the swipe never began (run 33).
+            fromEdge: true, holds: true, on: !gridOpen && peek == nil,
+            led: SideSwipe.Led(
+                began: { edgeBegan() }, changed: { edgeDragged($0) }, ended: { move, speed in edgeDropped(move, speed) }
+            )
+        ) {})
         .accessibilityAction(named: "Pokaż siatkę") { showGrid() }
         .id(work.id)
     }
@@ -763,6 +771,45 @@ struct GalleryView: View {
         guard hand == .gone else { return }
         ticks += 1
         settle(toGrid: true, seconds: Self.sprungToGrid, curve: { GalleryCamera.sprung($0) }, sprung: true)
+    }
+
+    /// How far a finger goes rightward from the left edge for the whole
+    /// way to the tile.
+    static let edgeFull: CGFloat = 240
+
+    /// A swipe rightward from the left edge: the work draws back under
+    /// the finger from its first move, as with the swipe down from the
+    /// top; till 1.145.421 nothing moved before the finger let go (Mateusz
+    /// 2026-11-28 16:49).
+    private func edgeBegan() {
+        // Not while the pages move (`showGrid`).
+        guard hand == .idle, !grid, peek == nil, lies(at: shown?.id) else { return }
+        // The finger's slow start had pressed the page in: the swipe has it.
+        pressed = nil
+        drawBack(.edge)
+        if hand == .edge { ticks += 1 }
+    }
+
+    private func edgeDragged(_ move: CGFloat) {
+        guard hand == .edge else { return }
+        let z = min(max(move / Self.edgeFull, 0), 1)
+        camera.pose(z)
+        guard z >= 1 else { return }
+        hand = .gone
+        gridSettled(on: shown?.id)
+    }
+
+    /// Let go: on to the grid as a spring, or back when the finger had
+    /// hardly moved or was going back.
+    private func edgeDropped(_ move: CGFloat, _ speed: CGFloat) {
+        guard hand == .edge else { return }
+        let toGrid = speed > 250 || (move > 40 && speed > -250)
+        GalleryLog.note("edge swipe let go at \(Int(camera.z * 100))%, \(Int(speed)) pt/s: \(toGrid ? "the grid" : "back")")
+        if toGrid {
+            settle(toGrid: true, seconds: Self.sprungToGrid, curve: { GalleryCamera.sprung($0) }, sprung: true)
+        } else {
+            settle(toGrid: false, seconds: 0.3, curve: { GalleryCamera.ease($0) })
+        }
     }
 
     private func pinched(_ scale: CGFloat) {
@@ -1464,6 +1511,12 @@ private struct GalleryPage: View {
     @State private var glow: UIImage?
     /// How far the work has drifted from where it was cut (points).
     @State private var pan: CGFloat = 0
+    /// How far two fingers have moved the work under the screen, and where
+    /// it lay when they came down: it stays where they left it while the
+    /// work is the one shown (Mateusz 2026-11-28 17:10: "Zostaje tam gdzie
+    /// go puściłem").
+    @State private var moved = CGSize.zero
+    @State private var movedFrom = CGSize.zero
     /// Each work comes a little closer and slowly draws back while it is
     /// shown (Mateusz 2026-11-23 14:55 UTC: "zawsze zaczynaj od przybliżenia
     /// i oddalaj"), drifting a little to one side or the other as it does
@@ -1512,7 +1565,7 @@ private struct GalleryPage: View {
         GeometryReader { geo in
             ZStack {
                 if let shown = full ?? thumb, let focus {
-                    let layout = Fill(picture: shown.size, box: geo.size, focus: focus)
+                    let layout = Fill(picture: shown.size, box: geo.size, focus: focus).shifted(by: moved)
                     let place = Whole(picture: shown.size, box: geo.size, insets: insets, head: headHeight)
                     // One picture, drawn back from the screen it is cut
                     // to till the whole of it is seen, and closer again
@@ -1541,6 +1594,24 @@ private struct GalleryPage: View {
             }
             .frame(width: geo.size.width, height: geo.size.height)
             .task(id: Drift(current: current, still: still, sized: geo.size.width > 0)) { await drawBack(geo.size) }
+            .gesture(TwoFingerMove(
+                on: current && !still && !whole && !pressed,
+                began: {
+                    movedFrom = moved
+                    // Its slow drift aside is over: the fingers have it.
+                    withAnimation(.easeOut(duration: 0.2)) { pan = 0 }
+                },
+                changed: { move in
+                    guard let shown = full ?? thumb, let focus else { return }
+                    let plain = Fill(picture: shown.size, box: geo.size, focus: focus)
+                    moved = plain.held(CGSize(width: movedFrom.width + move.width, height: movedFrom.height + move.height))
+                },
+                ended: {}
+            ))
+            .onChange(of: current) { _, now in
+                // Another work is looked at: as it is cut, the next time.
+                if !now { moved = .zero }
+            }
         }
         .background {
             GeometryReader { geo in
@@ -2111,6 +2182,8 @@ private struct GalleryPage: View {
                 withAnimation(.easeOut(duration: 0.3)) {
                     zoom = Self.closer
                     pan = 0
+                    // As its tile is cut, wherever two fingers had it.
+                    moved = .zero
                 }
             } else {
                 rest()
@@ -2146,6 +2219,7 @@ private struct GalleryPage: View {
         withTransaction(quiet) {
             zoom = Self.closer
             pan = 0
+            moved = .zero
         }
     }
 
@@ -2716,6 +2790,32 @@ struct Fill {
             height: min(max((0.5 - focus.y) * size.height, -room.height), room.height)
         )
         self.focus = focus
+    }
+
+    private init(size: CGSize, offset: CGSize, room: CGSize, focus: UnitPoint) {
+        self.size = size
+        self.offset = offset
+        self.room = room
+        self.focus = focus
+    }
+
+    /// `move` held to what leaves the box filled: no further than the
+    /// picture's own edges.
+    func held(_ move: CGSize) -> CGSize {
+        CGSize(
+            width: min(max(move.width, -room.width - offset.width), room.width - offset.width),
+            height: min(max(move.height, -room.height - offset.height), room.height - offset.height)
+        )
+    }
+
+    /// The same picture moved under the box by `move`, as far as it fills.
+    func shifted(by move: CGSize) -> Fill {
+        guard move != .zero else { return self }
+        let move = held(move)
+        return Fill(
+            size: size, offset: CGSize(width: offset.width + move.width, height: offset.height + move.height),
+            room: room, focus: focus
+        )
     }
 
     /// Where `focus` is seen, as a point of the picture's own frame
