@@ -80,7 +80,18 @@ struct GridMetrics: Equatable {
     func pose(_ z: CGFloat, drop: CGFloat = 0, sprung: Bool = false) {
         self.z = sprung ? min(max(z, -Self.past), 1 + Self.past) : min(max(z, 0), 1)
         self.drop = drop
-        let rect = Self.between(screen, tile, self.z).offsetBy(dx: 0, dy: drop)
+        var rect = Self.between(screen, tile, self.z).offsetBy(dx: 0, dy: drop)
+        if self.z > 1, tile.width > 0 {
+            // Past the tile, the wall draws in about the screen's middle,
+            // as little at every edge: about a tile in a side column it
+            // came away from the far edge only, a wall pushed aside
+            // (run 30).
+            let small = rect.width / tile.width
+            rect = CGRect(
+                x: screen.midX + (tile.minX - screen.midX) * small, y: screen.midY + (tile.minY - screen.midY) * small + drop,
+                width: tile.width * small, height: tile.height * small
+            )
+        }
         hero = rect
         window = rect
     }
