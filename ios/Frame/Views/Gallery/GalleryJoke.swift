@@ -197,7 +197,10 @@ struct JokeFilm: View {
                         .scaledToFill()
                         .frame(width: geo.size.width, height: geo.size.height)
                 }
-                if let player = turn.player {
+                // Only while it plays: under the card before it, the
+                // player's layer was not laid as the page is (scaled, a
+                // little down), and that card's foot was black (run 36).
+                if turn.playing, let player = turn.player {
                     FilmLayer(player: player)
                 }
                 GalleryCaptionText(title: JokeTurn.title, artist: JokeTurn.artist)

@@ -257,6 +257,10 @@ struct GalleryView: View {
             if !joke.joke.on { joke.drop() }
         }
         .task(id: joke.playing) { await joke.play() }
+        // The work Galeria begins with is looked at too, and the one the
+        // film's card went up off.
+        .onChange(of: begun) { _, _ in lookedAtShown() }
+        .onChange(of: joke.playing) { _, now in if !now { lookedAtShown() } }
         .onChange(of: position) { _, id in
             guard let id, let index = works.firstIndex(where: { $0.id == id }) else { return }
             if begun { remember() }
@@ -999,6 +1003,12 @@ struct GalleryView: View {
         guard joke.due, !joke.playing else { return }
         let ahead = joke.page.flatMap { page in works.firstIndex { $0.id == page } }.map { $0 > index } ?? false
         joke.place(on: index + 1 < works.count ? works[index + 1].id : nil, keep: keep && ahead)
+    }
+
+    private func lookedAtShown() {
+        guard begun, !grid, let shown, let index = shownIndex else { return }
+        joke.look([shown.id])
+        placeJoke(after: index, keep: true)
     }
 
     /// A page has its picture and the point it is cut about.
