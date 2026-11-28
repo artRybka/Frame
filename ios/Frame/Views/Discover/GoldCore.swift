@@ -43,16 +43,25 @@ enum Gold {
 
     /// Which of the colours is the gold: a warm yellow of some strength
     /// and middling light, no accent (an accent is a touch on top of the
-    /// bar, too small for gold to show); of several, the strongest.
-    static func colour(_ shares: [PaintShare]) -> Int? {
-        let found = shares.indices.filter { index in
-            guard !shares[index].accent else { return false }
+    /// bar, too small for gold to show); of several, the strongest. Where
+    /// every colour has a block of its own (gouache, `blocks`), an accent
+    /// of at least `blockAccent` is one too: the gold of a miniature is
+    /// mostly an accent beside its four largest colours (Mateusz
+    /// 2026-11-28, of the Cleveland Tuti-nama leaf: „Dlaczego na pasku
+    /// koloru nie ma złota?”).
+    static func colour(_ shares: [PaintShare], blocks: Bool = false) -> Int? {
+        func golden(_ index: Int) -> Bool {
             let lab = PrintPaint.lab(shares[index].rgb), chroma = (lab.a * lab.a + lab.b * lab.b).squareRoot()
             let hue = atan2(lab.b, lab.a) * 180 / Double.pi
             return hue >= 55 && hue <= 100 && chroma >= 0.06 && lab.light >= 0.45 && lab.light <= 0.9
         }
+        let mains = shares.indices.filter { !shares[$0].accent && golden($0) }
+        let found = mains.isEmpty && blocks ? shares.indices.filter { shares[$0].weight >= blockAccent && golden($0) } : mains
         return found.max { chroma(shares[$0].rgb) < chroma(shares[$1].rgb) }
     }
+
+    /// The least of the picture an accent laid in gold must be.
+    static let blockAccent = 0.03
 
     private static func chroma(_ rgb: [Double]) -> Double {
         let lab = PrintPaint.lab(rgb)
@@ -61,7 +70,7 @@ enum Gold {
 
     /// Where the gold colour lies on a bar of `style`, `width` wide.
     static func place(_ shares: [PaintShare], style: PaintStyle, width: Double, kind: Kind) -> Place? {
-        guard let index = colour(shares) else { return nil }
+        guard let index = colour(shares, blocks: ![.oil, .water].contains(style)) else { return nil }
         let accent = Paint.accents(shares)
         switch style {
         case .oil:

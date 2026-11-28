@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.145.429
+
+- Pasek „Kolorystyka” w gwaszu (miniatury, „gum tempera … and gold”): złoto
+  kładzie się także na żółtym akcencie, gdy żadna z czterech głównych barw
+  nie jest złota, a akcent zajmuje co najmniej 3% dzieła.
+
 ## 1.145.428
 
 - Galeria, żart właściciela: film rusza od razu, bez postoju na pierwszej

@@ -849,6 +849,18 @@ final class PaintTests: XCTestCase {
         XCTAssertEqual(place?.from ?? 0, 344 * 0.26 / 0.92, accuracy: 0.5)
         let gouache = try? XCTUnwrap(Gold.place(icon, style: .gouache, width: 350, kind: .shell))
         XCTAssertEqual(gouache?.from ?? 0, Paint.spans(icon, width: 350)[1].0 - 1, accuracy: 0.001)
+        // A miniature's gold beside its four largest colours is an accent: in gouache, where it has a block, it is laid
+        // in gold all the same (the Cleveland Tuti-nama leaf); not on oil or watercolour, nor a speck of it.
+        var leaf = shares([("#bf9f7a", 0.189), ("#5b605e", 0.173), ("#9f7a6d", 0.172), ("#b58b6f", 0.164), ("#d5ad61", 0.065),
+                           ("#be5d45", 0.031), ("#445786", 0.017)])
+        for i in 4..<7 { leaf[i].accent = true }
+        XCTAssertNil(Gold.colour(leaf))
+        XCTAssertEqual(Gold.colour(leaf, blocks: true), 4)
+        let miniature = try? XCTUnwrap(Gold.place(leaf, style: .gouache, width: 350, kind: .shell))
+        XCTAssertEqual(miniature?.from ?? 0, Paint.spans(leaf, width: 350)[4].0 - 1, accuracy: 0.001)
+        XCTAssertNil(Gold.place(leaf, style: .oil, width: 350, kind: .leaf))
+        leaf[4].weight = 0.02
+        XCTAssertNil(Gold.colour(leaf, blocks: true))
         // The light travels along it as the phone turns; held straight it is brightest in the middle.
         guard let place else { return }
         for kind in [Gold.Kind.leaf, .shell] {
