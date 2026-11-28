@@ -7,6 +7,7 @@
   jak dotąd; gdy nie ma (złoto za małe albo bez własnej barwy, jak w
   miniaturze z Cleveland), krótki kawałek złota (26 pt) leży na barwie
   najbliższej złotu. Dotyczy też rysunków i grafik, nie tylko malarstwa.
+  Beż nie jest już brany za złoto (próg nasycenia 0,08 zamiast 0,06).
 
 ## 1.145.429
 
