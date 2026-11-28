@@ -76,8 +76,9 @@ struct GridMetrics: Equatable {
     @ObservationIgnored private(set) var z: CGFloat = 0
     @ObservationIgnored private(set) var drop: CGFloat = 0
 
-    func pose(_ z: CGFloat, drop: CGFloat = 0) {
-        self.z = min(max(z, 0), 1)
+    /// `sprung`: a little past either end, as a spring goes (`sprung`).
+    func pose(_ z: CGFloat, drop: CGFloat = 0, sprung: Bool = false) {
+        self.z = sprung ? min(max(z, -Self.past), 1 + Self.past) : min(max(z, 0), 1)
         self.drop = drop
         let rect = Self.between(screen, tile, self.z).offsetBy(dx: 0, dy: drop)
         hero = rect
@@ -89,7 +90,7 @@ struct GridMetrics: Equatable {
     /// it shrinks, about the one point that is the same in both.
     nonisolated static func between(_ page: CGRect, _ tile: CGRect, _ z: CGFloat) -> CGRect {
         guard page.width > 0, tile.width > 0, abs(page.width - tile.width) > 0.01 else { return z >= 0.5 ? tile : page }
-        let z = min(max(z, 0), 1)
+        let z = min(max(z, -past), 1 + past)
         let width = page.width * pow(tile.width / page.width, z)
         let share = (page.width - width) / (page.width - tile.width)
         let height = page.height + (tile.height - page.height) * share
@@ -97,6 +98,21 @@ struct GridMetrics: Equatable {
             x: page.midX + (tile.midX - page.midX) * share, y: page.midY + (tile.midY - page.midY) * share
         )
         return CGRect(x: middle.x - width / 2, y: middle.y - height / 2, width: width, height: height)
+    }
+
+    /// How far past the page or the tile a spring may take the work.
+    nonisolated static let past: CGFloat = 0.1
+
+    /// As a spring goes: off at once, a little past its end (2% of the
+    /// way) and back to it, all within the time given (Mateusz 2026-11-28
+    /// 14:41, of the grid by the swipe from the left edge and of the way
+    /// out of a tile: "mogłoby być dynamiczniejsze? Bardziej sprężyste?").
+    nonisolated static func sprung(_ t: CGFloat) -> CGFloat {
+        let t = min(max(t, 0), 1)
+        guard t < 1 else { return 1 }
+        // Damped 0.78 of the critical, a thousandth left at the end.
+        let decay: CGFloat = 6.9, turn: CGFloat = 5.53
+        return 1 - exp(-decay * t) * (cos(turn * t) + decay / turn * sin(turn * t))
     }
 
     /// Slow at both ends.

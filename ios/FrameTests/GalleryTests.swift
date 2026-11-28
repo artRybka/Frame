@@ -155,6 +155,21 @@ final class GalleryTests: XCTestCase {
         XCTAssertEqual(GalleryView.kept(first: 3, for: 2), GalleryView.history(before: 2))
     }
 
+    /// The sprung ways go off at once, a little past their end and back.
+    func testASprungWayGoesALittlePastItsEnd() {
+        XCTAssertEqual(GalleryCamera.sprung(0), 0, accuracy: 1e-9)
+        XCTAssertEqual(GalleryCamera.sprung(1), 1)
+        XCTAssertGreaterThan(GalleryCamera.sprung(0.3), 0.85)
+        let most = stride(from: 0.0, through: 1.0, by: 0.01).map { GalleryCamera.sprung($0) }.max() ?? 0
+        XCTAssertGreaterThan(most, 1.005)
+        XCTAssertLessThan(most, 1.04)
+        // Never further than the camera lets it.
+        XCTAssertLessThan(most - 1, GalleryCamera.past)
+        let page = CGRect(x: 0, y: 0, width: 300, height: 600), tile = CGRect(x: 100, y: 200, width: 100, height: 200)
+        XCTAssertGreaterThan(GalleryCamera.between(page, tile, -0.02).width, page.width)
+        XCTAssertLessThan(GalleryCamera.between(page, tile, 1.02).width, tile.width)
+    }
+
     /// A frame that came late is a short wait on a way, never a leap.
     func testALateFrameIsNoLeap() {
         let frame = 1.0 / 120
