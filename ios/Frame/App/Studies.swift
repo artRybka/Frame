@@ -13,6 +13,7 @@ extension AppModel {
         let card = beginStudyCard(itemID: itemID, title: title)
         do {
             let view = try await backend.prepareStudy(itemID: itemID, again: again, later: false)
+            studiesOrdered(view)
             await studyActivity.start(itemID: itemID, title: title, state: view.activityState)
             await followStudy(itemID: itemID, title: title, from: view, card: card)
         } catch {
@@ -29,6 +30,7 @@ extension AppModel {
         guard studyCards[itemID] == nil else { return }
         do {
             let view = try await backend.prepareStudy(itemID: itemID, again: false, later: true)
+            studiesOrdered(view)
             studies[itemID] = view
             switch view.status {
             case "later":
@@ -47,6 +49,20 @@ extension AppModel {
             notices.fail(error)
         }
     }
+
+    /// What is left of this person's day after an order, as the server
+    /// counts it (a server before 1.145 says nothing: left as it was).
+    private func studiesOrdered(_ view: StudyView) {
+        guard let left = view.studiesLeft, me != nil, me?.studiesLeft != nil else { return }
+        me?.studiesLeft = left
+    }
+
+    /// No study more today: the card's buttons are dimmed, and say why
+    /// (Mateusz 2026-11-28).
+    var studiesSpent: Bool { me?.studiesLeft == 0 }
+
+    /// Under a dimmed study button.
+    static let studiesSpentNote = "Limit studiów na dziś wykorzystany. Kolejne jutro."
 
     /// A study found on its way as the card opened (asked before the app
     /// was closed): followed on a card too.

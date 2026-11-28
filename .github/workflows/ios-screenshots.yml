@@ -179,6 +179,9 @@ jobs:
             capture daily 16 "daily-journey-full-$appearance" -scroll journey -journeyWash 1
             capture daily 16 "daily-journey-full-end-$appearance" -scroll journey-end -journeyWash 1 -journeyDetour YES
             capture detail 14 "detail-$appearance"
+            capture access 14 "access-member-$appearance" -demoRole member
+            capture access 14 "access-guest-$appearance" -demoRole guest
+            capture detail 14 "detail-study-spent-$appearance" -demoRole member -demoLeft 0
             capture detail 16 "detail-playlists-$appearance" -sheet playlists
             capture detail 16 "detail-playlists-new-$appearance" -sheet playlists-new
             capture detail 16 "detail-about-$appearance" -scroll about

@@ -193,8 +193,9 @@ async def prepare_study(
     new = again or status in ("none", "failed")
     today = date.today()
     if new and svc.users.studies_left(user, today) == 0:
-        limit = svc.users.study_limit()
-        raise HTTPException(429, f"Na dziś to już {limit} studiów. Kolejne jutro.")
+        stored = svc.users.user(user.id) or user
+        limit = stored.studies_a_day()  # this person's own (Mateusz 2026-11-28)
+        raise HTTPException(429, f"Na dziś to już {limit} {_studies(limit)}. Kolejne jutro.")
     if svc.library.get(item_id) is None:  # a museum work only looked at: pooled
         item = await run_in_threadpool(svc.importer.add, item.model_copy(update={"pooled": True}))
     if later and not again:
@@ -346,3 +347,12 @@ async def details_again(item_id: str, svc: Svc) -> DetailsAgain:
 @router.get("/study/{item_id:item}/details", response_model=DetailsAgain)
 async def details_state(item_id: str, svc: Svc) -> DetailsAgain:
     return await run_in_threadpool(_mend_state, svc, item_id)
+
+
+def _studies(n: int) -> str:
+    """ "studium", "studia", "studiów" after ``n``."""
+    if n == 1:
+        return "studium"
+    if n % 10 in (2, 3, 4) and n % 100 not in (12, 13, 14):
+        return "studia"
+    return "studiów"

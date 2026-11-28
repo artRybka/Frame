@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.145.425
+
+- Domownik i Gość ponad dzienny limit: odmowa studium podaje limit tej
+  osoby i odmienia liczbę („Na dziś to już 1 studium. Kolejne jutro.”),
+  a odmowa restauracji nie mówi już „PRO”.
+- Po wyczerpaniu limitu przycisk studium i pozycja „Restauracja” w „…”
+  są przygaszone i mówią „Limit na dziś wykorzystany. Kolejne jutro.”,
+  zamiast znikać albo odmawiać dopiero po stuknięciu. „Zamówiona
+  Restauracja” znika, gdy serwer odmówi.
+
 ## 1.145.424
 
 - Galeria: przesuwanie dzieła dwoma palcami usunięte. Dwa palce znów
