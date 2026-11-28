@@ -167,8 +167,13 @@ final class AppModel {
     private(set) var phoneRestored: [String: Item] = [:]
     /// The drawing the phone just made of a work, whole: the full screen
     /// open on it takes it at once (Mateusz 2026-11-27: „w trybie pełnego
-    /// podglądu tam też pokaż od razu ulepszoną grafikę”). Only the last.
-    private(set) var phoneDrawn: (id: String, image: UIImage)?
+    /// podglądu tam też pokaż od razu ulepszoną grafikę”). Only the last,
+    /// and only while the work shows the picture it is of (`version`, its
+    /// `pictureVersion`): another copy chosen since is not shown as the
+    /// drawing of the one before (Mateusz 2026-11-28, Mona Lisa: the full
+    /// screen showed the drawing of WikiArt's picture after a Commons copy
+    /// was chosen).
+    private(set) var phoneDrawn: (id: String, image: UIImage, version: String)?
     /// Works being drawn on the phone now: each once at a time.
     @ObservationIgnored private var drawingOnPhone: Set<String> = []
     /// What the cards opened since launch show of their works' pictures
@@ -2344,13 +2349,16 @@ final class AppModel {
                 // is shown once the server has it.
                 let plain = !PhonePicture.on(in: item.pictureVersion)
                 if plain {
-                    phoneDrawn = (id, shown)
+                    phoneDrawn = (id, shown, item.pictureVersion)
                     await phoneShows(item, on: false, picture: shown)
                 }
                 do {
                     let updated = try await backend.restoreDrawn(
                         itemID: id, jpeg: made.jpeg, columns: made.columns, rows: made.rows
                     )
+                    // The drawing is now the work's picture: its version
+                    // before the card hears of it, which drops any other.
+                    if plain, phoneDrawn?.id == id { phoneDrawn = (id, shown, updated.pictureVersion) }
                     cardShows(updated, changed: true)
                     if plain, !PhonePicture.on(in: updated.pictureVersion) {
                         await phoneShows(updated, on: false, picture: shown, pending: false)
@@ -2397,6 +2405,9 @@ final class AppModel {
     /// 2026-11-04). A work first seen with a copy is had anew once too:
     /// its thumbnail may be from before the copy.
     func pictureSeen(_ itemID: String, copy: String, changed: Bool = false) {
+        if let drawn = phoneDrawn, drawn.id == itemID, drawn.version != copy {
+            phoneDrawn = nil  // another picture now: not to be shown as its drawing
+        }
         if let made = phonePictures[itemID], !made.pending,
            made.base != PhonePicture.base(of: copy) || made.on != PhonePicture.on(in: copy) {
             phonePictures[itemID] = nil  // another picture, or switched elsewhere
