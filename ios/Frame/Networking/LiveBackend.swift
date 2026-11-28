@@ -387,6 +387,12 @@ struct LiveBackend: FrameBackend {
 
     // MARK: Settings
 
+    func galleryJoke() async throws -> GalleryJoke { try await get("/api/gallery/joke") }
+
+    func saveGalleryJoke(_ joke: GalleryJoke) async throws -> GalleryJoke {
+        try await send("/api/gallery/joke", method: "PUT", body: joke)
+    }
+
     func settings() async throws -> FrameSettings { try await get("/api/settings") }
 
     func saveSettings(_ settings: FrameSettings) async throws -> FrameSettings {

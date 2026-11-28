@@ -18,6 +18,8 @@ import threading
 from collections.abc import Callable
 from datetime import date
 
+from pydantic import BaseModel, Field
+
 from .library.models import Item, ItemKind, PlaylistRules
 from .library.repo import Library
 from .library.verdict import Place, against
@@ -41,7 +43,34 @@ ARTISTS = 8
 #: is no gallery).
 SAME_ARTIST = 2
 
+#: The owner's joke in Galeria, kept for the whole household.
+JOKE_KEY = "gallery_joke"
+
 Neighbours = Callable[[str, int], list[str]]
+
+
+class Joke(BaseModel):
+    """The owner's little joke (Mateusz 2026-11-28): after ``after`` works
+    looked at in Galeria, on the whole screen or in the grid, the app plays
+    its film on the whole screen as if it were a work, for everyone and the
+    owner too. Nobody can leave it before it ends."""
+
+    on: bool = False
+    after: int = Field(30, ge=3, le=500)
+
+
+def joke(library: Library) -> Joke:
+    kept = library.get_state(JOKE_KEY, None)
+    try:
+        return Joke.model_validate(kept) if isinstance(kept, dict) else Joke()
+    except ValueError:
+        return Joke()
+
+
+def set_joke(library: Library, new: Joke) -> Joke:
+    library.set_state(JOKE_KEY, new.model_dump())
+    return new
+
 
 _good: dict[tuple[str, str, int, int], list[str]] = {}
 _good_lock = threading.Lock()

@@ -738,6 +738,19 @@ async def gallery_works(
     return await run_in_threadpool(view)
 
 
+@router.get("/gallery/joke", response_model=gallery.Joke)
+def gallery_joke(svc: Svc) -> gallery.Joke:
+    """The owner's joke in Galeria, as everyone's app plays it."""
+    return gallery.joke(svc.library)
+
+
+@router.put("/gallery/joke", response_model=gallery.Joke, dependencies=[Depends(require_owner)])
+def put_gallery_joke(new: gallery.Joke, svc: Svc) -> gallery.Joke:
+    """Konfiguracja → Dla zabawy: the joke on or off, and after how many
+    works it plays."""
+    return gallery.set_joke(svc.library, new)
+
+
 @router.post("/suggestions/play", status_code=202, dependencies=[Depends(require_frame)])
 async def play_suggestions(svc: Svc) -> dict[str, bool]:
     """Puts Propozycje dnia on the frame: the rotation without a playlist,
