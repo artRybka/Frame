@@ -614,8 +614,16 @@ struct GalleryView: View {
                 let inner = max(CGFloat(index) * height - flow.y, 0)
                 let width = screen.width * pow(tile.width / screen.width, GalleryCamera.ease(t / zoom))
                 let scale = width / screen.width
+                // Towards its tile's own column: the grid keeps its squares
+                // (`kept`), and the work is not always in the middle one.
+                // Held to the middle, the wall lay a column aside, black
+                // where it ended, till the work was its tile (Mateusz
+                // 2026-11-28 14:41: "Czarny pas przy wejściu w siatkę po
+                // szybkim przerzucaniu dzieł").
+                let share = screen.width > tile.width ? (screen.width - width) / (screen.width - tile.width) : 1
+                let middle = screen.midX + (tile.midX - screen.midX) * share
                 let hero = CGRect(
-                    x: screen.midX - width / 2, y: screen.minY + from - swift * gone(t),
+                    x: middle - width / 2, y: screen.minY + from - swift * gone(t),
                     width: width, height: screen.height * scale
                 )
                 camera.hero = hero
@@ -629,7 +637,12 @@ struct GalleryView: View {
                 gridSettled(on: id)
                 Task { await stockUp(from: index) }
             }
-            let to = min(max(start + swift * (gone(t) - gone(zoom)), 0), track.most)
+            // No further than the last work's row at the screen's foot:
+            // past it there are only the places of works to come, a
+            // screen of plain colours when no more do.
+            let rows = CGFloat((gridLead + works.count - gridFirst + GridMetrics.columns - 1) / GridMetrics.columns)
+            let last = max(rows * metrics.pitch + GalleryGrid.foot - screen.height, 0)
+            let to = min(max(start + swift * (gone(t) - gone(zoom)), 0), min(track.most, max(last, start)))
             // Where the tile is now, and where the scroll was a frame ago.
             GalleryLog.trace(
                 "sweep \(Int(t * 1000)) ms: top \(Int(tile.minY - (to - start))), grid at \(Int(track.offset)) to \(Int(to))"
@@ -682,9 +695,11 @@ struct GalleryView: View {
     /// How the work slows once let go (`GalleryCamera.out`'s power): it
     /// starts `swipePower` times as fast as it goes on average.
     static let swipePower: CGFloat = 3
-    /// Seconds from the finger's letting go to the grid (Mateusz
-    /// 2026-11-24 19:12: "przejście do siatki - A, może odrobinę wolniej").
-    static let toGrid = 0.42
+    /// Seconds of the sprung ways: to the grid by the swipe from the left
+    /// edge, and out of a tile tapped. Most of either is gone in a third
+    /// of it; the rest is the spring settling.
+    static let sprungToGrid = 0.55
+    static let sprungToPage = 0.5
     /// How much smaller the fingers' span for the whole way to the tile,
     /// and how much larger for the whole way out of one.
     static let pinchFull: CGFloat = 0.6
@@ -747,7 +762,7 @@ struct GalleryView: View {
         drawBack(.gone)
         guard hand == .gone else { return }
         ticks += 1
-        settle(toGrid: true, seconds: Self.toGrid, curve: { GalleryCamera.ease($0) })
+        settle(toGrid: true, seconds: Self.sprungToGrid, curve: { GalleryCamera.sprung($0) }, sprung: true)
     }
 
     private func pinched(_ scale: CGFloat) {
@@ -786,7 +801,7 @@ struct GalleryView: View {
     /// just that long.
     private func settle(
         toGrid: Bool, seconds: Double = 0, lasting: Double? = nil,
-        curve: @escaping (CGFloat) -> CGFloat = { GalleryCamera.out($0) }
+        curve: @escaping (CGFloat) -> CGFloat = { GalleryCamera.out($0) }, sprung: Bool = false
     ) {
         let from = camera.z, drop = camera.drop
         let to: CGFloat = toGrid ? 1 : 0
@@ -796,7 +811,7 @@ struct GalleryView: View {
         coast.run { now in
             let t = min(CGFloat(now / seconds), 1)
             let done = curve(t)
-            camera.pose(from + (to - from) * done, drop: drop * (1 - done))
+            camera.pose(from + (to - from) * done, drop: drop * (1 - min(done, 1)), sprung: sprung)
             if !toGrid {
                 GalleryLog.trace(
                     "to the page \(Int(now * 1000)) ms: pages at \(Int(flow.y)), \(lies(at: id) ? "there" : "not there"), "
@@ -864,7 +879,7 @@ struct GalleryView: View {
     private func closeGrid(on work: RemoteItem) {
         guard hand == .idle, grid, gridOpen, returning == nil, aim(work) else { return }
         hand = .back
-        settle(toGrid: false, seconds: 0.36, curve: { GalleryCamera.ease($0) })
+        settle(toGrid: false, seconds: Self.sprungToPage, curve: { GalleryCamera.sprung($0) }, sprung: true)
     }
 
     /// The camera set on a work's tile, its page put under it: shown as
@@ -1203,7 +1218,10 @@ struct GalleryView: View {
               let data = UserDefaults.standard.data(forKey: rememberedKey),
               let works = try? JSONDecoder().decode([RemoteItem].self, from: data)
         else { return [] }
-        return works
+        // Each once: the same work twice was two pages and two tiles of
+        // one id (`more`).
+        var have = Set<String>()
+        return works.filter { have.insert($0.id).inserted }
     }
 
     /// The works from the one before the one shown on: those two were
@@ -1270,8 +1288,12 @@ struct GalleryView: View {
         do {
             let next = try await model.backend.gallery(count: count)
             failed = false
-            let have = Set(works.map(\.id))
-            let fresh = next.filter { !have.contains($0.id) }
+            // Each once, also within what came: a batch that crossed from
+            // one round of the works into the next brought a work twice,
+            // and its second tile in the grid was black and dead to a
+            // tap (run 31).
+            var have = Set(works.map(\.id))
+            let fresh = next.filter { have.insert($0.id).inserted }
             works += fresh
             // Ready for the grid well before it is needed.
             prefetch(fresh)
