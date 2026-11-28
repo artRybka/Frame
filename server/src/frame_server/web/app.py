@@ -165,6 +165,9 @@ def after_start(service: FrameService) -> None:
     as fast each, and neither is done sooner (the audit of 2026-11-14)."""
     seed = service.settings.seed_library
     steps = (
+        # Every work's summary has them (a list asked for on the event loop
+        # before they were read held it 51 s, 2026-11-28): first.
+        ("the works' Polish titles", service.library.polish_titles),
         ("the works grouped, spare copies dropped", service.player.drop_spare_copies),
         ("the search index", service.library.search_index),
         ("the suggestions' index", service.library.term_index),

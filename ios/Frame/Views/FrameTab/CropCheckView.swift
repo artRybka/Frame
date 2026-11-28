@@ -22,6 +22,11 @@ struct CropCheckView: View {
     @State private var items: [String: Item] = [:]
     /// What he approved, the last first, for "Cofnij".
     @State private var said: [String] = []
+    /// Approved here, the server not told yet: the next work comes up at
+    /// once, the list the server sends back (all of it, 3000 works and
+    /// seconds of work on the server) is taken in behind (Mateusz
+    /// 2026-11-28: "Każdy kolejny doczytuje się powoli").
+    @State private var sending: Set<String> = []
     @State private var skipped: Set<String> = []
     /// Shown first whatever its place: the one he is working on (his cut
     /// moves a work the model left whole among the cut ones) or brought
@@ -44,7 +49,8 @@ struct CropCheckView: View {
 
     private func queue(_ part: Part) -> [ItemSummary] {
         let all = part == .cut ? review.cut : review.unsure
-        var left = all.filter { !skipped.contains($0.id) }
+        let approved = Set(said)
+        var left = all.filter { !skipped.contains($0.id) && !approved.contains($0.id) }
         if let front, let at = left.firstIndex(where: { $0.id == front }) {
             left.insert(left.remove(at: at), at: 0)
         }
@@ -110,7 +116,7 @@ struct CropCheckView: View {
                     } label: {
                         Label("Cofnij", systemImage: "arrow.uturn.backward")
                     }
-                    .disabled(said.isEmpty || busy)
+                    .disabled(said.isEmpty || busy || said.first.map(sending.contains) == true)
                 }
             }
             .task {
@@ -120,15 +126,47 @@ struct CropCheckView: View {
             }
             // The work shown, as the server has it now, and the next one
             // meanwhile.
-            .task(id: shown.prefix(2).map { "\($0.id)|\(String(describing: $0.pictureVersion))" }) {
-                for summary in shown.prefix(2) where items[summary.id]?.pictureVersion != summary.pictureVersion {
+            .task(id: shown.prefix(3).map { "\($0.id)|\(String(describing: $0.pictureVersion))" }) {
+                for summary in shown.prefix(3) where items[summary.id]?.pictureVersion != summary.pictureVersion {
                     if let fresh = try? await model.backend.item(id: summary.id) { items[summary.id] = fresh }
+                }
+                // The next two's pictures too, so each is there at once
+                // after "Zatwierdź" (Mateusz 2026-11-28: "Każdy kolejny
+                // doczytuje się powoli").
+                for next in shown.dropFirst().prefix(2).compactMap({ items[$0.id] }) {
+                    if Task.isCancelled { return }
+                    await picturesAhead(next)
                 }
             }
             .fullScreenCover(item: $editing) { edit in
                 CutEditor(item: edit.item, starting: edit.start) { update in await save(edit.item.id, update) }
             }
         }
+    }
+
+    /// The pictures `work(_:_:)` shows of `item`, fetched into memory with
+    /// the same sizes, so they are found there when it comes up.
+    private func picturesAhead(_ item: Item) async {
+        var wanted: [(ImageRef, CGFloat)] = [(LinedPhoto.photo(item), LinedPhoto.side)]
+        if part == .cut {
+            wanted.append((item.originalRef, 600))
+            if let framed = Self.framedRef(item) { wanted.append((framed, 600)) }
+        }
+        let requests = wanted.compactMap { ref, pixel in model.backend.request(for: ref).map { ($0, pixel) } }
+        await withTaskGroup(of: Void.self) { group in
+            for (request, pixel) in requests {
+                group.addTask { _ = try? await ImageLoader.shared.image(for: request, maxPixel: pixel) }
+            }
+        }
+    }
+
+    /// "W ramie" of `item`, nil without a frame.
+    static func framedRef(_ item: Item) -> ImageRef? {
+        guard let look = item.framed else { return nil }
+        return .framed(
+            item.id, side: 600,
+            version: "\(item.pictureVersion)|\(look.kind)\(look.aspect)\(look.inner.minX)\(look.inner.minY)\(look.inner.width)"
+        )
     }
 
     private func work(_ summary: ItemSummary, _ item: Item) -> some View {
@@ -146,11 +184,8 @@ struct CropCheckView: View {
                         )
                     }
                     small(item.framed?.name ?? "W ramie") {
-                        if let look = item.framed {
-                            ArtImage(
-                                ref: .framed(item.id, side: 600, version: "\(item.pictureVersion)|\(look.kind)\(look.aspect)\(look.inner.minX)\(look.inner.minY)\(look.inner.width)"),
-                                placeholder: Theme.mat, maxPixel: 600, contentMode: .fit
-                            )
+                        if let framed = Self.framedRef(item) {
+                            ArtImage(ref: framed, placeholder: Theme.mat, maxPixel: 600, contentMode: .fit)
                         } else {
                             RoundedRectangle(cornerRadius: 6, style: .continuous)
                                 .strokeBorder(Theme.hairline, lineWidth: 1)
@@ -206,7 +241,7 @@ struct CropCheckView: View {
                 .buttonStyle(.bordered)
                 .frame(maxWidth: 110)
                 Button {
-                    Task { await approve(item.id) }
+                    approve(item.id)
                 } label: {
                     Label((part == .cut ? "Zatwierdź" : "Bez kadru").bound, systemImage: part == .cut ? "checkmark" : "photo")
                         .font(.headline)
@@ -239,19 +274,29 @@ struct CropCheckView: View {
         .tint(Theme.ink)
     }
 
-    /// "Zatwierdź" (or "Bez kadru"): off the list, the next comes up.
-    private func approve(_ id: String) async {
-        busy = true
-        defer { busy = false }
-        do {
-            let after = try await model.backend.cropFine(itemID: id)
-            withAnimation(.easeInOut(duration: 0.2)) {
-                model.cropReview = after
-                if front == id { front = nil }
-            }
+    /// "Zatwierdź" (or "Bez kadru"): off the list, the next comes up at
+    /// once; the server is told behind. Refused, the work comes back.
+    private func approve(_ id: String) {
+        withAnimation(.easeInOut(duration: 0.2)) {
             said.insert(id, at: 0)
-        } catch {
-            model.show(error)
+            sending.insert(id)
+            if front == id { front = nil }
+        }
+        Task {
+            do {
+                let after = try await model.backend.cropFine(itemID: id)
+                sending.remove(id)
+                // Approved here meanwhile stay off (`queue`), whatever
+                // order the lists come back in.
+                model.cropReview = after
+            } catch {
+                sending.remove(id)
+                withAnimation(.easeInOut(duration: 0.2)) {
+                    said.removeAll { $0 == id }
+                    front = id
+                }
+                model.show(error)
+            }
         }
     }
 
@@ -323,6 +368,9 @@ struct LinedPhoto: View {
 
     static let workLine = Color(light: 0xF2B93B, dark: 0xF2C14E)
     static let frameLine = Color(light: 0xFF5FA2, dark: 0xFF7AB4)
+    /// The museum's photograph shown, `side` px long at most.
+    static let side: CGFloat = 1600
+    static func photo(_ item: Item) -> ImageRef { .museumPhoto(item.id, side: Int(side), version: item.pictureVersion) }
 
     var aspect: CGFloat {
         if let a = item.cut?.aspect, a > 0 { return CGFloat(a) }
@@ -334,10 +382,7 @@ struct LinedPhoto: View {
         Color.clear
             .aspectRatio(aspect, contentMode: .fit)
             .overlay {
-                ArtImage(
-                    ref: .museumPhoto(item.id, side: 1600, version: item.pictureVersion),
-                    placeholder: Theme.mat, maxPixel: 1600, contentMode: .fit
-                )
+                ArtImage(ref: Self.photo(item), placeholder: Theme.mat, maxPixel: Self.side, contentMode: .fit)
             }
             .overlay {
                 Canvas { context, size in
