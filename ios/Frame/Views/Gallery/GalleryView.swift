@@ -383,7 +383,10 @@ struct GalleryView: View {
         // dodajemy gest od lewej krawędzi ekranu w prawo który pokaże
         // siatkę").
         .gesture(SideSwipe(
-            fromEdge: true, holds: true, on: !gridOpen && peek == nil && pressed == nil,
+            // Not off while the page is pressed: a slow start from the
+            // edge is a press first, and turned off in the middle of the
+            // touch the swipe never began (run 33).
+            fromEdge: true, holds: true, on: !gridOpen && peek == nil,
             led: SideSwipe.Led(
                 began: { edgeBegan() }, changed: { edgeDragged($0) }, ended: { move, speed in edgeDropped(move, speed) }
             )
@@ -780,7 +783,9 @@ struct GalleryView: View {
     /// 2026-11-28 16:49).
     private func edgeBegan() {
         // Not while the pages move (`showGrid`).
-        guard hand == .idle, !grid, lies(at: shown?.id) else { return }
+        guard hand == .idle, !grid, peek == nil, lies(at: shown?.id) else { return }
+        // The finger's slow start had pressed the page in: the swipe has it.
+        pressed = nil
         drawBack(.edge)
         if hand == .edge { ticks += 1 }
     }
