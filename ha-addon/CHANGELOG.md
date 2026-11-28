@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.145.428
+
+- Galeria, żart właściciela: film rusza od razu, bez postoju na pierwszej
+  klatce. Po jego końcu Galeria nie idzie już dalej sama: zostaje ostatnia
+  klatka, a do kolejnego dzieła przewija użytkownik.
+
 ## 1.145.427
 
 - Galeria, żart właściciela: pierwsza klatka filmu stoi 0,8 s zamiast
