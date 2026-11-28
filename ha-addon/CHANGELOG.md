@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.145.424
+
+- Galeria: przesuwanie dzieła dwoma palcami usunięte. Dwa palce znów
+  działają jak przed 1.145.423, a szczypnięcie do siatki rusza od razu.
+
 ## 1.145.423
 
 - Galeria: przeciągnięcie od lewej krawędzi prowadzi dzieło od pierwszego
