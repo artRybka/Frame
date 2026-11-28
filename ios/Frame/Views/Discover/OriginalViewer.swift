@@ -455,7 +455,9 @@ struct OriginalViewer: View {
     /// The drawing the phone made of this work while it is open (or just
     /// before, the server not having it yet): shown in place of its picture.
     private var drawnHere: UIImage? {
-        guard let drawn = model.phoneDrawn, drawn.id == work.id, !work.isOwnWork else { return nil }
+        guard let drawn = model.phoneDrawn, drawn.id == work.id, drawn.version == work.pictureVersion,
+              !work.isOwnWork
+        else { return nil }
         return drawn.image
     }
 
