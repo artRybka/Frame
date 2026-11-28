@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.145.418
+
+- Galeria: wciśnięcie karty i droga do całego dzieła zrobione od nowa.
+  Tło za dziełem, łuna, brzeg następnego dzieła, linia karty, podpis
+  i nagłówek są wyliczane w każdej klatce z dwóch wartości (wciśnięcie
+  i droga), bez osobnych opóźnień: bez skoków, zostających ramek i mignięć.
+- Galeria: łuna pojawia się od pierwszej klatki oddalania dzieła, bez
+  chwili na czystej czerni.
+- Karta dzieła przeciągnięta w dół do Galerii: bez jednoklatkowej zmiany
+  tła przy puszczeniu.
+
 ## 1.145.417
 
 - Galeria: przy wejściu w całe dzieło i przy powrocie nie widać już
