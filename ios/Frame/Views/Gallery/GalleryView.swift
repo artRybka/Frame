@@ -369,7 +369,7 @@ struct GalleryView: View {
         // The joke's film, a card as this page is, till it has gone up off it.
         .overlay {
             if joke.page == work.id {
-                JokeFilm(turn: joke, foot: carded ? StackedPage.peek : 0)
+                JokeFilm(turn: joke, foot: carded ? StackedPage.peek : 0, insets: insets)
                     .ignoresSafeArea()
                     .transition(.identity)
             }

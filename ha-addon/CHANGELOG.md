@@ -2,8 +2,8 @@
 
 ## 1.145.427
 
-- Galeria, żart właściciela: film nie ma już u dołu tytułu i autora,
-  a jego pierwsza klatka stoi 0,8 s zamiast 1,5 s.
+- Galeria, żart właściciela: pierwsza klatka filmu stoi 0,8 s zamiast
+  1,5 s.
 
 ## 1.145.426
 
