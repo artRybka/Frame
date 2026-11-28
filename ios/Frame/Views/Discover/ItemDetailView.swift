@@ -428,6 +428,7 @@ struct ItemDetailView: View {
                 // `onDisappear` of an entry does not come on every close).
                 restorePro: offer.pro ? { menuHeld = nil; proOrdered = true; Task { await orderPro() } } : nil,
                 proWaiting: offer.proWaiting,
+                proSpent: offer.proSpent,
                 correctCut: Self.canCut(item) ? { correctingCut = true } : nil,
                 undoCut: Self.canCut(item) && item.isCropped ? { Task { await undoCut() } } : nil,
                 recover: offer.recover ? { menuHeld = nil; Task { await toggleCleaning() } } : nil,
@@ -492,6 +493,7 @@ struct ItemDetailView: View {
         MenuOffer(
             pictureSide: pictureSize.map { max($0.0, $0.1) },
             pro: canRestorePro(item),
+            proSpent: proSpent(item),
             proWaiting: proWaiting(item) && item.sharper?.isPro != true,
             recover: recoveryKind != nil && !cleaning,
             recoveryKind: recoveryKind ?? .varnish
@@ -516,6 +518,14 @@ struct ItemDetailView: View {
             && model.me?.proLeft != 0
     }
 
+    /// The same work past this person's day: the entry stays, dimmed, and
+    /// says so (Mateusz 2026-11-28; it was left out without a word).
+    private func proSpent(_ item: Item) -> Bool {
+        item.kind == .artwork && item.look == nil && !proWaiting(item) && item.sharper?.isPro != true
+            && (restoreSide > 0 || item.sharper?.isRestored == true)
+            && model.me?.proLeft == 0
+    }
+
     /// Waiting for "Restauracja PRO": the plain one is not offered, and the
     /// PRO entry spins, not to be tapped (Mateusz 2026-11-26).
     private func proWaiting(_ item: Item) -> Bool {
@@ -529,20 +539,25 @@ struct ItemDetailView: View {
     private func orderPro() async {
         orderingPro = true
         defer { orderingPro = false }
-        model.notices.info(
+        let ordered = model.notices.info(
             "Zamówiona Restauracja",
             "Damy znać, gdy będzie gotowe, zwykle w ciągu kilku godzin."
         )
         do {
             _ = try await model.restorePro(itemID: itemID)
         } catch let BackendError.http(status, body) where status == 429 || status == 409 {
+            // "Zamówiona" taken back: only the refusal stays (Mateusz 2026-11-28).
             proOrdered = false
+            model.notices.drop(ordered)
+            if status == 429, model.me != nil { model.me?.proLeft = 0 }
             model.notices.warn(LowRes.proName, Self.detail(body))
         } catch let BackendError.http(status, body) where status == 422 && body.contains("refused") {
             proOrdered = false
+            model.notices.drop(ordered)
             model.notices.warn(LowRes.proName, "Model Google odmówił pracy, bo to dzieło chronione")
         } catch {
             proOrdered = false
+            model.notices.drop(ordered)
             if !error.isCancellation { model.show(error) }
         }
     }
@@ -1263,6 +1278,7 @@ struct ItemDetailView: View {
         .buttonStyle(ActionButtonStyle(fill: Theme.raised))
         .labelButtonMenu {
             Button("Przygotuj od nowa", systemImage: "arrow.clockwise") { prepareStudy(item, again: true) }
+                .disabled(model.studiesSpent)
         }
         .sensoryFeedback(.impact(weight: .light), trigger: studyTaps)
         .transition(.opacity)
@@ -1314,6 +1330,14 @@ struct ItemDetailView: View {
                             Label("Przygotuj na później", systemImage: "clock")
                             Text(bound: Self.laterHint(state))
                         }
+                    }
+                    // Past this person's day: dimmed, saying why, not a
+                    // refusal after the tap (Mateusz 2026-11-28).
+                    .disabled(model.studiesSpent)
+                    // `ActionButtonStyle` looks the same disabled: dimmed here.
+                    .opacity(model.studiesSpent ? 0.45 : 1)
+                    if model.studiesSpent {
+                        studyNote(AppModel.studiesSpentNote)
                     }
                     if failed, !state.error.isEmpty {
                         studyNote(state.error, color: Theme.bad)

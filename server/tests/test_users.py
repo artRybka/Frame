@@ -272,8 +272,28 @@ def test_a_members_studies_a_day(tmp_path: Path, monkeypatch: pytest.MonkeyPatch
         assert asked.json()["studies_left"] == 0
         over = client.post(f"/api/study/{works[2].id}", headers=member)
         assert over.status_code == 429
+        assert over.json()["detail"] == "Na dziś to już 2 studia. Kolejne jutro."
         # The owner has no limit.
         assert client.post(f"/api/study/{works[2].id}", headers=OWNER).status_code == 200
+
+
+def test_a_guests_refusal_says_their_own_limit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Past the day a guest is told their own number, not a member's
+    (Mateusz 2026-11-28)."""
+    app = _app(tmp_path)
+    svc = app.state.service
+    works = [_add(svc, n) for n in range(1, 3)]
+    monkeypatch.setattr(svc.study.job, "enabled", lambda: True)
+    monkeypatch.setattr(svc.study, "ask", lambda item, again=False: object())
+    with TestClient(app) as client:
+        _join(client)  # a member with the default 3
+        guest = _join(client, "Ania", role="guest")
+        assert client.post(f"/api/study/{works[0].id}", headers=guest).status_code == 200
+        over = client.post(f"/api/study/{works[1].id}", headers=guest)
+        assert over.status_code == 429
+        assert over.json()["detail"] == "Na dziś to już 1 studium. Kolejne jutro."
 
 
 def test_sent_history_is_each_ones_own(tmp_path: Path) -> None:
@@ -540,7 +560,7 @@ def test_each_person_has_restaurator_pro_works_a_day(tmp_path: Path) -> None:
         refused = client.post(f"/api/library/items/{work.id}/restore/pro", headers=guest)
         assert refused.status_code == 429
         said = refused.json()["detail"]
-        assert said == "Na dziś to już 0 dzieł w Restauracji PRO. Kolejne jutro."
+        assert said == "Na dziś to już 0 dzieł w Restauracji. Kolejne jutro."
         # Given back when never drawn.
         svc = app.state.service
         paulina = svc.users.user(client.get("/api/me", headers=member).json()["id"])

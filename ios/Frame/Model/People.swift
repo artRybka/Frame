@@ -156,7 +156,15 @@ struct Invitation: Hashable, Identifiable, Sendable {
 
 extension FrameBackend {
     // The demo: one person, the owner, and invitations that lead nowhere.
-    func me() async throws -> Me { .owner }
+    // `-demoRole member|guest` (screenshots of what they see), with
+    // `-demoLeft 0` what is left of their day of studies and "Restauracja".
+    func me() async throws -> Me {
+        let defaults = UserDefaults.standard
+        guard let role = defaults.string(forKey: "demoRole"), role == "member" || role == "guest" else { return .owner }
+        let left = defaults.object(forKey: "demoLeft") == nil ? (role == "guest" ? 1 : 3) : defaults.integer(forKey: "demoLeft")
+        let name = role == "guest" ? "Ania" : "Paulina"
+        return Me(id: role, name: name, role: role, deviceId: "demo", studiesLeft: left, people: true, proLeft: left)
+    }
     func leave() async throws {}
     func people() async throws -> People {
         People(

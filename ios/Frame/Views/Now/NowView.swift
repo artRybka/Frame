@@ -301,6 +301,11 @@ struct NowView: View {
                     path.append(FrameSettingsRoute())
                 }
             }
+            // `-screen access -demoRole member`: "Mój dostęp" (who it is
+            // comes a moment after the start).
+            .onChange(of: model.isOwner, initial: true) { _, owner in
+                if !owner, LaunchRoute.screen == "access", path.isEmpty { path.append(ConfigurationRoute()) }
+            }
             .sheet(isPresented: $showingSend) {
                 SendSheet()
             }
