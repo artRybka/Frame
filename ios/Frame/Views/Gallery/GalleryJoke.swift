@@ -1,0 +1,237 @@
+import AVFoundation
+import SwiftUI
+import UIKit
+
+/// The owner's little joke in Galeria (Mateusz 2026-11-28: "Chciałbym dodać
+/// jeszcze mały żarcik"): after so many works looked at, on the whole
+/// screen or in the grid, a film comes on the whole screen as if it were
+/// the next work, for everyone and the owner too. It cannot be swiped
+/// past, gone back from or left; a second after its end Galeria goes on to
+/// the next work by itself. Set in Konfiguracja → Wyświetlanie (`GET` and `PUT
+/// /api/gallery/joke`).
+struct GalleryJoke: Codable, Equatable, Sendable {
+    var on = false
+    /// Works looked at before the film comes.
+    var after = 30
+
+    static let afterRange = 3 ... 500
+    /// What Konfiguracja's stepper goes by.
+    static let afterStep = 5
+
+    /// One step of the stepper from `after`: to the next multiple of the
+    /// step, within the range.
+    func stepped(up: Bool) -> Int {
+        let step = Self.afterStep
+        let next = up ? (after / step + 1) * step : (after - 1) / step * step
+        return min(max(next, Self.afterRange.lowerBound), Self.afterRange.upperBound)
+    }
+}
+
+/// The joke's turn in Galeria: the works counted, the page that wears the
+/// film, and the film played.
+@MainActor @Observable final class JokeTurn {
+    /// The film, in the app itself.
+    nonisolated static let film = Bundle.main.url(forResource: "GalleryJoke", withExtension: "mp4")
+    /// What the film is shown as, a work like the others.
+    nonisolated static let title = "Autoportret"
+    nonisolated static let artist = "Rembrandt van Rijn"
+    /// How long after the film's end Galeria goes on, and how long the
+    /// film's card takes to go up off the next work.
+    nonisolated static let rest: Duration = .seconds(1)
+    nonisolated static let leave: Double = 0.5
+
+    private static let keptKey = "gallery.joke"
+    private static let lookedKey = "gallery.joke.looked"
+
+    /// As the server had it last: Galeria starts by it before it is asked.
+    var joke: GalleryJoke = JokeTurn.kept() {
+        didSet {
+            guard joke != oldValue else { return }
+            if let data = try? JSONEncoder().encode(joke) { UserDefaults.standard.set(data, forKey: Self.keptKey) }
+        }
+    }
+
+    /// Works looked at since the film was last played, over launches.
+    private(set) var looked = UserDefaults.standard.integer(forKey: JokeTurn.lookedKey)
+    @ObservationIgnored private var seen: Set<String> = []
+
+    /// The work whose page wears the film: the one after the work shown.
+    private(set) var page: String?
+    /// The film's first frame, shown till the film plays and under the
+    /// card before it.
+    private(set) var poster: UIImage?
+    /// Being played: nothing in Galeria answers a finger.
+    private(set) var playing = false
+    /// The film's card going up off the work under it.
+    private(set) var leaving = false
+    private(set) var player: AVPlayer?
+    @ObservationIgnored private var making = false
+
+    private static func kept() -> GalleryJoke {
+        guard let data = UserDefaults.standard.data(forKey: keptKey),
+              let kept = try? JSONDecoder().decode(GalleryJoke.self, from: data)
+        else { return GalleryJoke() }
+        return kept
+    }
+
+    /// The film is to come with the next work.
+    var due: Bool { joke.on && Self.film != nil && looked >= joke.after }
+
+    /// Works looked at, each once.
+    func look(_ ids: some Sequence<String>) {
+        guard joke.on, !playing else { return }
+        var new = 0
+        for id in ids where seen.insert(id).inserted { new += 1 }
+        guard new > 0 else { return }
+        looked += new
+        UserDefaults.standard.set(looked, forKey: Self.lookedKey)
+    }
+
+    /// The film is put on `id`'s page, once its first frame is had. A page
+    /// that wears it already keeps it while `keep` says so.
+    func place(on id: String?, keep: Bool) {
+        guard due, !playing else { return }
+        if page != nil, keep { return }
+        guard let id else { page = nil; return }
+        if poster != nil, player != nil { page = id; return }
+        page = nil
+        guard !making, let film = Self.film else { return }
+        making = true
+        Task {
+            defer { making = false }
+            let maker = AVAssetImageGenerator(asset: AVURLAsset(url: film))
+            maker.appliesPreferredTrackTransform = true
+            maker.requestedTimeToleranceBefore = .zero
+            maker.requestedTimeToleranceAfter = .zero
+            guard let first = try? await maker.image(at: .zero).image else { return }
+            let player = AVPlayer(url: film)
+            player.actionAtItemEnd = .pause
+            self.player = player
+            poster = UIImage(cgImage: first)
+            if due, !playing, page == nil { page = id }
+        }
+    }
+
+    /// The film is not to come: turned off meanwhile.
+    func drop() {
+        guard !playing else { return }
+        page = nil
+    }
+
+    /// The page that wears the film is the one shown.
+    func begin() {
+        guard page != nil, !playing, player != nil else { return }
+        playing = true
+        GalleryLog.note("the joke begins after \(looked) works")
+    }
+
+    /// The film played to its end, a second's rest, and its card gone up:
+    /// the work under it is the next one. Gone on by itself too when the
+    /// film cannot be played, never holding Galeria for good.
+    func play() async {
+        guard playing, let player else { return }
+        // Heard as the phone's other sounds are: not with the ringer off.
+        try? AVAudioSession.sharedInstance().setCategory(.ambient)
+        await player.seek(to: .zero)
+        player.play()
+        let ended = Ended()
+        let watch = NotificationCenter.default.addObserver(
+            forName: AVPlayerItem.didPlayToEndTimeNotification, object: player.currentItem, queue: .main
+        ) { _ in ended.set() }
+        defer { NotificationCenter.default.removeObserver(watch) }
+        let long = (try? await player.currentItem?.asset.load(.duration).seconds) ?? 10
+        // Counted while the app runs: put aside, the film waits.
+        var ticks = 0
+        let most = Int((long.isFinite ? long : 10) + 8) * 10
+        while !ended.isSet, ticks < most {
+            try? await Task.sleep(for: .milliseconds(100))
+            if Task.isCancelled { return }
+            if player.currentItem?.status == .failed { break }
+            if UIApplication.shared.applicationState == .active {
+                ticks += 1
+                if player.rate == 0, !ended.isSet { player.play() }
+            }
+        }
+        try? await Task.sleep(for: Self.rest)
+        if Task.isCancelled { return }
+        GalleryLog.note("the joke goes")
+        withAnimation(.easeInOut(duration: Self.leave)) { leaving = true }
+        try? await Task.sleep(for: .seconds(Self.leave + 0.05))
+        player.pause()
+        var quiet = Transaction()
+        quiet.disablesAnimations = true
+        looked = 0
+        seen = []
+        UserDefaults.standard.set(0, forKey: Self.lookedKey)
+        player.seek(to: .zero) { _ in }
+        withTransaction(quiet) {
+            page = nil
+            playing = false
+            leaving = false
+        }
+    }
+
+    private final class Ended: @unchecked Sendable {
+        private let lock = NSLock()
+        private var value = false
+        var isSet: Bool { lock.withLock { value } }
+        func set() { lock.withLock { value = true } }
+    }
+}
+
+/// The film on its work's page: a card as the pages are, with a title and
+/// an artist as a work has. Its first frame till it plays.
+struct JokeFilm: View {
+    let turn: JokeTurn
+    /// The card's cut, as the page under has it.
+    let foot: CGFloat
+    let insets: EdgeInsets
+
+    var body: some View {
+        GeometryReader { geo in
+            ZStack {
+                Color.black
+                if let poster = turn.poster {
+                    Image(uiImage: poster)
+                        .resizable()
+                        .scaledToFill()
+                        .frame(width: geo.size.width, height: geo.size.height)
+                }
+                if let player = turn.player {
+                    FilmLayer(player: player)
+                }
+                GalleryCaptionText(title: JokeTurn.title, artist: JokeTurn.artist)
+                    .padding(.bottom, max(insets.bottom, 34))
+                    .frame(width: geo.size.width, height: geo.size.height, alignment: .bottom)
+            }
+            .frame(width: geo.size.width, height: geo.size.height)
+            .clipShape(CardCut(foot: foot, corner: StackedPage.corner(geo.size)))
+            // Up off the work under it, as a card swiped away.
+            .offset(y: turn.leaving ? -geo.size.height : 0)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(JokeTurn.artist), \(JokeTurn.title)")
+    }
+}
+
+/// The player's own layer, filling the page as a work cut to the screen.
+private struct FilmLayer: UIViewRepresentable {
+    let player: AVPlayer
+
+    final class Screen: UIView {
+        override static var layerClass: AnyClass { AVPlayerLayer.self }
+        var film: AVPlayerLayer { layer as! AVPlayerLayer }
+    }
+
+    func makeUIView(context: Context) -> Screen {
+        let view = Screen()
+        view.isUserInteractionEnabled = false
+        view.film.videoGravity = .resizeAspectFill
+        view.film.player = player
+        return view
+    }
+
+    func updateUIView(_ view: Screen, context: Context) {
+        if view.film.player !== player { view.film.player = player }
+    }
+}

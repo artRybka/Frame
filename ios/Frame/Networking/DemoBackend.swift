@@ -1209,6 +1209,19 @@ actor DemoBackend: FrameBackend {
         return remote(out)
     }
 
+    /// `-galleryJoke 3`: on, after three works (the simulator's checks).
+    private var joke = GalleryJoke(
+        on: UserDefaults.standard.integer(forKey: "galleryJoke") > 0,
+        after: max(UserDefaults.standard.integer(forKey: "galleryJoke"), GalleryJoke.afterRange.lowerBound)
+    )
+
+    func galleryJoke() async throws -> GalleryJoke { joke }
+
+    func saveGalleryJoke(_ joke: GalleryJoke) async throws -> GalleryJoke {
+        self.joke = joke
+        return joke
+    }
+
     private var galleryRound: [Item] = []
     private var galleryRounds = 0
 

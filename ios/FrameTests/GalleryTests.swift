@@ -155,6 +155,41 @@ final class GalleryTests: XCTestCase {
         XCTAssertEqual(GalleryView.kept(first: 3, for: 2), GalleryView.history(before: 2))
     }
 
+    /// The owner's joke: the film is in the app, and comes after as many
+    /// works looked at as he set, each counted once.
+    @MainActor func testTheJokeComesAfterTheWorksSet() throws {
+        let kept = ["gallery.joke", "gallery.joke.looked"]
+        kept.forEach { UserDefaults.standard.removeObject(forKey: $0) }
+        defer { kept.forEach { UserDefaults.standard.removeObject(forKey: $0) } }
+        XCTAssertNotNil(JokeTurn.film)
+        let told = try JSONDecoder().decode(GalleryJoke.self, from: Data(#"{"on": true, "after": 3}"#.utf8))
+        XCTAssertEqual(told, GalleryJoke(on: true, after: 3))
+        let turn = JokeTurn()
+        XCTAssertFalse(turn.joke.on)
+        turn.look(["a", "b", "c", "d"])
+        XCTAssertEqual(turn.looked, 0)  // off: nothing is counted
+        turn.joke = told
+        turn.look(["a", "b"])
+        turn.look(["b"])
+        XCTAssertEqual(turn.looked, 2)
+        XCTAssertFalse(turn.due)
+        turn.look(["b", "c"])
+        XCTAssertTrue(turn.due)
+        // Over a launch: the count and what he set are kept.
+        let again = JokeTurn()
+        XCTAssertEqual(again.joke, told)
+        XCTAssertTrue(again.due)
+        // Not begun while no page wears the film.
+        again.begin()
+        XCTAssertFalse(again.playing)
+        // Konfiguracja's steps: by fives, within the range.
+        XCTAssertEqual(GalleryJoke(on: true, after: 30).stepped(up: true), 35)
+        XCTAssertEqual(GalleryJoke(on: true, after: 30).stepped(up: false), 25)
+        XCTAssertEqual(GalleryJoke(on: true, after: 3).stepped(up: true), 5)
+        XCTAssertEqual(GalleryJoke(on: true, after: 5).stepped(up: false), 3)
+        XCTAssertEqual(GalleryJoke(on: true, after: 500).stepped(up: true), 500)
+    }
+
     /// The sprung ways go off at once, a little past their end and back.
     func testASprungWayGoesALittlePastItsEnd() {
         XCTAssertEqual(GalleryCamera.sprung(0), 0, accuracy: 1e-9)

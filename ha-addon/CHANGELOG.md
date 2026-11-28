@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.145.426
+
+- Galeria: żart właściciela. W Konfiguracji → Wyświetlanie włącza się „Żart
+  w Galerii” i ustawia, po ilu obejrzanych dziełach (na pełnym ekranie
+  albo w siatce) ma przyjść. Wtedy jako kolejne dzieło na pełnym ekranie
+  pojawia się film z ożywionym autoportretem Rembrandta, u wszystkich
+  domowników i gości, u właściciela też. Filmu nie da się przewinąć,
+  cofnąć ani zamknąć; sekundę po jego końcu Galeria sama przechodzi do
+  kolejnego dzieła. Wymaga serwera i aplikacji w tej wersji.
+
 ## 1.145.425
 
 - Domownik i Gość ponad dzienny limit: odmowa studium podaje limit tej
