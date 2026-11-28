@@ -48,8 +48,9 @@ struct GalleryJoke: Codable, Equatable, Sendable {
     nonisolated static let stands: Duration = .milliseconds(800)
     /// The least the film is heard at, of the phone's loudest: a quieter
     /// phone is turned up to it for the film and back after (20:23: "A jak
-    /// ktoś ma ściszony dźwięk to nic z tym nie zrobimy?").
-    nonisolated static let loud: Float = 0.5
+    /// ktoś ma ściszony dźwięk to nic z tym nie zrobimy?"; 21:32: "głośność
+    /// na 30%").
+    nonisolated static let loud: Float = 0.3
 
     private static let keptKey = "gallery.joke"
 
