@@ -359,7 +359,7 @@ struct GalleryView: View {
             ended: { move, speed in dropped(move, speed) }
         ))
         .gesture(GalleryPinch(
-            on: !gridOpen, after: 0.12,
+            on: !gridOpen,
             began: { _ in drawBack(.pinch) },
             changed: { pinched($0) },
             ended: { scale, speed in unpinched(scale, speed) }
@@ -1511,12 +1511,6 @@ private struct GalleryPage: View {
     @State private var glow: UIImage?
     /// How far the work has drifted from where it was cut (points).
     @State private var pan: CGFloat = 0
-    /// How far two fingers have moved the work under the screen, and where
-    /// it lay when they came down: it stays where they left it while the
-    /// work is the one shown (Mateusz 2026-11-28 17:10: "Zostaje tam gdzie
-    /// go puściłem").
-    @State private var moved = CGSize.zero
-    @State private var movedFrom = CGSize.zero
     /// Each work comes a little closer and slowly draws back while it is
     /// shown (Mateusz 2026-11-23 14:55 UTC: "zawsze zaczynaj od przybliżenia
     /// i oddalaj"), drifting a little to one side or the other as it does
@@ -1565,7 +1559,7 @@ private struct GalleryPage: View {
         GeometryReader { geo in
             ZStack {
                 if let shown = full ?? thumb, let focus {
-                    let layout = Fill(picture: shown.size, box: geo.size, focus: focus).shifted(by: moved)
+                    let layout = Fill(picture: shown.size, box: geo.size, focus: focus)
                     let place = Whole(picture: shown.size, box: geo.size, insets: insets, head: headHeight)
                     // One picture, drawn back from the screen it is cut
                     // to till the whole of it is seen, and closer again
@@ -1594,24 +1588,6 @@ private struct GalleryPage: View {
             }
             .frame(width: geo.size.width, height: geo.size.height)
             .task(id: Drift(current: current, still: still, sized: geo.size.width > 0)) { await drawBack(geo.size) }
-            .gesture(TwoFingerMove(
-                on: current && !still && !whole && !pressed,
-                began: {
-                    movedFrom = moved
-                    // Its slow drift aside is over: the fingers have it.
-                    withAnimation(.easeOut(duration: 0.2)) { pan = 0 }
-                },
-                changed: { move in
-                    guard let shown = full ?? thumb, let focus else { return }
-                    let plain = Fill(picture: shown.size, box: geo.size, focus: focus)
-                    moved = plain.held(CGSize(width: movedFrom.width + move.width, height: movedFrom.height + move.height))
-                },
-                ended: {}
-            ))
-            .onChange(of: current) { _, now in
-                // Another work is looked at: as it is cut, the next time.
-                if !now { moved = .zero }
-            }
         }
         .background {
             GeometryReader { geo in
@@ -2182,8 +2158,6 @@ private struct GalleryPage: View {
                 withAnimation(.easeOut(duration: 0.3)) {
                     zoom = Self.closer
                     pan = 0
-                    // As its tile is cut, wherever two fingers had it.
-                    moved = .zero
                 }
             } else {
                 rest()
@@ -2219,7 +2193,6 @@ private struct GalleryPage: View {
         withTransaction(quiet) {
             zoom = Self.closer
             pan = 0
-            moved = .zero
         }
     }
 
@@ -2790,32 +2763,6 @@ struct Fill {
             height: min(max((0.5 - focus.y) * size.height, -room.height), room.height)
         )
         self.focus = focus
-    }
-
-    private init(size: CGSize, offset: CGSize, room: CGSize, focus: UnitPoint) {
-        self.size = size
-        self.offset = offset
-        self.room = room
-        self.focus = focus
-    }
-
-    /// `move` held to what leaves the box filled: no further than the
-    /// picture's own edges.
-    func held(_ move: CGSize) -> CGSize {
-        CGSize(
-            width: min(max(move.width, -room.width - offset.width), room.width - offset.width),
-            height: min(max(move.height, -room.height - offset.height), room.height - offset.height)
-        )
-    }
-
-    /// The same picture moved under the box by `move`, as far as it fills.
-    func shifted(by move: CGSize) -> Fill {
-        guard move != .zero else { return self }
-        let move = held(move)
-        return Fill(
-            size: size, offset: CGSize(width: offset.width + move.width, height: offset.height + move.height),
-            room: room, focus: focus
-        )
     }
 
     /// Where `focus` is seen, as a point of the picture's own frame
