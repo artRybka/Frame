@@ -21,11 +21,12 @@ enum Gold {
         var kind: Kind
     }
 
-    /// Whether a work's medium names gold, and how it is laid, for the
-    /// styles that are painted (oil and tempera, watercolour, gouache);
-    /// nil for any other (a print's or a drawing's gold is not looked for).
+    /// Whether a work's medium names gold, and how it is laid; of any bar,
+    /// a print's and a drawing's too (Mateusz 2026-11-28: „Gdy wg. opisu
+    /// jest złoto (lub na innej podstawie) to zawsze dajemy kawałek złota.
+    /// Krótki pasek.”).
     static func kind(medium: String, style: PaintStyle?) -> Kind? {
-        guard let style, [.oil, .water, .gouache].contains(style) else { return nil }
+        guard let style else { return nil }
         let words = PaintStyle.words(medium)
         guard words.contains(where: { word in named.contains(where: word.hasPrefix) || word == "oro" }) else { return nil }
         if words.contains(where: { word in leaves.contains(where: word.hasPrefix) }) { return .leaf }
@@ -42,14 +43,15 @@ enum Gold {
     private static let paints = ["paint", "shell", "powder", "farb", "ink", "tusz", "muschel", "poudre", "verf"]
 
     /// Which of the colours is the gold: a warm yellow of some strength
-    /// and middling light, no accent (an accent is a touch on top of the
+    /// (a beige is none: the Cleveland Tuti-nama leaf's tan, chroma 0.065,
+    /// was taken for it) and middling light, no accent (an accent is a touch on top of the
     /// bar, too small for gold to show); of several, the strongest.
     static func colour(_ shares: [PaintShare]) -> Int? {
         let found = shares.indices.filter { index in
             guard !shares[index].accent else { return false }
             let lab = PrintPaint.lab(shares[index].rgb), chroma = (lab.a * lab.a + lab.b * lab.b).squareRoot()
             let hue = atan2(lab.b, lab.a) * 180 / Double.pi
-            return hue >= 55 && hue <= 100 && chroma >= 0.06 && lab.light >= 0.45 && lab.light <= 0.9
+            return hue >= 55 && hue <= 100 && chroma >= 0.08 && lab.light >= 0.45 && lab.light <= 0.9
         }
         return found.max { chroma(shares[$0].rgb) < chroma(shares[$1].rgb) }
     }
@@ -59,33 +61,50 @@ enum Gold {
         return (lab.a * lab.a + lab.b * lab.b).squareRoot()
     }
 
-    /// Where the gold colour lies on a bar of `style`, `width` wide.
+    /// Where the gold lies on a bar of `style`, `width` wide: over the
+    /// whole of its colour where the picture has one; where it has none
+    /// (its gold too small among its colours, or in no colour of its own),
+    /// a short piece of it on the colour nearest to gold. A work whose
+    /// medium names gold always has some on its bar.
     static func place(_ shares: [PaintShare], style: PaintStyle, width: Double, kind: Kind) -> Place? {
-        guard let index = colour(shares) else { return nil }
+        guard !shares.isEmpty, width > short else { return nil }
         let accent = Paint.accents(shares)
+        // Which colours lie along the bar, each in its own stretch.
+        let laid: [Int], spans: [(Double, Double)]
         switch style {
         case .oil:
             // The oil's pulls lie along the bar by the shares of the colours that are no touches.
-            if accent[index] { return nil }
-            let mains = shares.indices.filter { !accent[$0] }
-            let ground = max(mains.reduce(0) { $0 + shares[$1].weight }, 0.000_001), room = width - 6
+            laid = shares.indices.filter { !accent[$0] }
+            let ground = max(laid.reduce(0) { $0 + shares[$1].weight }, 0.000_001), room = width - 6
             var x = 0.0
-            for i in mains {
-                let long = room * shares[i].weight / ground
-                if i == index { return Place(from: x, to: x + long, kind: kind) }
-                x += long
+            spans = laid.map { i in
+                defer { x += room * shares[i].weight / ground }
+                return (x, x + room * shares[i].weight / ground)
             }
-            return nil
         case .water:
-            if accent[index] { return nil }
-            let mains = shares.indices.filter { !accent[$0] }
-            guard let k = mains.firstIndex(of: index) else { return nil }
-            let span = Paint.spans(mains.map { shares[$0] }, width: width)[k]
-            return Place(from: span.0, to: span.1, kind: kind)
+            laid = shares.indices.filter { !accent[$0] }
+            spans = Paint.spans(laid.map { shares[$0] }, width: width)
         default:
-            let span = Paint.spans(shares, width: width)[index]
-            return Place(from: span.0 - 1, to: span.1 + 1, kind: kind)
+            laid = Array(shares.indices)
+            spans = Paint.spans(shares, width: width).map { ($0.0 - 1, $0.1 + 1) }
         }
+        guard !laid.isEmpty else { return Place(from: (width - short) / 2, to: (width + short) / 2, kind: kind) }
+        if let index = colour(shares), let k = laid.firstIndex(of: index) {
+            return Place(from: spans[k].0, to: spans[k].1, kind: kind)
+        }
+        let k = laid.indices.min { distance(shares[laid[$0]].rgb) < distance(shares[laid[$1]].rgb) } ?? 0
+        let middle = min(max((spans[k].0 + spans[k].1) / 2, 2 + short / 2), width - 2 - short / 2)
+        return Place(from: middle - short / 2, to: middle + short / 2, kind: kind)
+    }
+
+    /// How long the short piece of gold is, points.
+    static let short = 26.0
+
+    /// How far a colour is from gold's middle tone (OKLab, light counted half).
+    private static func distance(_ rgb: [Double]) -> Double {
+        let lab = PrintPaint.lab(rgb), gold = PrintPaint.lab(GoldLeaf.middle.map { $0 * 255 })
+        let dl = (lab.light - gold.light) / 2, da = lab.a - gold.a, db = lab.b - gold.b
+        return dl * dl + da * da + db * db
     }
 }
 

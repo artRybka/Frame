@@ -840,7 +840,8 @@ final class PaintTests: XCTestCase {
         XCTAssertEqual(Gold.kind(medium: "watercolor and gold paint on parchment", style: .water), .shell)
         XCTAssertEqual(Gold.kind(medium: "tempera i złoto na desce", style: .oil), .leaf)
         XCTAssertNil(Gold.kind(medium: "Oil on canvas", style: .oil))
-        XCTAssertNil(Gold.kind(medium: "Folding fan; ink on gold paper", style: .pen))
+        // Of any bar: a drawing's or a print's gold too.
+        XCTAssertEqual(Gold.kind(medium: "Folding fan; ink on gold paper", style: .pen), .shell)
         let icon = shares([("#7a2e22", 0.26), ("#c9a24a", 0.34), ("#2f3b55", 0.18), ("#3a2a20", 0.14), ("#d9c8a0", 0.08)])
         XCTAssertEqual(Gold.colour(icon), 1)
         XCTAssertNil(Gold.colour(shares([("#7a2e22", 0.5), ("#2f3b55", 0.5)])))
@@ -849,6 +850,22 @@ final class PaintTests: XCTestCase {
         XCTAssertEqual(place?.from ?? 0, 344 * 0.26 / 0.92, accuracy: 0.5)
         let gouache = try? XCTUnwrap(Gold.place(icon, style: .gouache, width: 350, kind: .shell))
         XCTAssertEqual(gouache?.from ?? 0, Paint.spans(icon, width: 350)[1].0 - 1, accuracy: 0.001)
+        // No gold colour of its own (the Cleveland Tuti-nama leaf: its yellow an accent beside four beiges and a
+        // grey-green): a short piece of gold all the same, on the colour nearest to gold, of every bar.
+        var leaf = shares([("#bf9f7a", 0.189), ("#5b605e", 0.173), ("#9f7a6d", 0.172), ("#b58b6f", 0.164), ("#d5ad61", 0.065),
+                           ("#be5d45", 0.031), ("#445786", 0.017)])
+        for i in 4..<7 { leaf[i].accent = true }
+        XCTAssertNil(Gold.colour(leaf))
+        let yellow = Paint.spans(leaf, width: 350)[4]
+        let miniature = try? XCTUnwrap(Gold.place(leaf, style: .gouache, width: 350, kind: .shell))
+        XCTAssertEqual(((miniature?.from ?? 0) + (miniature?.to ?? 0)) / 2, (yellow.0 + yellow.1) / 2, accuracy: 0.001)
+        XCTAssertEqual((miniature?.to ?? 0) - (miniature?.from ?? 0), Gold.short, accuracy: 0.001)
+        for style in [PaintStyle.oil, .water, .pen] {
+            let piece = Gold.place(leaf, style: style, width: 350, kind: .leaf)
+            XCTAssertEqual((piece?.to ?? 0) - (piece?.from ?? 0), Gold.short, accuracy: 0.001, "\(style)")
+            XCTAssertGreaterThanOrEqual(piece?.from ?? -1, 2)
+            XCTAssertLessThanOrEqual(piece?.to ?? 999, 348)
+        }
         // The light travels along it as the phone turns; held straight it is brightest in the middle.
         guard let place else { return }
         for kind in [Gold.Kind.leaf, .shell] {
