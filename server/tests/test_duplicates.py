@@ -862,3 +862,18 @@ def test_a_search_tile_of_a_held_work_shows_the_librarys_cut_and_copy(service) -
     assert tile.cut_version() == "2026-11-15T15:00:00"
     assert tile.picture_key() == "wmc:7"
     assert tile.title == "Madonna and Child"  # still the museum's text
+
+
+def test_a_copy_deleted_for_another_leaves_it_its_marks(service) -> None:
+    """A classic from Commons joined to a museum's copy (2026-11-29): the
+    copy that stays is the classic now."""
+    museum = _work("nga", 47, title="The Nativity", artist="Petrus Christus", pooled=True)
+    service.library.upsert(museum.model_copy(update={"width": 4000, "height": 5000}))
+    classic = _work("wmc", 9, title="Nativity", artist="Petrus Christus", pooled=True)
+    classic = classic.model_copy(
+        update={"copy_of": "nga:47", "work_qid": "Q123", "highlight": True, "width": 800}
+    )
+    service.library.upsert(classic)
+    assert service.player.drop_spare_copies() == 1
+    stays = service.library.get("nga:47")
+    assert stays is not None and stays.highlight and stays.work_qid == "Q123"

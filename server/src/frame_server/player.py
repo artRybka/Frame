@@ -1890,9 +1890,22 @@ class Player:
             if i is not None and not i.favorite and not i.framing
         ]
         # Each with the copy that stays: brought again, it is that one.
-        self.library.dropped(
-            {i.id: best.id for i in gone if (best := self.library.twin(i)) is not None}
-        )
+        stays = {i.id: best for i in gone if (best := self.library.twin(i)) is not None}
+        self.library.dropped({k: v.id for k, v in stays.items()})
+        # What the copy gone was known by goes to the one that stays: a
+        # classic from Commons (``classics.py``) joined to a museum's copy
+        # was no longer one (48 on 2026-11-29).
+        for item in gone:
+            best = stays.get(item.id)
+            if best is None:
+                continue
+            marks: dict[str, Any] = {}
+            if item.highlight and not best.highlight:
+                marks["highlight"] = True
+            if item.work_qid and item.work_qid != "-" and best.work_qid in (None, "", "-"):
+                marks["work_qid"] = item.work_qid
+            if marks:
+                self.library.update(best.id, **marks)
         self._forget(gone)
         if gone:
             log.info("catalogue: %d copies of works held from another source deleted", len(gone))

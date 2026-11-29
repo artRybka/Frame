@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.145.442
+
+- „Klasyka malarstwa” bierze też reprodukcje, które Commons opisuje jak
+  zdjęcia („zrobione aparatem…”, „własna praca”, „wgrane narzędziem…”):
+  to tak muzea i fotografowie wgrywają obrazy. Przez to brakowało ok. 510
+  znanych dzieł, m.in. „Mai nagiej” Goi i „Koronacji Napoleona”.
+- Kopia klasyki usuwana na rzecz lepszej kopii z muzeum przekazuje jej
+  znak klasyki (Arcydzieła muzeów) i dzieło z Wikidaty. Tak zniknęło ok. 50.
+- Przy najbliższym uruchomieniu zadanie sprawdza jeszcze raz obrazy
+  z listy, których nie ma w katalogu.
+
 ## 1.145.441
 
 - Galeria pokazuje tylko dzieła, których zdjęcie ma co najmniej 1200 px
