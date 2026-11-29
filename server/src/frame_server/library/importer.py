@@ -144,6 +144,10 @@ SEARCHED_SAVE_EVERY = 10.0
 #: for each of a page's 24 works on its own, so a page takes it seconds.
 SEARCH_MEMO = 300
 SEARCH_SECONDS = 3 * 3600.0
+#: The kind a page of copies is kept under (:meth:`Importer.search`).
+COPIES = "copies"
+#: Ids of works found as copies alone (``Museum.photographed``), the newest.
+PHOTOGRAPHED_KEPT = 5000
 #: How long a search's answer waits for the shapes of works whose museum
 #: gives no size (Europeana, the Met, the Rijksmuseum...), measured on their
 #: thumbnails; those not measured by then come as landscape and are known
@@ -332,6 +336,9 @@ class Importer:
         self._pages: OrderedDict[
             tuple[str, str, int, int, str, bool], tuple[float, int, list[Item]]
         ] = OrderedDict()
+        #: Works found as copies of works held alone (``Museum.photographed``):
+        #: laid over a work's picture, never taken in as works of their own.
+        self.photographed: dict[str, None] = {}
         #: Pages kept on disk that are asked again behind (library/pages.py).
         self._asking: set[tuple[str, str, int, int, str, bool]] = set()
         #: Pages being asked for now, and whether by work that may wait (the
@@ -646,20 +653,26 @@ class Importer:
         page: int = 1,
         wait: float | None = None,
         kind: Kind = "any",
+        copies: bool = False,
     ) -> tuple[int, list[Item]]:
         """``limit`` works from ``source``; ``wait``: seconds the source may
         take to answer, when not the client's own; ``kind``: what the
-        search asks for (Fotografia: photographs). A page asked lately
-        comes from memory (:data:`SEARCH_SECONDS`), an older one from disk
-        while it is asked again behind (library/pages.py)."""
+        search asks for (Fotografia: photographs); ``copies``: copies of a
+        work held, each to be laid over its picture (``Museum.search_copies``;
+        those no other search finds are in :attr:`photographed`). A page
+        asked lately comes from memory (:data:`SEARCH_SECONDS`), an older
+        one from disk while it is asked again behind (library/pages.py)."""
         access = self.access()
+        apart = copies and kind == "any" and getattr(MUSEUMS.get(source), "copies_apart", False)
         # Licences differ with private use: its pages are other pages.
-        memo = (source, query, limit, page, str(kind), access.private_use)
+        memo = (source, query, limit, page, COPIES if apart else str(kind), access.private_use)
         with self._remote_lock:
             kept = self._pages.get(memo)
             if kept is not None and time.monotonic() - kept[0] < SEARCH_SECONDS:
                 return kept[1], list(kept[2])
-        disk = search_pages(access.data_dir) if access.data_dir else None
+        # A page of copies is not kept on disk: which of its works are
+        # copies alone (:attr:`photographed`) is known only as asked.
+        disk = search_pages(access.data_dir) if access.data_dir and not apart else None
         if disk is not None:
             stored = disk.get(disk.key(*memo))
             if stored is not None:
@@ -717,7 +730,15 @@ class Importer:
                 http.timeout = httpx.Timeout(wait)
             found = museum(source, http, access)
             by = asked_by(query)
-            if by is not None and kind == "any":
+            if kind == COPIES:
+                total, items = found.search_copies(query, limit=limit, page=page)
+                with self._remote_lock:
+                    for item_id in found.photographed:
+                        self.photographed.pop(item_id, None)
+                        self.photographed[item_id] = None
+                    while len(self.photographed) > PHOTOGRAPHED_KEPT:
+                        del self.photographed[next(iter(self.photographed))]
+            elif by is not None and kind == "any":
                 total, items = found.search_artist(*by, limit=limit, page=page)
             elif kind == "any":
                 total, items = found.search(query, limit=limit, page=page)
@@ -727,7 +748,7 @@ class Importer:
         self.remember(items)
         if items:
             self._memo(memo, total, items)
-            if access.data_dir:
+            if access.data_dir and kind != COPIES:
                 pages = search_pages(access.data_dir)
                 pages.put(pages.key(*memo), total, items)
         return total, items
@@ -954,14 +975,18 @@ class Importer:
         page: int = 1,
         keys: list[str] | None = None,
         kind: Kind = "any",
+        copies: bool = False,
     ) -> tuple[int, list[Item], list[str]]:
         """``limit`` results from every museum (or those of ``keys``) at
         once, interleaved; returns (total, items, museums that failed).
         ``query``: one text for all, or each museum's own (:meth:`typed`);
-        ``kind``: what the search asks for, when one kind."""
+        ``kind``: what the search asks for, when one kind; ``copies``: see
+        :meth:`search`."""
 
         def ask(key: str) -> tuple[int, list[Item]]:
             text = query if isinstance(query, str) else query.get(key, "")
+            if copies:
+                return self.search(key, text, limit, page, kind=kind, copies=True)
             return self.search(key, text, limit, page, kind=kind)
 
         return self._from_all(ask, keys)

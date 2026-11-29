@@ -179,8 +179,9 @@ class Copies:
         importer = sharper.importer
         #: The sources asked, and one source's results for a query.
         self.sources: Callable[[], list[str]] = importer.asked_sources
+        self.photographed = importer.photographed
         self.search_in: Callable[[str, str, int], list[Item]] = lambda key, query, n: (
-            importer.search(key, query, n, wait=LATE)[1]
+            importer.search(key, query, n, wait=LATE, copies=True)[1]
         )
         self.answer = ANSWER
         #: Sources' answers by (source, query): when, and the works found.
@@ -308,6 +309,8 @@ class Copies:
                 # Other works of the artist, found and their thumbnails
                 # had: works of the catalogue like those Szukaj shows
                 # (copies of held works and grey plates left out there).
+                # Copies alone (``Importer.photographed``) are no works.
+                others = [i for i in others if i.id not in self.photographed]
                 try:
                     self.other_works(others)
                 except Exception:

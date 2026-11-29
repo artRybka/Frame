@@ -841,3 +841,28 @@ def test_a_file_wikidata_uses_is_no_ones_photograph() -> None:
     assert commons._map(page) is None
     assert commons._map({**page, "globalusage": used}) is not None
     assert commons._params()["gusite"] == "wikidatawiki"
+
+
+def test_copies_of_a_work_held_take_files_described_as_photographs() -> None:
+    """Kopie dzieła (Mateusz 2026-11-29: "Kopie z porównaniem obrazu"): a
+    file "Taken with" a camera is asked as a copy, laid over the work's
+    picture afterwards, and told apart as such; a search still leaves it."""
+    info = {
+        "url": "https://upload/1.jpg",
+        "extmetadata": {
+            "Artist": {"value": "Jan Matejko"},
+            "LicenseShortName": {"value": "Public domain"},
+            "Categories": {"value": "Taken with Sony A7"},
+        },
+    }
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        page = {"pageid": 7, "title": "File:Bitwa pod Grunwaldem.jpg", "imageinfo": [info]}
+        return httpx.Response(200, json={"query": {"pages": {"7": page}}})
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as http:
+        commons = WikimediaCommons(http)
+        assert commons.search("Matejko Grunwald")[1] == []
+        found = commons.search_copies("Matejko Grunwald")[1]
+    assert [i.id for i in found] == ["wmc:7"]
+    assert commons.photographed == {"wmc:7"}
