@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.145.433
+
+- Katalog dobiera więcej malarstwa, a mniej grafiki i rysunku: losowanie
+  ma udziały (malarstwo 55%, rysunek 25%, w tym głównie barwny, grafika
+  15%, plakat 5%), a każde muzeum dostaje tyle kolejek, ile nowych dzieł
+  przynosi.
+- Malarstwo z różnych epok: sześć epok z celami (przed 1400 3%, XV–XVI w.
+  12%, XVII 15%, XVIII 14%, XIX 30%, XX 26%), a epoka, której w katalogu
+  brakuje, jest losowana częściej. Losowanie po epokach sięga dalej niż
+  pierwsze 10 tys. wyników muzeum.
+- Najwyżej 150 dzieł jednego autora i rzadziej dzieła anonimowe wśród
+  tego, co serwer dobiera sam (Szukaj, Ulubione i playlisty bez limitu).
+- Nowe zadanie nocne „Klasyka malarstwa”: obrazy znane w wielu
+  Wikipediach (co najmniej 8) albo opisane w polskiej, ok. 4 400 dzieł,
+  co noc do 400, najbardziej znane najpierw, ze zdjęcia w Commons, także
+  gdy żadne z naszych muzeów ich nie ma. Te już obecne są tylko oznaczone.
+  Klasyka trafia do „Arcydzieła muzeów”.
+
 ## 1.145.432
 
 - Złote iskierki na okładce „Restaurator” mienią się z przechyleniem

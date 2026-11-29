@@ -10,7 +10,7 @@ import sqlite3
 import threading
 import time
 from collections import OrderedDict
-from collections.abc import Callable, Iterable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
 from concurrent.futures import wait as wait_for
 from dataclasses import dataclass, field, replace
@@ -26,6 +26,7 @@ from .colors import VARNISH_NOTE, analyse, has_colours, saw_blue, tint_spread, w
 from .commons import OWN_SOURCES
 from .contour import contour
 from .dates import text_year
+from .draw_plan import Limits, Share, Shared, Yields
 from .duplicates import better, dedupe
 from .fragments import Fragments, split_part
 from .hosts import SHOWN, as_asked, asking_for, deferrable
@@ -249,6 +250,28 @@ def _read_anew(item: Item, fresh: Item | None) -> dict[str, str]:
     if item.source == "europeana":
         fixes.pop("classification", None)  # read again for the maker only
     return fixes
+
+
+#: Works in a row a dated draw lets by outside its years before it gives
+#: up: a museum that does not filter by years walks its pages otherwise.
+DATED_MISSES = 48
+
+
+def _dated(stream: Iterator[Item], spec: Discovery) -> Iterator[Item]:
+    """``stream``'s works made in ``spec``'s years (museums' dates are
+    coarse; some ignore them); stops after :data:`DATED_MISSES` misses."""
+    if spec.year_from is None and spec.year_to is None:
+        yield from stream
+        return
+    misses = 0
+    for item in stream:
+        if spec.fits(item):
+            misses = 0
+            yield item
+            continue
+        misses += 1
+        if misses >= DATED_MISSES:
+            return
 
 
 def dated(item: Item) -> Item:
@@ -1172,12 +1195,20 @@ class Importer:
         kinds: Iterable[Kind] = ("painting",),
         highlights: Iterable[Kind] = (),
         rng: random.Random | None = None,
-    ) -> None:
+        shares: Sequence[Share] = (),
+        yields: Yields | None = None,
+        limits: Limits | None = None,
+    ) -> dict[str, tuple[int, int]]:
         """Add ``count`` works the server picks (``pooled``), taking turns
         between works by ``artists``, the museum searches ``queries`` (e.g.
         a theme), works of ``kinds`` drawn at random and museums' most
-        important works of ``highlights``."""
+        important works of ``highlights``. With ``shares`` those replace
+        ``kinds``: each share's draws, from the museums ``yields`` picks,
+        take its part of the batch (``draw_plan.py``); ``limits`` keeps
+        artists and works by nobody known in bounds. Returns the shares'
+        (drawn, taken) for each "share@museum"."""
         rng = rng or random.Random()
+        shared = Shared(count, rng) if shares else None
         with self.http() as http:
 
             def source(key: str) -> Museum:
@@ -1189,9 +1220,18 @@ class Importer:
             draw = [s for s in DRAW_SOURCES if s in offered]
             streams = [self.stream(s, a) for a in artists for s in taste]
             streams += [self.stream(s, q) for s, q in queries if s in offered]
-            streams += [
-                source(s).random_draw(Discovery(kind=kind), rng) for kind in kinds for s in draw
-            ]
+            if shared is None:
+                streams += [
+                    source(s).random_draw(Discovery(kind=kind), rng) for kind in kinds for s in draw
+                ]
+            for share in shares:
+                spec = Discovery(kind=share.kind, year_from=share.year_from, year_to=share.year_to)
+                picked = (yields or Yields(None)).pick(share, draw, rng)
+                streams += [
+                    shared.add(_dated(source(s).random_draw(spec, rng), spec), share, s)
+                    for s in picked
+                    if shared is not None
+                ]
             streams += [
                 source(s).random_draw(Discovery(kind=kind, highlight=True), rng)
                 for kind in highlights
@@ -1199,14 +1239,21 @@ class Importer:
                 if s in offered
             ]
             rng.shuffle(streams)
+
+            def before(item: Item) -> bool:
+                return limits is None or limits.before(item)
+
             self._take(
                 streams,
                 count,
                 job,
-                before=lambda item: True,
+                before=before,
                 after=lambda item: True,
                 pooled=True,
+                shared=shared,
+                counted=limits.taken if limits is not None else None,
             )
+        return shared.tally() if shared is not None else {}
 
     def collect_other_art(
         self,
@@ -1297,6 +1344,8 @@ class Importer:
         terms: list[str] | None = None,
         most: int | None = None,
         fits: Callable[[Item], bool] | None = None,
+        shared: Shared | None = None,
+        counted: Callable[[Item], None] | None = None,
     ) -> None:
         """Take turns between ``streams`` until ``count`` new works pass
         ``before`` (on museum data) and ``after`` (once analysed); pages of
@@ -1305,11 +1354,26 @@ class Importer:
         A work found by a museum search (``Item.found_for``) that the library
         has already, in this or another copy, remembers that search; with
         ``fits`` (a smart playlist's rules) it counts too, when only that
-        made it fit."""
+        made it fit. With ``shared`` a stream of a share stops being asked
+        once its share has its works (:class:`Shared`); ``counted`` is told
+        of every work taken in."""
         job.total = count
         taken: list[Item] = []
         try:
-            self._take_from(streams, count, job, before, after, pooled, terms, most, fits, taken)
+            self._take_from(
+                streams,
+                count,
+                job,
+                before,
+                after,
+                pooled,
+                terms,
+                most,
+                fits,
+                taken,
+                shared,
+                counted,
+            )
         finally:
             if taken:
                 try:
@@ -1329,15 +1393,22 @@ class Importer:
         most: int | None,
         fits: Callable[[Item], bool] | None,
         taken: list[Item],
+        shared: Shared | None = None,
+        counted: Callable[[Item], None] | None = None,
     ) -> None:
         """:meth:`_take`'s turns; each work put in the library is added to
         ``taken``."""
         drawn = 0
         most = max(count * 20, 200) if most is None else most
         while streams and job.done < count and drawn < most:
-            for stream in list(streams):
+            asked = [s for s in streams if shared is None or shared.open(s)]
+            if not asked:
+                break  # every share has its works; the rest have none
+            for stream in asked:
                 if job.done >= count:
                     break
+                if shared is not None and not shared.open(stream):
+                    continue
                 try:
                     item = next(stream)
                 except StopIteration:
@@ -1348,6 +1419,8 @@ class Importer:
                     streams.remove(stream)
                     continue
                 drawn += 1
+                if shared is not None:
+                    shared.drew(stream)
                 if (known := self.library.get(item.id)) is not None:
                     if item.highlight and not known.highlight:  # taken in before 0.42
                         self.library.update(item.id, highlight=True)
@@ -1368,7 +1441,11 @@ class Importer:
                     job.failed += 1
                     continue
                 # Black-and-white copies of paintings only show once analysed.
-                if is_grey_copy(analysed) or not after(analysed):
+                if (
+                    is_grey_copy(analysed)
+                    or not after(analysed)
+                    or (shared is not None and not shared.keeps(stream, analysed))
+                ):
                     self.cache.remove(item)
                     job.skipped += 1
                     continue
@@ -1376,12 +1453,16 @@ class Importer:
                 kept = analysed.model_copy(update={"pooled": pooled})
                 self.library.upsert(kept)
                 taken.append(kept)
+                if counted is not None:
+                    counted(kept)
                 if worse is not None and worse.id in job.item_ids:
                     # A better copy of a work taken already, in its place.
                     job.item_ids[job.item_ids.index(worse.id)] = item.id
                     continue
                 job.done += 1
                 job.item_ids.append(item.id)
+                if shared is not None:
+                    shared.took(stream, kept)
 
     def _found_again(
         self, known: Item, found: list[str], job: Job, fits: Callable[[Item], bool] | None

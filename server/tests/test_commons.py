@@ -759,3 +759,43 @@ def test_stored_file_titles_are_tidied_once(tmp_path) -> None:
     library.set_state(REPAIR_STATE_KEY, REPAIR_VERSION - 1)
     assert repair_library(library) == 1
     assert library.get("wmc:82506311").title == "Digger"
+
+
+def test_wikimedia_files_come_in_one_request_by_the_names_asked() -> None:
+    def page(n: int, title: str) -> dict[str, object]:
+        return {
+            "pageid": n,
+            "title": title,
+            "imageinfo": [
+                {
+                    "url": f"https://upload/{n}.jpg",
+                    "extmetadata": {
+                        "Artist": {"value": "Józef Chełmoński"},
+                        "DateTimeOriginal": {"value": "1900"},
+                        "LicenseShortName": {"value": "Public domain"},
+                    },
+                }
+            ],
+        }
+
+    asked: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        asked.append(request.url.params["titles"])
+        query = {
+            "normalized": [{"from": "File:Bociany_1900.jpg", "to": "File:Bociany 1900.jpg"}],
+            "pages": {
+                "1": page(1, "File:Bociany 1900.jpg"),
+                "2": page(2, "File:Babie lato.jpg"),
+                "-1": {"title": "File:Gone.jpg", "missing": ""},
+            },
+        }
+        return httpx.Response(200, json={"query": query})
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as http:
+        found = WikimediaCommons(http).files(
+            {"Q1": "Bociany_1900.jpg", "Q2": "Babie lato.jpg", "Q3": "Gone.jpg"}
+        )
+    assert len(asked) == 1
+    assert sorted(found) == ["Q1", "Q2"]
+    assert found["Q1"].artist == "Józef Chełmoński"

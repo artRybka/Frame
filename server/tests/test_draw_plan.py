@@ -1,0 +1,151 @@
+"""The catalogue's random draws by shares (draw_plan.py, Mateusz 2026-11-29)."""
+
+from __future__ import annotations
+
+import random
+from collections import Counter
+from collections.abc import Iterator
+
+import pytest
+from test_pools import _wait
+from test_pools import museums as museums
+
+from frame_server.library import Item
+from frame_server.library.draw_plan import (
+    ARTIST_MOST,
+    KINDS,
+    PERIODS,
+    YIELD_FIRST,
+    YIELDS_KEY,
+    Limits,
+    Share,
+    Shared,
+    Yields,
+    period_of,
+    shares,
+)
+from frame_server.library.museums import MUSEUMS, Discovery, Museum
+
+
+def _painting(n: int, year: int | None, artist: str = "Jan Matejko") -> Item:
+    return Item(
+        id=f"t:{n}",
+        source="t",
+        source_id=str(n),
+        title=f"Work {n}",
+        artist=artist,
+        classification="Painting",
+        year=year,
+    )
+
+
+def test_periods_cover_every_year_once() -> None:
+    assert period_of(None) is None
+    assert period_of(1399) == 0 and period_of(1400) == 1 and period_of(1599) == 1
+    assert period_of(1899) == 4 and period_of(1900) == 5 and period_of(2020) == 5
+    assert sum(t for _, _, t in PERIODS) == pytest.approx(1.0)
+    assert sum(KINDS.values()) == pytest.approx(1.0)
+
+
+def test_shares_lean_towards_the_periods_the_catalogue_lacks() -> None:
+    # Only 19th-century paintings: every other period gets more than its target.
+    items = [_painting(n, 1850) for n in range(100)]
+    found = {s.key: s.share for s in shares(items)}
+    assert sum(found.values()) == pytest.approx(1.0)
+    painting = [s for s in shares(items) if s.kind == "painting"]
+    assert sum(s.share for s in painting) == pytest.approx(KINDS["painting"])
+    by_period = {s.year_from: s.share / KINDS["painting"] for s in painting}
+    assert by_period[1800] < PERIODS[4][2]  # has too many
+    assert by_period[1400] > PERIODS[1][2]  # has none
+    # An empty catalogue draws by the targets themselves.
+    plain = {s.year_from: s.share / KINDS["painting"] for s in shares([]) if s.kind == "painting"}
+    assert plain == pytest.approx({low: t for low, _, t in PERIODS})
+    drawing = next(s for s in shares([]) if s.kind == "drawing")
+    assert drawing.grey_taken < 1.0
+
+
+def test_yields_ask_the_museums_that_bring_new_works() -> None:
+    share = Share("painting", 0.5)
+    yields = Yields(None)
+    assert yields.weight("met", share) == YIELD_FIRST
+    yields.learn({"painting@met": (100, 0), "painting@louvre": (100, 90)})
+    yields = Yields(yields.kept())
+    assert yields.weight("louvre", share) > yields.weight("met", share) > 0
+    rng = random.Random(1)
+    firsts = Counter(yields.pick(share, ["met", "louvre"], rng)[0] for _ in range(400))
+    assert firsts["louvre"] > 3 * firsts["met"] > 0  # less, never not at all
+
+
+def test_limits_keep_artists_in_bounds_and_nobody_rare() -> None:
+    rng = random.Random(3)
+    limits = Limits([_painting(n, 1900, "Honoré Daumier") for n in range(ARTIST_MOST - 1)], rng)
+    work = _painting(9999, 1900, "Honoré Daumier")
+    assert limits.before(work)
+    limits.taken(work)
+    assert not limits.before(work)
+    assert limits.before(_painting(1, 1900, "Olga Boznańska"))
+    nobody = sum(limits.before(_painting(n, 1900, "Unknown")) for n in range(1000))
+    assert 200 < nobody < 500
+
+
+def test_shared_streams_stop_when_their_share_is_full() -> None:
+    shared = Shared(10, random.Random(0))
+    a, b = iter([]), iter([])
+    shared.add(a, Share("painting", 0.3), "met")
+    shared.add(b, Share("print", 0.7), "aic")
+    other = iter([])
+    assert shared.open(a) and shared.open(other)
+    for _ in range(3):
+        shared.drew(a)
+        shared.took(a, _painting(1, 1800))
+    assert not shared.open(a) and shared.open(b) and shared.open(other)
+    assert shared.tally() == {"painting@met": (3, 3)}
+
+
+def _dated_fake(key: str) -> type[Museum]:
+    class Fake(Museum):
+        name = key.upper()
+
+        def search(self, query: str, limit: int = 20, page: int = 1) -> tuple[int, list[Item]]:
+            return 0, []
+
+        def fetch(self, source_id: str) -> Item | None:
+            return None
+
+        def random_draw(self, spec: Discovery, rng: random.Random) -> Iterator[Item]:
+            low = spec.year_from if spec.year_from is not None else 1300
+            high = spec.year_to if spec.year_to is not None else 1990
+            kind = spec.kind.capitalize()
+            for n in range(80):
+                url = f"https://{key}.invalid/{n % 4}.jpg"
+                yield self._item(
+                    f"{spec.kind}-{low}-{n}",
+                    artist=f"{key} {spec.kind} {low} {n % 7}",
+                    title=f"{kind} {n}",
+                    image_url=url,
+                    thumb_url=url,
+                    classification=kind,
+                    year=low + (n * 7) % max(1, high - low + 1),
+                    width=3200,
+                    height=2400,
+                )
+
+    Fake.key = key
+    return Fake
+
+
+def test_the_catalogue_takes_its_kinds_by_their_shares(museums, monkeypatch) -> None:
+    service = museums
+    for key in [k for k, m in MUSEUMS.items() if m.draws]:
+        monkeypatch.setitem(MUSEUMS, key, _dated_fake(key))
+    monkeypatch.setattr("frame_server.player.CATALOGUE_BATCH", 120)
+    monkeypatch.setattr("frame_server.player.SEARCHABLE", [])
+    job = service.player.grow_catalogue()
+    _wait(job)
+    taken = [service.library.get(i) for i in job.item_ids]
+    kinds = Counter(i.classification for i in taken if i is not None)
+    assert kinds["Painting"] >= 0.45 * len(taken)
+    assert kinds["Print"] <= 0.2 * len(taken) + 1
+    painted = [i for i in taken if i is not None and i.classification == "Painting"]
+    assert len({period_of(i.year) for i in painted}) >= 5  # every period, not the 1800s alone
+    assert service.library.get_state(YIELDS_KEY)

@@ -66,6 +66,8 @@ TIDYING = "duplicates"
 #: tidying first; on 2026-11-11 the catalogue took 1 h 43 min of the night
 #: and the copies got five minutes.
 CATALOGUE_FOR = 45 * 60.0
+#: The classics' share of the night (classics.py), at most.
+CLASSICS_FOR = 20 * 60.0
 #: Sharper copies are looked for, at night, for this many next pictures.
 SHARPER_AHEAD = 20
 #: Works shown in an art archive's old photograph (Foto Marburg's faded
@@ -692,6 +694,15 @@ def tasks(service: FrameService) -> list[NightTask]:
         ]
         return Done(seen, _listed(parts, ""))
 
+    def classics(night: Night) -> Done:
+        """The paintings the world knows into the catalogue (classics.py)."""
+        marked, brought = service.classics.at_night(night.quiet)
+        parts: list[object] = [
+            brought and plural(brought, "nowe dzieło", "nowe dzieła", "nowych dzieł"),
+            marked and plural(marked, "oznaczone", "oznaczone", "oznaczonych"),
+        ]
+        return Done(brought, _listed(parts, "nic nowego"))
+
     def work_ids(night: Night) -> Done:
         """The Wikidata items of the library's pictures from Commons, then
         pictures naming one item made copies of one work (work_ids.py)."""
@@ -874,9 +885,11 @@ def tasks(service: FrameService) -> list[NightTask]:
         NightTask("tile sets", service.player.tile_sets_at_night, "Kafle „Pod lupą”", group=cat),
         # Downloads, gently, a limited number a night.
         NightTask("kept originals", service.kept.at_night, "Oryginały Twoich dzieł", group=cat),
-        # New works once the tidying is done, three quarters of an hour at
+        # The classics first (classics.py, Mateusz 2026-11-29), then new
+        # works once the tidying is done, three quarters of an hour at
         # most; then the groups of copies and Szukaj's hints made anew, so
         # that the morning's first look does not wait for them.
+        NightTask("classics", classics, "Klasyka malarstwa", group=cat, budget=CLASSICS_FOR),
         NightTask(
             "catalogue",
             player.grow_at_night,

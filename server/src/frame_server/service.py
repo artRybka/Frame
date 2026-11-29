@@ -44,6 +44,7 @@ from .artist_people import ArtistPeople
 from .artist_works import ArtistWorks
 from .births import Births
 from .cared import Cared
+from .classics import Classics
 from .cleaning import Cleaning
 from .config import Settings
 from .copies import Copies
@@ -368,6 +369,10 @@ class FrameService:
         # when a card opens and at night.
         self.holders = Holders(self.library, museum_client)
         self.work_ids = WorkIds(self.library, self.twins, museum_client)
+        # The paintings the world knows, brought in at night (classics.py).
+        self.classics = Classics(
+            self.library, self.importer, full=lambda: self.player.catalogue_full
+        )
         self.copies.work_qid = self.holders.work_qid
         # How works are made, where their source does not say (the app
         # paints a work's colours in its technique): on the card and at night.

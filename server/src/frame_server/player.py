@@ -49,6 +49,7 @@ from .library.colors import (
     with_blue,
 )
 from .library.contour import CONTOUR_VERSION, contour
+from .library.draw_plan import YIELDS_KEY, Limits, Yields, shares
 from .library.icloud import only_copy
 from .library.images import Unavailable
 from .library.models import Contour
@@ -181,7 +182,6 @@ SEARCHED_ARTIST_MAX = 3
 #: ``CATALOGUE_EVERY`` (gently for the museums' APIs).
 CATALOGUE_BATCH = 300
 CATALOGUE_EVERY = timedelta(hours=1)
-CATALOGUE_KINDS: tuple[Kind, ...] = ("painting", "print", "drawing", "poster")
 #: Kinds of the museums' most important works it takes in too.
 CATALOGUE_HIGHLIGHTS: tuple[Kind, ...] = ("painting", "print")
 #: Highlights the catalogue keeps at least (for "Arcydzieła muzeów"),
@@ -1612,12 +1612,31 @@ class Player:
         def grow(job: Job) -> None:
             if highlights:
                 self._add_highlights(job)
-            importer.collect(
+            # The kinds and periods of painting by their shares, from the
+            # museums that brought new works, artists in bounds (Mateusz
+            # 2026-11-29, draw_plan.py).
+            items = self.library.all_items()
+            rng = random.Random()
+            yields = Yields(self.library.get_state(YIELDS_KEY))
+            tally = importer.collect(
                 CATALOGUE_BATCH,
                 job,
                 queries=queries,
-                kinds=CATALOGUE_KINDS,
                 highlights=CATALOGUE_HIGHLIGHTS,
+                rng=rng,
+                shares=shares(items),
+                yields=yields,
+                limits=Limits(items, rng),
+            )
+            yields.learn(tally)
+            self.library.set_state(YIELDS_KEY, yields.kept())
+            took: Counter[str] = Counter()
+            for key, (_, taken) in tally.items():
+                took[key.partition("@")[0]] += taken
+            log.info(
+                "catalogue: batch of %d works, by share %s",
+                job.done,
+                ", ".join(f"{k} {n}" for k, n in sorted(took.items())) or "none",
             )
             self.trim_other_art()
             self._add_other_art(job, thin=night)
