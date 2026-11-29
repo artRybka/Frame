@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Annotated, Any
 
 import httpx
-from fastapi import APIRouter, Body, Depends, HTTPException
+from fastapi import APIRouter, Body, Depends, HTTPException, Query
 from pydantic import BaseModel
 
 from ..library import (
@@ -21,7 +21,7 @@ from ..library.icloud import album_token
 from ..service import FrameService
 from ..users import User
 from .deps import CurrentUser, require_frame, require_owner, require_token, service
-from .library_api import museum_trouble
+from .library_api import ItemPage, museum_trouble
 
 router = APIRouter(prefix="/api", dependencies=[Depends(require_token)], tags=["playlists"])
 Svc = Annotated[FrameService, Depends(service)]
@@ -78,8 +78,12 @@ def summary(svc: FrameService, playlist: Playlist) -> PlaylistSummary:
     return found
 
 
-#: A smart playlist's detail lists this many works at most (its count is all).
+#: A smart playlist's detail lists its first this many works (its count is
+#: all); the app asks for the rest a page at a time as the grid is scrolled
+#: (``/playlists/{id}/items``; Mateusz 2026-11-29: no limit to a playlist).
 DETAIL_LIMIT = 400
+#: The most works one further page brings.
+PAGE_LIMIT = 400
 
 
 def _checked(playlist: Playlist) -> Playlist:
@@ -111,7 +115,7 @@ def _only_favorites(svc: FrameService, playlist: Playlist) -> bool:
 def _detail(svc: FrameService, playlist: Playlist) -> PlaylistDetail:
     items = svc.library.playlist_items(playlist)  # in its own order
     if playlist.kind == PlaylistKind.SMART:
-        items = items[:DETAIL_LIMIT]  # e.g. one made before empty rules were refused
+        items = items[:DETAIL_LIMIT]  # the rest by pages, as the grid is scrolled
     # Pictures not yet laid over their artist's other works (a smart
     # playlist's are taken in from the museums as it fills): a copy under
     # another title is one work by the next look (library/twins.py).
@@ -178,6 +182,23 @@ def check_album(link: AlbumLink, svc: Svc) -> AlbumCheck:
 @router.get("/playlists/{playlist_id}", response_model=PlaylistDetail)
 def get_playlist(playlist_id: int, svc: Svc, user: CurrentUser) -> PlaylistDetail:
     return _detail(svc, _playlist(svc, playlist_id, user))
+
+
+@router.get("/playlists/{playlist_id}/items", response_model=ItemPage)
+def playlist_page(
+    playlist_id: int,
+    svc: Svc,
+    user: CurrentUser,
+    offset: Annotated[int, Query(ge=0)] = 0,
+    limit: Annotated[int, Query(ge=1, le=PAGE_LIMIT)] = PAGE_LIMIT,
+) -> ItemPage:
+    """A page of a playlist's works, in its own order: those after the
+    first ``DETAIL_LIMIT`` its detail lists, as the app's grid comes near
+    its end. ``total``: all its works."""
+    items = svc.library.playlist_items(_playlist(svc, playlist_id, user))
+    page = items[offset : offset + limit]
+    svc.twins.after_search(page)
+    return ItemPage(total=len(items), items=[ItemSummary.of(i) for i in page])
 
 
 @router.put("/playlists/{playlist_id}", response_model=PlaylistDetail)

@@ -347,7 +347,7 @@ def list_items(
     colours alone, "Barwy"; ``like_colours``: "Barwy" beside); 409 when that cannot be
     asked. ``seen``: with ``q``, the works that look as the words say too
     (Szukaj's "Słowa", Mateusz 2026-11-19). ``playlist``: only that
-    playlist's works, all of them (its page shows at most 400), in its own
+    playlist's works, all of them, in its own
     order (the magnifier on a playlist's page, Mateusz 2026-11-19); with
     ``typed``, the words being typed in its field: the works anything its
     suggestions name finds ("morze": the works with the subject Morze, and

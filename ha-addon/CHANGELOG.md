@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.145.445
+
+- Playlista nie ma już limitu 400 dzieł na swojej stronie: dalsze dzieła
+  doczytują się przy przewijaniu, kolejnymi stronami. Szukanie lupą w
+  playliście też pokazuje wszystkie wyniki, nie tylko pierwsze 200.
+
 ## 1.145.443
 
 - Lepsze kopie i dzieła z muzeów według Wikidaty nie odrzucają już

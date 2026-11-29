@@ -342,6 +342,13 @@ struct LiveBackend: FrameBackend {
     func playlists() async throws -> [PlaylistSummary] { try await get("/api/playlists") }
     func playlist(id: Int) async throws -> PlaylistDetail { try await get("/api/playlists/\(id)") }
 
+    func playlistItems(id: Int, offset: Int, limit: Int) async throws -> ItemPage {
+        try await get("/api/playlists/\(id)/items", query: [
+            URLQueryItem(name: "offset", value: String(offset)),
+            URLQueryItem(name: "limit", value: String(limit)),
+        ])
+    }
+
     func savePlaylist(_ playlist: Playlist) async throws -> PlaylistDetail {
         if let id = playlist.id {
             return try await send("/api/playlists/\(id)", method: "PUT", body: playlist)

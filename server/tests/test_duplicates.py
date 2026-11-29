@@ -636,13 +636,22 @@ def test_a_smart_playlist_needs_a_rule(service) -> None:
         manual = client.post("/api/playlists", json={"name": "Moja", "kind": "manual"})
         assert manual.status_code == 200
 
-        # One saved before: its detail lists a part, and it can be deleted.
+        # One saved before: its detail lists the first works, the rest come
+        # by pages (no limit to a playlist, Mateusz 2026-11-29), and it can
+        # be deleted.
         for n in range(DETAIL_LIMIT + 5):
             svc.library.upsert(_work("met", n, title=f"Work {n}"))
         everything = svc.library.save_playlist(Playlist(name="Wszystko")).id
         detail = client.get(f"/api/playlists/{everything}").json()
         assert len(detail["items"]) == DETAIL_LIMIT
         assert detail["playlist"]["item_count"] == DETAIL_LIMIT + 5
+        rest = client.get(
+            f"/api/playlists/{everything}/items", params={"offset": DETAIL_LIMIT}
+        ).json()
+        assert rest["total"] == DETAIL_LIMIT + 5
+        listed = [i["id"] for i in detail["items"]] + [i["id"] for i in rest["items"]]
+        assert len(listed) == len(set(listed)) == DETAIL_LIMIT + 5
+        assert client.get("/api/playlists/9999/items").status_code == 404
         assert client.delete(f"/api/playlists/{everything}").json() == {"deleted": True}
 
 
