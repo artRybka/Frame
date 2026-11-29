@@ -157,7 +157,8 @@ struct PlaylistDetailView: View {
                         if !isAlbum, let sort = summary?.sort {
                             sortMenu(sort)
                         }
-                        if let restorer { restorerButton(restorer) }
+                        // Not in "Restaurator" itself: its works are restored.
+                        if let restorer, summary?.isRestorer != true { restorerButton(restorer) }
                         Button(isAlbum ? "Usuń zdjęcia z playlisty" : "Usuń dzieła z playlisty", systemImage: "minus.circle") {
                             withAnimation { removingItems = true }
                         }

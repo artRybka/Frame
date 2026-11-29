@@ -402,7 +402,7 @@ struct GoldGlint: View {
         let turned = middle + 0.35 * tilt.x - 0.2 * tilt.y
         let shine = dark ? Self.glintDark : Self.glintLight
         // A fixed band moved by its ends: past them the clear edges go on.
-        let half = 0.22
+        let half = dark ? 0.22 : 0.3
         return LinearGradient(
             colors: [shine.opacity(0), shine, shine.opacity(0)],
             startPoint: UnitPoint(x: turned - half, y: turned - half),
@@ -412,7 +412,9 @@ struct GoldGlint: View {
 
     private static let deep = Color(red: 0.55, green: 0.38, blue: 0.08)
     private static let deepDark = Color(red: 0.62, green: 0.45, blue: 0.12)
-    private static let glintLight = Color(red: 1.0, green: 0.93, blue: 0.62)
+    // Near white in light mode: on the pale glass a pale gold glint hid
+    // (seen once in twelve screenshots on the simulator).
+    private static let glintLight = Color(red: 1.0, green: 0.98, blue: 0.86)
     private static let glintDark = Color(red: 1.0, green: 0.96, blue: 0.75)
 }
 

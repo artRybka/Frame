@@ -7,7 +7,8 @@
   (409), jak przy Ulubionych.
 - Iskierki na okładce „Restaurator” są złote i mienią się: złoto Restauracji
   z jasnym błyskiem przebiegającym co kilka sekund (dalej przy przechyleniu
-  telefonu); przy „Ogranicz ruch” samo złoto.
+  telefonu); przy „Ogranicz ruch” samo złoto. W menu „…” samej playlisty
+  „Restaurator” nie ma już „Restauracja dzieł” (jej dzieła są odnowione).
 
 ## 1.145.430
 
