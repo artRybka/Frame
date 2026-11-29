@@ -821,3 +821,4 @@ def test_a_known_paintings_reproduction_is_no_ones_photograph() -> None:
         commons = WikimediaCommons(http)
         assert commons.files({"Q1": "Maja.jpg"}) == {}
         assert list(commons.files({"Q1": "Maja.jpg"}, known=True)) == ["Q1"]
+        assert commons.file("Maja.jpg") is not None  # a museum work's Wikidata picture

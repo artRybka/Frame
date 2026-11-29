@@ -1238,12 +1238,14 @@ class WikimediaCommons(Museum):
     def file(self, name: str) -> Item | None:
         """The work in the file ``name`` ("Hokusai Great Wave.jpg", as
         Wikidata's P18 names it); None when Commons has no such file or it
-        is no work of art to show."""
+        is no work of art to show. Wikidata's picture of a work is a
+        reproduction (``known``, :meth:`_map`): better copies by it left a
+        museum's "Taken with Hasselblad" scans out (2026-11-29)."""
         resp = self.http.get(self.api, params=self._params(titles=f"File:{name}"))
         resp.raise_for_status()
         pages = resp.json().get("query", {}).get("pages", {})
         page = next((p for p in pages.values() if "pageid" in p), None)
-        return self._map(page) if page else None
+        return self._map(page, known=True) if page else None
 
     def files(self, names: dict[str, str], known: bool = False) -> dict[str, Item]:
         """The works in the files ``names`` (any key → a file's name as

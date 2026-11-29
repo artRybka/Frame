@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.145.443
+
+- Lepsze kopie i dzieła z muzeów według Wikidaty nie odrzucają już
+  reprodukcji z Commons opisanych jak zdjęcia („zrobione aparatem…”,
+  „własna praca”). Ta sama przyczyna co przy brakujących klasykach.
+
 ## 1.145.442
 
 - „Klasyka malarstwa” bierze też reprodukcje, które Commons opisuje jak
