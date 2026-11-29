@@ -497,7 +497,7 @@ struct SuggestionsPage: View {
                 MasonryGrid(items: four.map(\.summary)) { summary in
                     NavigationLink(value: summary.id) { ArtCard(item: summary, showsFavorite: false) }
                         .buttonStyle(.plain)
-                        .contextMenu { QueueButton(itemID: summary.id) }
+                        .contextMenu { WorkMenu(item: summary) }
                         .overlay(alignment: .topTrailing) { LikeHeart(item: summary) }
                 }
             }

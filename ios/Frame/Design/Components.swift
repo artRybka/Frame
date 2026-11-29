@@ -513,6 +513,39 @@ struct QueueButton: View {
     static let symbol = "text.line.first.and.arrowtriangle.forward"
 }
 
+/// What holding a work's tile offers, in every grid of works (Mateusz
+/// 2026-11-29: "W menu kontekstowym dodaj opcję dodania do ulubionych,
+/// dodania do playlisty i szukania podobnych"): "Dodaj do kolejki", the
+/// heart, "Dodaj do playlisty" (the sheet of the card's button, shown from
+/// the root, `AppModel.playlistAsk`) and "Szukaj podobnych" (Szukaj's
+/// "Podobne do", as the card's button). `queue: false` where the host says
+/// something else about the queue (Teraz's "Usuń z kolejki").
+struct WorkMenu: View {
+    @Environment(AppModel.self) private var model
+    let item: ItemSummary
+    var queue = true
+
+    var body: some View {
+        if queue { QueueButton(itemID: item.id) }
+        let on = model.liked(item)
+        Button(
+            on ? "Usuń z ulubionych" : "Dodaj do ulubionych",
+            systemImage: on ? "heart.slash" : "heart"
+        ) {
+            Task { await model.like(item, !on) }
+        }
+        Button("Dodaj do playlisty", systemImage: "text.badge.plus") {
+            model.playlistAsk = item.id
+        }
+        // Looks are made of museums' works and his own (`LooksLikeSection`).
+        if item.kind == .artwork || item.isOwnWork {
+            Button("Szukaj podobnych", systemImage: "eye") {
+                model.searchLike(item.id, title: item.shownTitle)
+            }
+        }
+    }
+}
+
 /// Two-column waterfall layout using the pictures' aspect ratios. A work
 /// wider than `wide` takes the whole row, once the columns above it end
 /// about level.
