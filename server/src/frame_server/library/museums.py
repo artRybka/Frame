@@ -2798,6 +2798,27 @@ PLACES_WD = "wd:"
 PLACES_EUROPEANA = "europeana:"
 
 
+def walled_off(key: str) -> bool:
+    """Whether source ``key``'s search is resting behind its host's bot wall
+    (:func:`hosts.walled`): its places are asked of Wikidata and Commons
+    meanwhile (Yale's LUX behind AWS's challenge, Mateusz 2026-11-29)."""
+    found = MUSEUMS.get(key)
+    host = urlsplit(str(getattr(found, "api", "") or "")).hostname if found else None
+    return bool(host) and guard.resting(str(host)) > 0
+
+
+def stand_in(key: str) -> str:
+    """The key asked in place of source ``key`` while its search rests
+    behind a bot wall (:func:`walled_off`): its places through Wikidata
+    and Commons; ``key`` itself otherwise."""
+    from .places import QID, SOURCE_PLACES
+
+    places = [p for p in SOURCE_PLACES.get(key, ()) if QID.match(p)]
+    if not places or not walled_off(key):
+        return key
+    return PLACES_WD + "|".join(places)
+
+
 def places_in(key: str) -> tuple[str, ...]:
     """The places of a key of a places' search, () for a source's key."""
     for prefix in (PLACES_WD, PLACES_EUROPEANA):
