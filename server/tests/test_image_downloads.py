@@ -748,3 +748,53 @@ def test_a_picture_the_museum_keeps_cut_off_is_no_picture(tmp_path: Path) -> Non
     with pytest.raises(Gone):
         cache.picture(item)
     assert seen
+
+
+def test_a_copy_chosen_during_the_download_of_the_picture_before_stays(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Van Gogh's "Woman Sitting by a Cradle" (2026-11-29): the card asked
+    for the book's scan from Commons, waited behind the background's
+    download and went for its own; the museum's photograph was chosen
+    meanwhile, and the scan, come 18 s later, was kept over it. The lists
+    showed the museum's photograph, the card the scan."""
+    from frame_server.library import images
+    from frame_server.library.hosts import HostGuard, urgently
+
+    monkeypatch.setattr(images, "URGENT_LOCK_WAIT", 0.05)
+    asked = threading.Event()
+    release = threading.Event()
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        asked.set()
+        release.wait(10)  # the scan, slow
+        return httpx.Response(200, content=_jpeg())
+
+    cache = ImageCache(tmp_path, lambda: httpx.Client(transport=httpx.MockTransport(handler)))
+    cache.hosts = HostGuard(pace={}, limits={})
+    item = _item(33)
+    background = cache._lock(f"i:{item.id}")
+    background.acquire()  # the background's download of the same picture
+    got: list[Path | BaseException] = []
+
+    def card() -> None:
+        try:
+            with urgently():
+                got.append(cache.ensure_image(item))
+        except BaseException as err:
+            got.append(err)
+
+    owner = threading.Thread(target=card)
+    owner.start()
+    try:
+        assert asked.wait(5)
+        background.release()
+        chosen = Image.new("RGB", (300, 400), (20, 40, 200))
+        cache.adopt(item, chosen)
+    finally:
+        release.set()
+        owner.join(5)
+    assert got == [cache.image_path(item)]
+    with Image.open(cache.image_path(item)) as kept:
+        assert kept.size == (300, 400)
+        assert kept.convert("RGB").getpixel((150, 200))[2] > 150  # the copy chosen

@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.145.445
+
+- Karta dzieła nie pokazuje już innej kopii niż miniatura na liście.
+  Gdy kopia została wybrana w czasie, gdy serwer jeszcze pobierał
+  poprzednie zdjęcie dzieła, to spóźnione zdjęcie nadpisywało wybraną
+  kopię (van Gogh, „Kobieta siedząca przy kołysce”: na karcie skan
+  z książki, na liście zdjęcie muzeum). Spóźnione pobranie jest teraz
+  odrzucane.
+
 ## 1.145.444
 
 - Szukaj znajduje na Commons reprodukcje, które Commons opisuje jak

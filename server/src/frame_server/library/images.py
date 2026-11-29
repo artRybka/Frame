@@ -614,6 +614,11 @@ class ImageCache:
         self._sizes_path = root / "sizes.json"
         self._sizes: dict[str, list[int]] = self._load_sizes()
         self._locks: dict[str, threading.Lock] = {}
+        #: How many times each work's picture was put in another's place
+        #: (a copy adopted, the copy given up; by item id): a download begun
+        #: for the picture before is not kept over the one after
+        #: (:meth:`_still`).
+        self._pictured: dict[str, int] = {}
         #: Whether the one holding a picture's lock (by key) is urgent.
         self._urgent_holders: dict[str, bool] = {}
         #: The museum's own photographs of works the restorer drew again,
@@ -635,6 +640,26 @@ class ImageCache:
     def _lock(self, key: str) -> threading.Lock:
         with self._guard:
             return self._locks.setdefault(key, threading.Lock())
+
+    def _turn(self, item_id: str) -> int:
+        """Which of its pictures ``item_id`` shows now (:attr:`_pictured`)."""
+        with self._guard:
+            return self._pictured.get(item_id, 0)
+
+    def _repictured(self, item_id: str) -> None:
+        """Another picture of ``item_id`` takes the place of the one before;
+        under its ``k:`` lock."""
+        with self._guard:
+            self._pictured[item_id] = self._pictured.get(item_id, 0) + 1
+
+    def _still(self, item: Item, turn: int, what: str) -> bool:
+        """Whether ``item``'s picture is still the one a download begun at
+        ``turn`` was for; logged when it is not. Asked under the ``k:``
+        lock, with the keeping that follows."""
+        if self._turn(item.id) == turn:
+            return True
+        log.info("%s of %s not kept: another picture took its place meanwhile", what, item.id)
+        return False
 
     @contextlib.contextmanager
     def _holding(self, key: str, url: str, urgent: bool) -> Iterator[None]:
@@ -1240,11 +1265,12 @@ class ImageCache:
         next look reads it from the disk. Dated :data:`LOOKED_AGE` back,
         it is the first to go when room runs out, before any original the
         owner saw (:meth:`prune`)."""
+        turn = self._turn(item.id)
         img = self.sample(display_copy(item))
         path = self.image_path(item)
         kept = False
-        with contextlib.suppress(OSError), self._lock(f"i:{item.id}"):
-            if not path.is_file():
+        with contextlib.suppress(OSError), self._lock(f"i:{item.id}"), self._lock(f"k:{item.id}"):
+            if not path.is_file() and self._still(item, turn, "picture looked at"):
                 self._keep_original(item, img, kept_side(item))
                 self._remember_size(item, img)
                 old = time.time() - LOOKED_AGE
@@ -1569,12 +1595,24 @@ class ImageCache:
             return path
         if self.unavailable(item):
             raise Unavailable(f"original of {item.id} unavailable (failed lately)")
+        turn = self._turn(item.id)
         with self._holding(f"i:{item.id}", own_copy(item) or item.thumb_url, urgent):
             if not path.is_file():
                 img = self._original(item, urgent)
                 self._failed.pop(item.id, None)
-                self._keep_original(item, img, kept_side(item))
-                self._remember_size(item, img)
+                # ``item`` is as the asker read it: a copy chosen while the
+                # download went on (the owner's pick, the look for a sharper
+                # one) is not written over by the picture before. The card
+                # of van Gogh's "Woman Sitting by a Cradle" showed the book's
+                # scan of Commons over the museum's photograph chosen 18 s
+                # before it came, the lists that photograph (2026-11-29).
+                with self._lock(f"k:{item.id}"):
+                    if not self._still(item, turn, "original"):
+                        if path.is_file():
+                            return path
+                        raise Unavailable(f"original of {item.id}: its picture changed")
+                    self._keep_original(item, img, kept_side(item))
+                    self._remember_size(item, img)
                 # Before another asker waiting for the original goes on: the
                 # card's look for a sharper copy tells the app of it.
                 self.thumb_follows(item)
@@ -1640,7 +1678,8 @@ class ImageCache:
         showed the old picture in the app's lists (other tones, a frame
         around it) long after the change (Mateusz, 2026-11-04)."""
         path = self.image_path(item)
-        with self._lock(f"i:{item.id}"):
+        with self._lock(f"i:{item.id}"), self._lock(f"k:{item.id}"):
+            self._repictured(item.id)
             self._keep_original(item, img, IMAGE_MAX)
             self._remember_size(item, img)
             self._failed.pop(item.id, None)
@@ -1681,6 +1720,7 @@ class ImageCache:
         when the source gives no more. The bytes it grew by (0: it stays).
         Errors of the download are the caller's."""
         photo, path = self._photo_path(item), self.image_path(item)
+        turn = self._turn(item.id)
         with self._lock(f"i:{item.id}"):
             try:
                 with Image.open(photo) as kept:
@@ -1692,17 +1732,21 @@ class ImageCache:
             width, height = kept_size(*img.size)
             if width * height <= size[0] * size[1]:
                 return 0  # the source gives no more
-            used = path.stat().st_mtime
-            self._keep_original(item, img, kept_side(item))
-            os.utime(path, (used, used))  # as lately used as it was
-            self._remember_size(item, img)
+            with self._lock(f"k:{item.id}"):
+                if not self._still(item, turn, "larger original"):
+                    return 0
+                used = path.stat().st_mtime
+                self._keep_original(item, img, kept_side(item))
+                os.utime(path, (used, used))  # as lately used as it was
+                self._remember_size(item, img)
             return max(path.stat().st_size - before, 1)
 
     def drop_picture(self, item: Item) -> None:
         """Forget the work's original and thumbnail (another picture takes
         their place): both are had again from its addresses. So is its size
         (:meth:`long_side` reads it before the one its source says)."""
-        with self._lock(f"i:{item.id}"):
+        with self._lock(f"i:{item.id}"), self._lock(f"k:{item.id}"):
+            self._repictured(item.id)
             self.image_path(item).unlink(missing_ok=True)
             self.full_path(item).unlink(missing_ok=True)
             with self._guard:
