@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.145.438
+
+- Szukaj z samymi filtrami (np. tylko „Malarstwo”), bez słów i artysty,
+  zaczyna się od najlepszych dzieł wielu autorów, codziennie w trochę innej
+  kolejności, jak Propozycje dnia. Wcześniej szły alfabetycznie po
+  artyście, a dzieła bez autora (starożytne freski z Met) na samym
+  początku.
+
 ## 1.145.437
 
 - „Klasyka malarstwa” ma listę ok. 4 400 obrazów w samym serwerze i nie
