@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.145.439
+
+- Opis „Arcydzieł muzeów” mówi, co w nich jest: najważniejsze dzieła
+  muzeów i obrazy znane na całym świecie z „Klasyki malarstwa”, a nie tylko
+  wybór Met i Cleveland.
+
 ## 1.145.438
 
 - Szukaj z samymi filtrami (np. tylko „Malarstwo”), bez słów i artysty,
