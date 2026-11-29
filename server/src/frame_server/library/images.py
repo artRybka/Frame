@@ -597,6 +597,11 @@ class ImageCache:
         #: came as another photograph (:meth:`thumb_follows`), with the
         #: thumbnail's new stamp (``Item.picture_stamp``).
         self.repictured: Callable[[Item, str], None] | None = None
+        #: Since when (seconds since the epoch) printed pictures are cleared
+        #: as :data:`~frame_server.imaging.descreen.CLEARING` says: one kept
+        #: from before was cleared otherwise and is made again
+        #: (:meth:`uncleared`). Set by ``Sharper``.
+        self.cleared_since: float | None = None
         #: Hosts that serve some pictures wrong, and how to set them right:
         #: called with the address, the picture as read and a way to
         #: download another address (the Courtauld's CMYK scans come white).
@@ -943,11 +948,20 @@ class ImageCache:
 
     def uncleared(self, item: Item) -> bool:
         """Whether ``item``'s picture kept here is a printed page's scan
-        still shown with its screen (kept before screens were taken off):
+        still shown with its screen (kept before screens were taken off),
+        or cleared before :attr:`cleared_since` (otherwise than now):
         :meth:`recut` makes it again without."""
         if not self.clears(item) or not self.printed(item):
             return False
-        return self._screened(self.image_path(item))
+        path = self.image_path(item)
+        if self._screened(path):
+            return True
+        if self.cleared_since is None or not self.full_path(item).is_file():
+            return False
+        try:
+            return path.stat().st_mtime < self.cleared_since
+        except OSError:
+            return False
 
     def stamp(self, item: Item) -> str:
         """The thumbnail's stamp (``Item.picture_stamp``) after the picture

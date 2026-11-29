@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.145.446
+
+- Zdejmowanie rastra druku ze zdjęć z albumów już nie rozmywa obrazu:
+  wycinane są tylko same kropki druku, a rysunek zostaje tak ostry, jak
+  przyszedł. W ciemnych, gładkich płaszczyznach może zostać lekka kaszka.
+  Obrazy oczyszczone wcześniej robią się od nowa ze skanu po wejściu
+  w kartę dzieła albo w nocy.
+
 ## 1.145.445
 
 - Przy szukaniu lepszej kopii dzieła (lista „Kopie dzieła” i szukanie
