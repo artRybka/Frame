@@ -149,3 +149,27 @@ def test_a_playlists_cover_is_its_best_works(tmp_path: Path) -> None:
     summary = library.playlist_summary(playlist)
     assert summary.cover_item_ids[:2] == ["met:6", "met:7"]
     library.close()
+
+
+def test_szukaj_with_choices_alone_goes_by_the_good_ones(tmp_path: Path) -> None:
+    # Szukaj with "Malarstwo" alone opened with the Met's nameless antique
+    # frescoes, then artists from A to Z: "Trafność" had nothing else to go
+    # by (Mateusz 2026-11-29). Choices with nothing typed go as Propozycje
+    # dnia do; words still go by how well works fit them.
+    library = Library(tmp_path / "library.db")
+    with library.batch():
+        for n in range(8):
+            library.upsert(_work(f"met:a{n}", artist="Hans von Aachen", year=1600, pooled=True))
+        for n in range(8):
+            library.upsert(
+                _work(f"mnk:{n}", artist=f"Painter Number{chr(66 + n)}", year=1600, pooled=True)
+            )
+        library.upsert(_work("met:x", artist="", highlight=True, year=1600, pooled=True))
+    chosen = PlaylistRules(year_from=1500, year_to=1700)
+    _, items = library.query(chosen, sort="suitability", limit=8, paged=True)
+    # Not Aachen's eight in a row: his further works stand among the others'.
+    assert sum(i.artist == "Hans von Aachen" for i in items) < 4
+    worded = PlaylistRules(query="aachen", year_from=1500, year_to=1700)
+    _, found = library.query(worded, sort="suitability", limit=8, paged=True)
+    assert all(i.artist == "Hans von Aachen" for i in found)
+    library.close()
