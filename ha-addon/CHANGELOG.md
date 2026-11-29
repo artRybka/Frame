@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.145.437
+
+- „Klasyka malarstwa” ma listę ok. 4 400 obrazów w samym serwerze i nie
+  czeka już na Wikidatę, która 29.11 przy tych zapytaniach odpowiadała
+  błędem 504 (przekroczony czas). Listę serwer próbuje odświeżyć raz w
+  miesiącu; gdy Wikidata nie odpowie, zostaje przy tej, którą ma, i próbuje
+  znowu po tygodniu.
+
 ## 1.145.436
 
 - Zadanie uruchomione ręcznie w Konfiguracja → Zadania → Prace serwera
