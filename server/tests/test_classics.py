@@ -52,7 +52,7 @@ def test_classics_come_in_the_most_known_first_and_known_ones_are_marked(
         "Q3": (12, "Famous 3.jpg"),
         "Q4": (30, ""),  # no picture on Commons
     }
-    monkeypatch.setattr(classics_module, "read", lambda http: listed)
+    monkeypatch.setattr(classics_module, "shipped", lambda: listed)
     asked: list[list[str]] = []
 
     def files(self, names: dict[str, str]) -> dict[str, Item]:
@@ -77,7 +77,7 @@ def test_classics_come_in_the_most_known_first_and_known_ones_are_marked(
 
 
 def test_a_full_catalogue_takes_no_classics(museums, monkeypatch) -> None:
-    monkeypatch.setattr(classics_module, "read", lambda http: {"Q2": (90, "x.jpg")})
+    monkeypatch.setattr(classics_module, "shipped", lambda: {"Q2": (90, "x.jpg")})
     classics = Classics(museums.library, museums.importer, full=lambda: True)
     assert classics.at_night() == (0, 0)
     assert museums.library.get_state(KEY) is None
@@ -105,3 +105,39 @@ def test_a_part_of_the_list_cut_off_is_asked_again() -> None:
         works = read(http, sleep=lambda s: None)
     assert len(asked) == len(QUERIES) + 1 and asked[0] == asked[1]
     assert works == {"Q12418": (146, "Mona Lisa.jpg"), "Q9": (9, "")}
+
+
+def test_the_list_comes_with_the_server() -> None:
+    works = classics_module.shipped()
+    assert len(works) > 4000
+    assert works["Q12418"][0] > 100 and works["Q12418"][1]  # the Mona Lisa
+
+
+def test_a_list_wikidata_does_not_give_keeps_the_one_there_is(museums, monkeypatch) -> None:
+    import httpx
+
+    listed = {"Q2": (90, "x.jpg")}
+    monkeypatch.setattr(classics_module, "shipped", lambda: listed)
+    asked: list[int] = []
+
+    def timed_out(http: httpx.Client) -> dict[str, tuple[int, str]]:
+        asked.append(1)
+        request = httpx.Request("GET", classics_module.SPARQL)
+        raise httpx.HTTPStatusError(
+            "504", request=request, response=httpx.Response(504, request=request)
+        )
+
+    monkeypatch.setattr(classics_module, "read", timed_out)
+    now = [classics_module.SHIPPED_AT + 1.0]
+    classics = Classics(museums.library, museums.importer, clock=lambda: now[0])
+    assert classics._read_again()["works"] == {"Q2": [90, "x.jpg"]}
+    assert asked == []  # the list that came is new enough
+    now[0] += classics_module.READ_EVERY
+    assert classics._read_again()["works"] == {"Q2": [90, "x.jpg"]}
+    assert asked == [1]  # asked, failed, kept
+    now[0] += 3600.0
+    classics._read_again()
+    assert asked == [1]  # not asked again the next hour
+    now[0] += classics_module.READ_AGAIN_AFTER
+    classics._read_again()
+    assert asked == [1, 1]

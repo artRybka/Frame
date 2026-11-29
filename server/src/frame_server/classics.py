@@ -25,9 +25,11 @@ apply.
 
 from __future__ import annotations
 
+import gzip
 import logging
 import time
 from collections.abc import Callable
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from urllib.parse import unquote
 
@@ -77,6 +79,28 @@ A_NIGHT = 400
 FILES_A_REQUEST = 25
 #: Seconds the query service may take for a query.
 QUERY_FOR = 180.0
+#: The list as read for the release (``scripts/classics_list.py``): the
+#: query service is too slow for these queries now and then (504 at the
+#: NAS on 2026-11-29), so a server never waits on it for its first list.
+SHIPPED = Path(__file__).parent / "data" / "classics.tsv.gz"
+#: When it was read (2026-11-29 12:41 UTC): read again a month on.
+SHIPPED_AT = 1795956060.0
+#: A reading that failed is tried again after this.
+READ_AGAIN_AFTER = 7 * 24 * 3600.0
+
+
+def shipped() -> dict[str, tuple[int, str]]:
+    """The list that comes with the server: item → (articles, file)."""
+    works: dict[str, tuple[int, str]] = {}
+    try:
+        with gzip.open(SHIPPED, "rt", encoding="utf-8") as f:
+            for line in f:
+                cells = line.rstrip("\n").split("\t")
+                if len(cells) == 3 and cells[0].startswith("Q") and cells[1].isdigit():
+                    works[cells[0]] = (int(cells[1]), cells[2])
+    except OSError as err:
+        log.warning("classics: the list that comes with the server not read (%s)", err)
+    return works
 
 
 def read(
@@ -154,20 +178,34 @@ class Classics:
         return {q: (int(v[0]), str(v[1])) for q, v in works.items()}
 
     def _read_again(self) -> dict[str, Any]:
+        """The list as kept; at first the one that comes with the server
+        (:data:`SHIPPED`), then read again from Wikidata every
+        :data:`READ_EVERY`. The query service is often too slow for these
+        queries (504 at the NAS, 2026-11-29): a reading that fails keeps
+        the list there is and is tried again after :data:`READ_AGAIN_AFTER`."""
         state = self._state()
-        if self.clock() - float(state.get("at") or 0) < READ_EVERY and state.get("works"):
-            return state
-        with self.importer.http() as http:
-            works = read(http)
-        state = {
-            "at": self.clock(),
-            "works": {q: [n, f] for q, (n, f) in works.items()},
-            "done": list(state.get("done") or []),
-        }
+        works = {q: (int(v[0]), str(v[1])) for q, v in (state.get("works") or {}).items()}
+        if not works:
+            works = shipped()
+            state = {"at": SHIPPED_AT, "works": {q: [n, f] for q, (n, f) in works.items()}}
+            state["done"] = []
+        if self.clock() - float(state.get("at") or 0) >= READ_EVERY:
+            try:
+                with self.importer.http() as http:
+                    works = read(http)
+            except (httpx.HTTPError, ValueError) as err:
+                log.info("classics: the list not read again (%s), kept as it is", err)
+                state["at"] = self.clock() - READ_EVERY + READ_AGAIN_AFTER
+            else:
+                state["works"] = {q: [n, f] for q, (n, f) in works.items()}
+                state["at"] = self.clock()
+                log.info(
+                    "classics: %d paintings listed, %d with a picture",
+                    len(works),
+                    self._pictured(works),
+                )
+        state.setdefault("done", [])
         self.library.set_state(KEY, state)
-        log.info(
-            "classics: %d paintings listed, %d with a picture", len(works), self._pictured(works)
-        )
         return state
 
     @staticmethod
