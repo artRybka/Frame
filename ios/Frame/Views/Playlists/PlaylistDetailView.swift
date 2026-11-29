@@ -37,6 +37,19 @@ struct PlaylistDetailView: View {
     @State private var failedFor: LibraryQuery?
     /// The search asked a moment ago and still unanswered.
     @State private var waitedFor: LibraryQuery?
+    /// The grid's end is near: a large playlist's next works are asked for
+    /// (its detail lists its first 400), or the search's next ones (no
+    /// limit to a playlist, Mateusz 2026-11-29).
+    @State private var nearEnd = false
+    @State private var paging = false
+    /// How many works were shown when a page brought nothing new: not
+    /// asked again until that changes.
+    @State private var pagedOut: Int?
+
+    /// The next page is asked for this far before the grid's end.
+    private static let pageAhead: CGFloat = 2400
+    /// Works asked for at a time, past the detail's first ones.
+    private static let pageSize = 400
 
     /// The works as last loaded; nil until the first load.
     private var detail: PlaylistDetail? { model.playlistDetails[playlistID] }
@@ -107,6 +120,12 @@ struct PlaylistDetailView: View {
             .animation(.easeOut(duration: 0.3), value: detail == nil)
         }
         .glowLift($scrolled)
+        .onScrollGeometryChange(for: Bool.self) { geometry in
+            geometry.contentOffset.y + geometry.containerSize.height > geometry.contentSize.height - Self.pageAhead
+        } action: { _, near in
+            nearEnd = near
+            if near { Task { await more() } }
+        }
         // Its cover's four works glow at the top, as its card does in Playlisty.
         .paperPage(glow: summary?.coverColors ?? [], lift: scrolled, colours: 4)
         .modifier(PlaylistSearchField(
@@ -234,18 +253,21 @@ struct PlaylistDetailView: View {
                 message: "Żadne dzieło tej playlisty nie pasuje do tego szukania."
             )
         } else if let found = foundShown {
-            MasonryGrid(items: found.items) { item in card(item) }
-                .framePositionProbe("grid")
+            VStack(spacing: 22) {
+                MasonryGrid(items: found.items) { item in card(item) }
+                    .framePositionProbe("grid")
+                // More found than came: the next ones as the end nears.
+                if found.items.count < found.total, pagedOut != found.items.count {
+                    SearchWaiting()
+                }
+            }
         } else if !detail.items.isEmpty {
             VStack(spacing: 22) {
                 MasonryGrid(items: detail.items) { item in card(item) }
                     .framePositionProbe("grid")
-                if detail.playlist.kind == .smart, detail.playlist.itemCount > detail.items.count {
-                    // The server lists a part of a very large playlist.
-                    Text(bound: "Widać \(Names.works(detail.items.count)) z \(detail.playlist.itemCount).")
-                        .font(.footnote)
-                        .foregroundStyle(Theme.inkSoft)
-                        .frame(maxWidth: .infinity)
+                // A large playlist's next works, as the end nears.
+                if detail.items.count < detail.playlist.itemCount, pagedOut != detail.items.count {
+                    SearchWaiting()
                 }
             }
         } else {
@@ -472,6 +494,7 @@ struct PlaylistDetailView: View {
             withAnimation(.snappy) {
                 found = page
                 foundFor = query
+                pagedOut = nil
             }
             guard page.later == true, round < 2 else { return }
             try? await Task.sleep(for: .milliseconds(1600))
@@ -596,11 +619,68 @@ struct PlaylistDetailView: View {
         }
     }
 
+    /// Pages of works while the grid's end is near: the search's, else the
+    /// playlist's past the first its detail lists. Stops at a page that
+    /// brings nothing new or fails (asked again on the next scroll).
+    private func more() async {
+        guard !paging else { return }
+        paging = true
+        defer { paging = false }
+        while nearEnd, !Task.isCancelled, await nextPage() {}
+    }
+
+    /// One more page; false when there is none to ask or it brought nothing.
+    private func nextPage() async -> Bool {
+        if let query = searchQuery {
+            guard foundFor == query, let page = found, page.items.count < page.total,
+                  pagedOut != page.items.count
+            else { return false }
+            var next = query
+            next.offset = page.items.count
+            guard let got = try? await model.backend.items(next) else { return false }
+            // The words changed meanwhile: that page is someone else's.
+            guard searchQuery == query, foundFor == query, let now = found,
+                  now.items.count == page.items.count
+            else { return false }
+            let have = Set(now.items.map(\.id))
+            let fresh = got.items.filter { !have.contains($0.id) }
+            guard !fresh.isEmpty else {
+                pagedOut = now.items.count
+                return false
+            }
+            found = ItemPage(total: got.total, items: now.items + fresh, later: now.later)
+            return true
+        }
+        guard let detail, detail.items.count < detail.playlist.itemCount, pagedOut != detail.items.count else {
+            return false
+        }
+        let got: ItemPage
+        do {
+            got = try await model.backend.playlistItems(id: playlistID, offset: detail.items.count, limit: Self.pageSize)
+        } catch {
+            pagedOut = detail.items.count  // the squares go; asked again once it is loaded anew
+            return false
+        }
+        // Loaded again meanwhile (sorted, a work taken out): its first page.
+        guard let now = model.playlistDetails[playlistID], now.items.count == detail.items.count else { return false }
+        let have = Set(now.items.map(\.id))
+        let fresh = got.items.filter { !have.contains($0.id) }
+        guard !fresh.isEmpty else {
+            pagedOut = now.items.count
+            return false
+        }
+        model.playlistDetails[playlistID] = PlaylistDetail(
+            playlist: now.playlist, itemIds: now.itemIds, items: now.items + fresh
+        )
+        return true
+    }
+
     private func load() async {
         failed = false
         do {
             let loaded = try await model.backend.playlist(id: playlistID)
             model.playlistDetails[playlistID] = loaded
+            pagedOut = nil
             model.noteOpened(loaded.playlist)
         } catch {
             if Task.isCancelled { return }

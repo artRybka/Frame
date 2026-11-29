@@ -1111,6 +1111,12 @@ actor DemoBackend: FrameBackend {
         return detail(playlist)
     }
 
+    func playlistItems(id: Int, offset: Int, limit: Int) async throws -> ItemPage {
+        guard let playlist = playlistsByID[id] else { throw BackendError.notFound }
+        let all = items(for: playlist).map(Self.tile)
+        return ItemPage(total: all.count, items: Array(all.dropFirst(offset).prefix(limit)))
+    }
+
     func savePlaylist(_ playlist: Playlist) async throws -> PlaylistDetail {
         var copy = playlist
         if copy.id == nil { copy.id = (playlistsByID.keys.max() ?? 0) + 1 }
