@@ -1239,6 +1239,32 @@ class WikimediaCommons(Museum):
         page = next((p for p in pages.values() if "pageid" in p), None)
         return self._map(page) if page else None
 
+    def files(self, names: dict[str, str]) -> dict[str, Item]:
+        """The works in the files ``names`` (any key → a file's name as
+        :meth:`file` takes it), in one request: those Commons has and are
+        works of art to show, by their keys."""
+        if not names:
+            return {}
+        resp = self.http.get(
+            self.api,
+            params=self._params(titles="|".join(f"File:{n}" for n in names.values())),
+        )
+        resp.raise_for_status()
+        query = resp.json().get("query", {})
+        # Titles come back normalised ("_" as " "): back to the names asked.
+        asked = {f"File:{n}": key for key, n in names.items()}
+        for step in query.get("normalized") or []:
+            if step.get("from") in asked:
+                asked[str(step.get("to"))] = asked[step["from"]]
+        found: dict[str, Item] = {}
+        for page in (query.get("pages") or {}).values():
+            key = asked.get(str(page.get("title", "")))
+            if key is None or "pageid" not in page:
+                continue
+            if (item := self._map(page)) is not None:
+                found[key] = item
+        return found
+
 
 class Rijksmuseum(Museum):
     """Rijksmuseum's Linked Art API (no key needed).

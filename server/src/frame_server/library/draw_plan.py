@@ -1,0 +1,252 @@
+"""What the catalogue's random draws ask the museums for (Mateusz
+2026-11-29: "za dużo grafiki i rysunku … chciałbym większej różnorodności w
+malarstwie").
+
+Until then every kind (painting, print, drawing, poster) had one stream per
+museum and the turns went round them alike: three streams in four brought
+works on paper, and in the week to 2026-11-29 the catalogue took in 46 %
+prints, 20 % drawings and 14.5 % paintings. Now each kind, and each period
+of painting, has a share of a batch (:data:`KINDS`, :data:`PERIODS`): the
+streams of a share stop being asked once it has its works. A period the
+catalogue's paintings have too little of gets more than its target, one
+they have too much of less (:func:`shares`), so the catalogue moves towards
+the targets. A period asked of a museum is also a search of its own: the
+draws reach past the first 10 000 results of "every painting".
+
+A share's museums are drawn by how many new works each brought the last
+times (:class:`Yields`): one whose paintings are mostly in the catalogue
+already, or who has few, is asked less and less, never not at all.
+
+What the server takes in unasked keeps to :data:`ARTIST_MOST` works of one
+artist, and takes a work of nobody known (``artists.is_artist``) only
+:data:`NOBODY_TAKEN` of the times. Szukaj, hearts, playlists and the
+classics (``classics.py``) keep to neither.
+"""
+
+from __future__ import annotations
+
+import random
+from collections import Counter
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass
+from functools import lru_cache
+from typing import Any
+
+from .artists import is_artist
+from .models import Item
+from .museums import Kind
+from .vocabulary import fold, is_painting
+
+
+@dataclass(frozen=True)
+class Share:
+    """A part of a batch: ``share`` of its works of ``kind``, made between
+    ``year_from`` and ``year_to`` when given."""
+
+    kind: Kind
+    share: float
+    year_from: int | None = None
+    year_to: int | None = None
+    #: Of its works in greys alone (:func:`grey`), the share taken in.
+    grey_taken: float = 1.0
+
+    @property
+    def key(self) -> str:
+        if self.year_from is None and self.year_to is None:
+            return self.kind
+        return f"{self.kind}:{self.year_from or ''}-{self.year_to or ''}"
+
+
+#: The kinds' shares of a batch's random draws. Watercolours, gouaches and
+#: pastels are drawings to the museums: of drawings the grey ones are taken
+#: only :data:`GREY_DRAWINGS` of the times, so most drawings are in colour.
+KINDS: dict[Kind, float] = {"painting": 0.55, "drawing": 0.25, "print": 0.15, "poster": 0.05}
+GREY_DRAWINGS = 0.4
+#: Periods of painting and the share of the catalogue's paintings each is
+#: to come to (2026-11-29: before 1400 1 %, 1400–1599 8.5 %, 1600s 14.5 %,
+#: 1700s 13 %, 1800s 36 %, 1900s 21 %).
+PERIODS: tuple[tuple[int | None, int | None, float], ...] = (
+    (None, 1399, 0.03),
+    (1400, 1599, 0.12),
+    (1600, 1699, 0.15),
+    (1700, 1799, 0.14),
+    (1800, 1899, 0.30),
+    (1900, None, 0.26),
+)
+#: How far a period's share of a batch may move off its target, both ways.
+LEANS = (0.25, 3.0)
+#: Museums asked for each share in a batch (each a stream of its own): of
+#: nine shares and 16 museums all were 144 streams, each asking its first
+#: page before a work came.
+MUSEUMS_A_SHARE = 6
+#: Works of one artist the server takes in unasked, at most.
+ARTIST_MOST = 150
+#: Of works by nobody known, the share taken in.
+NOBODY_TAKEN = 0.35
+#: The state with each museum's yield for each share.
+YIELDS_KEY = "draw_yields"
+#: How much a batch's yield counts against what was known (moving average).
+YIELD_WEIGHT = 0.3
+#: A museum never asked yields this until it has been.
+YIELD_FIRST = 0.5
+#: The least weight a museum keeps for a share.
+YIELD_FLOOR = 0.05
+
+
+def period_of(year: int | None) -> int | None:
+    """The index in :data:`PERIODS` of ``year``; None without one."""
+    if year is None:
+        return None
+    for n, (low, high, _) in enumerate(PERIODS):
+        if (low is None or year >= low) and (high is None or year <= high):
+            return n
+    return None
+
+
+def shares(items: Iterable[Item]) -> list[Share]:
+    """The shares of a batch, the periods of painting leaning towards those
+    the catalogue's ``items`` have too few paintings of."""
+    have = Counter(period_of(i.year) for i in items if is_painting(i))
+    dated = sum(n for period, n in have.items() if period is not None)
+    weights = []
+    for n, (_, _, target) in enumerate(PERIODS):
+        now = have[n] / dated if dated else target
+        lean = target / now if now else LEANS[1]
+        weights.append(target * min(max(lean, LEANS[0]), LEANS[1]))
+    total = sum(weights)
+    painting = KINDS["painting"]
+    found = [
+        Share("painting", painting * w / total, low, high)
+        for (low, high, _), w in zip(PERIODS, weights, strict=True)
+    ]
+    return found + [
+        Share(kind, share, grey_taken=GREY_DRAWINGS if kind == "drawing" else 1.0)
+        for kind, share in KINDS.items()
+        if kind != "painting"
+    ]
+
+
+class Yields:
+    """How many new works a museum's draws for a share brought, as a share
+    of what they drew, averaged over the batches (library state)."""
+
+    def __init__(self, kept: dict[str, Any] | None) -> None:
+        self.known: dict[str, float] = {
+            k: float(v) for k, v in (kept or {}).items() if isinstance(v, int | float)
+        }
+
+    def weight(self, source: str, share: Share) -> float:
+        return max(self.known.get(f"{share.key}@{source}", YIELD_FIRST), YIELD_FLOOR)
+
+    def pick(self, share: Share, offered: Sequence[str], rng: random.Random) -> list[str]:
+        """Up to :data:`MUSEUMS_A_SHARE` of ``offered``, drawn by weight."""
+        left = list(offered)
+        chosen: list[str] = []
+        while left and len(chosen) < MUSEUMS_A_SHARE:
+            weights = [self.weight(s, share) for s in left]
+            pick = rng.choices(range(len(left)), weights=weights)[0]
+            chosen.append(left.pop(pick))
+        return chosen
+
+    def learn(self, tally: dict[str, tuple[int, int]]) -> None:
+        """A batch's (drawn, taken) for each "share@museum"."""
+        for key, (drawn, taken) in tally.items():
+            if not drawn:
+                continue
+            now = taken / drawn
+            was = self.known.get(key, now)
+            self.known[key] = round((1 - YIELD_WEIGHT) * was + YIELD_WEIGHT * now, 4)
+
+    def kept(self) -> dict[str, float]:
+        return dict(self.known)
+
+
+def artist_key(item: Item) -> str:
+    """The name a work's artist is counted by; "" for nobody known."""
+    return _artist_key(item.artist)
+
+
+@lru_cache(maxsize=1 << 16)
+def _artist_key(name: str) -> str:
+    return fold(name).strip() if is_artist(name) else ""
+
+
+class Limits:
+    """What a batch the server draws itself takes in: no more than
+    :data:`ARTIST_MOST` works of one artist, works by nobody known only now
+    and then, grey drawings now and then."""
+
+    def __init__(self, items: Iterable[Item], rng: random.Random) -> None:
+        self.rng = rng
+        self.count: Counter[str] = Counter(artist_key(i) for i in items)
+
+    def before(self, item: Item) -> bool:
+        """On the museum's data, before anything is downloaded."""
+        who = artist_key(item)
+        if not who:
+            return self.rng.random() < NOBODY_TAKEN
+        return self.count[who] < ARTIST_MOST
+
+    def taken(self, item: Item) -> None:
+        if who := artist_key(item):
+            self.count[who] += 1
+
+
+class Shared:
+    """A batch's streams of its shares (:class:`Share`): which share and
+    museum each draws for, and how many works each share may take
+    (:meth:`Importer._take`). Streams added otherwise (a theme's search,
+    highlights) take turns as before."""
+
+    def __init__(self, count: int, rng: random.Random) -> None:
+        self.count = count
+        self.rng = rng
+        self._of: dict[int, tuple[Share, str]] = {}
+        self._quota: dict[str, int] = {}
+        self._got: Counter[str] = Counter()
+        self._drawn: Counter[str] = Counter()
+        self._taken: Counter[str] = Counter()
+
+    def add(self, stream: Any, share: Share, source: str) -> Any:
+        """``stream`` draws for ``share`` from ``source``; returned."""
+        self._of[id(stream)] = (share, source)
+        self._quota[share.key] = max(1, round(share.share * self.count))
+        return stream
+
+    def _share(self, stream: Any) -> tuple[Share, str] | None:
+        return self._of.get(id(stream))
+
+    def open(self, stream: Any) -> bool:
+        """``stream`` may be asked: its share still wants works."""
+        found = self._share(stream)
+        return found is None or self._got[found[0].key] < self._quota[found[0].key]
+
+    def drew(self, stream: Any) -> None:
+        if (found := self._share(stream)) is not None:
+            self._drawn[f"{found[0].key}@{found[1]}"] += 1
+
+    def keeps(self, stream: Any, item: Item) -> bool:
+        """``item`` (analysed) is taken: of a share's grey works only some."""
+        found = self._share(stream)
+        if found is None or found[0].grey_taken >= 1.0 or not grey(item):
+            return True
+        return self.rng.random() < found[0].grey_taken
+
+    def took(self, stream: Any, item: Item) -> None:
+        if (found := self._share(stream)) is not None:
+            self._got[found[0].key] += 1
+            self._taken[f"{found[0].key}@{found[1]}"] += 1
+
+    def got(self) -> dict[str, int]:
+        """Works each share took."""
+        return dict(self._got)
+
+    def tally(self) -> dict[str, tuple[int, int]]:
+        """(drawn, taken) for each "share@museum" asked."""
+        return {k: (n, self._taken[k]) for k, n in self._drawn.items()}
+
+
+def grey(item: Item) -> bool:
+    """A work in greys alone (analysed): its colour tags say monochrome."""
+    tags = item.color_tags or []
+    return "tone:monochrome" in tags and "colorful" not in tags
