@@ -1,0 +1,203 @@
+"""The classics: the paintings every collection of art should have (Mateusz
+2026-11-29: „dobierzmy jeszcze w jakiś sposób »klasykę«, najważniejsze
+dzieła. Taki must-have”).
+
+What a work is known by is told by Wikipedia: a painting with an article in
+many of its languages is one the world knows (the Mona Lisa in over a
+hundred, Chełmoński's "Bociany" in a few). The list is every painting on
+Wikidata with articles in at least :data:`WIDE` languages, and every one
+with an article in Polish: some 4 400 works (2026-11-29), read again every
+:data:`READ_EVERY`.
+
+Each is brought in at night, :data:`A_NIGHT` at a time, the most known
+first, from its picture on Commons (Wikidata's P18), wherever the work
+hangs: a museum of ours or none. A work the catalogue has already, in any
+copy (by its Wikidata item, ``Item.work_qid``, or as the same work), is
+marked; the better copy of the two stays, as always (``duplicates``). The
+classics count among the museums' most important works (``Item.highlight``:
+"Arcydzieła muzeów"). A work with no picture on Commons (most paintings of
+the 20th century still in copyright) is left out.
+
+Nothing is taken in while the catalogue is full (Mateusz 2026-11-07); the
+artist's bounds of the random draws (``draw_plan.ARTIST_MOST``) do not
+apply.
+"""
+
+from __future__ import annotations
+
+import logging
+import time
+from collections.abc import Callable
+from typing import TYPE_CHECKING, Any
+from urllib.parse import unquote
+
+import httpx
+
+from .library.importer import Job
+from .library.models import Item
+from .library.museums import WikimediaCommons
+
+if TYPE_CHECKING:
+    from .library import Library
+    from .library.importer import Importer
+
+log = logging.getLogger(__name__)
+
+SPARQL = "https://query.wikidata.org/sparql"
+#: Articles in this many Wikipedias make a painting a classic.
+WIDE = 8
+#: Wikidata's item of a painting.
+PAINTING = "Q3305213"
+QUERIES = (
+    f"SELECT ?w ?n ?img WHERE {{ ?w wdt:P31 wd:{PAINTING}; wikibase:sitelinks ?n. "
+    f"FILTER(?n >= {WIDE}) OPTIONAL {{ ?w wdt:P18 ?img }} }}",
+    "SELECT ?w ?n ?img WHERE { ?a schema:about ?w; "
+    "schema:isPartOf <https://pl.wikipedia.org/>. "
+    f"?w wdt:P31 wd:{PAINTING}; wikibase:sitelinks ?n. OPTIONAL {{ ?w wdt:P18 ?img }} }}",
+)
+#: The list and how far the nights came: {"at", "works": {qid: [n, file]}, "done": [qid]}.
+KEY = "classics"
+READ_EVERY = 30 * 24 * 3600.0
+#: Works brought in a night at most.
+A_NIGHT = 400
+#: Commons files asked in one request.
+FILES_A_REQUEST = 25
+#: Seconds the query service may take for a query.
+QUERY_FOR = 180.0
+
+
+def read(http: httpx.Client) -> dict[str, tuple[int, str]]:
+    """Every classic: its Wikidata item → (articles, Commons file or "")."""
+    works: dict[str, tuple[int, str]] = {}
+    for query in QUERIES:
+        resp = http.get(
+            SPARQL,
+            params={"query": query},
+            headers={"Accept": "application/sparql-results+json"},
+            timeout=QUERY_FOR,
+        )
+        resp.raise_for_status()
+        for row in resp.json().get("results", {}).get("bindings", []):
+            qid = str(row.get("w", {}).get("value", "")).rsplit("/", 1)[-1]
+            if not qid.startswith("Q"):
+                continue
+            links = int(row.get("n", {}).get("value") or 0)
+            image = str(row.get("img", {}).get("value", ""))
+            name = unquote(image.rsplit("/", 1)[-1]) if image else ""
+            had = works.get(qid)
+            works[qid] = (links, name or (had[1] if had else ""))
+    return works
+
+
+class Classics:
+    def __init__(
+        self,
+        library: Library,
+        importer: Importer,
+        full: Callable[[], bool] = lambda: False,
+        clock: Callable[[], float] = time.time,
+    ) -> None:
+        self.library = library
+        self.importer = importer
+        self.full = full
+        self.clock = clock
+
+    def _state(self) -> dict[str, Any]:
+        kept = self.library.get_state(KEY) or {}
+        return kept if isinstance(kept, dict) else {}
+
+    def listed(self) -> dict[str, tuple[int, str]]:
+        works = self._state().get("works") or {}
+        return {q: (int(v[0]), str(v[1])) for q, v in works.items()}
+
+    def _read_again(self) -> dict[str, Any]:
+        state = self._state()
+        if self.clock() - float(state.get("at") or 0) < READ_EVERY and state.get("works"):
+            return state
+        with self.importer.http() as http:
+            works = read(http)
+        state = {
+            "at": self.clock(),
+            "works": {q: [n, f] for q, (n, f) in works.items()},
+            "done": list(state.get("done") or []),
+        }
+        self.library.set_state(KEY, state)
+        log.info(
+            "classics: %d paintings listed, %d with a picture", len(works), self._pictured(works)
+        )
+        return state
+
+    @staticmethod
+    def _pictured(works: dict[str, tuple[int, str]]) -> int:
+        return sum(1 for _, name in works.values() if name)
+
+    def _mark(self, item: Item, qid: str) -> None:
+        changes: dict[str, Any] = {}
+        if not item.highlight:
+            changes["highlight"] = True
+        if not item.work_qid or item.work_qid == "-":
+            changes["work_qid"] = qid
+        if changes:
+            self.library.update(item.id, **changes)
+
+    def at_night(self, quiet: Callable[[], bool] = lambda: True) -> tuple[int, int]:
+        """The night's classics: (marked in the catalogue, brought in)."""
+        if self.full():
+            return 0, 0
+        state = self._read_again()
+        works = {q: (int(v[0]), str(v[1])) for q, v in (state.get("works") or {}).items()}
+        done = set(state.get("done") or [])
+        by_qid: dict[str, Item] = {}
+        for item in self.library.all_items():
+            if item.work_qid and item.work_qid != "-":
+                by_qid.setdefault(item.work_qid, item)
+        marked = brought = 0
+        for qid in works:
+            if qid in by_qid and qid not in done:
+                self._mark(by_qid[qid], qid)
+                done.add(qid)
+                marked += 1
+        left = sorted(
+            (q for q, (_, name) in works.items() if name and q not in done),
+            key=lambda q: -works[q][0],
+        )[:A_NIGHT]
+        try:
+            for start in range(0, len(left), FILES_A_REQUEST):
+                if not quiet():
+                    break
+                part = left[start : start + FILES_A_REQUEST]
+                found = self._files({q: works[q][1] for q in part})
+                fresh: list[Item] = []
+                for qid, item in found.items():
+                    item = item.model_copy(update={"work_qid": qid, "highlight": True})
+                    known = self.library.get(item.id) or self.importer.copy_of(item)
+                    if known is not None:
+                        self._mark(known, qid)
+                        marked += 1
+                    else:
+                        fresh.append(item)
+                if fresh:
+                    job = Job(id="classics", description="classics")
+                    self.importer._take(
+                        [iter(fresh)],
+                        len(fresh),
+                        job,
+                        before=lambda item: True,
+                        after=lambda item: True,
+                        pooled=True,
+                    )
+                    brought += job.done
+                done.update(part)
+        finally:
+            state["done"] = sorted(done)
+            self.library.set_state(KEY, state)
+        if marked or brought:
+            log.info("classics: %d marked in the catalogue, %d brought in", marked, brought)
+        return marked, brought
+
+    def _files(self, names: dict[str, str]) -> dict[str, Item]:
+        """The works in the Commons files ``names`` (item → file), twenty-five
+        a request; a file Commons has not, or no work of art, left out."""
+        with self.importer.http() as http:
+            commons = WikimediaCommons(http, access=self.importer.access())
+            return commons.files(names)
