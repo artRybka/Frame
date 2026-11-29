@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.145.433
+
+- Nocne kadrowanie zdjęć dzieł nie staje już przez jedno muzeum: gdy
+  serwer muzeum nas odpycha (SMK 28 i 29 listopada), jego dzieło czeka do
+  następnej nocy, a reszta jest kadrowana. Dotąd zadanie przerywało się
+  na pierwszym takim dziele z błędem w Zadaniach.
+
 ## 1.145.432
 
 - Złote iskierki na okładce „Restaurator” mienią się z przechyleniem
