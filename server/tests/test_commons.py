@@ -799,3 +799,25 @@ def test_wikimedia_files_come_in_one_request_by_the_names_asked() -> None:
     assert len(asked) == 1
     assert sorted(found) == ["Q1", "Q2"]
     assert found["Q1"].artist == "Józef Chełmoński"
+
+
+def test_a_known_paintings_reproduction_is_no_ones_photograph() -> None:
+    """The classics: Wikidata's picture of a painting, a museum's
+    reproduction in "Taken with Hasselblad H6D" (2026-11-29), is taken."""
+    info = {
+        "url": "https://upload/1.jpg",
+        "extmetadata": {
+            "Artist": {"value": "Francisco Goya"},
+            "LicenseShortName": {"value": "Public domain"},
+            "Categories": {"value": "Taken with Hasselblad H6D-400c MS|Unsupported object"},
+        },
+    }
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        page = {"pageid": 1, "title": "File:Maja.jpg", "imageinfo": [info]}
+        return httpx.Response(200, json={"query": {"pages": {"1": page}}})
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as http:
+        commons = WikimediaCommons(http)
+        assert commons.files({"Q1": "Maja.jpg"}) == {}
+        assert list(commons.files({"Q1": "Maja.jpg"}, known=True)) == ["Q1"]

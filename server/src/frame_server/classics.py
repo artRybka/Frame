@@ -77,6 +77,12 @@ READ_EVERY = 30 * 24 * 3600.0
 A_NIGHT = 400
 #: Commons files asked in one request.
 FILES_A_REQUEST = 25
+#: Raised when what keeps a classic out changes: the classics not in the
+#: catalogue are asked once more. 2: their reproductions on Commons are no
+#: one's photographs (``WikimediaCommons.files(known=True)``), and a copy
+#: deleted for a museum's keeps its marks (``Player.drop_spare_copies``),
+#: 2026-11-29.
+ROUND = 2
 #: Seconds the query service may take for a query.
 QUERY_FOR = 180.0
 #: The list as read for the release (``scripts/classics_list.py``): the
@@ -232,6 +238,10 @@ class Classics:
         for item in self.library.all_items():
             if item.work_qid and item.work_qid != "-":
                 by_qid.setdefault(item.work_qid, item)
+        if int(state.get("round") or 1) < ROUND:
+            # Once more for those not in the catalogue (see ROUND).
+            done = {q for q in done if q in by_qid}
+            state["round"] = ROUND
         marked = brought = 0
         for qid in works:
             if qid in by_qid and qid not in done:
@@ -281,4 +291,4 @@ class Classics:
         a request; a file Commons has not, or no work of art, left out."""
         with self.importer.http() as http:
             commons = WikimediaCommons(http, access=self.importer.access())
-            return commons.files(names)
+            return commons.files(names, known=True)
