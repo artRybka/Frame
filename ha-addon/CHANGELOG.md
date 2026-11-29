@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.145.445
+
+- Przy szukaniu lepszej kopii dzieła (lista „Kopie dzieła” i szukanie
+  w tle) Commons pokazuje też pliki opisane jak zdjęcia („zrobione
+  aparatem…”, „własna praca”). O tym, czy taki plik jest kopią, decyduje
+  porównanie z obrazem dzieła: zdjęcie sali, obraz pod kątem albo detal
+  nie przejdą. Do katalogu jako osobne dzieła takie pliki nie trafiają.
+
 ## 1.145.444
 
 - Szukaj znajduje na Commons reprodukcje, które Commons opisuje jak
