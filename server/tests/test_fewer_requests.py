@@ -130,6 +130,14 @@ def test_the_aic_api_s_plain_403_is_its_wall() -> None:
     assert not walled(httpx.Response(403, request=picture))  # a picture asked too wide
 
 
+def test_an_aws_waf_challenge_is_a_wall_whatever_its_status() -> None:
+    """Yale's LUX search on 2026-11-29: 202, an empty body, a WAF challenge."""
+    request = httpx.Request("GET", "https://lux.collections.yale.edu/api/search/item")
+    challenge = {"x-amzn-waf-action": "challenge", "server": "CloudFront"}
+    assert walled(httpx.Response(202, headers=challenge, request=request))
+    assert not walled(httpx.Response(202, request=request))
+
+
 def test_the_met_is_asked_gently_and_left_alone_when_it_walls() -> None:
     met = "collectionapi.metmuseum.org"
     assert policy.PACE[met] == 0.5 and policy.LIMITS[met] == 1

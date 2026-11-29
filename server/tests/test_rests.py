@@ -266,3 +266,20 @@ def test_a_wait_cut_short_by_us_is_no_failure() -> None:
             with pytest.raises(httpx.ReadTimeout):
                 http.get(SMK)
     assert guard.resting("api.smk.dk/api/v1") == 0
+
+
+def test_yale_s_waf_challenge_rests_its_search() -> None:
+    """LUX answered every search with a 202 AWS WAF challenge (2026-11-29):
+    it rests like any wall, instead of failing each search on its empty body."""
+    clocks = Clocks()
+    guard = _guard(clocks, {"lux.collections.yale.edu": 0.5})
+    sent: list[str] = []
+    challenge = httpx.Headers({"x-amzn-waf-action": "challenge", "server": "CloudFront"})
+    lux = "https://lux.collections.yale.edu/api/search/item?q=x"
+    with _client(guard, [httpx.Response(202, headers=challenge)], sent) as http:
+        with pytest.raises(Resting):
+            http.get(lux)
+        with pytest.raises(Resting):
+            http.get(lux)
+    assert len(sent) == 1
+    assert guard.resting("lux.collections.yale.edu") == pytest.approx(REST)

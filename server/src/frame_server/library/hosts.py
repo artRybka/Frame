@@ -328,7 +328,12 @@ TALLY_SAVE_EVERY = 60.0
 def walled(resp: httpx.Response) -> bool:
     """Whether a 403 is a bot wall's (Cloudflare's challenge or block page,
     Imperva's), not the server's own answer (the AIC's IIIF server says 403
-    to a picture asked larger than it is)."""
+    to a picture asked larger than it is). AWS WAF's challenge is one whatever
+    its status: Yale's LUX search answered 202 with an empty body and
+    ``x-amzn-waf-action: challenge`` from 2026-11-29, and every search failed
+    on reading it as JSON."""
+    if resp.headers.get("x-amzn-waf-action", "").lower() in ("challenge", "captcha", "block"):
+        return True
     if resp.status_code != 403:
         return False
     request = resp._request  # a response made by hand has none
