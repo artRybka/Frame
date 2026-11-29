@@ -44,7 +44,7 @@ from .library.likeness import WHOLE_TURN, Fit, keypoints, whole_work
 from .library.verdict import Place, against
 from .library.vocabulary import archive_own, is_photograph
 from .library.wording import Wording
-from .sharper import TITLE_WAIT, Quality, colour_note, titled, tone
+from .sharper import TITLE_WAIT, Quality, colour_note, copy_sources, titled, tone
 
 if TYPE_CHECKING:
     from .sharper import Sharper
@@ -180,6 +180,8 @@ class Copies:
         #: The sources asked, and one source's results for a query.
         self.sources: Callable[[], list[str]] = importer.asked_sources
         self.photographed = importer.photographed
+        #: The sources that may have a copy of a work (``copy_sources``).
+        self.narrowed: Callable[[Item, list[str]], list[str]] = copy_sources
         self.search_in: Callable[[str, str, int], list[Item]] = lambda key, query, n: (
             importer.search(key, query, n, wait=LATE, copies=True)[1]
         )
@@ -203,7 +205,10 @@ class Copies:
         answer; stops early once ``gone`` is set (the app stopped
         listening)."""
         stored = self.sharper.library.get(item.id) or item
-        keys = self.sources()
+        # Only those that may have a copy (Mateusz 2026-11-29: "czy przy
+        # szukaniu lepszej kopii ma jakikolwiek sens pytanie wszystkich 20
+        # źródeł?").
+        keys = self.narrowed(stored, self.sources())
         emit(CopyLine(kind="start", sources=keys))
         current = self.current(stored)
         shown_tiled = "tiles" in current.notes

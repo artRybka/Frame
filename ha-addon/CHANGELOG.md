@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.145.446
+
+- Lepszej kopii obrazu lub rysunku serwer szuka tylko tam, gdzie może
+  być: w Commons, WikiArt, Europeanie i Openverse oraz w muzeum, w którym
+  dzieło wisi. Inne muzea pyta tylko przy grafikach, plakatach,
+  fotografiach i dziełach bez znanego muzeum. Lista „Kopie dzieła”
+  kończy się szybciej (np. 5 źródeł zamiast 20).
+
 ## 1.145.445
 
 - Przy szukaniu lepszej kopii dzieła (lista „Kopie dzieła” i szukanie

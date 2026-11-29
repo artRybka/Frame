@@ -1019,3 +1019,25 @@ def test_a_printed_picture_kept_before_is_cleared_when_its_card_opens(frame: Any
     assert stored is not None and stored.picture_stamp  # the app asks for it again
     assert not service.images.uncleared(stored)
     assert service.sharper.printed_at_night(lambda: True) == (1, 0)  # cleared already
+
+
+def test_a_paintings_copies_are_asked_of_its_museum_and_the_gatherers() -> None:
+    """Mateusz 2026-11-29: a painting hangs in one museum; of 131 copies
+    taken, 121 came from Commons and WikiArt."""
+    from frame_server.sharper import copy_sources
+
+    offered = ["aic", "cma", "met", "nga", "mnw", "wmc", "wikiart", "europeana", "openverse"]
+    painting = Item(
+        id="wmc:1",
+        source="wmc",
+        source_id="1",
+        title="Green Wheat Fields, Auvers",
+        artist="Vincent van Gogh",
+        classification="Painting",
+        holder="National Gallery of Art",
+    )
+    assert copy_sources(painting, offered) == ["nga", "wmc", "wikiart", "europeana", "openverse"]
+    print_ = painting.model_copy(update={"classification": "Print", "title": "Great Wave"})
+    assert copy_sources(print_, offered) == offered
+    nowhere = painting.model_copy(update={"holder": ""})
+    assert copy_sources(nowhere, offered) == offered

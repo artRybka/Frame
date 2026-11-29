@@ -101,6 +101,7 @@ def test_every_copy_is_listed_with_its_verdict(app: Any) -> None:
     hits[:] = [sharper, detail, grey, other, smaller]
     taken: list[str] = []
     service.copies.other_works = lambda items: taken.extend(i.id for i in items)
+    service.copies.narrowed = lambda item, keys: keys  # every source (test_sharper)
 
     lines = _lines(client, own.id)
     assert lines[0] == {
@@ -258,6 +259,7 @@ def test_a_silent_source_is_told_as_failed_in_time(app: Any) -> None:
         return list(asked(key, query, n))
 
     service.copies.sources = lambda: ["wmc", "openverse", "paris"]
+    service.copies.narrowed = lambda item, keys: keys
     service.copies.search_in = search_in
     service.copies.answer = 0.5
     try:
