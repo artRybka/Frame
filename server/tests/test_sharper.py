@@ -11,7 +11,7 @@ from typing import Any
 import httpx
 import pytest
 from fastapi.testclient import TestClient
-from PIL import Image, ImageDraw, ImageOps
+from PIL import Image, ImageDraw, ImageFilter, ImageOps
 
 from frame_server.config import Settings
 from frame_server.imaging.descreen import screen
@@ -1019,3 +1019,35 @@ def test_a_printed_picture_kept_before_is_cleared_when_its_card_opens(frame: Any
     assert stored is not None and stored.picture_stamp  # the app asks for it again
     assert not service.images.uncleared(stored)
     assert service.sharper.printed_at_night(lambda: True) == (1, 0)  # cleared already
+
+
+def test_a_picture_cleared_otherwise_before_is_cleared_again(frame: Any) -> None:
+    """Mateusz 2026-11-29: the first clearing was „po prostu rozmazane”;
+    pictures cleared by it are made again from the scan kept beside."""
+    import os
+
+    service, _, answer = frame
+    own = _own(service)
+    path, full = service.images.image_path(own), service.images.full_path(own)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    printed = _printed_picture((3000, 2000))
+    printed.save(full, quality=92)  # the scan as it came, kept beside
+    printed.filter(ImageFilter.GaussianBlur(3)).save(path, quality=92)  # cleared before
+    since = service.images.cleared_since
+    assert since is not None
+    os.utime(path, (since - 3600, since - 3600))
+    service.library.save_note(
+        Note(
+            item_id=own.id,
+            kind="sharper",
+            model="",
+            prompt_version=version(own),
+            data={"status": "fine", "at": "2026-11-01T00:00:00+00:00", "copy": ""},
+        )
+    )
+    answer([])
+    assert service.images.uncleared(own)
+    service.sharper.soon(own).result(30)
+    assert path.stat().st_mtime >= since
+    stored = service.library.get(own.id)
+    assert stored is not None and not service.images.uncleared(stored)

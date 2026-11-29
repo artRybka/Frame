@@ -51,12 +51,19 @@ FEWEST = 4
 LEFT_STANDS = 2.5
 LEFT_FEWEST = 2
 
-#: A printed picture shown in place of the museum's (:func:`cleared`) is
-#: sharpened after: what is coarser than its screen, by this much
-#: (Mateusz 2026-11-26: „Wolę 0,3”), blurred to compare by this
-#: share of the screen's spacing. The screen itself is not brought back.
-SHARPEN = 0.3
-SHARPEN_SPAN = 0.9
+#: A printed picture shown in place of the museum's (:func:`cleared`)
+#: loses only its screen's own points: notches this narrow (a share of
+#: the screen's spacing), the lattice followed this far. The wide ones of
+#: :func:`descreened` took the work's fine drawing with them and were not
+#: given it back by sharpening (Mateusz 2026-11-29: „Jest po prostu
+#: rozmazane”; he chose the narrow notches, a little of the screen left in
+#: dark, even passages rather than a blur).
+CLEAR_NOTCH = 0.06
+CLEAR_HARMONICS = 3
+
+#: Raised when what :func:`cleared` makes changes: pictures cleared before
+#: are made again from the photographs kept beside them.
+CLEARING = 2
 
 #: Points this near (in cycles a pixel) to an eighth are a JPEG's blocks.
 BLOCKS = 0.006
@@ -145,7 +152,11 @@ def _across(points: list[tuple[float, float]]) -> bool:
     return any(abs(first[0] * p[1] - first[1] * p[0]) > 1e-4 for p in points[1:])
 
 
-def lattice(points: list[tuple[float, float]]) -> list[tuple[float, float]]:
+def lattice(
+    points: list[tuple[float, float]],
+    harmonics: int = HARMONICS,
+    notch: float = NOTCH,
+) -> list[tuple[float, float]]:
     """Every point of the lattice the screen's ``points`` lie on (its
     sums and multiples too, folded back into the spectrum where they
     pass its edge): a printed dot is no sine, and what is left of it
@@ -159,13 +170,13 @@ def lattice(points: list[tuple[float, float]]) -> list[tuple[float, float]]:
         return points
     near = min(math.hypot(py, px) for py, px in points)
     out: list[tuple[float, float]] = []
-    for i in range(-HARMONICS, HARMONICS + 1):
-        for j in range(-HARMONICS, HARMONICS + 1):
+    for i in range(-harmonics, harmonics + 1):
+        for j in range(-harmonics, harmonics + 1):
             if i == 0 and j == 0:
                 continue
             py = (i * first[0] + j * second[0] + 0.5) % 1.0 - 0.5
             px = (i * first[1] + j * second[1] + 0.5) % 1.0 - 0.5
-            if math.hypot(py, px) > NEAREST * NOTCH * near:
+            if math.hypot(py, px) > NEAREST * notch * near:
                 out.append((py, px))
     return out
 
@@ -226,11 +237,16 @@ def spacing(points: list[tuple[float, float]]) -> float:
     return 1.0 / min(math.hypot(py, px) for py, px in points)
 
 
-def _taken_out(rgb: np.ndarray, found: list[tuple[float, float]]) -> np.ndarray:
+def _taken_out(
+    rgb: np.ndarray,
+    found: list[tuple[float, float]],
+    share: float = NOTCH,
+    harmonics: int = HARMONICS,
+) -> np.ndarray:
     """``rgb`` with the screen of ``found`` taken out, then what was left
-    of it (:data:`LEFT_STANDS`)."""
-    notch = NOTCH * min(math.hypot(py, px) for py, px in found)
-    rgb = filtered(rgb, notches(lattice(found), notch))
+    of it (:data:`LEFT_STANDS`); notches ``share`` of its spacing wide."""
+    notch = share * min(math.hypot(py, px) for py, px in found)
+    rgb = filtered(rgb, notches(lattice(found, harmonics, share), notch))
     left = screen(image(rgb), LEFT_STANDS, LEFT_FEWEST)
     if left:
         rgb = filtered(rgb, notches(left, notch))
@@ -242,16 +258,14 @@ def image(rgb: np.ndarray) -> Image.Image:
 
 
 def cleared(picture: Image.Image) -> Image.Image | None:
-    """``picture`` (the work as it is shown) with its printed screen taken
-    out and sharpened again above the screen's spacing (Mateusz
-    2026-11-26: „najlepiej wyglądało zdjęcie rastra i wyostrzenie”); None
-    when it has no screen. Its size stays."""
+    """``picture`` (the work as it is shown) with its printed screen's own
+    points taken out (:data:`CLEAR_NOTCH`), its drawing kept as sharp as
+    it came; None when it has no screen. Its size stays."""
     found = screen(picture)
     if not found:
         return None
-    rgb = _taken_out(np.asarray(picture.convert("RGB"), dtype=np.float32), found)
-    blurred = cv2.GaussianBlur(rgb, (0, 0), SHARPEN_SPAN * spacing(found))
-    rgb += SHARPEN * (rgb - blurred)
+    rgb = np.asarray(picture.convert("RGB"), dtype=np.float32)
+    rgb = _taken_out(rgb, found, CLEAR_NOTCH, CLEAR_HARMONICS)
     h, w = rgb.shape[:2]
     log.info("descreen: %dx%d shown without its printed screen", w, h)
     return image(rgb)

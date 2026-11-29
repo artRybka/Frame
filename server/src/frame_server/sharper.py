@@ -67,7 +67,7 @@ import numpy as np
 from PIL import Image
 
 from .imaging.color import linear_to_oklab, u8_to_linear
-from .imaging.descreen import screen
+from .imaging.descreen import CLEARING, screen
 from .imaging.layout import load_image
 from .library import Item, ItemKind
 from .library.colors import tint_spread
@@ -198,7 +198,12 @@ TILES_VERSION = 1
 #: (``ImageCache._shown``, Mateusz 2026-11-26) looked through once, at
 #: night: where the work's id the look came to, and its version.
 PRINTED_KEY = "printed_pictures"
-PRINTED_VERSION = 1
+#: 2: cleared again with narrow notches (``descreen.CLEARING``, Mateusz
+#: 2026-11-29: the first clearing „po prostu rozmazane”).
+PRINTED_VERSION = 2
+#: Since when printed pictures are cleared as ``descreen.CLEARING`` says
+#: (``ImageCache.cleared_since``): the clearing's number and that time.
+CLEARING_KEY = "printed_clearing"
 #: Every so many works, where the look came to is written down.
 PRINTED_PORTION = 50
 #: A copy in a tile set takes the place of a picture this many times as
@@ -416,6 +421,11 @@ class Sharper:
         self._known: OrderedDict[str, tuple[Status, datetime]] = OrderedDict()
         #: When a stand-in was last looked for, by item id.
         self._stood: OrderedDict[str, datetime] = OrderedDict()
+        clearing = library.get_state(CLEARING_KEY) or {}
+        if clearing.get("clearing") != CLEARING:
+            clearing = {"clearing": CLEARING, "since": self.clock().timestamp()}
+            library.set_state(CLEARING_KEY, clearing)
+        images.cleared_since = float(clearing["since"])
 
     # -- what is known ---------------------------------------------------------
 
