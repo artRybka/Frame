@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.145.432
+
+- Złote iskierki na okładce „Restaurator” mienią się z przechyleniem
+  telefonu (żyroskop), tak jak iskierki przy tytułach odnowionych dzieł,
+  zamiast błysku przebiegającego co kilka sekund.
+
 ## 1.145.431
 
 - Playlisty „Restaurator” nie da się już usunąć: w menu „…” playlisty i
