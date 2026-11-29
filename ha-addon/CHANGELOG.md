@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.145.436
+
+- Zadanie uruchomione ręcznie w Konfiguracja → Zadania → Prace serwera
+  rusza od razu, także gdy korzystasz z aplikacji. Wcześniej czekało, aż
+  odłożysz telefon na 2 minuty. Tempo zapytań do każdego muzeum zostaje
+  takie samo. Noc i praca, którą serwer wykonuje sam, nadal czekają.
+
 ## 1.145.435
 
 - „Klasyka malarstwa” pobiera listę z Wikidaty w pięciu mniejszych
