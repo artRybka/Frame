@@ -378,12 +378,12 @@ class Sharper:
         self.commons_file = commons_file
         #: Every source at once: ``Importer.search_all``.
         self.search: Callable[[str, int], tuple[int, list[Item], list[str]]] = lambda query, n: (
-            importer.search_all(query, n)
+            importer.search_all(query, n, copies=True)
         )
         #: Each source with its own text (``Importer.search_all``): the
         #: work's Polish title in its language (:func:`titled`).
         self.search_each: Callable[[dict[str, str], int], list[Item]] = lambda texts, n: (
-            importer.search_all(texts, n, keys=list(texts))[1]
+            importer.search_all(texts, n, keys=list(texts), copies=True)[1]
         )
         #: The sources searched.
         self.sources: Callable[[], list[str]] = importer.asked_sources
@@ -393,7 +393,9 @@ class Sharper:
         self.other_title: Callable[[Item, float], Wording | None] = lambda item, wait: None
         #: Wikimedia Commons alone, asked first for a stand-in.
         self.search_commons: Callable[[str, int], list[Item]] = lambda query, n: (
-            importer.search_all(query, n, keys=["wmc"])[1] if "wmc" in importer.sources() else []
+            importer.search_all(query, n, keys=["wmc"], copies=True)[1]
+            if "wmc" in importer.sources()
+            else []
         )
         #: The Commons files with a tile set that show a work (found by its
         #: Wikidata item, ``Copies.tiled_copies``), and whether a picture

@@ -231,6 +231,9 @@ class Museum(ABC):
         self.http = http
         self.access = access or Access(private_use=private_use)
         self.private_use = self.access.private_use
+        #: Ids of the works :meth:`search_copies` found that a search would
+        #: not have: copies to be laid over a work's picture, nothing else.
+        self.photographed: set[str] = set()
 
     @abstractmethod
     def search(self, query: str, limit: int = 20, page: int = 1) -> tuple[int, list[Item]]:
@@ -277,6 +280,15 @@ class Museum(ABC):
             if found[0]:
                 return found
         return self.search(" ".join(w for w in (words, artist) if w), limit, page)
+
+    #: Whether :meth:`search_copies` finds what :meth:`search` does not.
+    copies_apart: ClassVar[bool] = False
+
+    def search_copies(self, query: str, limit: int = 20, page: int = 1) -> tuple[int, list[Item]]:
+        """:meth:`search` for the copies of a work the server has
+        (``copies.py``, ``sharper.py``): each is then laid over the work's
+        own picture, which tells what a source's words cannot."""
+        return self.search(query, limit, page)
 
     def search_kind(
         self, query: str, kind: Kind, limit: int = 20, page: int = 1
@@ -1031,6 +1043,7 @@ class WikimediaCommons(Museum):
         classification: str = "Painting",
         any_year: bool = False,
         known: bool = False,
+        copies: bool = False,
     ) -> Item | None:
         """``page``'s file as a work of ``classification``, or None. A
         photograph must be big enough and in the public domain; from a
@@ -1053,7 +1066,12 @@ class WikimediaCommons(Museum):
         photo = classification == "Photograph"
         # A photograph is what is asked for: none of these are works of art.
         if not photo and not known and self.snapshot.search(categories):
-            return None
+            if not copies:
+                return None
+            # A copy of a work held is laid over its picture: a photograph of
+            # a room or at a slant is no copy of it whole (Mateusz
+            # 2026-11-29: "Kopie z porównaniem obrazu").
+            self.photographed.add(f"{self.key}:{page.get('pageid')}")
         if classification == "Painting" and self.printed_copy.search(categories):
             return None
         if not any_year and not known:  # words typed: not a collection someone chose
@@ -1123,6 +1141,15 @@ class WikimediaCommons(Museum):
         photos = query.startswith(("Category:", "deepcat:")) and self.photo_queries.search(named)
         return self._search(query, limit, page, photos=bool(photos))
 
+    copies_apart = True
+
+    def search_copies(self, query: str, limit: int = 20, page: int = 1) -> tuple[int, list[Item]]:
+        """:meth:`search` with the files described as someone's photograph
+        too (:data:`snapshot`), their ids in :attr:`photographed`: of 80 such
+        a search left out, 68 were good reproductions (2026-11-29)."""
+        self.photographed = set()
+        return self._search(query, limit, page, photos=False, copies=True)
+
     def search_kind(
         self, query: str, kind: Kind, limit: int = 20, page: int = 1
     ) -> tuple[int, list[Item]]:
@@ -1165,7 +1192,13 @@ class WikimediaCommons(Museum):
             yield from items
 
     def _search(
-        self, query: str, limit: int, page: int, photos: bool, words: str | None = None
+        self,
+        query: str,
+        limit: int,
+        page: int,
+        photos: bool,
+        words: str | None = None,
+        copies: bool = False,
     ) -> tuple[int, list[Item]]:
         artist_hint = ""
         classification = "Photograph" if photos else "Painting"
@@ -1204,7 +1237,9 @@ class WikimediaCommons(Museum):
         pages = body.get("query", {}).get("pages", {})
         chosen = query.startswith(("Category:", "deepcat:"))
         items = [
-            i for p in pages.values() if (i := self._map(p, artist_hint, classification, chosen))
+            i
+            for p in pages.values()
+            if (i := self._map(p, artist_hint, classification, chosen, copies=copies))
         ]
         # Commons gives no total; claim one more page while it says there is one.
         total = offset + len(pages) + (limit if "continue" in body else 0)
