@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.145.451
+
+- Dopóki wyszukiwarka Yale zatrzymuje serwer kontrolą botów, dzieła obu
+  muzeów Yale (YCBA i galerii uniwersyteckiej) przychodzą przez Wikidatę
+  i Commons: w Szukaj z wybranym muzeum Yale i w nocnych losowaniach.
+  Gdy Yale znów odpowiada, serwer pyta je jak dawniej.
+
 ## 1.145.450
 
 - Yale postawiło przed swoją wyszukiwarką (LUX) kontrolę botów AWS:

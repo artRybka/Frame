@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import math
 import random
@@ -46,6 +47,7 @@ from .museums import (
     client,
     museum,
     reachable,
+    stand_in,
 )
 from .pages import reading, search_pages
 from .phrases import quote, tokens
@@ -1237,6 +1239,11 @@ class Importer:
         with self.http() as http:
 
             def source(key: str) -> Museum:
+                # A museum behind its bot wall: its places through Wikidata
+                # (Yale's LUX, Mateusz 2026-11-29: "Tak, gdy Yale odpoczywa").
+                if (other := stand_in(key)) != key:
+                    with contextlib.suppress(KeyError):
+                        return museum(other, http, self.access())
                 return museum(key, http, self.access())
 
             # Sources needing a key or a download are left out without them.

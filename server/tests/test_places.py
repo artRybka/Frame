@@ -18,6 +18,7 @@ from frame_server.library.museums import (
     available,
     museum,
     reachable,
+    stand_in,
 )
 from frame_server.library.places import Places, known_places, learn_places, migrate_sources
 from frame_server.library.search import MuseumSearch
@@ -95,6 +96,28 @@ def test_old_museum_choices_become_places() -> None:
 
 
 # -- what a search of places asks ------------------------------------------------------
+
+
+def test_yale_behind_its_wall_is_asked_of_wikidata() -> None:
+    """LUX answered every search with AWS's challenge (2026-11-29): while it
+    rests, Yale's two places are asked of Wikidata and Commons."""
+    from frame_server.library import hosts
+
+    ycba, yuag = "Q6352575", "Q1568434"
+    search = MuseumSearch.of(PlaylistRules(), places=[ycba, yuag])
+    offered = ["yale", "wmc"]
+    assert search.asked(offered) == ["yale"]
+    lux = "lux.collections.yale.edu"
+    with hosts.guard._lock:
+        hosts.guard._resting[lux] = (hosts.guard.clock() + 600, 600.0)
+    try:
+        assert search.asked(offered) == [f"{PLACES_WD}{ycba}|{yuag}"]
+        # The night's draws ask the same of Wikidata, the others their own.
+        assert stand_in("yale") == f"{PLACES_WD}{ycba}|{yuag}"
+        assert stand_in("rijks") == "rijks"
+    finally:
+        with hosts.guard._lock:
+            hosts.guard._resting.pop(lux, None)
 
 
 def test_a_place_with_a_source_asks_it_and_others_wikidata() -> None:

@@ -12,7 +12,7 @@ from dataclasses import dataclass
 
 from .importer import Importer, Job, language_of, span
 from .models import Item, PlaylistRules
-from .museums import PLACES_EUROPEANA, PLACES_WD, Discovery, by_artist
+from .museums import PLACES_EUROPEANA, PLACES_WD, Discovery, by_artist, walled_off
 from .phrases import phrases, quote
 from .places import QID, SOURCE_PLACES, known_places
 from .repo import has_title, matches, said_as, says, search_fits, titled_as
@@ -142,13 +142,14 @@ class MuseumSearch:
         """What to ask for the places chosen: a museum's own collection when
         it is on offer; for the others, Wikidata (their works with a picture
         on Commons) and Europeana (works its data providers among them
-        brought)."""
+        brought). A museum whose search rests behind its bot wall is asked
+        of Wikidata meanwhile (Yale's LUX, 2026-11-29)."""
         known = known_places()
         keys: list[str] = []
         others: list[str] = []
         for key in self.places:
             place = known.place(key)
-            if place is not None and place.source in offered:
+            if place is not None and place.source in offered and not walled_off(place.source):
                 if place.source not in keys:
                     keys.append(place.source)
             elif QID.match(key):
