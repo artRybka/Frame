@@ -109,6 +109,16 @@ def worth_cutting(quad: Quad) -> bool:
     return area(quad) < MOST_KEPT
 
 
+def cut_size(quad: Quad, size: tuple[int, int]) -> tuple[int, int]:
+    """The width and height in pixels of the work cut to ``quad`` out of a
+    picture of ``size``: its longer opposite sides."""
+    w, h = size
+    pts = np.array(quad, dtype=float) * [w, h]
+    width = max(np.linalg.norm(pts[1] - pts[0]), np.linalg.norm(pts[2] - pts[3]))
+    height = max(np.linalg.norm(pts[3] - pts[0]), np.linalg.norm(pts[2] - pts[1]))
+    return min(w, round(float(width))), min(h, round(float(height)))
+
+
 def long_share(quad: Quad, size: tuple[int, int]) -> float:
     """How long the cut's long side is, as a share of the picture's long
     side (``size``: the picture's): a cut picture is smaller for the

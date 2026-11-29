@@ -732,7 +732,15 @@ async def gallery_works(
         return list(found.ids) if found is not None else []
 
     def view() -> list[RemoteItem]:
-        items = gallery.next_works(svc.library, user, count, neighbours, starters)
+        items = gallery.next_works(
+            svc.library,
+            user,
+            count,
+            neighbours,
+            starters,
+            sizes=svc.images.shown_size,
+            measure=svc.gallery_measure.ask,
+        )
         return _light(remote_items(svc, items, copies=False))
 
     return await run_in_threadpool(view)

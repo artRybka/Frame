@@ -13,13 +13,17 @@ remembered for each person, so the next batch brings others.
 
 from __future__ import annotations
 
+import logging
+import queue
 import random
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from datetime import date
 
 from pydantic import BaseModel, Field
 
+from .imaging.cut import cut_size
+from .library.images import OWN_SOURCES
 from .library.models import Item, ItemKind, PlaylistRules
 from .library.repo import Library
 from .library.verdict import Place, against
@@ -43,10 +47,99 @@ ARTISTS = 8
 #: is no gallery).
 SAME_ARTIST = 2
 
+#: Galeria gives only works whose picture is at least this many pixels
+#: high on the phone's screen (Mateusz 2026-11-29, after looking at the
+#: same work at 2000, 1800, 1600, 1400 and 1200 px: "1200 px"): an iPhone
+#: Pro Max's 2868 px enlarge it 2.4 times at most.
+LEAST_HEIGHT = 1200
+#: Width / height of the phone's screen (an iPhone Pro Max, 1320 × 2868):
+#: a work fills it, so a work wider than this is as high as the screen and
+#: a narrower one as wide.
+SCREEN = 1320 / 2868
+#: Works of unknown size whose originals are downloaded to be measured
+#: for one batch at most.
+MEASURE_MOST = 24
+
 #: The owner's joke in Galeria, kept for the whole household.
 JOKE_KEY = "gallery_joke"
 
 Neighbours = Callable[[str, int], list[str]]
+#: The size of the picture a work is shown from, None when not known
+#: (``ImageCache.shown_size``).
+Sizes = Callable[[Item], tuple[int, int] | None]
+
+log = logging.getLogger(__name__)
+
+
+def screen_height(item: Item, size: tuple[int, int]) -> int:
+    """How many of the picture's pixels lie along the phone's screen's
+    height when the work fills it: its height, or its width over
+    :data:`SCREEN` for a work narrower than the screen; of the work cut
+    out of the photograph when it is cut."""
+    if (quad := item.cut_shown()) is not None:
+        size = cut_size(quad, size)
+    width, height = size
+    return round(min(height, width / SCREEN))
+
+
+def tall_enough(item: Item, sizes: Sizes) -> bool | None:
+    """Whether ``item``'s picture is high enough for Galeria's whole screen
+    (:data:`LEAST_HEIGHT`); None when its size is not known yet. The
+    owner's own works always are: his photographs of them are his."""
+    if item.source in OWN_SOURCES:
+        return True
+    size = sizes(item)
+    if size is None or min(size) <= 0:
+        return None
+    return screen_height(item, size) >= LEAST_HEIGHT
+
+
+class Measurer:
+    """Downloads, one by one in the background, the originals of works
+    whose size no one knows yet (the Met, the Rijksmuseum, the MNK…: their
+    sources say none), so that Galeria knows next time whether they are
+    high enough; the picture is the one the phone would ask for anyway."""
+
+    def __init__(self, fetch: Callable[[Item], object]) -> None:
+        self._fetch = fetch
+        self._queue: queue.Queue[Item] = queue.Queue()
+        self._waiting: set[str] = set()
+        self._lock = threading.Lock()
+        self._thread: threading.Thread | None = None
+
+    def ask(self, items: Iterable[Item]) -> None:
+        with self._lock:
+            for item in items:
+                if item.id not in self._waiting:
+                    self._waiting.add(item.id)
+                    self._queue.put(item)
+            if self._thread is None and self._waiting:
+                self._thread = threading.Thread(
+                    target=self._run, name="gallery-measure", daemon=True
+                )
+                self._thread.start()
+
+    def waiting(self) -> int:
+        with self._lock:
+            return len(self._waiting)
+
+    def _run(self) -> None:
+        while True:
+            try:
+                item = self._queue.get(timeout=60)
+            except queue.Empty:
+                with self._lock:
+                    if self._queue.empty():
+                        self._thread = None
+                        return
+                continue
+            try:
+                self._fetch(item)
+            except Exception as err:  # a picture that fails is left out
+                log.debug("Galeria could not measure %s: %s", item.id, err)
+            finally:
+                with self._lock:
+                    self._waiting.discard(item.id)
 
 
 class Joke(BaseModel):
@@ -124,10 +217,15 @@ def next_works(
     starters: Callable[[], list[str]] = list,
     day: date | None = None,
     rng: random.Random | None = None,
+    sizes: Sizes | None = None,
+    measure: Callable[[list[Item]], None] | None = None,
 ) -> list[Item]:
     """The next ``count`` works of ``user``'s Galeria, remembered as given
     out. ``starters``: the works to start from without hearts (their
-    Propozycje dnia)."""
+    Propozycje dnia). ``sizes``: how large each work's picture is; with it
+    only works high enough for the whole screen come (:func:`tall_enough`),
+    and those of unknown size are handed to ``measure`` (at most
+    :data:`MEASURE_MOST`) to come once they are known."""
     day = day or date.today()
     rng = rng or random.Random()
     seen_list: list[str] = list(library.get_state(seen_key(user), []))
@@ -157,13 +255,21 @@ def next_works(
     for name in ("near", "artist", "good"):
         pools[name] = [i for i in pools[name] if i not in liked]
 
+    unknown: list[Item] = []
+    low: set[str] = set()
+
     def fits(item_id: str, own: bool) -> Item | None:
-        if item_id in seen or item_id in shut:
+        if item_id in seen or item_id in shut or item_id in low:
             return None
         item = library.get(item_id)
         if item is None or item.kind != ItemKind.ARTWORK:
             return None
         if not own and against(item, Place.PROPOSED):
+            return None
+        if sizes is not None and (high := tall_enough(item, sizes)) is not True:
+            low.add(item_id)
+            if high is None and len(unknown) < MEASURE_MOST:
+                unknown.append(item)
             return None
         return item
 
@@ -217,4 +323,6 @@ def next_works(
             pass
     seen_list = (seen_list + [i.id for i in out])[-SEEN_MOST:]
     library.keep_state(seen_key(user), seen_list)
+    if unknown and measure is not None:
+        measure(unknown)
     return out
