@@ -29,6 +29,7 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
+import httpx
 import numpy as np
 from PIL import Image
 
@@ -303,7 +304,9 @@ class PhoneCrops:
                     plates=PLATE,
                     night=True,
                 )
-            except (OSError, ValueError, LookupError) as err:
+            except (OSError, ValueError, LookupError, httpx.HTTPError) as err:
+                # A museum that turns us away tonight (``hosts.Resting``):
+                # its work waits for another night, the rest go on.
                 log.warning("phone crops: %s not looked at tonight: %s", stored.id, err)
                 continue
             if verdict in done:
