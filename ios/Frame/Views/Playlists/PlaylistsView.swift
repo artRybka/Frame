@@ -293,20 +293,21 @@ struct PlaylistsView: View {
         if LaunchRoute.confirm == "delete-playlist", deleting == nil {
             Task {
                 try? await Task.sleep(for: .seconds(3))
-                deleting = ordered.first { !$0.isFavorites && $0.isMine }
+                deleting = ordered.first { !$0.isFavorites && !$0.isRestorer && $0.isMine }
             }
         }
     }
 }
 
 extension PlaylistsView {
-    /// Held on a cover: present it on the frame, or delete it ("Ulubione" stays).
+    /// Held on a cover: present it on the frame, or delete it ("Ulubione"
+    /// and "Restaurator" stay).
     private func menu(_ playlist: PlaylistSummary) -> UIMenu {
         var items = presentItems(active: playlist.id == active?.id, enabled: playlist.itemCount > 0) {
             Task { await model.play(playlist) }
         }
         items += moveItems(playlist.id)
-        if !playlist.isFavorites, playlist.isMine {
+        if !playlist.isFavorites, !playlist.isRestorer, playlist.isMine {
             items.append(UIAction(title: "Usuń playlistę", image: UIImage(systemName: "trash"), attributes: .destructive) { _ in
                 deleting = playlist
             })
@@ -713,8 +714,9 @@ struct PlaylistCard: View {
                             .padding(9)
                     } else if playlist.isRestorer {
                         // "Restaurator": the restorer's sparkles in the same
-                        // glass (Mateusz 2026-11-26).
-                        GlassBadge(systemImage: LowRes.restoredSymbol)
+                        // glass (Mateusz 2026-11-26), in gold with a glint
+                        // passing over them (2026-11-29: „złote, mieniące”).
+                        GlassBadge(systemImage: LowRes.restoredSymbol, gold: true)
                             .padding(9)
                     }
                 }

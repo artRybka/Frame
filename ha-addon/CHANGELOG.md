@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.145.431
+
+- Playlisty „Restaurator” nie da się już usunąć: w menu „…” playlisty i
+  po przytrzymaniu okładki nie ma „Usuń playlistę”, a serwer odmawia
+  (409), jak przy Ulubionych.
+- Iskierki na okładce „Restaurator” są złote i mienią się: złoto Restauracji
+  z jasnym błyskiem przebiegającym co kilka sekund (dalej przy przechyleniu
+  telefonu); przy „Ogranicz ruch” samo złoto. W menu „…” samej playlisty
+  „Restaurator” nie ma już „Restauracja dzieł” (jej dzieła są odnowione).
+
 ## 1.145.430
 
 - Pasek „Kolorystyka”: gdy technika dzieła wymienia złoto, na pasku zawsze

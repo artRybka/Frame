@@ -154,6 +154,15 @@ actor DemoBackend: FrameBackend {
             copy.id = index + 1
             byID[index + 1] = copy
         }
+        // "Restaurator" with a few works, for screenshots of its card
+        // (`-demoRestorer YES`; Mateusz 2026-11-29).
+        if UserDefaults.standard.bool(forKey: "demoRestorer") {
+            let id = byID.count + 1
+            byID[id] = Playlist(
+                id: id, name: PlaylistSummary.restorerName, kind: .manual,
+                itemIds: loaded.items.filter { $0.kind != .own }.suffix(4).map(\.id)
+            )
+        }
         playlistsByID = byID
         imageURLs = Dictionary(
             uniqueKeysWithValues: loaded.items.map {
@@ -1116,8 +1125,11 @@ actor DemoBackend: FrameBackend {
     }
 
     func deletePlaylist(id: Int) async throws {
-        // As the server: "Ulubione" stays.
+        // As the server: "Ulubione" and "Restaurator" stay.
         if playlistsByID[id]?.isFavorites == true { throw BackendError.http(status: 409, body: "Ulubione zostają zawsze") }
+        if let kept = playlistsByID[id], kept.kind == .manual, kept.name == PlaylistSummary.restorerName {
+            throw BackendError.http(status: 409, body: "Restaurator zostaje zawsze")
+        }
         playlistsByID[id] = nil
     }
 
