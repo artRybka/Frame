@@ -13,6 +13,7 @@ from typing import Any
 
 import cv2
 import numpy as np
+import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
 from test_ai import FakeAnthropic, fake  # noqa: F401  (fixture)
@@ -419,6 +420,32 @@ def test_a_print_cut_to_one_figure_of_its_drawing_goes_back_to_its_sheet(
     assert phone.plates_again()["auto"] == 1
     cut = service.library.get("mnw:1").cut  # type: ignore[union-attr]
     assert cut is not None and _near(cut.work or [], sheet, 0.002) and cut.plate is None
+
+
+def test_a_museum_turning_us_away_at_night_stops_only_its_work(
+    service: FrameService,
+    fake: FakeAnthropic,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # 2026-11-28 and 29: SMK's image host turned us away and the night's
+    # cutting stopped at its first work whose original was not kept yet.
+    from frame_server.library.hosts import Resting
+
+    _work(service, "mnw:1", pooled=True, medium="olej, płótno")
+    _work(service, "mnw:2", pooled=True, medium="olej, płótno")
+    phone = service.phone_crops
+    photo_of = phone._photo
+
+    def resting(item: Any) -> Any:
+        if item.id == "mnw:1":
+            raise Resting("iip.smk.dk turned us away; not asked for 80 min")
+        return photo_of(item)
+
+    monkeypatch.setattr(phone, "_photo", resting)
+    done = phone.at_night(lambda: True, 10)
+    assert sum(done.values()) == 1
+    assert set(phone._state()["looked"]) == {"mnw:2"}
+    assert phone.wants(service.library.get("mnw:1"))  # type: ignore[arg-type]
 
 
 def test_the_server_looks_at_night_as_the_phone_would(
