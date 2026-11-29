@@ -329,7 +329,10 @@ THEMES: list[Theme] = [
     Theme(
         "masterpieces",
         "Arcydzieła muzeów",
-        "Dzieła, które Met i Cleveland liczą do najważniejszych w swoich zbiorach.",
+        (
+            "Dzieła, które muzea liczą do najważniejszych w swoich zbiorach, "
+            "i obrazy znane na całym świecie."
+        ),
         STYLES,
         terms=(HIGHLIGHT,),
     ),
