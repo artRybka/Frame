@@ -48,8 +48,9 @@ READINGS: dict[str, str] = {
     # 2026-11-07: old photographs (Fotografia, photo categories); 3: the
     # artist's visible name only ("Nieznany", not "NieznanyUnknown author");
     # 4: archive papers and chemical diagrams left out; 5: archives'
-    # documents, backs of paintings and museums' objects too.
-    "wmc": "5",
+    # documents, backs of paintings and museums' objects too; 6
+    # (2026-11-29): files Wikidata uses are no one's photographs.
+    "wmc": "6",
     # 2026-11-09: searches ask for digitised artworks only, no illustrations;
     # 3 (2026-11-14): Commons' vector files (diagrams, maps, crests) left out.
     "openverse": "3",

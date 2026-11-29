@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.145.444
+
+- Szukaj znajduje na Commons reprodukcje, które Commons opisuje jak
+  zdjęcia („zrobione aparatem…”, „wgrane narzędziem…”), jeśli Wikidata
+  używa ich jako zdjęcia dzieła. W próbce wracała mniej więcej połowa
+  odrzucanych dobrych reprodukcji, bez zdjęć sal muzealnych.
+
 ## 1.145.443
 
 - Lepsze kopie i dzieła z muzeów według Wikidaty nie odrzucają już
