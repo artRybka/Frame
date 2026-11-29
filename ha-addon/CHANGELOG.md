@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.145.441
+
+- Galeria pokazuje tylko dzieła, których zdjęcie ma co najmniej 1200 px
+  wysokości na ekranie telefonu (u dzieł poziomych liczy się wysokość, u
+  wycinanych z ramy sam obraz). Lepsza kopia albo restauracja przywraca
+  dzieło. Dzieła z muzeów, które nie podają rozmiaru (Met, Rijksmuseum,
+  MNK…), serwer najpierw mierzy w tle i daje je dopiero potem.
+
 ## 1.145.440
 
 - Przytrzymanie dzieła w siatce (Odkrywaj, playlisty, Szukaj, kolejka w

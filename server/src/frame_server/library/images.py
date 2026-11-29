@@ -1421,6 +1421,28 @@ class ImageCache:
             return max(size)
         return said_side(item)
 
+    def shown_size(self, item: Item) -> tuple[int, int] | None:
+        """Width and height of the picture ``item`` is shown from, when
+        known, as :meth:`long_side` reads its long side: a sharper copy's
+        (the restorer's drawing too: the app shows it), the thumbnail's of
+        an original that cannot be had, the original's as downloaded, else
+        the one its source says; None when not known (Galeria's works of a
+        source that says no size, until their original is here)."""
+        if item.sharper is not None:
+            return item.sharper.width, item.sharper.height
+        lately = item.id in self._failed or item.id in self._gone
+        if lately and self.unavailable(item) and (path := self.kept_thumb(item.id)) is not None:
+            try:
+                with Image.open(path) as img:
+                    return img.size
+            except OSError:
+                return None
+        if (size := self.known_size(item)) is not None and min(size) > 0:
+            return size
+        if item.source in SAY_SIZE and item.width and item.height:
+            return item.width, item.height
+        return None
+
     def _thumb_side(self, item: Item) -> int | None:
         """The long side of the thumbnail kept for ``item``, read from its
         file's header once for each version of the file."""
