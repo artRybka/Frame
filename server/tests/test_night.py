@@ -488,3 +488,20 @@ def test_batches_are_ordered_before_the_tidying_and_only_at_night(service, monke
     assert run is not None
     _until(lambda: queue.current is None)
     assert done == ["twins", "judge"]
+
+
+def test_a_task_asked_for_now_does_not_wait_for_the_app(service) -> None:
+    from frame_server.library import hosts
+
+    seen: list[tuple[str, bool]] = []
+
+    def task(night) -> None:
+        seen.append((hosts.purpose(), hosts.deferrable()))
+
+    queue = _queue(service, [NightTask("probe", task, "Próba")])
+    run = queue.start(["probe"])
+    assert run is not None
+    deadline = time.monotonic() + 10
+    while "probe" not in run.done and time.monotonic() < deadline:
+        time.sleep(0.02)
+    assert seen == [(hosts.ASKED_NOW, False)]
