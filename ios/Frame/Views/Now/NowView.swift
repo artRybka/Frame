@@ -1397,9 +1397,8 @@ struct Strip: View {
                                 Button("Usuń z kolejki", systemImage: "minus.circle", role: .destructive) {
                                     Task { await model.dequeue(itemID: item.id) }
                                 }
-                            } else {
-                                QueueButton(itemID: item.id)
                             }
+                            WorkMenu(item: item, queue: !queued.contains(item.id))
                         }
                     }
                 }

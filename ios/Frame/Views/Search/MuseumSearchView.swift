@@ -529,7 +529,7 @@ struct MuseumSearchView: View {
             }
             .buttonStyle(.plain)
             .contextMenu {
-                QueueButton(itemID: summary.id)
+                WorkMenu(item: summary)
                 // Hidden for this person only (Mateusz 2026-11-20).
                 Button("Ukryj dzieło", systemImage: "eye.slash") {
                     Task { await search.hide(summary.id) }

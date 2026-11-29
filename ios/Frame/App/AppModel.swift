@@ -220,6 +220,9 @@ final class AppModel {
     /// The titles of the works asked for their look-alikes, by
     /// `SearchToken.likeName`: the "Podobne do" chips' names.
     var likeTitles: [String: String] = [:]
+    /// A work held in a grid, "Dodaj do playlisty" (`WorkMenu`): the root
+    /// shows its "Do playlisty" sheet, then clears it.
+    var playlistAsk: String?
     /// The photographs searched in Szukaj ("Szukaj zdjęciem"), small, by
     /// their key (`SearchToken.isPhoto`): shown over the works found like
     /// them. Only on the phone, and only while the app runs.
