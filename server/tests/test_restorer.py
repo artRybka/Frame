@@ -536,6 +536,21 @@ def test_our_models_drawings_leave_restaurator(app: Any) -> None:
     assert service.restorer.unfile_plain() == 0  # once
 
 
+def test_restaurator_cannot_be_deleted(app: Any) -> None:
+    """The "Restaurator" playlist stays (Mateusz 2026-11-29: „chyba nie powinna mieć
+    opcji usunięcia”); a playlist of the same name made by hand does not."""
+    client, service, _web, _painter = app
+    own = _small(service)
+    service.restorer.file(own.id, OWNER_ID)
+    kept = service.restorer.playlist(OWNER_ID)
+    assert kept is not None
+    assert client.delete(f"/api/playlists/{kept.id}").status_code == 409
+    assert service.library.playlist(kept.id) is not None
+    made = client.post("/api/playlists", json={"name": "Restaurator", "kind": "manual"})
+    assert made.status_code == 200, made.text
+    assert client.delete(f"/api/playlists/{made.json()['playlist']['id']}").status_code == 200
+
+
 def test_the_drawing_has_a_thumbnail(app: Any) -> None:
     """The "Szukaj lepszej kopii" sheet shows the picture in the work's place by the
     copy's own id: the restorer's drawing had no thumbnail (Mateusz

@@ -238,6 +238,11 @@ def sort_playlist(
 def delete_playlist(playlist_id: int, svc: Svc, user: CurrentUser) -> dict[str, bool]:
     if _only_favorites(svc, _own(svc, playlist_id, user)):
         raise HTTPException(409, "Ulubione zostają zawsze")
+    # "Restaurator" holds every work its owner had restored; it is the
+    # server's, not theirs to delete (Mateusz 2026-11-29).
+    kept = svc.restorer.playlist(user.id)
+    if kept is not None and kept.id == playlist_id:
+        raise HTTPException(409, "Restaurator zostaje zawsze")
     settings = svc.player.settings
     if settings.playlist_id == playlist_id:
         settings.playlist_id = None

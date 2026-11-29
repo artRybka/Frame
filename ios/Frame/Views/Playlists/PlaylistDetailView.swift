@@ -169,8 +169,9 @@ struct PlaylistDetailView: View {
                                 restoreRemoved()
                             }
                         }
-                        if summary?.isFavorites != true {
-                            // "Ulubione" is always there, even with no hearts.
+                        if summary?.isFavorites != true, summary?.isRestorer != true {
+                            // "Ulubione" is always there, even with no hearts;
+                            // "Restaurator" too (Mateusz 2026-11-29).
                             Button("Usuń playlistę", systemImage: "trash", role: .destructive) { confirmDelete = true }
                         }
                     } label: {
