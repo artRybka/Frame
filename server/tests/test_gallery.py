@@ -151,3 +151,82 @@ def test_the_joke_is_the_owners_and_everyone_reads_it(tmp_path: Path) -> None:
     # Kept over a start of the server.
     with TestClient(_app(tmp_path)) as client:
         assert client.get("/api/gallery/joke", headers=OWNER).json() == {"on": True, "after": 12}
+
+
+def test_only_works_high_enough_for_the_screen_come(tmp_path: Path) -> None:
+    """Galeria gives a work only when its picture is at least
+    ``LEAST_HEIGHT`` px high on the phone's screen (Mateusz 2026-11-29:
+    "1200 px"); one of unknown size is measured first and comes later."""
+    from frame_server.library import Item
+
+    app = _app(tmp_path)
+    svc = app.state.service
+    with TestClient(app):
+        lib = svc.library
+        works = {
+            "wmc:high": (3000, 2000),  # landscape, 2000 px high
+            "wmc:wide": (4000, 1000),  # long side 4000, only 1000 px high
+            "wmc:narrow": (520, 3000),  # a scroll: as wide as the screen
+            "wmc:tall": (900, 3000),  # 900 / 0.46 = 1956 px along the screen
+            "met:unknown": (600, 800),  # the Met's thumbnail, no size said
+        }
+        for n, (key, (w, h)) in enumerate(works.items()):
+            source, _, sid = key.partition(":")
+            lib.upsert(
+                Item(
+                    id=key,
+                    source=source,
+                    source_id=sid,
+                    title=f"Dzieło {n}",
+                    artist=f"A {n}",
+                    width=w,
+                    height=h,
+                )
+            )
+            lib.set_favorite("owner", key, True)
+        asked: list[str] = []
+        got = gallery.next_works(
+            lib,
+            "owner",
+            10,
+            lambda i, n: [],
+            day=DAY,
+            sizes=svc.images.shown_size,
+            measure=lambda items: asked.extend(i.id for i in items),
+        )
+        assert {i.id for i in got} == {"wmc:high", "wmc:tall"}
+        assert asked == ["met:unknown"]
+
+
+def test_screen_height_reads_the_cut_work() -> None:
+    from frame_server.library import Item
+    from frame_server.library.models import Cut
+
+    item = Item(id="wmc:1", source="wmc", source_id="1")
+    assert gallery.screen_height(item, (4000, 1000)) == 1000
+    assert gallery.screen_height(item, (1320, 4000)) == 2868
+    # The work is the middle half of the photograph (a frame around it).
+    quad = [(0.25, 0.25), (0.75, 0.25), (0.75, 0.75), (0.25, 0.75)]
+    cut = item.model_copy(update={"cut": Cut(work=quad, aspect=1.0)})
+    assert gallery.screen_height(cut, (3000, 3000)) == 1500
+
+
+def test_the_measurer_fetches_each_work_once_in_the_background() -> None:
+    import threading
+
+    from frame_server.library import Item
+
+    done = threading.Event()
+    fetched: list[str] = []
+
+    def fetch(item: Item) -> None:
+        fetched.append(item.id)
+        if item.id == "met:2":
+            done.set()
+
+    one = Item(id="met:1", source="met", source_id="1")
+    two = Item(id="met:2", source="met", source_id="2")
+    measure = gallery.Measurer(fetch)
+    measure.ask([one, one, two])
+    assert done.wait(5)
+    assert fetched == ["met:1", "met:2"]
