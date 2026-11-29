@@ -561,3 +561,23 @@ def test_other_works_found_join_the_catalogue_as_searched(
     )
     service.copies.other_works([_copy(9)])
     assert kept == [["wmc:9"]]
+
+
+def test_every_pick_is_a_new_picture_for_the_app(app: Any) -> None:
+    """The phone keeps the card's picture by the copy's id: the same copy
+    picked again, or picked after another, is asked once more (van Gogh's
+    "Woman Sitting by a Cradle", 2026-11-29: a picture kept wrong under the
+    copy's id stayed on the phone whatever he picked)."""
+    client, service, web, _hits = app
+    own = _own(service)
+    copy = _copy(9)
+    _offer(web, copy, _print(1, (3600, 2400)))
+    service.importer.remember([copy])
+    url = f"/api/library/items/{own.id}/copy"
+    stamps = [
+        client.put(url, json={"item_id": "wmc:9"}).json()["picture_stamp"],
+        client.put(url, json={"item_id": "wmc:9"}).json()["picture_stamp"],
+        client.put(url, json={"item_id": own.id}).json()["picture_stamp"],
+        client.put(url, json={"item_id": "wmc:9"}).json()["picture_stamp"],
+    ]
+    assert all(stamps) and len(set(stamps)) == 4

@@ -53,6 +53,7 @@ from __future__ import annotations
 
 import logging
 import re
+import secrets
 import threading
 from collections import OrderedDict
 from collections.abc import Callable, Iterator
@@ -948,7 +949,16 @@ class Sharper:
             pro=restored and pro,
             before=before if restored else 0,
         )
-        updated = self.library.update(item.id, sharper=sharper) or stored
+        # A new stamp with every picture put in: the app keeps the card's
+        # picture by the copy's id, and the one kept under that id may be
+        # another (a download of the picture before kept over it until
+        # 1.145.446; van Gogh's "Woman Sitting by a Cradle", 2026-11-29:
+        # choosing the museum's photograph again changed nothing on the
+        # phone). The stamp makes it ask once more.
+        updated = (
+            self.library.update(item.id, sharper=sharper, picture_stamp=secrets.token_hex(6))
+            or stored
+        )
         self.images.adopt(updated, img)
         updated = self._measure_again(updated)
         self._cut_again(item)
@@ -1012,7 +1022,8 @@ class Sharper:
         stored = self.library.get(item.id) or item
         own = self.own_size(stored)
         if stored.sharper is not None:
-            stored = self.library.update(item.id, sharper=None) or stored
+            stamp = secrets.token_hex(6)  # as in ``_adopt``
+            stored = self.library.update(item.id, sharper=None, picture_stamp=stamp) or stored
             self.images.drop_picture(stored)  # the own downloaded again, its thumbnail too
             try:
                 self.images.ensure_thumb(stored, urgent=True)
