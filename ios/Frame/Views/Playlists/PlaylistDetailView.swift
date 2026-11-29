@@ -157,7 +157,8 @@ struct PlaylistDetailView: View {
                         if !isAlbum, let sort = summary?.sort {
                             sortMenu(sort)
                         }
-                        if let restorer { restorerButton(restorer) }
+                        // Not in "Restaurator" itself: its works are restored.
+                        if let restorer, summary?.isRestorer != true { restorerButton(restorer) }
                         Button(isAlbum ? "Usuń zdjęcia z playlisty" : "Usuń dzieła z playlisty", systemImage: "minus.circle") {
                             withAnimation { removingItems = true }
                         }
@@ -169,8 +170,9 @@ struct PlaylistDetailView: View {
                                 restoreRemoved()
                             }
                         }
-                        if summary?.isFavorites != true {
-                            // "Ulubione" is always there, even with no hearts.
+                        if summary?.isFavorites != true, summary?.isRestorer != true {
+                            // "Ulubione" is always there, even with no hearts;
+                            // "Restaurator" too (Mateusz 2026-11-29).
                             Button("Usuń playlistę", systemImage: "trash", role: .destructive) { confirmDelete = true }
                         }
                     } label: {

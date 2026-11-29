@@ -338,14 +338,84 @@ struct ArtCard: View {
 /// picture's corner).
 struct GlassBadge: View {
     let systemImage: String
+    /// The symbol in gold with a glint running over it ("Restaurator",
+    /// Mateusz 2026-11-29: „iskierki … złote, mieniące”).
+    var gold = false
 
     var body: some View {
-        Image(systemName: systemImage)
-            .font(.footnote.weight(.semibold))
-            .foregroundStyle(Theme.inkSoft)
-            .frame(width: 30, height: 30)
-            .glassEffect(.regular, in: .circle)
+        Group {
+            if gold {
+                GoldGlint(systemImage: systemImage)
+            } else {
+                Image(systemName: systemImage)
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(Theme.inkSoft)
+            }
+        }
+        .frame(width: 30, height: 30)
+        .glassEffect(.regular, in: .circle)
     }
+}
+
+/// A symbol in Restaurator Pro's gold (`ProGold`) that shimmers: the metal
+/// shaded from deep to its own, a pale glint sweeping across it every few
+/// seconds and a little further as the phone turns (`Tilt`). Still with
+/// Reduce Motion: the gold alone.
+struct GoldGlint: View {
+    let systemImage: String
+    var font: Font = .footnote.weight(.semibold)
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var still
+
+    /// One sweep, then a rest before the next one.
+    static let sweep = 1.1
+    static let rest = 2.4
+
+    var body: some View {
+        let dark = scheme == .dark
+        let symbol = Image(systemName: systemImage).font(font)
+        symbol
+            .foregroundStyle(LinearGradient(
+                colors: dark ? [Self.deepDark, ProGold.rest, Self.deepDark] : [Self.deep, ProGold.rest, Self.deep],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            ))
+            .overlay {
+                if !still {
+                    TimelineView(.animation) { context in
+                        glint(at: context.date, dark: dark)
+                    }
+                    .mask(symbol)
+                    .allowsHitTesting(false)
+                }
+            }
+            .followsTilt()
+    }
+
+    /// The glint's band where the sweep is now: from off the top-left
+    /// corner to off the bottom-right, then out of sight while resting.
+    private func glint(at date: Date, dark: Bool) -> some View {
+        let cycle = Self.sweep + Self.rest
+        let t = date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: cycle) / Self.sweep
+        let tilt = Tilt.shared
+        let middle = t <= 1 ? -0.3 + 1.6 * t : 2
+        let turned = middle + 0.35 * tilt.x - 0.2 * tilt.y
+        let shine = dark ? Self.glintDark : Self.glintLight
+        // A fixed band moved by its ends: past them the clear edges go on.
+        let half = dark ? 0.22 : 0.3
+        return LinearGradient(
+            colors: [shine.opacity(0), shine, shine.opacity(0)],
+            startPoint: UnitPoint(x: turned - half, y: turned - half),
+            endPoint: UnitPoint(x: turned + half, y: turned + half)
+        )
+    }
+
+    private static let deep = Color(red: 0.55, green: 0.38, blue: 0.08)
+    private static let deepDark = Color(red: 0.62, green: 0.45, blue: 0.12)
+    // Near white in light mode: on the pale glass a pale gold glint hid
+    // (seen once in twelve screenshots on the simulator).
+    private static let glintLight = Color(red: 1.0, green: 0.98, blue: 0.86)
+    private static let glintDark = Color(red: 1.0, green: 0.96, blue: 0.75)
 }
 
 /// Marks on thumbnails and tiles, kept in order (Mateusz 2026-11-10, sheet
