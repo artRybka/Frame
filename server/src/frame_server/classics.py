@@ -48,13 +48,26 @@ SPARQL = "https://query.wikidata.org/sparql"
 WIDE = 8
 #: Wikidata's item of a painting.
 PAINTING = "Q3305213"
+#: The list in parts, each small enough to come whole: a whole list in
+#: one answer (1.2 MB of JSON) came cut off at the NAS on 2026-11-29.
+BANDS = ((30, None), (14, 29), (WIDE, 13))
 QUERIES = (
-    f"SELECT ?w ?n ?img WHERE {{ ?w wdt:P31 wd:{PAINTING}; wikibase:sitelinks ?n. "
-    f"FILTER(?n >= {WIDE}) OPTIONAL {{ ?w wdt:P18 ?img }} }}",
-    "SELECT ?w ?n ?img WHERE { ?a schema:about ?w; "
-    "schema:isPartOf <https://pl.wikipedia.org/>. "
-    f"?w wdt:P31 wd:{PAINTING}; wikibase:sitelinks ?n. OPTIONAL {{ ?w wdt:P18 ?img }} }}",
+    *(
+        f"SELECT ?w ?n ?img WHERE {{ ?w wdt:P31 wd:{PAINTING}; wikibase:sitelinks ?n. "
+        f"FILTER(?n >= {low}{f' && ?n <= {high}' if high else ''}) "
+        "OPTIONAL { ?w wdt:P18 ?img } }"
+        for low, high in BANDS
+    ),
+    *(
+        "SELECT ?w ?n ?img WHERE { ?a schema:about ?w; "
+        "schema:isPartOf <https://pl.wikipedia.org/>. "
+        f"?w wdt:P31 wd:{PAINTING}; wikibase:sitelinks ?n. FILTER(?n {test}) "
+        "OPTIONAL { ?w wdt:P18 ?img } }"
+        for test in (f">= {WIDE}", f"< {WIDE}")
+    ),
 )
+#: Times a part is asked before the reading gives up (an answer cut off).
+TRIES = 3
 #: The list and how far the nights came: {"at", "works": {qid: [n, file]}, "done": [qid]}.
 KEY = "classics"
 READ_EVERY = 30 * 24 * 3600.0
@@ -66,27 +79,57 @@ FILES_A_REQUEST = 25
 QUERY_FOR = 180.0
 
 
-def read(http: httpx.Client) -> dict[str, tuple[int, str]]:
-    """Every classic: its Wikidata item → (articles, Commons file or "")."""
+def read(
+    http: httpx.Client, sleep: Callable[[float], None] = time.sleep
+) -> dict[str, tuple[int, str]]:
+    """Every classic: its Wikidata item → (articles, Commons file or ""),
+    asked in parts (:data:`QUERIES`) as tab-separated values, each part
+    again when its answer came cut off."""
     works: dict[str, tuple[int, str]] = {}
     for query in QUERIES:
-        resp = http.get(
-            SPARQL,
-            params={"query": query},
-            headers={"Accept": "application/sparql-results+json"},
-            timeout=QUERY_FOR,
-        )
-        resp.raise_for_status()
-        for row in resp.json().get("results", {}).get("bindings", []):
-            qid = str(row.get("w", {}).get("value", "")).rsplit("/", 1)[-1]
-            if not qid.startswith("Q"):
-                continue
-            links = int(row.get("n", {}).get("value") or 0)
-            image = str(row.get("img", {}).get("value", ""))
-            name = unquote(image.rsplit("/", 1)[-1]) if image else ""
+        for attempt in range(1, TRIES + 1):
+            try:
+                rows = _ask(http, query)
+                break
+            except (httpx.HTTPError, ValueError) as err:
+                if attempt == TRIES:
+                    raise
+                log.info("classics: a part of the list again (%s)", err)
+                sleep(10.0 * attempt)
+        for qid, links, name in rows:
             had = works.get(qid)
             works[qid] = (links, name or (had[1] if had else ""))
     return works
+
+
+def _ask(http: httpx.Client, query: str) -> list[tuple[str, int, str]]:
+    """One part's rows; ValueError when the answer is not whole."""
+    resp = http.get(
+        SPARQL,
+        params={"query": query},
+        headers={"Accept": "text/tab-separated-values"},
+        timeout=QUERY_FOR,
+    )
+    resp.raise_for_status()
+    text = resp.text
+    lines = text.split("\n")
+    if not lines or not lines[0].startswith("?w") or not text.endswith("\n"):
+        raise ValueError(f"the list came cut off after {len(text)} characters")
+    rows: list[tuple[str, int, str]] = []
+    for line in lines[1:]:
+        if not line:
+            continue
+        cells = line.split("\t")
+        if len(cells) != 3:
+            raise ValueError(f"a row of the list is not whole: {line[:80]!r}")
+        work, links, image = (c.strip().strip("<>") for c in cells)
+        qid = work.rsplit("/", 1)[-1]
+        if not qid.startswith("Q"):
+            continue
+        count = links.split("^^", 1)[0].strip('"')
+        name = unquote(image.rsplit("/", 1)[-1]) if image else ""
+        rows.append((qid, int(count) if count.isdigit() else 0, name))
+    return rows
 
 
 class Classics:

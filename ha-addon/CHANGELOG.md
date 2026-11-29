@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.145.435
+
+- „Klasyka malarstwa” pobiera listę z Wikidaty w pięciu mniejszych
+  częściach i pyta jeszcze raz o część, która przyszła ucięta. Za pierwszym
+  razem cała lista przyszła niepełna i zadanie się nie udało.
+
 ## 1.145.434
 
 - Katalog dobiera więcej malarstwa, a mniej grafiki i rysunku: losowanie

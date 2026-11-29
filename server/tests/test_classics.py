@@ -81,3 +81,27 @@ def test_a_full_catalogue_takes_no_classics(museums, monkeypatch) -> None:
     classics = Classics(museums.library, museums.importer, full=lambda: True)
     assert classics.at_night() == (0, 0)
     assert museums.library.get_state(KEY) is None
+
+
+def test_a_part_of_the_list_cut_off_is_asked_again() -> None:
+    import httpx
+
+    from frame_server.classics import QUERIES, read
+
+    whole = (
+        "?w\t?n\t?img\n"
+        "<http://www.wikidata.org/entity/Q12418>\t146\t"
+        "<http://commons.wikimedia.org/wiki/Special:FilePath/Mona%20Lisa.jpg>\n"
+        "<http://www.wikidata.org/entity/Q9>\t9\t\n"
+    )
+    answers = iter([whole[:60], *[whole] * len(QUERIES)])
+    asked: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        asked.append(request.url.params["query"])
+        return httpx.Response(200, text=next(answers))
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as http:
+        works = read(http, sleep=lambda s: None)
+    assert len(asked) == len(QUERIES) + 1 and asked[0] == asked[1]
+    assert works == {"Q12418": (146, "Mona Lisa.jpg"), "Q9": (9, "")}
