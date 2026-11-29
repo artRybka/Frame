@@ -369,8 +369,12 @@ class NightQueue:
         self.current = run
 
         def go() -> None:
+            from .library.hosts import ASKED_NOW, asking_for
+
             try:
-                self._go(run, chosen, time.monotonic() + ASKED_FOR.total_seconds())
+                # Asked for now: the museums are not held back for the app.
+                with asking_for(ASKED_NOW):
+                    self._go(run, chosen, time.monotonic() + ASKED_FOR.total_seconds())
             finally:
                 self._running.release()
 

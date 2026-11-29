@@ -172,6 +172,14 @@ def asking_for(why: str, app: bool | None = None) -> Iterator[None]:
 SHOWN = "pokazane w Szukaj"
 
 
+#: A task of the night the owner started by hand (Konfiguracja → Zadania →
+#: Prace serwera): not held back while the app is in use, nor slowed; he
+#: asked for it now (Mateusz 2026-11-29, "Klasyka malarstwa" waited 16
+#: minutes for him to put the phone down). Not :data:`DEFERRABLE`; each
+#: host's own pace still holds.
+ASKED_NOW = "zadanie na żądanie"
+
+
 #: The server's own threads and what their requests are for, where they
 #: did not say (:func:`asking_for`): by the thread's name, or the name of the
 #: function it runs.
