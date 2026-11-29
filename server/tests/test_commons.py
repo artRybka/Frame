@@ -822,3 +822,22 @@ def test_a_known_paintings_reproduction_is_no_ones_photograph() -> None:
         assert commons.files({"Q1": "Maja.jpg"}) == {}
         assert list(commons.files({"Q1": "Maja.jpg"}, known=True)) == ["Q1"]
         assert commons.file("Maja.jpg") is not None  # a museum work's Wikidata picture
+
+
+def test_a_file_wikidata_uses_is_no_ones_photograph() -> None:
+    """Szukaj (2026-11-29): a museum's scan "Uploaded with pattypan" that
+    Wikidata gives as a painting's picture is found; one it does not, not."""
+    info = {
+        "url": "https://upload/1.jpg",
+        "extmetadata": {
+            "Artist": {"value": "Johannes Vermeer"},
+            "LicenseShortName": {"value": "Public domain"},
+            "Categories": {"value": "Uploaded with pattypan"},
+        },
+    }
+    used = [{"title": "Q1", "wiki": "www.wikidata.org"}]
+    commons = WikimediaCommons(httpx.Client())
+    page = {"pageid": 1, "title": "File:A Lady Writing.jpg", "imageinfo": [info]}
+    assert commons._map(page) is None
+    assert commons._map({**page, "globalusage": used}) is not None
+    assert commons._params()["gusite"] == "wikidatawiki"
