@@ -392,8 +392,11 @@ def test_the_thumbnail_and_colours_follow_the_picked_copy(app: Any) -> None:
     assert [i["picture"] for i in page["items"] if i["id"] == own.id] == ["wmc:9"]
 
     # Had again from the copy's own small picture once dropped (pruned).
-    service.images.thumb_path(after).unlink()
-    service.images.image_path(after).unlink()
+    # Under the pictures' locks, as the server drops them: the search above
+    # started a round of twins in the background, which made the thumbnail
+    # again from the original between two bare unlinks (one run in three).
+    service.images.drop_picture(after)
+    assert not service.images.thumb_path(after).is_file()
     assert _thumb_size(client, own.id) == (600, 436)
 
     # Back to the work's own: its thumbnail and colours come back.
