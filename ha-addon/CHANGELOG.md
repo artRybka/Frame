@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.145.447
+
+- Yale postawiło przed swoją wyszukiwarką (LUX) kontrolę botów AWS:
+  każde wyszukiwanie dostawało pustą odpowiedź i kończyło się błędem.
+  Serwer rozpoznaje teraz tę kontrolę jak każdą inną zaporę: Yale
+  odpoczywa i jest pytane znów później, zamiast błędu przy każdym
+  szukaniu. Dzieła z Yale już w katalogu działają jak dotąd.
+
 ## 1.145.446
 
 - Lepszej kopii obrazu lub rysunku serwer szuka tylko tam, gdzie może
