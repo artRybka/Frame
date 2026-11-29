@@ -18,7 +18,7 @@ import weakref
 from collections import Counter, OrderedDict
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
 from contextlib import contextmanager
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from functools import lru_cache
 from pathlib import Path
 from typing import Any, Literal, NamedTuple
@@ -321,6 +321,19 @@ def _searches(rules: PlaylistRules) -> bool:
         or rules.colors
         or rules.year_from is not None
         or rules.year_to is not None
+    )
+
+
+def _filters_only(rules: PlaylistRules) -> bool:
+    """Rules that look for works by Szukaj's choices alone (a technique, a
+    period, a colour, a museum), with no words, title, look, likeness or
+    artist to put the works in order by."""
+    return _searches(rules) and not (
+        rules.query.strip()
+        or rules.title.strip()
+        or rules.look.strip()
+        or rules.like.strip()
+        or rules.artists
     )
 
 
@@ -1823,7 +1836,15 @@ class Library:
         asked for stands for a work); looked for each time, nothing kept."""
         rules = rules or PlaylistRules()
         user = user or viewer_id()
-        if sort in ("relevance", "suitability") and _searches(rules):
+        if sort in ("relevance", "suitability") and paged and _filters_only(rules):
+            # Szukaj's choices with nothing typed: "Trafność" has nothing to
+            # tell its works apart by but the A-Z of their artists, the
+            # nameless first (Malarstwo opened with the Met's antique
+            # frescoes). They go as Propozycje dnia do, the good ones by many
+            # hands first, others each day (Mateusz 2026-11-29: "A").
+            sort = "good"
+            seed = seed or date.today().toordinal()
+        elif sort in ("relevance", "suitability") and _searches(rules):
             sort = "relevance"  # a search's best first ("suitability" is no more)
         elif sort == "relevance":
             sort = "recent"
