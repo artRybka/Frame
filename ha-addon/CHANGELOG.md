@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.145.452
+
+- Każdy wybór kopii w „Kopie dzieła” (także tej samej jeszcze raz) i powrót
+  do zdjęcia muzeum każe telefonowi pobrać obraz karty od nowa. Wcześniej
+  telefon trzymał obraz karty pod numerem kopii, więc zły obraz zapisany
+  pod nim zostawał, cokolwiek się wybrało („Kobieta siedząca przy kołysce”).
+
 ## 1.145.451
 
 - Dopóki wyszukiwarka Yale zatrzymuje serwer kontrolą botów, dzieła obu
