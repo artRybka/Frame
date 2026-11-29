@@ -158,7 +158,7 @@ class WikidataPlaces(Museum):
             page = pages.get(f"File:{name}")
             if page is None or "pageid" not in page:
                 continue
-            item = commons._map(page, classification=kind, any_year=True)
+            item = commons._map(page, classification=kind, any_year=True, known=True)
             if item is None:
                 continue
             holder = places.name(place)
