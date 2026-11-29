@@ -99,15 +99,17 @@ def test_the_edges_are_left_as_they_were() -> None:
     assert edge < 1.5 * middle
 
 
-def test_a_printed_picture_is_shown_cleared_and_sharpened_back() -> None:
+def test_a_printed_picture_is_shown_cleared_and_as_sharp_as_it_came() -> None:
+    """Mateusz 2026-11-29: the first clearing was „po prostu rozmazane”;
+    only the screen's own points go now."""
     plain = Image.fromarray((_painting() * 255).astype(np.uint8))
     assert cleared(plain) is None
     printed = _printed(_painting(), 3.5, 45)
     shown = cleared(printed)
     assert shown is not None and shown.size == printed.size
     assert _fine(shown, 3.5) < 0.6 * _fine(printed, 3.5)
-    # Sharpened above the screen: its edges stand out more than the
-    # screen taken off alone.
+    # Its drawing kept: its edges stand out more than with the wide
+    # notches the restorer's picture is taken off its screen with.
     soft = descreened(printed)
     edges = np.asarray(shown.filter(ImageFilter.FIND_EDGES), dtype=np.float32).mean()
     assert edges > np.asarray(soft.filter(ImageFilter.FIND_EDGES), dtype=np.float32).mean()
