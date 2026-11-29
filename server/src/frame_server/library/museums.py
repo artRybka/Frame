@@ -1026,11 +1026,17 @@ class WikimediaCommons(Museum):
         artist_hint: str = "",
         classification: str = "Painting",
         any_year: bool = False,
+        known: bool = False,
     ) -> Item | None:
         """``page``'s file as a work of ``classification``, or None. A
         photograph must be big enough and in the public domain; from a
         search of all of Commons also old (``any_year``: from a chosen
-        collection, whose FSA colour slides are of the 1940s)."""
+        collection, whose FSA colour slides are of the 1940s). ``known``:
+        the file is the picture Wikidata gives of a painting, so its
+        categories are not asked whether it is someone's photograph or no
+        work of art (511 of the classics' 789 left out, 2026-11-29: museums'
+        reproductions "Taken with Hasselblad", "Uploaded with pattypan",
+        "Self-published work")."""
         infos = page.get("imageinfo") or []
         if not infos:
             return None
@@ -1038,11 +1044,11 @@ class WikimediaCommons(Museum):
         categories = self._meta(info, "Categories")
         photo = classification == "Photograph"
         # A photograph is what is asked for: none of these are works of art.
-        if not photo and self.snapshot.search(categories):
+        if not photo and not known and self.snapshot.search(categories):
             return None
         if classification == "Painting" and self.printed_copy.search(categories):
             return None
-        if not any_year:  # words typed: not a collection someone chose
+        if not any_year and not known:  # words typed: not a collection someone chose
             told = " ".join(
                 (
                     categories,
@@ -1239,10 +1245,10 @@ class WikimediaCommons(Museum):
         page = next((p for p in pages.values() if "pageid" in p), None)
         return self._map(page) if page else None
 
-    def files(self, names: dict[str, str]) -> dict[str, Item]:
+    def files(self, names: dict[str, str], known: bool = False) -> dict[str, Item]:
         """The works in the files ``names`` (any key → a file's name as
         :meth:`file` takes it), in one request: those Commons has and are
-        works of art to show, by their keys."""
+        works of art to show, by their keys (``known``: see :meth:`_map`)."""
         if not names:
             return {}
         resp = self.http.get(
@@ -1261,7 +1267,7 @@ class WikimediaCommons(Museum):
             key = asked.get(str(page.get("title", "")))
             if key is None or "pageid" not in page:
                 continue
-            if (item := self._map(page)) is not None:
+            if (item := self._map(page, known=known)) is not None:
                 found[key] = item
         return found
 

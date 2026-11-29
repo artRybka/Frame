@@ -141,3 +141,30 @@ def test_a_list_wikidata_does_not_give_keeps_the_one_there_is(museums, monkeypat
     now[0] += classics_module.READ_AGAIN_AFTER
     classics._read_again()
     assert asked == [1, 1]
+
+
+def test_a_new_round_asks_again_for_the_classics_not_in_the_catalogue(museums, monkeypatch) -> None:
+    library = museums.library
+    listed = {"Q1": (40, "a.jpg"), "Q2": (30, "b.jpg")}
+    monkeypatch.setattr(classics_module, "shipped", lambda: listed)
+    library.set_state(
+        KEY,
+        {
+            "at": classics_module.SHIPPED_AT,
+            "works": {q: [n, f] for q, (n, f) in listed.items()},
+            "done": ["Q1", "Q2"],
+        },
+    )
+    library.upsert(Item(id="met:1", source="met", source_id="1", title="A", work_qid="Q1"))
+    asked: list[list[str]] = []
+
+    def files(self, names: dict[str, str]) -> dict[str, Item]:
+        asked.append(list(names))
+        return {}
+
+    monkeypatch.setattr(Classics, "_files", files)
+    classics = Classics(library, museums.importer, clock=lambda: classics_module.SHIPPED_AT)
+    classics.at_night()
+    assert asked == [["Q2"]]  # Q1 is in the catalogue
+    classics.at_night()
+    assert asked == [["Q2"]]  # once
