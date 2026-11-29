@@ -147,7 +147,7 @@ struct SuggestionRowGridView: View {
                             ArtCard(item: summary, ref: items.first { $0.id == summary.id }?.thumb, showsFavorite: false)
                         }
                         .buttonStyle(.plain)
-                        .contextMenu { QueueButton(itemID: summary.id) }
+                        .contextMenu { WorkMenu(item: summary) }
                         .overlay(alignment: .topTrailing) { LikeHeart(item: summary) }
                     }
                 }

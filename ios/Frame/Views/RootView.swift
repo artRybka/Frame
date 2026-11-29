@@ -169,6 +169,13 @@ struct RootView: View {
         )) { invitation in
             JoinView(invitation: invitation)
         }
+        // "Dodaj do playlisty" from a held tile (`WorkMenu`).
+        .sheet(isPresented: Binding(
+            get: { model.playlistAsk != nil },
+            set: { if !$0 { model.playlistAsk = nil } }
+        )) {
+            if let id = model.playlistAsk { HeldWorkPlaylists(itemID: id) }
+        }
         // A study ready, opened from its card at the bottom.
         .sheet(isPresented: Binding(
             get: { model.studySheet != nil },
@@ -224,4 +231,33 @@ struct RootView: View {
 
 #Preview {
     RootView().environment(AppModel())
+}
+
+/// "Do playlisty" for a work held in a grid: the card's sheet, once the
+/// work is loaded (a tile knows only its summary).
+private struct HeldWorkPlaylists: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    let itemID: String
+    @State private var item: Item?
+
+    var body: some View {
+        Group {
+            if let item {
+                AddToPlaylistSheet(item: item)
+            } else {
+                ProgressView()
+                    .frame(maxWidth: .infinity, minHeight: 200)
+                    .presentationDetents([.medium, .large])
+            }
+        }
+        .task(id: itemID) {
+            do {
+                item = try await model.backend.item(id: itemID)
+            } catch {
+                model.show(error)
+                dismiss()
+            }
+        }
+    }
 }

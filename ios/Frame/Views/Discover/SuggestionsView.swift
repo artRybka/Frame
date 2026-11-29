@@ -585,7 +585,7 @@ struct ZoomWorkCard: View {
                 .accessibilityHint("Otwiera dzieło, można je mocno przybliżyć")
         }
         .buttonStyle(.plain)
-        .contextMenu { QueueButton(itemID: remote.id) }
+        .contextMenu { WorkMenu(item: remote.summary) }
         // The card opened from here shows this much while it loads.
         .onAppear {
             ItemPeeks.remember(remote.summary, thumb: remote.thumb)
@@ -628,7 +628,7 @@ struct SuggestionRowView: View {
                                 .frame(width: 150)
                         }
                         .buttonStyle(.plain)
-                        .contextMenu { QueueButton(itemID: remote.id) }
+                        .contextMenu { WorkMenu(item: remote.summary) }
                         .overlay(alignment: .topTrailing) { LikeHeart(item: remote.summary) }
                     }
                 }
@@ -703,7 +703,7 @@ struct ThemeView: View {
                         ArtCard(item: summary, ref: items.first { $0.id == summary.id }?.thumb, showsFavorite: false)
                     }
                     .buttonStyle(.plain)
-                    .contextMenu { QueueButton(itemID: summary.id) }
+                    .contextMenu { WorkMenu(item: summary) }
                     .overlay(alignment: .topTrailing) { LikeHeart(item: summary) }
                 }
                 if items.isEmpty && !more && !loading {

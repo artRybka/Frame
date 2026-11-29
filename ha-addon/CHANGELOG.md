@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.145.440
+
+- Przytrzymanie dzieła w siatce (Odkrywaj, playlisty, Szukaj, kolejka w
+  Teraz) daje oprócz „Dodaj do kolejki” także „Dodaj do ulubionych”,
+  „Dodaj do playlisty” i „Szukaj podobnych”.
+
 ## 1.145.439
 
 - Opis „Arcydzieł muzeów” mówi, co w nich jest: najważniejsze dzieła
