@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.145.448
+
+- Playlista nie ma już limitu 400 dzieł na swojej stronie: dalsze dzieła
+  doczytują się przy przewijaniu, kolejnymi stronami. Szukanie lupą w
+  playliście też pokazuje wszystkie wyniki, nie tylko pierwsze 200.
+
 ## 1.145.447
 
 - Zdejmowanie rastra druku ze zdjęć z albumów już nie rozmywa obrazu:

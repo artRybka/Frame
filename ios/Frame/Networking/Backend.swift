@@ -148,6 +148,9 @@ protocol FrameBackend: Sendable {
 
     func playlists() async throws -> [PlaylistSummary]
     func playlist(id: Int) async throws -> PlaylistDetail
+    /// A page of a playlist's works after the first its detail lists, in
+    /// its order (no limit to a playlist, Mateusz 2026-11-29).
+    func playlistItems(id: Int, offset: Int, limit: Int) async throws -> ItemPage
     func savePlaylist(_ playlist: Playlist) async throws -> PlaylistDetail
     /// The cards in Playlisty in this order from now on (each person's own);
     /// the playlists back in it.
