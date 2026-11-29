@@ -101,6 +101,7 @@ def test_every_copy_is_listed_with_its_verdict(app: Any) -> None:
     hits[:] = [sharper, detail, grey, other, smaller]
     taken: list[str] = []
     service.copies.other_works = lambda items: taken.extend(i.id for i in items)
+    service.copies.narrowed = lambda item, keys: keys  # every source (test_sharper)
 
     lines = _lines(client, own.id)
     assert lines[0] == {
@@ -258,6 +259,7 @@ def test_a_silent_source_is_told_as_failed_in_time(app: Any) -> None:
         return list(asked(key, query, n))
 
     service.copies.sources = lambda: ["wmc", "openverse", "paris"]
+    service.copies.narrowed = lambda item, keys: keys
     service.copies.search_in = search_in
     service.copies.answer = 0.5
     try:
@@ -390,8 +392,11 @@ def test_the_thumbnail_and_colours_follow_the_picked_copy(app: Any) -> None:
     assert [i["picture"] for i in page["items"] if i["id"] == own.id] == ["wmc:9"]
 
     # Had again from the copy's own small picture once dropped (pruned).
-    service.images.thumb_path(after).unlink()
-    service.images.image_path(after).unlink()
+    # Under the pictures' locks, as the server drops them: the search above
+    # started a round of twins in the background, which made the thumbnail
+    # again from the original between two bare unlinks (one run in three).
+    service.images.drop_picture(after)
+    assert not service.images.thumb_path(after).is_file()
     assert _thumb_size(client, own.id) == (600, 436)
 
     # Back to the work's own: its thumbnail and colours come back.

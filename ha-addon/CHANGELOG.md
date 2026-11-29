@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.145.450
+
+- Yale postawiło przed swoją wyszukiwarką (LUX) kontrolę botów AWS:
+  każde wyszukiwanie dostawało pustą odpowiedź i kończyło się błędem.
+  Serwer rozpoznaje teraz tę kontrolę jak każdą inną zaporę: Yale
+  odpoczywa i jest pytane znów później, zamiast błędu przy każdym
+  szukaniu. Dzieła z Yale już w katalogu działają jak dotąd.
+
+## 1.145.449
+
+- Lepszej kopii obrazu lub rysunku serwer szuka tylko tam, gdzie może
+  być: w Commons, WikiArt, Europeanie i Openverse oraz w muzeum, w którym
+  dzieło wisi. Inne muzea pyta tylko przy grafikach, plakatach,
+  fotografiach i dziełach bez znanego muzeum. Lista „Kopie dzieła”
+  kończy się szybciej (np. 5 źródeł zamiast 20).
+
 ## 1.145.448
 
 - Playlista nie ma już limitu 400 dzieł na swojej stronie: dalsze dzieła

@@ -58,6 +58,7 @@ from collections import OrderedDict
 from collections.abc import Callable, Iterator
 from concurrent.futures import Future
 from concurrent.futures import TimeoutError as Late
+from contextvars import ContextVar
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal, NamedTuple
@@ -83,7 +84,8 @@ from .library.images import (
 )
 from .library.importer import language_of
 from .library.likeness import Likeness
-from .library.models import Note, SharperCopy
+from .library.models import COLLECTIONS, Note, SharperCopy
+from .library.places import SOURCE_PLACES
 from .library.verdict import Place, against
 from .library.vocabulary import (
     GREY_PAINTING_SPREAD,
@@ -93,6 +95,8 @@ from .library.vocabulary import (
     is_art_archive_photo,
     is_grey_copy,
     is_photograph,
+    is_poster,
+    technique_type,
 )
 from .library.wording import Wording
 
@@ -164,6 +168,35 @@ AGAIN = timedelta(days=30)
 WEAK_AGAIN = timedelta(days=1)
 #: Seconds the translation of a work's Polish title is waited for.
 TITLE_WAIT = 5.0
+#: The kinds of work one museum alone has: a copy of it is in the museum
+#: it hangs in or in a source gathering pictures from many.
+ONE_OF_A_KIND = frozenset({"Painting", "Drawing"})
+
+
+#: The sources a look for one work's copies asks (:func:`copy_sources`);
+#: None: all.
+_ASKED: ContextVar[list[str] | None] = ContextVar("copy_sources", default=None)
+
+
+def copy_sources(item: Item, offered: list[str]) -> list[str]:
+    """The sources of ``offered`` that may have a copy of ``item``'s picture
+    (Mateusz 2026-11-29: of 131 copies taken, 121 came from Commons and
+    WikiArt, 7 from the museum the work hangs in, 3 from other museums,
+    all prints). A painting or drawing whose museum is known is asked of
+    the sources that gather pictures from many and of its museum; a print,
+    poster or photograph, or a work whose museum is not known, of all."""
+    place = item.held_at
+    if not place or technique_type(item) not in ONE_OF_A_KIND:
+        return list(offered)
+    if is_poster(item) or is_photograph(item):
+        return list(offered)
+    return [
+        key
+        for key in offered
+        if key not in COLLECTIONS or place in SOURCE_PLACES.get(key, ()) or key == item.source
+    ]
+
+
 #: Looked for at once.
 THREADS = 2
 #: How long the work of the day waits for its look.
@@ -383,7 +416,7 @@ class Sharper:
         self.commons_file = commons_file
         #: Every source at once: ``Importer.search_all``.
         self.search: Callable[[str, int], tuple[int, list[Item], list[str]]] = lambda query, n: (
-            importer.search_all(query, n, copies=True)
+            importer.search_all(query, n, keys=_ASKED.get(), copies=True)
         )
         #: Each source with its own text (``Importer.search_all``): the
         #: work's Polish title in its language (:func:`titled`).
@@ -726,6 +759,13 @@ class Sharper:
         file (unless ``commons`` is False: asked already), the catalogue's
         copies, then what the sources find for its title and artist, the
         largest first."""
+        asked = _ASKED.set(copy_sources(item, self.sources()))
+        try:
+            return self._candidates(item, commons)
+        finally:
+            _ASKED.reset(asked)
+
+    def _candidates(self, item: Item, commons: bool) -> list[Item]:
         found: list[Item] = []
         if commons and self.commons_file is not None and (name := self.commons_file(item)):
             try:
@@ -772,7 +812,7 @@ class Sharper:
         name = surname(item.artist)
         texts = {
             key: f"{other} {name}".strip()
-            for key in self.sources()
+            for key in _ASKED.get() or self.sources()
             if (other := titled(item.title, wording, language_of(key)))
         }
         if not texts:
