@@ -347,6 +347,16 @@ BARE_AMONG = 2000
 OFF: dict[str, float] = {"subject": 0.25, "style": 0.25}
 #: The layers are taught again once the works with numbers grew by this share.
 TEACH_AGAIN = 0.05
+#: "Podobne do" by the whole look compares works without what all the works
+#: of their museum photographed alike share (Mateusz 2026-11-30, "Samo A":
+#: a Polish work's look-alikes were 58% Polish where the catalogue has 23%,
+#: every museum's own works some three times their share, by the grey
+#: backdrop, the mount, the paper's margin; boards of six works): each
+#: work's numbers less the mean of its museum's works of its kind
+#: (:meth:`Seen.centres`), a museum's kind with at least this many works.
+CENTRE_LEAST = 100
+#: ... worked out anew once the works with numbers grew by this share.
+CENTRE_AGAIN = 0.05
 HEADS = "heads.npz"
 _YEAR = re.compile(r"(1[0-9]{3}|20[0-2][0-9])")
 
@@ -374,6 +384,29 @@ def form_marks(item: Item) -> list[int]:
         half = min(len(HALVES) - 1, max(0, (when - HALVES[0]) // 50))
         marks.append(len(TECHNIQUES) + half)
     return marks
+
+
+def centre_group(item: Item) -> tuple[str, str]:
+    """Which works' mean a work's numbers are taken it from: its museum's
+    (its source's) works on canvas or panel, or on paper, or neither known."""
+    found = technique(item)
+    kind = "oil" if found == "oil" else ("paper" if found is not None else "")
+    return item.source, kind
+
+
+@dataclass
+class Centres:
+    """The means of :meth:`Seen.centres`, in the index's rows' order."""
+
+    #: The index's generation and how many rows the means were made of.
+    generation: int
+    count: int
+    #: Each group's mean (unit rows), then a row of zeros for works of none.
+    means: np.ndarray
+    groups: dict[tuple[str, str], int]
+    #: Each row's group (-1: none) and its length less its mean, squared.
+    group: np.ndarray
+    spread: np.ndarray
 
 
 class Heads:
@@ -494,6 +527,8 @@ class Seen:
         #: The works' form and subject by the layers, in the index's rows'
         #: order: (the index's generation, the heads, form rows, subject rows).
         self._shaped: tuple[int, Heads, np.ndarray, np.ndarray] | None = None
+        self._centres_lock = threading.Lock()
+        self._centres: Centres | None = None
         self._answers = (root / ANSWERS).exists()
         #: The last :meth:`counts`: when, of what index, and the counts.
         self._counted: tuple[float, tuple[int, int], tuple[int, int]] | None = None
@@ -667,6 +702,142 @@ class Seen:
                 self._shaped = kept
         return heads, kept[2], kept[3], ids, live
 
+    def centres(self) -> Centres | None:
+        """Each museum's kind's mean of its works' unit numbers (groups of at
+        least :data:`CENTRE_LEAST`), made anew when the index was written
+        anew or grew by :data:`CENTRE_AGAIN`; rows added since are only
+        told their group. None with no numbers."""
+        with self.index._lock:
+            rows, norms, ids = self.index._rows, self.index._norms, list(self.index._ids)
+            generation = self.index.generation
+        if not len(rows):
+            return None
+        with self._centres_lock:
+            kept = self._centres
+            if (
+                kept is None
+                or kept.generation != generation
+                or len(rows) > kept.count * (1 + CENTRE_AGAIN)
+                or len(kept.group) > len(rows)
+            ):
+                kept = self._made_centres(rows, norms, ids, generation)
+            elif len(kept.group) < len(rows):
+                start = len(kept.group)
+                group, spread = self._told_centres(kept, rows, norms, ids, start)
+                kept = Centres(
+                    kept.generation,
+                    kept.count,
+                    kept.means,
+                    kept.groups,
+                    np.concatenate([kept.group, group]),
+                    np.concatenate([kept.spread, spread]),
+                )
+            self._centres = kept
+            return kept
+
+    def _group_of(self, item_id: str) -> tuple[str, str] | None:
+        item = self.library.get(item_id)
+        return centre_group(item) if item is not None else None
+
+    def _made_centres(
+        self, rows: np.ndarray, norms: np.ndarray, ids: list[str], generation: int
+    ) -> Centres:
+        took = self.clock()
+        keys = [self._group_of(i) for i in ids]
+        counts: dict[tuple[str, str], int] = {}
+        for key in keys:
+            if key is not None:
+                counts[key] = counts.get(key, 0) + 1
+        groups = {
+            k: n for n, k in enumerate(sorted(k for k, c in counts.items() if c >= CENTRE_LEAST))
+        }
+        group = np.array([groups.get(k, -1) if k is not None else -1 for k in keys], np.int32)
+        sums = np.zeros((len(groups) + 1, rows.shape[1]), dtype=np.float64)
+        for at in range(0, len(rows), CHUNK):
+            part = rows[at : at + CHUNK].astype(np.float32)
+            part /= np.maximum(norms[at : at + CHUNK, :1], 1e-9)
+            onehot = np.zeros((len(sums), len(part)), dtype=np.float32)
+            onehot[group[at : at + CHUNK], np.arange(len(part))] = 1.0
+            sums += onehot @ part
+        sizes = np.bincount(group[group >= 0], minlength=len(groups)).astype(np.float64)
+        means = np.zeros_like(sums, dtype=np.float32)
+        means[: len(groups)] = sums[: len(groups)] / np.maximum(sizes, 1)[:, None]
+        kept = Centres(generation, len(rows), means, groups, group, np.zeros(0, np.float32))
+        _, spread = self._told_centres(kept, rows, norms, ids, 0, group)
+        kept.spread = spread
+        log.info(
+            "seen: museums' means of %d groups made of %d works in %.1f s",
+            len(groups),
+            len(rows),
+            self.clock() - took,
+        )
+        return kept
+
+    def _told_centres(
+        self,
+        kept: Centres,
+        rows: np.ndarray,
+        norms: np.ndarray,
+        ids: list[str],
+        start: int,
+        group: np.ndarray | None = None,
+    ) -> tuple[np.ndarray, np.ndarray]:
+        """Rows from ``start``: their groups (``group`` when known) and
+        their lengths less their means, squared."""
+        if group is None:
+            group = np.array(
+                [
+                    kept.groups.get(k, -1) if (k := self._group_of(i)) is not None else -1
+                    for i in ids[start : len(rows)]
+                ],
+                np.int32,
+            )
+        lengths = np.einsum("ij,ij->i", kept.means, kept.means)
+        spread = np.empty(len(rows) - start, dtype=np.float32)
+        for at in range(start, len(rows), CHUNK):
+            part = rows[at : at + CHUNK].astype(np.float32)
+            part /= np.maximum(norms[at : at + CHUNK, :1], 1e-9)
+            own = group[at - start : at - start + len(part)]
+            along = np.einsum("ij,ij->i", part, kept.means[own])
+            spread[at - start : at - start + len(part)] = 1 - 2 * along + lengths[own]
+        return group, np.maximum(spread, 1e-6)
+
+    def _apart(self, query: np.ndarray, of: str, count: int) -> list[tuple[str, float]] | None:
+        """The works nearest ``query`` (the unit numbers of the work ``of``)
+        by the whole look, each work's and its own museum's kind's mean taken
+        off (:data:`CENTRE_LEAST`), told at the levels of the nearest by the
+        whole look as it is; None without the means."""
+        centres = self.centres()
+        if centres is None:
+            return None
+        key = self._group_of(of)
+        own = centres.groups.get(key, -1) if key is not None else -1
+        mean = centres.means[own]
+        with self.index._lock:
+            rows, norms = self.index._rows, self.index._norms
+            ids, live = list(self.index._ids), dict(self.index._row)
+        size = min(len(rows), len(centres.group))
+        asked = np.stack([query, mean], axis=1)
+        means_q = centres.means @ query
+        means_m = centres.means @ mean
+        length = float(np.sqrt(max(float(np.dot(query - mean, query - mean)), 1e-6)))
+        whole = np.empty(size, dtype=np.float32)
+        apart = np.empty(size, dtype=np.float32)
+        for at in range(0, size, CHUNK):
+            end = min(at + CHUNK, size)
+            part = rows[at:end].astype(np.float32)
+            part /= np.maximum(norms[at:end, :1], 1e-9)
+            both = part @ asked
+            g = centres.group[at:end]
+            whole[at:end] = both[:, 0]
+            apart[at:end] = (both[:, 0] - both[:, 1] - means_q[g] + means_m[g]) / (
+                np.sqrt(centres.spread[at:end]) * length
+            )
+        live = {i: r for i, r in live.items() if r < size}
+        ranked = LookIndex.top(apart, ids, live, count)
+        levels = LookIndex.top(whole, ids, live, len(ranked))
+        return [(i, s) for (i, _), (_, s) in zip(ranked, levels, strict=True)]
+
     def alike_near(
         self,
         vector: np.ndarray,
@@ -674,10 +845,15 @@ class Seen:
         by: str = "",
         off: float | None = None,
         among: int | None = None,
+        of: str | None = None,
     ) -> list[tuple[str, float]]:
         """The works nearest a work's (or a photograph's) numbers: by its
         whole look (``by`` empty), or by its form ("style") or its subject
         ("subject"): the layer's answer and the whole look, half each.
+
+        By the whole look, a work's (``of``: whose numbers they are) are
+        compared without what its museum's photographs share
+        (:meth:`_apart`; a photograph's as they are).
 
         Asked alone, the subject is asked of the look less its form, and the
         form of the look less its subject (Mateusz 2026-11-22, Wyspiański's
@@ -693,6 +869,10 @@ class Seen:
         query = _unit_rows(np.asarray(vector, dtype=np.float32)[None, :])[0]
         shaped = self.shaped() if by in ("style", "subject") else None
         if shaped is None:
+            if by not in ("style", "subject") and of is not None:
+                apart = self._apart(query, of, count)
+                if apart is not None:
+                    return apart
             return self.index.nearest(query, count)
         heads, forms, subjects, ids, live = shaped
         style = by == "style"
@@ -738,7 +918,7 @@ class Seen:
         vector = self.index.vector(item_id)
         if vector is None:
             return None
-        near = self.alike_near(vector, count + 1, by, off, among)
+        near = self.alike_near(vector, count + 1, by, off, among, of=item_id)
         return [(i, s) for i, s in near if i != item_id][:count]
 
     def words(self, text: str, count: int) -> list[tuple[str, float]]:
@@ -770,6 +950,7 @@ class Seen:
                         self.tidy()
                         tidied = self.clock()
                     self.teach()
+                    self.centres()
                     if self.clock() - settled > READY_EVERY:
                         self.settle()
                         settled = self.clock()

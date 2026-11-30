@@ -424,6 +424,47 @@ def test_the_subject_alone_is_asked_without_the_form(found: Seen) -> None:
     assert [s for _, s in alone] == pytest.approx([s / 2 for _, s in both], abs=1e-3)
 
 
+def test_the_whole_look_is_compared_without_the_museums_photographs(
+    service: FrameService, found: Seen, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Mateusz 2026-11-30 ("Samo A"): a work's look-alikes by the whole look
+    were its own museum's three times their share, by how the museum
+    photographs (the grey backdrop, the mount): each work's numbers less
+    its museum's kind's mean."""
+    monkeypatch.setattr(seen, "CENTRE_LEAST", 2)
+
+    def way(**at: float) -> list[float]:
+        out = np.zeros(SIZE, dtype=np.float32)
+        for name, value in at.items():
+            out[{"backdrop": 0, "meadow": 1, "portrait": 2, "sea": 3}[name]] = value
+        return list(out)
+
+    for item_id in ("mnk:asked", "mnk:portrait", "mnk:sea", "met:meadow", "met:portrait"):
+        _work(service, item_id, "red", medium="olej na płótnie")
+    found.index.add(
+        [
+            ("mnk:asked", 1, way(backdrop=2, meadow=1)),
+            ("mnk:portrait", 1, way(backdrop=2, portrait=0.9)),
+            ("mnk:sea", 1, way(backdrop=2, sea=1)),
+            ("met:meadow", 1, way(meadow=0.8, portrait=0.2)),
+            ("met:portrait", 1, way(portrait=1, sea=0.3)),
+        ]
+    )
+    asked = found.index.vector("mnk:asked")
+    assert asked is not None
+    # As it was: the museum's backdrop first.
+    as_was = found.alike_near(asked, 4)
+    assert as_was[1][0] == "mnk:portrait"
+    apart = found.like("mnk:asked", 3)
+    assert apart is not None
+    assert apart[0][0] == "met:meadow"
+    # Told at the levels of the nearest as it was (the floors stay).
+    assert [s for _, s in apart] == pytest.approx([s for _, s in as_was[1:4]], abs=1e-3)
+    # A photograph, or no work known: as it was.
+    assert found.alike_near(asked, 4) == as_was
+    assert found.centres() is not None and ("mnk", "oil") in found.centres().groups
+
+
 def test_the_words_side_stays_when_the_model_lets_go(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
