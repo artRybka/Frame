@@ -195,6 +195,7 @@ jobs:
             capture discover-theme 14 "discover-theme-cleaned-$appearance" -demoCleaned some
             # "Podobne wyglądem" at the card's end (Szukanie wyglądem, G1).
             capture detail 16 "detail-looks-$appearance" -scroll looks
+            capture detail 16 "detail-way-$appearance" -scroll way
             # "Kolorystyka" on the card: the bar in the work's technique, there at once.
             capture detail 16 "detail-palette-$appearance" -scroll palette
             capture detail 16 "detail-palette-oil-$appearance" -scroll palette -paintStyle oil
@@ -245,6 +246,10 @@ jobs:
             capture connection 12 "tasks-running-$appearance" -settingsPage tasks -demoRun running
             capture connection 12 "tasks-night-$appearance" -settingsPage tasks -scroll night
             capture connection 12 "tasks-rest-$appearance" -settingsPage tasks -scroll rest
+            capture connection 12 "tasks-beside-$appearance" -settingsPage tasks -scroll beside
+            capture connection 12 "tasks-stage-picture-$appearance" -settingsPage tasks -stage picture
+            capture connection 12 "tasks-stage-texts-$appearance" -settingsPage tasks -stage texts
+            capture connection 12 "tasks-stage-intake-$appearance" -settingsPage tasks -stage intake
             capture connection 12 "tasks-off-$appearance" -settingsPage tasks -scroll off
             capture connection 12 "task-pl_text-$appearance" -settingsPage tasks -task pl_text
             capture connection 14 "task-pl_text-sheet-$appearance" -settingsPage tasks -task pl_text -onDemandSheet pl_text

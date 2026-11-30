@@ -388,6 +388,11 @@ protocol FrameBackend: Sendable {
     func startNightTasks(_ start: NightStart) async throws -> NightTasks
     /// Stops the tasks started from the app after the current step.
     func stopNightTasks() async throws -> NightTasks
+    /// Which of its steps a work has behind it (the owner's).
+    func itemWay(id: String) async throws -> ItemWay
+    /// "Przeprowadź teraz": the work through the steps it waits for, in
+    /// the background; its way as it stands is the answer.
+    func runItemWay(id: String) async throws -> ItemWay
     /// A limit equal to its default goes back to frame.env or the add-on options.
     func saveLibraryLimits(_ update: LibraryStorageUpdate) async throws -> LibraryStorage
     /// The newest server image next to the running one (Synology).

@@ -2272,11 +2272,39 @@ actor DemoBackend: FrameBackend {
             "suggestions": "24 propozycje",
             "births": "2 artystów ma dziś urodziny",
         ]
+        // The steps of a work's way, as the server names them (night.STAGES).
+        let steps: [(String, String, String, [String], Int, [(String, String, Int)])] = [
+            ("intake", "Nowe dzieła", "Klasyka, losowania z muzeów, to, co pokazał Szukaj i co dobrały playlisty.",
+             ["catalogue"], 0, []),
+            ("copies", "Kopie i detale", "Czy to nowe dzieło, czy kopia albo fragment tego, co już jest.",
+             ["twins", "twins judge"], 0, []),
+            ("selection", "Selekcja", "Znaczki, strony tekstu i zdjęcia sal odkładane na bok.",
+             ["gatekeeper"], 12, []),
+            ("picture", "Obraz", "Lepsza kopia, raster druku, kadr, odcisk wyglądu, barwy.",
+             ["sharper", "kept originals"], 2_140, []),
+            ("facts", "Fakty", "Technika, muzeum i miasto, kim jest artysta.",
+             ["media", "museums", "museum places", "artist people", "read again", "places"], 610,
+             [("medium", "Technika", 410), ("holder", "Muzeum", 240)]),
+            ("texts", "Opisy", "Słowa kluczowe i polskie opisy.",
+             ["language model", "leftover"], 18_400,
+             [("keywords", "Słowa kluczowe", 15), ("pl_text", "Polski opis", 18_400)]),
+            ("discover", "Odkrywaj i ramka",
+             "Kopie razem, liczniki playlist, karty, Propozycje dnia, kolejka ramki, Studium dnia.",
+             ["grouping", "playlists", "births", "daily", "curator", "themes", "suggestions", "frame line"], 0, []),
+        ]
+        var stageOf: [String: String] = [:]
+        for step in steps { for name in step.3 { stageOf[name] = step.0 } }
+        let stages = steps.map { key, label, about, its, waiting, parts in
+            NightTasks.Stage(
+                key: key, label: label, about: about, tasks: its, waiting: waiting,
+                parts: parts.map { NightTasks.Stage.Part(key: $0.0, label: $0.1, waiting: $0.2) }
+            )
+        }
         let iso = ISO8601DateFormatter()
         let night = Calendar.current.date(bySettingHour: 2, minute: 10, second: 0, of: .now) ?? .now
         let tasks = names.map { name, label, paid, took, count, group in
             NightTasks.Entry(
-                name: name, label: label, paid: paid, group: group,
+                name: name, label: label, paid: paid, group: group, stage: stageOf[name],
                 last: NightTasks.LastRun(
                     at: nightAsked[name] ?? iso.string(from: night.addingTimeInterval(took)),
                     took: took, failed: false, count: count,
@@ -2287,7 +2315,8 @@ actor DemoBackend: FrameBackend {
             )
         }
         return NightTasks(
-            tasks: tasks, groups: groups, running: nil, nightStart: "01:30", nightEnd: "06:00",
+            tasks: tasks, groups: groups, stages: stages, left: [], running: nil,
+            nightStart: "01:30", nightEnd: "06:00",
             lastNight: iso.string(from: .now).prefix(10).description
         )
     }
@@ -2295,11 +2324,30 @@ actor DemoBackend: FrameBackend {
     func startNightTasks(_ start: NightStart) async throws -> NightTasks {
         let all = try await nightTasks().tasks.map(\.name)
         let now = ISO8601DateFormatter().string(from: .now)
-        for name in start.tasks ?? all { nightAsked[name] = now }
+        var names = start.tasks ?? all
+        if let stage = start.stage {
+            names = try await nightTasks().stages?.first { $0.key == stage }?.tasks ?? []
+        }
+        for name in names { nightAsked[name] = now }
         return try await nightTasks()
     }
 
     func stopNightTasks() async throws -> NightTasks { try await nightTasks() }
+
+    func itemWay(id: String) async throws -> ItemWay {
+        ItemWay(
+            steps: [
+                ItemWay.Step(key: "copies", label: "Kopie i detale", state: "done", waits: []),
+                ItemWay.Step(key: "selection", label: "Selekcja", state: "done", waits: []),
+                ItemWay.Step(key: "picture", label: "Obraz", state: "done", waits: []),
+                ItemWay.Step(key: "facts", label: "Fakty", state: "waits", waits: ["Muzeum"]),
+                ItemWay.Step(key: "texts", label: "Opisy", state: "waits", waits: ["Polski opis"]),
+            ],
+            at: "facts", leftOut: nil, done: 3, of: 5
+        )
+    }
+
+    func runItemWay(id: String) async throws -> ItemWay { try await itemWay(id: id) }
 
     func saveLibraryLimits(_ update: LibraryStorageUpdate) async throws -> LibraryStorage {
         if let mb = update.catalogueMb { catalogueLimitMb = mb == 1000 ? nil : mb }

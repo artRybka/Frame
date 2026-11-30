@@ -126,4 +126,37 @@ final class TasksTests: XCTestCase {
         XCTAssertEqual(Set(shown.map(\.name)), Set(night.tasks.filter { !$0.paid }.map(\.name)))
         XCTAssertTrue(TasksSection.otherServerRows(night).isEmpty)
     }
+
+    /// Mateusz 2026-11-30: Zadania as a work's way. Every task is a step's
+    /// or stands beside the way, none twice; the AI's tasks of no step
+    /// stand beside it too.
+    func testTheTasksFollowAWorksWay() async throws {
+        let demo = DemoBackend()
+        let night = try await demo.nightTasks()
+        let settings = try await demo.aiSettings()
+        let uses = try XCTUnwrap(settings.leftoverState?.uses)
+        let stages = try XCTUnwrap(night.stages)
+        XCTAssertEqual(stages.map(\.label), [
+            "Nowe dzieła", "Kopie i detale", "Selekcja", "Obraz", "Fakty", "Opisy", "Odkrywaj i ramka",
+        ])
+        let stepped = stages.flatMap(\.tasks)
+        XCTAssertEqual(stepped.count, Set(stepped).count)
+        XCTAssertTrue(stepped.allSatisfy { name in night.tasks.contains { $0.name == name } })
+        let beside = WayTasks.besideRows(night, uses: uses)
+        XCTAssertEqual(beside.first?.label, "Spisy muzeów")
+        let besideNames = beside.flatMap(\.entries).map(\.name)
+        XCTAssertTrue(Set(besideNames).isDisjoint(with: stepped))
+        // the review is its AI task's, not a row of its own
+        XCTAssertFalse(besideNames.contains("audit"))
+        XCTAssertEqual(Set(WayTasks.besideUses(uses).map(\.key)), ["studies", "audit"])
+        XCTAssertEqual(WayTasks.switches("discover", settings).map(\.title), ["Studium dnia", "Propozycje kuratora"])
+        XCTAssertEqual(WayTasks.waitingText(2140), "czeka " + 2140.grouped)
+        XCTAssertEqual(WayTasks.waitingText(0), "nic nie czeka")
+        XCTAssertNil(WayTasks.waitingText(nil))
+        XCTAssertEqual(StageRow.line(stages[3], night.entries(of: stages[3])).text.hasSuffix("czeka " + 2140.grouped), true)
+        // a step started now marks its tasks
+        let started = try await demo.startNightTasks(NightStart(stage: "facts"))
+        XCTAssertEqual(started.tasks.first { $0.name == "media" }?.last?.asked, true)
+        XCTAssertEqual(started.tasks.first { $0.name == "twins" }?.last?.asked, false)
+    }
 }

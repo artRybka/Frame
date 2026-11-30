@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.145.457
+
+- Konfiguracja → Zadania pokazuje teraz ciąg dzieła: kartę „Ostatnia noc”
+  z przyciskiem „Uruchom cały ciąg teraz”, a pod nią siedem kroków po
+  kolei, każdy z tym, jak ostatnio poszedł, liczbą dzieł, które na niego
+  czekają, i przyciskiem uruchomienia. Krok otwiera swoją stronę: po co
+  jest, ile czeka na każdą jego część, ustawienia i zadania kroku.
+- Przy ręcznym uruchomieniu „Nowe dzieła” wybierasz, ile dzieł ma dojść
+  (ok. 300, 600, 1200 albo 2000).
+- „Obok ciągu”: studia z zapasu, przegląd dzieł, spisy muzeów i pliki.
+- Karta dzieła (właściciel): „Ciąg dzieła”, czyli które kroki dzieło ma
+  za sobą, na co czeka, i „Przeprowadź teraz”.
+
 ## 1.145.456
 
 - Ciąg dzieła, etap drugi (serwer). Etap każdego dzieła jest teraz czytany
