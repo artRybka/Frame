@@ -43,27 +43,19 @@ enum GalleryEntry {
               // 2026-11-30), and that is the card.
               let card = holder(of: root, in: window)
         else { return change() }
-        playing = true
-        // The bar as it is on the screen, cut out by its own capsules.
+        // All of it taken now, in this turn: the tab bar has chosen
+        // Galeria already, and the screen is Galeria's from the next
+        // frame (the probe's third run: a page taken 34 ms later was
+        // black, Galeria being made).
         let tabBar = find(UITabBar.self, in: root).flatMap { !$0.isHidden && $0.alpha > 0 ? $0 : nil }
-        let bar = tabBar.flatMap { barShot(of: $0, in: window) }
-        // Then the page with no bar: a snapshot is of what is on the screen
-        // (one asked for after its updates came after the tab's change,
-        // and was Galeria: the probe's second run), so the bar is taken
-        // off and the screen let draw once before the page is taken, and
-        // the tab is changed only after that.
-        if bar != nil { tabBar?.alpha = 0 }
-        Task { @MainActor in
-            if bar != nil { try? await Task.sleep(for: .milliseconds(34)) }
-            let page = window.snapshotView(afterScreenUpdates: false)
-            tabBar?.alpha = 1
-            guard let page else {
-                playing = false
-                bar?.removeFromSuperview()
-                return change()
-            }
-            run(window: window, card: card, page: page, bar: bar, change: change)
-        }
+        guard let page = window.snapshotView(afterScreenUpdates: false) else { return change() }
+        playing = true
+        let shape = tabBar.map { capsule(of: $0, in: window) }
+        let bar = shape.flatMap { barShot(in: window, capsule: $0) }
+        // Where the bar was, the page goes on under it: the strip just
+        // above it, turned over, laid on the page in the capsule's shape.
+        if let shape, bar != nil, let cover = patch(in: window, under: shape) { page.addSubview(cover) }
+        run(window: window, card: card, page: page, bar: bar, change: change)
     }
 
     private static func run(window: UIWindow, card: UIView, page: UIView, bar: UIView?, change: () -> Void) {
@@ -114,6 +106,9 @@ enum GalleryEntry {
             while !ready, ContinuousClock.now < until {
                 try? await Task.sleep(for: .milliseconds(16))
             }
+            // The pages a moment to lie at the work (they were seen
+            // still scrolling to it in the card: the probe's third run).
+            if ready { try? await Task.sleep(for: .milliseconds(50)) }
             GalleryLog.note("entry: the card rises\(ready ? "" : ", its work not shown yet")")
             UIView.animate(withDuration: 0.18, delay: 0, options: [.curveEaseOut]) { card.alpha = 1 }
             UIView.animate(
@@ -137,39 +132,68 @@ enum GalleryEntry {
         CGAffineTransform(scaleX: cardScale, y: cardScale).concatenating(CGAffineTransform(translationX: 0, y: cardDrop))
     }
 
-    /// The tab bar as it is on the screen, cut out of it by its capsules:
-    /// each run of its buttons, rounded to half its height (the search
-    /// button's circle is a run of its own). Its glass is the screen's own
-    /// drawing; a snapshot of the bar's view alone had only the lens of
-    /// the tab chosen (the probe, 2026-11-30).
-    private static func barShot(of tabBar: UITabBar, in window: UIWindow) -> UIView? {
-        let frame = tabBar.convert(tabBar.bounds, to: window).intersection(window.bounds)
-        guard !frame.isEmpty,
-              let shot = window.resizableSnapshotView(from: frame, afterScreenUpdates: false, withCapInsets: .zero)
-        else { return nil }
-        shot.frame = frame
-        shot.isUserInteractionEnabled = false
+    /// The bar's capsule on the screen (window points). Its height from
+    /// the lens of the tab chosen, which lies in it a little in from its
+    /// edges; its ends from its buttons; where neither is found, where
+    /// the system lays it: inset from the screen's sides, its foot on
+    /// the home indicator's edge.
+    private static func capsule(of tabBar: UITabBar, in window: UIWindow) -> CGRect {
+        let screen = window.bounds, inset = window.safeAreaInsets.bottom
+        var rect = CGRect(x: 21, y: screen.height - max(inset, 20) + 2 - 62, width: screen.width - 42, height: 62)
+        let lens = rounded(in: tabBar).map { tabBar.convert($0.bounds, from: $0) }
+            .filter { (36 ... 80).contains($0.height) }
+            .min { $0.height < $1.height }
+        if let lens {
+            let lensRect = tabBar.convert(lens, to: window)
+            rect.size.height = lensRect.height + 8
+            rect.origin.y = lensRect.midY - rect.height / 2
+        }
         let buttons = controls(in: tabBar)
             .map { tabBar.convert($0.bounds, from: $0) }
-            .filter { (24 ... 100).contains($0.height) && $0.width >= 24 }
-            .sorted { $0.minX < $1.minX }
-        var runs: [CGRect] = []
-        for button in buttons {
-            if let last = runs.last, button.minX - last.maxX < 6 {
-                runs[runs.count - 1] = last.union(button)
-            } else {
-                runs.append(button)
-            }
+            .map { tabBar.convert($0, to: window) }
+            .filter { $0.width >= 24 && $0.width < screen.width * 0.6 }
+        if let first = buttons.map(\.minX).min(), let last = buttons.map(\.maxX).max(), last - first > 100 {
+            rect.origin.x = max(first - 4, 8)
+            rect.size.width = min(last + 4, screen.width - 8) - rect.minX
         }
-        let path = UIBezierPath()
-        for run in runs.isEmpty ? [tabBar.bounds.insetBy(dx: 16, dy: 4)] : runs.map({ $0.insetBy(dx: -6, dy: -6) }) {
-            path.append(UIBezierPath(roundedRect: run, cornerRadius: run.height / 2))
-        }
+        GalleryLog.note(
+            "entry: the bar's capsule \(Int(rect.minX)),\(Int(rect.minY)) \(Int(rect.width))×\(Int(rect.height))"
+                + " (lens \(lens == nil ? "not found" : "found"), \(buttons.count) buttons)"
+        )
+        return rect
+    }
+
+    /// The bar as it is on the screen, cut out of it by its capsule.
+    private static func barShot(in window: UIWindow, capsule: CGRect) -> UIView? {
+        guard let shot = window.resizableSnapshotView(from: capsule, afterScreenUpdates: false, withCapInsets: .zero)
+        else { return nil }
+        shot.frame = capsule
+        shot.isUserInteractionEnabled = false
         let mask = CAShapeLayer()
-        mask.path = path.cgPath
+        mask.path = UIBezierPath(roundedRect: shot.bounds, cornerRadius: capsule.height / 2).cgPath
         shot.layer.mask = mask
-        GalleryLog.note("entry: the bar in \(runs.count) capsule\(runs.count == 1 ? "" : "s")")
         return shot
+    }
+
+    /// The page as if no bar lay on it: the strip just above the capsule,
+    /// turned over, in the capsule's shape (a little larger, for its
+    /// shadow).
+    private static func patch(in window: UIWindow, under capsule: CGRect) -> UIView? {
+        let place = capsule.insetBy(dx: -4, dy: -4)
+        let above = place.offsetBy(dx: 0, dy: -place.height)
+        guard above.minY > 0,
+              let strip = window.resizableSnapshotView(from: above, afterScreenUpdates: false, withCapInsets: .zero)
+        else { return nil }
+        let patch = UIView(frame: place)
+        patch.isUserInteractionEnabled = false
+        patch.clipsToBounds = true
+        strip.frame = patch.bounds
+        strip.transform = CGAffineTransform(scaleX: 1, y: -1)
+        patch.addSubview(strip)
+        let mask = CAShapeLayer()
+        mask.path = UIBezierPath(roundedRect: patch.bounds, cornerRadius: place.height / 2).cgPath
+        patch.layer.mask = mask
+        return patch
     }
 
     /// The bar's buttons: its controls, not those within them.
@@ -177,6 +201,16 @@ enum GalleryEntry {
         view.subviews.flatMap { sub -> [UIView] in
             guard !sub.isHidden, sub.alpha > 0.01 else { return [] }
             return sub is UIControl ? [sub] : controls(in: sub)
+        }
+    }
+
+    /// Views rounded to half their height: the lens, the glass.
+    private static func rounded(in view: UIView, depth: Int = 0) -> [UIView] {
+        view.subviews.flatMap { sub -> [UIView] in
+            guard !sub.isHidden, sub.alpha > 0.01 else { return [] }
+            let height = sub.bounds.height
+            let here = height > 0 && sub.layer.cornerRadius >= height * 0.4 ? [sub] : []
+            return here + (depth < 6 ? rounded(in: sub, depth: depth + 1) : [])
         }
     }
 
