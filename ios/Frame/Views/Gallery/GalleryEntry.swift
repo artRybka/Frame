@@ -124,7 +124,11 @@ enum GalleryEntry {
             // the way and the work and its caption sprang up some points
             // as it came to rest (the probe's sixth run).
             if let shot = card.snapshotView(afterScreenUpdates: false) {
-                shot.frame = bounds
+                // Where the app lies, which need not be the window's own
+                // bounds (laid on those, it was seen to grow a little and
+                // move as it gave way to the app: the seventh run).
+                shot.frame = card.frame
+                GalleryLog.note("entry: the app at \(card.frame), the window \(bounds), the root \(card.subviews.first?.frame ?? .zero)")
                 shot.isUserInteractionEnabled = false
                 shot.layer.cornerCurve = .continuous
                 shot.layer.cornerRadius = corner
