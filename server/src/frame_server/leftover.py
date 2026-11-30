@@ -1001,6 +1001,12 @@ class Leftover:
 
     # -- for the app ---------------------------------------------------------
 
+    def runs_itself(self, key: str) -> bool:
+        """Whether the task ``key`` runs without being asked: every night
+        or in the period's last days (``way.Way``: what waits for a task he
+        starts himself is told apart)."""
+        return (task(self.config.config, key).when or IN_REST) in (IN_REST, EVERY_NIGHT)
+
     def view(self) -> dict[str, Any]:
         state = self._state()
         opens, closes, ends = self.window()

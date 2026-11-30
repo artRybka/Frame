@@ -660,6 +660,9 @@ def test_a_hidden_work_is_gone_everywhere_but_ukryte(service) -> None:
 
     app = create_app(service.settings)
     svc = app.state.service
+    # These works have no pictures: taken through their steps as kept works
+    # are (``way.Way.soon``), they would be found gone and left out of lists.
+    svc.way.soon = lambda ids: None
     with TestClient(app) as client:
         for item in (_work("met", 1), _work("aic", 3, title="Irises")):
             svc.library.upsert(item)

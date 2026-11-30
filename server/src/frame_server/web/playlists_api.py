@@ -161,6 +161,7 @@ def create_playlist(playlist: Playlist, svc: Svc, user: CurrentUser) -> Playlist
         playlist = playlist.model_copy(update={"item_ids": []})
     saved = svc.library.save_playlist(playlist.model_copy(update={"id": None}))
     svc.kept.soon(saved.item_ids)  # a manual playlist's originals stay on the server
+    svc.way.soon(saved.item_ids)  # and its works go through their steps at once
     if saved.kind == PlaylistKind.ALBUM and saved.id is not None:
         svc.albums.start_sync(saved.id)  # thumbnails of its photos, in the background
     return _detail(svc, saved)
@@ -295,6 +296,7 @@ def add_items(playlist_id: int, body: ItemIds, svc: Svc, user: CurrentUser) -> P
             works.add(item)
     saved = svc.library.save_playlist(playlist.model_copy(update={"item_ids": ids}))
     svc.kept.soon(ids[len(playlist.item_ids) :])  # their originals stay on the server
+    svc.way.soon(ids[len(playlist.item_ids) :])
     return _detail(svc, saved)
 
 

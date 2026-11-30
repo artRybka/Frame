@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.145.455
+
+- Ciąg dzieła, etap drugi (serwer). Etap każdego dzieła jest teraz czytany
+  w jednym miejscu, z tych samych znaków, po których idzie noc: przy każdym
+  z siedmiu kroków serwer podaje jedną liczbę „czeka”, tę samą, którą noc
+  ma naprawdę do zrobienia (koniec z 57 tys. obok 15).
+- Dzieło, które dostało serce albo trafiło na playlistę, przechodzi swoje
+  kroki od razu, w tle: kopie autora, obraz, fakty i opisy, bez czekania
+  na noc. Selekcja zostaje sprawą nocy (dzieła zachowanego nie odkłada).
+- Każdy krok można uruchomić osobno, a przy ręcznym uruchomieniu „Nowe
+  dzieła” wybrać, ile dzieł ma dojść. Właściciel może też przeprowadzić
+  jedno dzieło przez jego kroki z karty dzieła (ekran w następnym wydaniu).
+- Selekcja nie pyta już o zbędne kopie dzieł.
+
 ## 1.145.454
 
 - Ciąg dzieła, etap pierwszy (serwer). Noc idzie teraz w kolejności kroków,

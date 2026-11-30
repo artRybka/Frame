@@ -99,6 +99,7 @@ from .study import Study
 from .study_gate import StudyGate
 from .tailnet import Tailnet
 from .users import Users
+from .way import Way
 from .work_ids import WorkIds
 
 log = logging.getLogger(__name__)
@@ -360,6 +361,9 @@ class FrameService:
         # tidying (Mateusz 2026-11-11).
         self.cared = Cared(self)
         self.ai.left_out = self._left_out
+        # A work's steps told in one place, and taken at once for what
+        # someone just kept (way.py).
+        self.way = Way(self)
         for tidier in (self.twins, self.twins_judge, self.gatekeeper, self.audit, self.crops):
             tidier.cared = self.cared.ranks
         self.daily.sharper = self.sharper

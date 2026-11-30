@@ -196,6 +196,9 @@ class Night:
     took: dict[str, float] = field(default_factory=dict)
     #: Started by the owner by day: the app in use does not hold it up.
     asked: bool = False
+    #: How many new works he asked for (a run started by day, "Nowe
+    #: dzieła"); None: as many as the night takes.
+    works: int | None = None
 
     def open(self) -> bool:
         """Whether there is time left for more work."""
@@ -297,6 +300,8 @@ class Run:
     stop: threading.Event = field(default_factory=threading.Event)
     current: str | None = None
     done: list[str] = field(default_factory=list)
+    #: New works he asked for (:attr:`Night.works`).
+    works: int | None = None
 
 
 @dataclass
@@ -415,10 +420,19 @@ class NightQueue:
         turns = iter(waiting + [t for t in tidying if t.name not in left])
         return [next(turns) if t.group == TIDYING else t for t in self.tasks]
 
-    def start(self, names: list[str] | None = None) -> Run | None:
+    def stage_tasks(self, key: str) -> list[str]:
+        """The names of the tasks of the step ``key`` (:data:`STAGES`), in
+        the night's order; unknown: ValueError."""
+        stage = next((stage for stage, known, _, _ in STAGES if known == key), None)
+        if stage is None:
+            raise ValueError(key)
+        return [t.name for t in self.tasks if t.stage == stage]
+
+    def start(self, names: list[str] | None = None, works: int | None = None) -> Run | None:
         """The tasks ``names`` (all of them, in the night's order, for None)
         started now, in the background, without waiting for the app to be
-        left alone; None while a run goes on. Unknown names: ValueError."""
+        left alone; None while a run goes on. Unknown names: ValueError.
+        ``works``: how many new works to take in, about."""
         known = {t.name: t for t in self.tasks}
         unknown = [n for n in names or [] if n not in known]
         if unknown:
@@ -430,7 +444,7 @@ class NightQueue:
             chosen = [t for t in self.tasks if t.name in wanted]
         if not self._running.acquire(blocking=False):
             return None
-        run = Run([t.name for t in chosen], asked=True, started_at=_utc_now())
+        run = Run([t.name for t in chosen], asked=True, started_at=_utc_now(), works=works)
         self.current = run
 
         def go() -> None:
@@ -466,6 +480,7 @@ class NightQueue:
             deadline,
             busy=lambda: self.service.player.busy,
             asked=run.asked,
+            works=run.works,
         )
         started = time.monotonic()
         ordered = run.asked  # by day each task orders its own
@@ -541,6 +556,8 @@ class NightQueue:
         and when the night is."""
         runs = self.service.library.get_state(RUNS_KEY, {}) or {}
         run = self.current
+        way = getattr(self.service, "way", None)
+        waiting = {s["key"]: s for s in way.view()} if way is not None else {}
         return {
             "tasks": [
                 {
@@ -559,9 +576,15 @@ class NightQueue:
                     "label": label,
                     "about": about,
                     "tasks": [t.name for t in self.tasks if t.stage == stage],
+                    # What waits for the step, and for its parts (way.py);
+                    # None while not counted yet.
+                    "waiting": waiting.get(key, {}).get("waiting"),
+                    "parts": waiting.get(key, {}).get("parts", []),
                 }
                 for stage, key, label, about in STAGES
             ],
+            # The tasks the last night did not get to.
+            "left": list(self.service.library.get_state(LEFT_KEY, []) or []),
             "groups": [
                 {
                     "key": key,
@@ -642,6 +665,7 @@ def tasks(service: FrameService) -> list[NightTask]:
         library.works()  # copies of one work together, after the turnover
         library.hearts_to_best()  # a heart follows the work to its best copy
         library.term_index()  # the suggestions while typing
+        service.way.recount()  # what waits for each step, for the morning
 
     def playlists(night: Night) -> None:
         library.recount()
