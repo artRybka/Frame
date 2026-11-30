@@ -892,6 +892,32 @@ extension View {
     }
 }
 
+/// The label of a system prominent button filled with one of the theme's
+/// colours (`.borderedProminent` with `.tint(Theme.ink)`, `Theme.inkSoft`,
+/// `Theme.vermilion`): the system writes it in white, and all three are
+/// light in the dark, so "Uruchom cały ciąg teraz" was white on cream
+/// (Mateusz 2026-11-30: „Jasne teksty na jasnych guzikach w trybie
+/// ciemnym”). Paper on them, as on the app's own filled buttons
+/// (`LabelButton.foreground`). A disabled button keeps the system's grey:
+/// its fill is no longer the tint.
+struct OnFilled: ViewModifier {
+    @Environment(\.isEnabled) private var enabled
+
+    func body(content: Content) -> some View {
+        if enabled {
+            content.foregroundStyle(Theme.paper)
+        } else {
+            content
+        }
+    }
+}
+
+extension View {
+    /// On the label of a `.borderedProminent` button (`OnFilled`);
+    /// `PageLayoutTests` fails on a prominent button without it.
+    func onFilled() -> some View { modifier(OnFilled()) }
+}
+
 /// Wide filled call-to-action.
 struct PrimaryButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {

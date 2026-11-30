@@ -54,6 +54,7 @@ struct OnDemandRow: View {
                 Label("Uruchom teraz za…", systemImage: "bolt.fill")
                     .font(.subheadline.weight(.semibold))
                     .frame(maxWidth: .infinity)
+                    .onFilled()
             }
             .buttonStyle(.borderedProminent)
             .controlSize(.large)

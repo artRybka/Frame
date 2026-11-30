@@ -246,6 +246,7 @@ struct CropCheckView: View {
                     Label((part == .cut ? "Zatwierdź" : "Bez kadru").bound, systemImage: part == .cut ? "checkmark" : "photo")
                         .font(.headline)
                         .frame(maxWidth: .infinity, minHeight: 52)
+                        .onFilled()
                 }
                 .buttonStyle(.borderedProminent)
                 .tint(part == .cut ? Theme.vermilion : Theme.inkSoft)

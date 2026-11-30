@@ -226,7 +226,7 @@ private struct TopShortcut: View {
             HStack(spacing: 12) {
                 Image(systemName: symbol)
                     .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(Color.white)
+                    .foregroundStyle(Theme.paper)
                     .frame(width: 30, height: 30)
                     .background(Theme.vermilion, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
                 VStack(alignment: .leading, spacing: 2) {

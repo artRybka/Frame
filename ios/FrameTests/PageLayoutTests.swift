@@ -73,4 +73,33 @@ final class PageLayoutTests: XCTestCase {
         }
         XCTAssertEqual(found, [], "Use .paperPage() on the page and .pageWidth() on its content")
     }
+
+    /// A system prominent button is filled with ink, which is cream in the
+    /// dark, and the system writes its label in white: the label says its
+    /// own colour (`onFilled()`, Design/Components.swift; Mateusz
+    /// 2026-11-30, "Uruchom cały ciąg teraz" white on cream).
+    func testEveryProminentButtonsLabelSaysItsColour() throws {
+        let views = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .appendingPathComponent("Frame")
+        guard FileManager.default.fileExists(atPath: views.path),
+              let files = FileManager.default.enumerator(at: views, includingPropertiesForKeys: nil)
+        else {
+            throw XCTSkip("The app's sources are not at \(views.path)")
+        }
+        let prominent = [".buttonStyle(.borderedProminent)", ".buttonStyle(.glassProminent)"]
+        let said = [".onFilled()", ".foregroundStyle("]
+        var found: [String] = []
+        for case let url as URL in files where url.pathExtension == "swift" {
+            let lines = try String(contentsOf: url, encoding: .utf8).components(separatedBy: "\n")
+            for (index, line) in lines.enumerated() where prominent.contains(where: { line.contains($0) }) {
+                let label = lines[max(0, index - 6) ..< index]
+                if !label.contains(where: { before in said.contains(where: { before.contains($0) }) }) {
+                    found.append("\(url.lastPathComponent):\(index + 1)")
+                }
+            }
+        }
+        XCTAssertEqual(found, [], "Put .onFilled() on the label of a prominent button")
+    }
 }
