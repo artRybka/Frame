@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.145.472
+
+- Serwer zajmuje mniej pamięci. Barwy każdego dzieła (około pięciu na
+  dzieło, czyli ponad milion w katalogu) są trzymane w lżejszej postaci:
+  na kopii katalogu z 261 tys. dzieł to 236 MB mniej z 3,55 GB. Na dysku,
+  w aplikacji i na ramce nic się nie zmienia.
+- „Teraz” nie czeka już na dysk przy polskich tytułach. Dla każdego
+  z około dwudziestu dzieł na ekranie serwer sprawdzał w pliku rekordów,
+  czy Wikidata coś o nim wie, i przy większości dowiadywał się za każdym
+  razem od nowa, że nikt jej jeszcze nie pytał. Teraz pamięta to przez
+  dziesięć minut.
+
 ## 1.145.471
 
 - Kolejka ramki nie gubi już tego, co zrobisz w aplikacji, kiedy ramka

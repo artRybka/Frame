@@ -34,6 +34,7 @@ from .models import (
     MINE,
     MINE_FAVORITES,
     MINE_PLAYLISTS,
+    SWATCH,
     AlbumSync,
     ColorSwatch,
     Item,
@@ -2661,7 +2662,7 @@ class Library:
                     "key": c.key,
                     "total": c.total,
                     "cover": c.cover,
-                    "colors": [swatch.model_dump() for swatch in c.colors],
+                    "colors": [SWATCH.dump_python(swatch) for swatch in c.colors],
                 }
                 for playlist_id, c in self._counted.items()
             }
@@ -2681,7 +2682,7 @@ class Library:
                     stamp,
                     int(c["total"]),
                     [str(i) for i in c["cover"]],
-                    [ColorSwatch.model_validate(swatch) for swatch in c["colors"]],
+                    [SWATCH.validate_python(swatch) for swatch in c["colors"]],
                 )
                 for playlist_id, c in kept.items()
             }
