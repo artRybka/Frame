@@ -418,6 +418,15 @@ def test_the_catalogue_takes_new_works_in_for_three_quarters_of_an_hour(service)
     assert service.player.grow_at_night(over) == 0
 
 
+def test_the_look_for_printed_screens_takes_half_an_hour_of_a_night(service) -> None:
+    # It took the whole night twice (2026-11-27, 2026-11-30) and sixteen
+    # tasks after it never began.
+    by_name = {t.name: t for t in night.tasks(service)}
+    assert by_name["printed"].budget == night.PRINTED_FOR == 30 * 60
+    over = Night(threading.Event(), time.monotonic() + 3600).within(0.0)
+    assert service.sharper.printed_at_night(over.quiet) == (0, 0)
+
+
 def test_the_tidying_the_night_did_not_get_to_goes_first_the_next(service, monkeypatch) -> None:
     monkeypatch.setattr(night, "_last_used", time.monotonic() - 3600)
     done: list[str] = []

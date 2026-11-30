@@ -75,6 +75,13 @@ SHARPER_AHEAD = 20
 ARCHIVES_A_NIGHT = 40
 #: One look for a sharper copy takes this long at most (seconds).
 SHARPER_WAIT = 600.0
+#: The kept pictures are looked through for printed screens (once for each
+#: ``sharper.PRINTED_VERSION``) for this long a night at most; it goes on
+#: where it stopped. Without it the look took the whole night twice
+#: (3 h 44 min on 2026-11-27, 3 h 52 min on 2026-11-30) and sixteen tasks
+#: after it never began: the copies, the crops, Odkrywaj's cards,
+#: Propozycje dnia, the new works.
+PRINTED_FOR = 30 * 60.0
 
 #: Works whose museum is looked up in one night, at most ...
 HOLDERS_A_NIGHT = 300
@@ -822,7 +829,13 @@ def tasks(service: FrameService) -> list[NightTask]:
         NightTask("playlists", playlists, "Liczniki playlist", group=disc),
         NightTask("frame line", frame_line, "Kolejka ramki", group=disc),
         NightTask("sharper", sharper, "Ostrzejsze kopie", group=cat),
-        NightTask("printed", printed, "Raster druku w zdjęciach dzieł", group=cat),
+        NightTask(
+            "printed",
+            printed,
+            "Raster druku w zdjęciach dzieł",
+            group=cat,
+            budget=PRINTED_FOR,
+        ),
         NightTask("museums", museums, "Gdzie wiszą dzieła", group=text),
         NightTask("media", media, "Technika dzieł", group=text),
         NightTask("read again", read_again, "Rodzaj i autor czytane ponownie", group=text),
