@@ -336,9 +336,10 @@ class FrameService:
             self.library, self.images, self.twins, self.claude, self.ai_config
         )
         # What pictures from Commons, Europeana, Openverse and WikiArt really
-        # are, and a few works a night looked over (Haiku and its critic).
+        # are (Haiku and its critic), and what the night audit found while
+        # there was one.
         self.gatekeeper = Gatekeeper(self.library, self.images, self.claude, self.ai_config)
-        self.audit = Audit(self.library, self.images, self.claude, self.ai_config)
+        self.audit = Audit(self.library)
         # Museum photographs cut down to the work by the phone's own model,
         # with no Claude (Mateusz 2026-11-20); the cuts kept here.
         self.crops = Crops(self.library, self.images)
@@ -364,7 +365,7 @@ class FrameService:
         # A work's steps told in one place, and taken at once for what
         # someone just kept (way.py).
         self.way = Way(self)
-        for tidier in (self.twins, self.twins_judge, self.gatekeeper, self.audit, self.crops):
+        for tidier in (self.twins, self.twins_judge, self.gatekeeper, self.crops):
             tidier.cared = self.cared.ranks
         self.daily.sharper = self.sharper
         self.copies = Copies(self.sharper)
@@ -505,7 +506,6 @@ class FrameService:
             self.cared.ranks,
             refresh=self.study_refresh,
             review=self.text_review,
-            audit=self.audit,
         )
         # One of its uses run now, for the owner's amount, at the full price.
         self.on_demand = OnDemand(self.library, self.claude, self.ai_config, self.ai, self.leftover)

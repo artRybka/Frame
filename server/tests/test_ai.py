@@ -241,6 +241,26 @@ def test_the_background_asks_about_the_owners_items(
     assert service.ai.order_night() == 0
 
 
+def test_a_switch_of_something_else_does_not_count_the_catalogue_again(
+    service: FrameService, fake: FakeAnthropic
+) -> None:
+    """2026-11-30: "Wykorzystaj resztkę okresu" turned in Konfiguracja hung
+    its card: every setting changed had the kept counts of the keywords
+    and the Polish texts made again, the whole catalogue gone through
+    twice while the app waited for the answer."""
+    _add(service, "met:kept")
+    assert service.ai.progress(KIND).waiting == 1
+    kept = dict(service.ai._counts)
+    assert kept
+    service.ai_config.update(AiConfigUpdate(leftover=True, monthly_limit_usd=150))
+    service.ai.progress(KIND)
+    assert all(service.ai._counts[kind] is made for kind, made in kept.items())
+    # its own switch: counted anew
+    service.ai_config.update(AiConfigUpdate(keywords_artworks=False))
+    service.ai.progress(KIND)
+    assert service.ai._counts[KIND] is not kept[KIND]
+
+
 def test_a_photo_sent_once_gets_keywords_once_shown_or_queued(
     service: FrameService, fake: FakeAnthropic
 ) -> None:

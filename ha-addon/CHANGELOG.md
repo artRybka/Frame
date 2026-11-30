@@ -1,5 +1,29 @@
 # Changelog
 
+## 1.145.459
+
+- Praca w tle w dzień. Gdy nikt nie korzysta z aplikacji przez 10 minut,
+  serwer nadrabia bezpłatne kroki, na które czeka najwięcej dzieł: powtórki
+  i detale, kadrowanie, technikę, muzea i miasta, artystów. Każdy dostaje
+  do kwadransa, potem krótka przerwa i od nowa. Pierwsze zapytanie
+  z aplikacji kończy pracę po bieżącym dziele, a „Uruchom teraz” nie czeka.
+  Nic płatnego w tle nie idzie; nowe dzieła dalej przychodzą tylko nocą.
+  Przy zadaniu widać „w tle”.
+- „Obok ciągu” wplecione w siedem kroków: spisy muzeów stoją na stronie
+  kroku „Nowe dzieła”, „Porządki w plikach” i kafle „Pod lupą” przy
+  „Obrazie”, „Miejsca zdjęć” przy „Faktach”, studia z zapasu przy
+  „Odkrywaj i ramka”. Na stronie kroku są pod nagłówkiem „Przy tym kroku”;
+  przycisk kroku ich nie uruchamia, noc robi je jak dotąd.
+- Przełącznik „Wykorzystaj resztkę okresu” nie zawiesza już karty: każda
+  zmiana ustawień kazała serwerowi przeliczyć od nowa cały katalog (dwa
+  razy), zanim odpowiedział. Teraz liczy od nowa tylko po zmianie tego, od
+  czego liczba zależy. Liczenie w tle robi przerwy i jest ważne godzinę.
+  Pod przełącznikiem stoi, co on robi i na co teraz poszłaby resztka.
+- Usunięty „Przegląd dzieł” (nocny przegląd losowych dzieł): zadanie,
+  przełącznik i jego część budżetu. To, co znalazł wcześniej, zostaje na
+  liście „Do sprawdzenia”, dopóki tego nie załatwisz.
+- Usunięta strona „Co zmieniła noc”.
+
 ## 1.145.458
 
 - Ciąg dzieła, porządki. „Miejsca zdjęć” i „Studia z zapasu” nie są

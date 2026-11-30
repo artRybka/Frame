@@ -187,6 +187,10 @@ class KeywordsJob(NoteJob):
         config = self.config.config
         return config.keywords_photos if is_photo(item) else config.keywords_artworks
 
+    def minds(self) -> object:
+        config = self.config.config
+        return (config.keywords_photos, config.keywords_artworks)
+
     def wanted(self, item: Item) -> bool:
         """The owner's photos and works; works the server pooled once shown."""
         if not self._switched_on(item):

@@ -583,3 +583,119 @@ def test_a_task_asked_for_now_does_not_wait_for_the_app(service) -> None:
     while "probe" not in run.done and time.monotonic() < deadline:
         time.sleep(0.02)
     assert seen == [(hosts.ASKED_NOW, False)]
+
+
+# -- what is no step of a work's way, and the work by day -----------------------------------
+
+
+def test_what_is_no_step_of_the_way_stands_with_a_step(service) -> None:
+    """Mateusz 2026-11-30: „czy sekcje „obok ciągu” da się może wpleść w
+    nasze 7 kroków?”. Every task is a step's own or is listed with one;
+    the step run now starts its own only."""
+    queue = NightQueue(service, night.tasks(service))
+    view = queue.view()
+    own = [name for s in view["stages"] for name in s["tasks"]]
+    beside = [name for s in view["stages"] for name in s["beside"]]
+    assert len(set(own + beside)) == len(own + beside)
+    assert set(own + beside) == {t["name"] for t in view["tasks"]}
+    with_step = {s["key"]: s["beside"] for s in view["stages"]}
+    assert {"nga", "met", "rijks"} <= set(with_step["intake"])
+    assert with_step["picture"] == ["tidy", "tile sets"]
+    assert with_step["facts"] == ["places"]
+    assert with_step["discover"] == ["leftover"]
+    assert "tidy" not in queue.stage_tasks("picture")
+    assert "rijks" not in queue.stage_tasks("intake")
+    # no step of the way in the night's order: as an older app shows it
+    by_name = {t["name"]: t for t in view["tasks"]}
+    assert by_name["tidy"]["stage"] is None and by_name["leftover"]["stage"] is None
+    assert "audit" not in by_name  # gone, Mateusz 2026-11-30
+
+
+def test_the_free_steps_go_on_by_day_while_nobody_uses_the_app(service, monkeypatch) -> None:
+    """Mateusz 2026-11-30: „gdy nikt nie korzysta z aplikacji, to serwer
+    kadruje w tle? co jeszcze mógłby tak robić?”"""
+    done: list[str] = []
+    tasks = [
+        NightTask("free", lambda _n: done.append("free") or 5, idle=True),
+        NightTask("paid", lambda _n: done.append("paid"), paid=True),
+        NightTask("empty", lambda _n: done.append("empty") or 0, idle=True),
+    ]
+    queue = _queue(service, tasks, now=lambda: _at(12, 0))
+    night.used()
+    assert not queue.idle_due(_at(12, 0))  # the app just asked something
+    monkeypatch.setattr(night, "_last_used", time.monotonic() - 3600)
+    assert queue.idle_due(_at(12, 0))
+    assert not queue.idle_due(_at(2, 0))  # the night's own run is on
+    assert not queue.idle_due(_at(1, 15))  # and about to begin
+    ran = queue.work_idle()
+    assert ran is not None and ran.idle
+    assert done == ["free", "empty"]
+    last = {t["name"]: t["last"] for t in queue.view()["tasks"]}
+    # no night's run: told apart, and "asked" for the apps that know two kinds
+    assert last["free"]["idle"] is True and last["free"]["asked"] is True
+    assert last["free"]["count"] == 5
+    assert last["empty"] is None and last["paid"] is None  # nothing done: nothing told
+    assert service.library.get_state(DONE_KEY) is None
+    assert service.library.get_state(LEFT_KEY) is None
+    assert queue.view()["background"] == ["free", "empty"]
+    assert not queue.idle_due(_at(12, 30))  # a rest before the next go
+    # A go that found nothing to do rests longer.
+    rested = queue._idle_from
+    queue._idle_from = 0.0
+    queue.tasks = [tasks[2]]
+    queue.work_idle()
+    assert queue._idle_from - rested > night.IDLE_REST
+
+
+def test_the_background_stops_when_the_app_is_used(service, monkeypatch) -> None:
+    monkeypatch.setattr(night, "_last_used", time.monotonic() - 3600)
+    started = threading.Event()
+    done: list[str] = []
+
+    def works(night_: Night) -> int:
+        looked = 0
+        started.set()
+        while night_.quiet():
+            looked += 1
+            night_.sleep(0.01)
+        return looked
+
+    tasks = [
+        NightTask("works", works, idle=True),
+        NightTask("next", lambda _n: done.append("next") or 1, idle=True),
+    ]
+    queue = _queue(service, tasks, now=lambda: _at(12, 0))
+    thread = threading.Thread(target=queue.work_idle)
+    thread.start()
+    assert started.wait(5)
+    assert queue.view()["running"] is None  # over by the time the app shows it
+    night.used()
+    thread.join(5)
+    assert not thread.is_alive()
+    assert done == []  # nothing more is begun
+    assert queue.current is None
+
+
+def test_a_run_asked_for_takes_the_backgrounds_place(service, monkeypatch) -> None:
+    monkeypatch.setattr(night, "_last_used", time.monotonic() - 3600)
+    started = threading.Event()
+    done: list[str] = []
+
+    def works(night_: Night) -> int:
+        started.set()
+        while night_.quiet():
+            night_.sleep(0.01)
+        return 1
+
+    tasks = [NightTask("works", works, idle=True), NightTask("b", lambda _n: done.append("b"))]
+    queue = _queue(service, tasks, now=lambda: _at(12, 0))
+    thread = threading.Thread(target=queue.work_idle)
+    thread.start()
+    assert started.wait(5)
+    run = queue.start(["b"])  # not refused: the background gives way
+    assert run is not None and run.tasks == ["b"]
+    thread.join(5)
+    _until(lambda: done == ["b"] and queue.current is None)
+    assert done == ["b"]
+    assert queue.view()["tasks"][1]["last"]["asked"] is True
+    assert queue.view()["tasks"][1]["last"]["idle"] is False

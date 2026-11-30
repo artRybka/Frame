@@ -639,18 +639,18 @@ final class FrameAPITests: XCTestCase {
            {"name": "twins", "label": "Powtórki i detale", "paid": false, "group": "duplicates",
             "last": {"at": "2026-11-11T05:00:00+00:00", "took": 310.9, "failed": false,
                      "count": 1639, "nothing": false, "asked": false}},
-           {"name": "audit", "label": "Nocny przegląd dzieł", "paid": true, "group": "duplicates",
+           {"name": "gatekeeper", "label": "Strażnik katalogu", "paid": true, "group": "duplicates",
             "last": null},
            {"name": "rijks", "label": "Spis Rijksmuseum", "paid": false, "group": "indexes", "last": null}],
          "groups": [
            {"key": "duplicates", "label": "Powtórki i jakość", "about": "Powtórki i detale…",
-            "tasks": ["twins", "audit"]},
+            "tasks": ["twins", "gatekeeper"]},
            {"key": "indexes", "label": "Spisy muzeów", "about": "Lokalne spisy…", "tasks": ["rijks"]}],
          "running": null, "night_start": "01:30", "night_end": "06:00", "last_night": "2026-11-11"}
         """
         let night = try LiveBackend.decoder().decode(NightTasks.self, from: Data(json.utf8))
         XCTAssertEqual(night.groups?.map(\.key), ["duplicates", "indexes"])
-        XCTAssertEqual(night.entries(of: night.groups![0]).map(\.name), ["twins", "audit"])
+        XCTAssertEqual(night.entries(of: night.groups![0]).map(\.name), ["twins", "gatekeeper"])
         XCTAssertEqual(night.tasks[1].group, "duplicates")
         // An older server: no packages, one list.
         let older = #"{"tasks": [{"name": "tidy", "label": "Porządki w plikach", "paid": false, "last": null}], "running": null, "night_start": "01:30", "night_end": "06:00", "last_night": null}"#
@@ -672,14 +672,23 @@ final class FrameAPITests: XCTestCase {
          "stages": [
            {"key": "facts", "label": "Fakty", "about": "Technika, muzeum…", "tasks": ["media"],
             "waiting": 610, "parts": [{"key": "medium", "label": "Technika", "waiting": 410}]},
+           {"key": "picture", "label": "Obraz", "about": "Lepsza kopia…", "tasks": [], "beside": ["tidy"],
+            "waiting": 0, "parts": []},
            {"key": "texts", "label": "Opisy", "about": "Słowa…", "tasks": [], "waiting": null, "parts": []}],
-         "left": ["themes"], "groups": [],
+         "left": ["themes"], "groups": [], "background": ["media"],
          "running": null, "night_start": "01:30", "night_end": "06:00", "last_night": "2026-11-30"}
         """
         let night = try LiveBackend.decoder().decode(NightTasks.self, from: Data(json.utf8))
-        XCTAssertEqual(night.stages?.map(\.key), ["facts", "texts"])
+        XCTAssertEqual(night.stages?.map(\.key), ["facts", "picture", "texts"])
         XCTAssertEqual(night.stages?[0].parts?.first?.waiting, 410)
-        XCTAssertNil(night.stages?[1].waiting)
+        XCTAssertNil(night.stages?[2].waiting)
+        // What is no step of a work's way stands with the step the server
+        // names, and nothing is left beside the way.
+        XCTAssertNil(night.stages?[0].beside)
+        XCTAssertEqual(night.beside(of: night.stages![1]).map(\.name), ["tidy"])
+        XCTAssertEqual(WayTasks.besideRows(night, uses: []).count, 0)
+        XCTAssertEqual(night.background, ["media"])
+        XCTAssertTrue(WayTasks.waySubtitle(night).hasSuffix("serwer nadrabia w tle bezpłatne kroki."))
         XCTAssertEqual(night.tasks.map(\.stage), ["facts", nil])
         XCTAssertEqual(night.left, ["themes"])
         let way = """
@@ -698,25 +707,21 @@ final class FrameAPITests: XCTestCase {
         XCTAssertEqual(sent["works"] as? Int, 600)
     }
 
-    func testTidyChangesDecode() throws {
-        let item = { (id: String) in
-            #"{"id": "\#(id)", "kind": "artwork", "source": "wmc", "title": "Mleczarka", "artist": "Johannes Vermeer", "date_text": "", "year": 1658, "colors": [], "width": 600, "height": 700, "favorite": false, "suitability": null}"#
-        }
-        let json = """
-        {"doubtful": [{"at": "2026-11-11T02:41:00+00:00", "a": \(item("wmc:3")), "b": \(item("rijks:1")),
-                       "relation": "detail", "relation_name": "Detal dzieła", "by": "judge",
-                       "why": "B is a crop of A", "critic": "Nothing in B lies outside A"}],
-         "sure": []}
-        """
-        let changes = try LiveBackend.decoder().decode(TidyChanges.self, from: Data(json.utf8))
-        XCTAssertEqual(changes.doubtful.first?.id, "wmc:3|rijks:1")
-        XCTAssertEqual(changes.doubtful.first?.relationName, "Detal dzieła")
-        XCTAssertFalse(changes.isEmpty)
+    func testALastRunDecodes() throws {
         let run = try LiveBackend.decoder().decode(
             NightTasks.LastRun.self,
             from: Data(#"{"at": "2026-11-11T05:00:00+00:00", "took": 311, "failed": false, "count": 1639, "nothing": false, "asked": false, "summary": "1639 obrazów obejrzanych, 18 kopii"}"#.utf8)
         )
         XCTAssertEqual(run.summary, "1639 obrazów obejrzanych, 18 kopii")
+        XCTAssertNil(run.idle)
+        // Done by day in the background: no night's run, and told so.
+        let idle = try LiveBackend.decoder().decode(
+            NightTasks.LastRun.self,
+            from: Data(#"{"at": "2026-11-30T13:00:00+00:00", "took": 600, "failed": false, "count": 375, "nothing": false, "asked": true, "idle": true, "summary": "375 przyciętych"}"#.utf8)
+        )
+        XCTAssertEqual(idle.idle, true)
+        let entry = NightTasks.Entry(name: "crops", label: "Kadrowanie zdjęć dzieł", paid: false, last: idle)
+        XCTAssertEqual(ServerTaskRow.lastText([entry])?.text.hasSuffix("375 przyciętych · w tle"), true)
     }
 
     func testPanelWifiDecodesAndExplainsAWrongNetwork() throws {

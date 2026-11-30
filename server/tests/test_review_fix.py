@@ -47,38 +47,6 @@ def _answers(fake: FakeAnthropic, *answers: dict[str, Any]) -> None:  # noqa: F8
     )[1]
 
 
-def test_the_night_audit_gives_the_corrected_title_with_its_problem(
-    service: FrameService,
-    fake: FakeAnthropic,  # noqa: F811
-) -> None:
-    item = _work(service, "mnk:1", title="Portret prof. Juliana Kosińskiego")
-    claim = service.audit.claim(
-        item,
-        {
-            "problems": [
-                {
-                    "field": "title",
-                    "problem": "Imię to Juliusz",
-                    "fix": "Portret prof. Juliusza Kosińskiego",
-                    "fix_pl": "Portret prof. Juliusza Kosińskiego",
-                },
-                {"field": "picture", "problem": "Linijka", "fix": "x", "fix_pl": "y"},
-            ]
-        },
-    )
-    assert claim == {
-        "problems": [
-            {
-                "field": "title",
-                "problem": "Imię to Juliusz",
-                "fix": "Portret prof. Juliusza Kosińskiego",
-                "fix_pl": "Portret prof. Juliusza Kosińskiego",
-            },
-            {"field": "picture", "problem": "Linijka"},  # nothing to put on a picture
-        ]
-    }
-
-
 def test_a_title_is_suggested_and_mended_with_its_polish_title(
     service: FrameService,
     fake: FakeAnthropic,  # noqa: F811

@@ -18,7 +18,7 @@ from frame_server import leftover as leftover_module
 from frame_server import on_demand as on_demand_module
 from frame_server.ai import AiConfigUpdate
 from frame_server.ai.config import TaskSettings, TaskUpdate
-from frame_server.leftover import AUDIT, KEYWORDS, POLISH, STUDIES, set_task, task
+from frame_server.leftover import KEYWORDS, POLISH, STUDIES, set_task, task
 from frame_server.leftover import KEYWORDS as TEXTS
 from frame_server.on_demand import OnDemandError
 from frame_server.service import FrameService
@@ -31,15 +31,15 @@ def test_a_task_is_as_it_was_until_the_owner_sets_it(tmp_path: Path) -> None:
     _, svc, _ = _claude(tmp_path)
     store = svc.ai_config
     assert task(store.config, TEXTS).when == "rest"
-    # the audit's portion every night, more at the period's end only when he says
-    audit = task(store.config, "audit")
-    assert audit.when == "night" and audit.more_at_end is False
-    set_task(store, "audit", TaskUpdate(when="night", a_night=500))
+    set_task(store, STUDIES, TaskUpdate(when="night", a_night=50))
     set_task(store, TEXTS, TaskUpdate(when="off", a_night=2000, night_usd=5))
     config = store.config
-    assert task(config, "audit").when == "night" and task(config, "audit").a_night == 500
+    assert task(config, STUDIES).when == "night" and task(config, STUDIES).a_night == 50
     # the older switches kept in step
-    assert config.leftover_off == [TEXTS, "audit"]
+    assert config.leftover_off == [TEXTS]
+    # the night audit is no task any more (Mateusz 2026-11-30)
+    with pytest.raises(ValueError, match="takiego"):
+        set_task(store, "audit", TaskUpdate(when="night"))
     assert dict(leftover_module.uses(config))[TEXTS] is False
     # 0 is "no limit of its own"
     set_task(store, TEXTS, TaskUpdate(night_usd=0))
@@ -92,24 +92,20 @@ def test_a_task_set_for_every_night_runs_outside_the_last_days(tmp_path: Path) -
         [
             ("refresh", 0.1, 30, None),
             (TEXTS, 0.01, 100000, 1000),
-            ("audit", 0.01, 5000, 270),
         ],
     )
     # the rest's switch is off and its days are far: nothing
     assert svc.leftover.at_night() == (0, "wyłączone")
     store = svc.ai_config
     set_task(store, TEXTS, TaskUpdate(when="night", night_usd=5))
-    set_task(store, AUDIT, TaskUpdate(when="night"))
     _, said = svc.leftover.at_night()
     # the refresh waits for the period's last days; the texts take their
-    # night's amount; the audit every night are their own portion (the rest
-    # only adds to it in the last days)
+    # night's amount
     assert [c[0] for c in calls] == [TEXTS]
     assert dict(calls)[TEXTS] == 5.0
-    assert "słowa kluczowe katalogu: 500" in said and "przegląd" not in said
+    assert "słowa kluczowe katalogu: 500" in said
     # not on demand only, nor off
     set_task(store, TEXTS, TaskUpdate(when="demand"))
-    set_task(store, AUDIT, TaskUpdate(when="off"))
     calls.clear()
     assert svc.leftover.at_night() == (0, "wyłączone")
     assert not calls
@@ -182,17 +178,20 @@ def test_the_app_sets_a_task(tmp_path: Path) -> None:
     headers = {"Authorization": f"Bearer {token}"} if token else {}
     with TestClient(app) as client:
         got = client.put(
-            f"/api/ai/tasks/{AUDIT}",
+            f"/api/ai/tasks/{KEYWORDS}",
             json={"when": "night", "a_night": 1000, "night_usd": 2, "mode": "batch"},
             headers=headers,
         )
         assert got.status_code == 200
         state = got.json()["leftover_state"]
-        (audit,) = (u for u in state["uses"] if u["key"] == AUDIT)
-        assert audit["when"] == "night" and audit["a_night"] == 1000
-        assert audit["night_usd"] == 2 and audit["period_usd"] is None
-        assert audit["mode"] == "batch"
-        assert audit["a_night_choices"] == list(leftover_module.A_NIGHT_CHOICES[AUDIT])
+        (texts,) = (u for u in state["uses"] if u["key"] == KEYWORDS)
+        assert texts["when"] == "night" and texts["a_night"] == 1000
+        assert texts["night_usd"] == 2 and texts["period_usd"] is None
+        assert texts["mode"] == "batch"
+        assert texts["a_night_choices"] == list(leftover_module.A_NIGHT_CHOICES[KEYWORDS])
+        # what an older app still sends of a task's portion is passed over
+        old = client.put(f"/api/ai/tasks/{KEYWORDS}", json={"more_at_end": True}, headers=headers)
+        assert old.status_code == 200
         assert state["night_usd_choices"] and state["period_usd_choices"]
         assert "planned_usd" in state
         bad = client.put(f"/api/ai/tasks/{STUDIES}", json={"mode": "normal"}, headers=headers)
@@ -204,37 +203,18 @@ def test_the_app_sets_a_task(tmp_path: Path) -> None:
 
 def test_each_task_is_what_it_does_with_every_when_it_can_have(tmp_path: Path) -> None:
     """Mateusz 2026-11-17: "Dlaczego nie wszędzie pełen pakiet opcji? …
-    nazwy określające nie to kiedy coś się odbywa, tylko co robi"; "„Nocny
-    przegląd” chyba trzeba połączyć z „Większy nocny przegląd”"; "Przegląd
-    zapisanych opisów - czy to nie powielenie…". The audit is one task with
-    its night's portion; the gatekeeper and the judge of copies are the
-    catalogue's tidying; the saved texts' review is the Polish texts'."""
+    nazwy określające nie to kiedy coś się odbywa, tylko co robi"; "Przegląd
+    zapisanych opisów - czy to nie powielenie…". The gatekeeper and the
+    judge of copies are the catalogue's tidying; the saved texts' review is
+    the Polish texts'. (The night audit, one task with its night's portion
+    then, is gone: Mateusz 2026-11-30.)"""
     _, svc, _ = _claude(tmp_path)
     store = svc.ai_config
     assert "text_review" not in leftover_module.USES
     assert leftover_module.whens("studies") == ["rest", "night", "off"]
-    assert leftover_module.whens("audit") == ["rest", "night", "demand", "off"]
+    assert leftover_module.whens(KEYWORDS) == ["rest", "night", "demand", "off"]
     with pytest.raises(ValueError, match="pory"):
         set_task(store, STUDIES, TaskUpdate(when="demand"))
-
-    # the audit: in the period's last days only, its switch still on, the
-    # night's own portion none but for a run he starts
-    set_task(store, AUDIT, TaskUpdate(when="rest"))
-    assert store.config.audit is True and store.task_when(AUDIT) == "rest"
-    assert svc.audit.own_limit(False) == 0
-    svc.audit.asked_now = True
-    assert svc.audit.own_limit(False) == svc.audit.base_limit(False)
-    svc.audit.asked_now = False
-    # every night, and more at the end: the rest goes on it in the last days
-    set_task(store, AUDIT, TaskUpdate(when="night", more_at_end=True))
-    assert svc.audit.own_limit(False) == svc.audit.base_limit(False)
-    assert leftover_module.rest_when(store.config, AUDIT) == "rest"
-    set_task(store, AUDIT, TaskUpdate(more_at_end=False))
-    assert leftover_module.rest_when(store.config, AUDIT) == "off"
-    set_task(store, AUDIT, TaskUpdate(when="off"))
-    assert store.config.audit is False
-    with pytest.raises(ValueError, match="porcji"):
-        set_task(store, STUDIES, TaskUpdate(more_at_end=True))
 
     # the catalogue's tidying: every night, when asked, or off, its two
     # switches what it covers
@@ -257,5 +237,5 @@ def test_each_task_is_what_it_does_with_every_when_it_can_have(tmp_path: Path) -
     view = {u["key"]: u for u in svc.leftover.uses_view()}
     assert view["tidy"]["whens"] == ["night", "demand", "off"]
     assert view["tidy"]["night_tasks"] == ["gatekeeper", "twins judge"]
-    assert view["audit"]["night_tasks"] == ["audit"] and view["audit"]["more_at_end"] is False
+    assert "audit" not in view and "more_at_end" not in view["tidy"]
     assert view[KEYWORDS]["modes"] == ["batch", "normal"] and view[STUDIES]["modes"] == ["batch"]
