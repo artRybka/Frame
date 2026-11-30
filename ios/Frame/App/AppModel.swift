@@ -90,7 +90,12 @@ final class AppModel {
     var updatingServerFrom: String?
     /// Claude's settings, spending and progress; loaded when Konfiguracja
     /// opens, nil on an older server.
-    var aiSettings: AiSettings?
+    var aiSettings: AiSettings? {
+        didSet { if let aiSettings { aiSummary = AiSummary(aiSettings) } }
+    }
+    /// What Konfiguracja's list says of Claude and Gemini: asked on its
+    /// own, at once, and kept up by every whole view the pages load.
+    var aiSummary: AiSummary?
     /// Keys of art sources; loaded when Konfiguracja opens, empty on an older server.
     var sourceKeys: [SourceKey] = []
     /// Tailscale built into the app (`Tailnet`): the key as the server has
@@ -408,6 +413,7 @@ final class AppModel {
         nightTasks = nil
         serverUpdate = nil
         aiSettings = nil
+        aiSummary = nil
         sourceKeys = []
         tailnetKey = nil
         notificationSettings = nil
@@ -1566,8 +1572,9 @@ final class AppModel {
         if let counts = try? await backend.catalogueCounts() { catalogueCounts = counts }
     }
 
+    /// A failed or cancelled ask keeps what is shown (as `loadLibraryStorage`).
     func loadNightTasks() async {
-        nightTasks = try? await backend.nightTasks()
+        if let value = try? await backend.nightTasks() { nightTasks = value }
     }
 
     /// The night's tasks started now: `names`, or all of them for nil;
@@ -1638,7 +1645,7 @@ final class AppModel {
     }
 
     func loadServerUpdate() async {
-        serverUpdate = try? await backend.serverUpdate()
+        if let value = try? await backend.serverUpdate() { serverUpdate = value }
     }
 
     /// The server asks the image registry and answers at once (newer servers);
@@ -1727,7 +1734,7 @@ final class AppModel {
     }
 
     func loadPanelApp() async {
-        panelApp = try? await backend.panelApp()
+        if let value = try? await backend.panelApp() { panelApp = value }
     }
 
     /// Points the panel's launcher at the Frame app and starts it (installs
@@ -1769,13 +1776,20 @@ final class AppModel {
             await asked.value
             return
         }
-        let load = Task { aiSettings = try? await backend.aiSettings() }
+        let load = Task {
+            // A failed or cancelled ask keeps what is shown.
+            if let value = try? await backend.aiSettings() { aiSettings = value }
+        }
         aiSettingsLoad = load
         await load.value
         aiSettingsLoad = nil
     }
 
     @ObservationIgnored private var aiSettingsLoad: Task<Void, Never>?
+
+    func loadAiSummary() async {
+        if let value = try? await backend.aiSummary() { aiSummary = value }
+    }
 
     func saveAiSettings(_ update: AiSettingsUpdate) async {
         do {
@@ -1897,7 +1911,7 @@ final class AppModel {
     }
 
     func loadSourceKeys() async {
-        sourceKeys = (try? await backend.sourceKeys()) ?? []
+        if let value = try? await backend.sourceKeys() { sourceKeys = value }
     }
 
     /// True when the source accepted the key and the server kept it.

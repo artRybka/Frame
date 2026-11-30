@@ -143,7 +143,7 @@ struct ConnectionSettingsView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 22) {
                     VStack(spacing: 10) {
-                        if let count = model.aiSettings?.reviewCount, count > 0 {
+                        if let count = model.aiSummary?.reviewCount, count > 0 {
                             TopShortcut(
                                 symbol: "checklist", title: "Do sprawdzenia",
                                 subtitle: "Strażnik i nocny przegląd", count: count,
@@ -202,7 +202,9 @@ struct ConnectionSettingsView: View {
             async let night: Void = model.loadNightTasks()
             async let panel: Void = model.loadPanelApp()
             async let update: Void = model.loadServerUpdate()
-            async let ai: Void = model.loadAiSettings()
+            // Only what the rows say: the whole view goes through the
+            // catalogue (11–17 s on the NAS), and its pages ask for it.
+            async let ai: Void = model.loadAiSummary()
             async let keys: Void = model.loadSourceKeys()
             async let notifications: Void = model.loadNotifications()
             async let crops: Void = model.refreshCropReview()
@@ -340,8 +342,8 @@ private struct SettingsRow: View {
             guard let settings = model.settings else { return nil }
             return (settings.privateUse == true ? "Użytek prywatny" : "Domena publiczna", false)
         case .tasks:
-            if let running = model.aiSettings?.leftoverState?.uses?.first(where: { $0.run?.running == true }) {
-                return ("Teraz: \(running.label)", false)
+            if let running = model.aiSummary?.running {
+                return ("Teraz: \(running)", false)
             }
             if let night = model.nightTasks, let running = night.running {
                 return (night.label(running.current) ?? "Trwa", false)
@@ -351,10 +353,10 @@ private struct SettingsRow: View {
             }
             return nil
         case .ai:
-            guard let ai = model.aiSettings else { return nil }
+            guard let ai = model.aiSummary else { return nil }
             return ai.keySet ? (Money.usd(ai.spentUsd), false) : ("Brak klucza", true)
         case .gemini:
-            guard let ai = model.aiSettings, let keySet = ai.geminiKeySet else { return nil }
+            guard let ai = model.aiSummary, let keySet = ai.geminiKeySet else { return nil }
             return keySet ? (Money.usd(ai.geminiSpentUsd ?? 0), false) : ("Brak klucza", true)
         case .library:
             if let counts = model.catalogueCounts { return (Names.worksGrouped(counts.works), false) }
@@ -396,8 +398,8 @@ private struct KeyCount {
 
     @MainActor
     init(model: AppModel) {
-        if let ai = model.aiSettings { add(ai.keySet) }
-        if let gemini = model.aiSettings?.geminiKeySet { add(gemini) }
+        if let ai = model.aiSummary { add(ai.keySet) }
+        if let gemini = model.aiSummary?.geminiKeySet { add(gemini) }
         if let push = model.notificationSettings { add(push.key != nil) }
         if let tailnet = model.tailnetKey { add(tailnet.keySet) }
         for source in model.sourceKeys { add(source.keySet) }
@@ -427,6 +429,11 @@ struct SettingsPageView: View {
                 .padding(.bottom, 40)
             }
             .task(id: page) {
+                // The pages of Claude's settings ask for the whole view
+                // themselves: Konfiguracja's list asks only for its summary.
+                if [.tasks, .ai, .gemini, .keys, .diagnostics].contains(page) {
+                    await model.loadAiSettings()
+                }
                 // Opened before Konfiguracja's rows came, or again later:
                 // its own numbers, fresh.
                 guard page == .library, !model.demoMode else { return }

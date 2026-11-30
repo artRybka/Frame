@@ -941,7 +941,9 @@ class Leftover:
         starts himself is told apart)."""
         return (task(self.config.config, key).when or IN_REST) in (IN_REST, EVERY_NIGHT)
 
-    def view(self) -> dict[str, Any]:
+    def view(self, step: Callable[[str], None] = lambda _: None) -> dict[str, Any]:
+        """Konfiguracja's "Zadania"; ``step`` told as each part is done (the
+        times of a slow view, ``web.ai_api``)."""
         state = self._state()
         opens, closes, ends = self.window()
         start, _ = self.claude.spending.period(self.now())
@@ -962,8 +964,14 @@ class Leftover:
             "made": len(state.get("made") or []),
             "failed": len(state.get("failed") or []),
             "candidates": len(self.daily.runners_up()),
-            "uses": self.uses_view(state),
+            **self._step("rest", step),
+            "uses": self.uses_view(state, step),
         }
+
+    @staticmethod
+    def _step(name: str, step: Callable[[str], None]) -> dict[str, Any]:
+        step(name)
+        return {}
 
     def _planned_usd(self, state: dict[str, Any]) -> float:
         config = self.config.config
@@ -974,7 +982,11 @@ class Leftover:
             - self.free_usd(state)
         )
 
-    def uses_view(self, state: dict[str, Any] | None = None) -> list[dict[str, Any]]:
+    def uses_view(
+        self,
+        state: dict[str, Any] | None = None,
+        step: Callable[[str], None] = lambda _: None,
+    ) -> list[dict[str, Any]]:
         """The uses in the owner's order: what each is, whether it is on and
         may run, how many wait and about what they would cost, and what it
         did this period."""
@@ -982,7 +994,9 @@ class Leftover:
         tally = state.get("tally") or {}
         config = self.config.config
         out = [self._tidy_view()]
-        for use, on in self._uses():
+        uses = self._uses()
+        step("uses made")
+        for use, on in uses:
             settings = task(config, use.key)
             label, about = LABELS[use.key]
             try:
@@ -1025,6 +1039,7 @@ class Leftover:
                     "night_tasks": NIGHT_TASKS.get(use.key),
                 }
             )
+            step(use.key)
         return out
 
     def _tidy_view(self) -> dict[str, Any]:

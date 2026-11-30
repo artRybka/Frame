@@ -2067,6 +2067,32 @@ struct LibraryStorageUpdate: Encodable, Sendable {
 
 /// Claude (Anthropic's API) working for the library: keywords for what
 /// pictures show and Polish texts. The key itself never comes back.
+/// Konfiguracja's list: what its rows say of Claude and Gemini
+/// (`GET /api/ai/summary`), without the whole view the pages ask for, which
+/// goes through the catalogue (11–17 s on the NAS, 2026-11-30).
+struct AiSummary: Codable, Hashable, Sendable {
+    var keySet: Bool
+    var spentUsd: Double
+    var geminiKeySet: Bool?
+    var geminiSpentUsd: Double?
+    var reviewCount: Int?
+    /// The task run from the app going now, in its words.
+    var running: String?
+}
+
+extension AiSummary {
+    init(_ ai: AiSettings) {
+        self.init(
+            keySet: ai.keySet,
+            spentUsd: ai.spentUsd,
+            geminiKeySet: ai.geminiKeySet,
+            geminiSpentUsd: ai.geminiSpentUsd,
+            reviewCount: ai.reviewCount,
+            running: ai.leftoverState?.uses?.first(where: { $0.run?.running == true })?.label
+        )
+    }
+}
+
 struct AiSettings: Codable, Hashable, Sendable {
     struct Progress: Codable, Hashable, Sendable {
         /// Items with an up-to-date answer.
