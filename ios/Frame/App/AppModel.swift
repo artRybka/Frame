@@ -1589,6 +1589,19 @@ final class AppModel {
         }
     }
 
+    /// A step of a work's way started now, all its tasks; `works`: about
+    /// how many new works "Nowe dzieła" is to take in.
+    func startNightStage(_ stage: NightTasks.Stage, works: Int? = nil) async {
+        do {
+            nightTasks = try await backend.startNightTasks(NightStart(stage: stage.key, works: works))
+        } catch {
+            show(error)
+            await loadNightTasks()
+            return
+        }
+        notices.done("Uruchomiono: \(stage.label)")
+    }
+
     func stopNightTasks() async {
         do {
             nightTasks = try await backend.stopNightTasks()

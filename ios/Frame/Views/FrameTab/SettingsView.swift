@@ -90,13 +90,16 @@ enum SettingsPage: String, Hashable, CaseIterable {
     }
 
     /// The stack screenshots open: the page, and `-task pl_text` that
-    /// task's page in Zadania.
+    /// task's page in Zadania (`-stage picture`: that step's).
     static var launchPath: NavigationPath {
         var path = NavigationPath()
         guard let page = launch else { return path }
         path.append(page)
         if page == .tasks, let key = UserDefaults.standard.string(forKey: "task") {
             path.append(TaskLink(key: key))
+        }
+        if page == .tasks, let key = UserDefaults.standard.string(forKey: "stage") {
+            path.append(StageLink(key: key))
         }
         return path
     }
@@ -437,7 +440,7 @@ struct SettingsPageView: View {
                 // Claude's; `study`, `night`, `rest`, `off` or `server` in
                 // Zadania.
                 let target = LaunchRoute.scroll
-                let onTasks = ["study", "night", "rest", "off", "server"]
+                let onTasks = ["study", "night", "rest", "off", "server", "way", "beside"]
                 guard (page == .gemini && target == "restorer") || (page == .ai && target == "leftover")
                     || (page == .tasks && onTasks.contains(target ?? "")),
                     let target

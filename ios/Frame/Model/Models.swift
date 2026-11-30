@@ -1827,9 +1827,35 @@ struct NightTasks: Codable, Hashable, Sendable {
         var paid: Bool
         /// Its package (`Group.key`); nil from an older server.
         var group: String?
+        /// The step of a work's way it belongs to (`Stage.key`); nil for
+        /// what runs beside the way, and from an older server.
+        var stage: String?
         var last: LastRun?
 
         var id: String { name }
+    }
+
+    /// A step every work goes through (Mateusz 2026-11-30: "ciąg logiczny
+    /// prac"): its tasks, and how many works wait for it.
+    struct Stage: Codable, Hashable, Sendable, Identifiable {
+        struct Part: Codable, Hashable, Sendable, Identifiable {
+            var key: String
+            var label: String
+            var waiting: Int
+
+            var id: String { key }
+        }
+
+        var key: String
+        var label: String
+        var about: String
+        /// Its tasks' names, in the night's order.
+        var tasks: [String]
+        /// Works waiting for the step; nil while the server counts.
+        var waiting: Int?
+        var parts: [Part]?
+
+        var id: String { key }
     }
 
     /// A package of tasks started at once (Mateusz 2026-11-11: "pakiety
@@ -1858,6 +1884,10 @@ struct NightTasks: Codable, Hashable, Sendable {
     var tasks: [Entry]
     /// The packages; nil or empty from an older server (one long list then).
     var groups: [Group]?
+    /// The steps of a work's way, in order; nil from an older server.
+    var stages: [Stage]?
+    /// The tasks the last night did not get to.
+    var left: [String]?
     var running: Running?
     /// "01:30", in the frame's time zone.
     var nightStart: String
@@ -1868,6 +1898,11 @@ struct NightTasks: Codable, Hashable, Sendable {
     func label(_ name: String?) -> String? {
         guard let name else { return nil }
         return tasks.first { $0.name == name }?.label ?? name
+    }
+
+    /// `stage`'s tasks, in order.
+    func entries(of stage: Stage) -> [Entry] {
+        stage.tasks.compactMap { name in tasks.first { $0.name == name } }
     }
 
     /// `group`'s tasks, in order.
@@ -1916,6 +1951,38 @@ struct TidyApart: Encodable, Sendable {
 /// The night's tasks to start now; nil for all of them.
 struct NightStart: Encodable, Sendable {
     var tasks: [String]?
+    /// A step of a work's way instead: all its tasks.
+    var stage: String?
+    /// About how many new works to take in ("Nowe dzieła" started by day).
+    var works: Int?
+}
+
+/// Which of its steps a work has behind it (`GET /api/library/items/{id}/way`,
+/// the owner's): why a work has no cut or no text yet.
+struct ItemWay: Codable, Hashable, Sendable {
+    struct Step: Codable, Hashable, Sendable, Identifiable {
+        var key: String
+        var label: String
+        /// "done", "waits" or "none" (not this work's step).
+        var state: String
+        /// What of the step it waits for ("Polski opis").
+        var waits: [String]
+
+        var id: String { key }
+    }
+
+    struct LeftOut: Codable, Hashable, Sendable {
+        var why: String
+        var label: String
+    }
+
+    var steps: [Step]
+    /// The step it waits for; nil when it is through.
+    var at: String?
+    /// Why it goes no further (a spare copy, a detail, set aside).
+    var leftOut: LeftOut?
+    var done: Int
+    var of: Int
 }
 
 /// Requests to each art source (Konfiguracja → Diagnostyka): today and over

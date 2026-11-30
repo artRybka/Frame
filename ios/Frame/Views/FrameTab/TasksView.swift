@@ -23,6 +23,32 @@ struct TasksSection: View {
                     .font(.caption)
                     .foregroundStyle(Theme.warn)
             }
+            if let night, let stages = night.stages, !stages.isEmpty {
+                // A work's way, step by step (Mateusz 2026-11-30).
+                WayTasks(settings: settings, night: night, stages: stages)
+            } else {
+                byWhatTheyDo
+            }
+        }
+        .navigationDestination(for: TaskLink.self) { link in TaskPage(key: link.key) }
+        .navigationDestination(for: StageLink.self) { link in StagePage(key: link.key) }
+        .task {
+            // Batches and runs move on while the page is open; a run going
+            // is followed more closely.
+            await model.loadNightTasks()
+            while !Task.isCancelled {
+                let going = model.aiSettings?.leftoverState?.uses?.contains { $0.run?.running == true } == true
+                    || model.nightTasks?.running != nil
+                try? await Task.sleep(for: .seconds(going ? 4 : 20))
+                guard !Task.isCancelled else { return }
+                await model.loadAiSettings()
+                await model.loadNightTasks()
+            }
+        }
+    }
+
+    /// The tasks by what they do, as an older server gives them (no steps).
+    @ViewBuilder private var byWhatTheyDo: some View {
             BudgetCard(settings: settings)
             ForEach(uses.filter { $0.run?.running == true }) { use in
                 Card {
@@ -78,21 +104,6 @@ struct TasksSection: View {
                 }
                 .id("server")
             }
-        }
-        .navigationDestination(for: TaskLink.self) { link in TaskPage(key: link.key) }
-        .task {
-            // Batches and runs move on while the page is open; a run going
-            // is followed more closely.
-            await model.loadNightTasks()
-            while !Task.isCancelled {
-                let going = model.aiSettings?.leftoverState?.uses?.contains { $0.run?.running == true } == true
-                    || model.nightTasks?.running != nil
-                try? await Task.sleep(for: .seconds(going ? 4 : 20))
-                guard !Task.isCancelled else { return }
-                await model.loadAiSettings()
-                await model.loadNightTasks()
-            }
-        }
     }
 
     /// The tasks by what they do, in this order: Claude's and Gemini's
@@ -436,7 +447,7 @@ struct SwitchTask {
 }
 
 /// A switch, and under it what it cost in the last days.
-private struct TaskSwitchRow: View {
+struct TaskSwitchRow: View {
     @Environment(AppModel.self) private var model
     let row: SwitchTask
     let settings: AiSettings
@@ -477,7 +488,7 @@ private struct TaskSwitchRow: View {
 
 /// A task in the list: its name, how it runs and what it cost, nothing
 /// more (Mateusz 2026-11-17: "same nazwy i ew. koszt"); it opens its page.
-private struct TaskRow: View {
+struct TaskRow: View {
     let use: LeftoverUse
     let settings: AiSettings
 
@@ -564,7 +575,7 @@ struct ServerRow {
 
 /// The server's own work: its name, how it last went, a button to start
 /// it now. No sparkle: no AI.
-private struct ServerTaskRow: View {
+struct ServerTaskRow: View {
     @Environment(AppModel.self) private var model
     @State private var confirm = false
     let row: ServerRow
@@ -580,7 +591,10 @@ private struct ServerTaskRow: View {
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
             VStack(alignment: .leading, spacing: 3) {
-                Text(bound: row.label).foregroundStyle(Theme.ink)
+                HStack(alignment: .firstTextBaseline, spacing: 5) {
+                    Text(bound: row.label).foregroundStyle(Theme.ink)
+                    if row.entries.contains(where: \.paid) { TaskAiMark() }
+                }
                 if let last = Self.lastText(row.entries) {
                     Text(bound: last.text)
                         .font(.caption)
@@ -687,7 +701,7 @@ struct TaskAiMark: View {
 }
 
 /// The period's money: spent, ordered and held, free, and the reserve.
-private struct BudgetCard: View {
+struct BudgetCard: View {
     let settings: AiSettings
 
     var body: some View {

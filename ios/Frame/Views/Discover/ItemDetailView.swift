@@ -241,12 +241,12 @@ struct ItemDetailView: View {
             }
             .onChange(of: polish) {
                 // CI screenshots
-                guard LaunchRoute.screen == "detail", let scroll = LaunchRoute.scroll, ["about", "palette", "title", "picture", "looks"].contains(scroll), polish != nil else { return }
+                guard LaunchRoute.screen == "detail", let scroll = LaunchRoute.scroll, ["about", "palette", "title", "picture", "looks", "way"].contains(scroll), polish != nil else { return }
                 Task {
-                    let anchor: UnitPoint = ["palette", "picture"].contains(scroll) ? .center : scroll == "looks" ? .bottom : .top
+                    let anchor: UnitPoint = ["palette", "picture"].contains(scroll) ? .center : ["looks", "way"].contains(scroll) ? .bottom : .top
                     // ("looks": the row comes in after its own answer, at the
                     // card's end: scrolled again until it is there)
-                    for _ in 0 ..< (scroll == "looks" ? 6 : 1) {
+                    for _ in 0 ..< (["looks", "way"].contains(scroll) ? 6 : 1) {
                         try? await Task.sleep(for: .seconds(1))
                         withAnimation(nil) { proxy.scrollTo(scroll, anchor: anchor) }
                     }
@@ -601,7 +601,13 @@ struct ItemDetailView: View {
                 FullPhotoSection(item: item, correct: { correctingCut = true })
                     .transition(.opacity)
             }
-            facts(item)
+            Group {
+                facts(item)
+                // The owner's: which steps of its way the work has behind it.
+                if model.isOwner, item.kind == .artwork, !item.isOwnWork {
+                    ItemWaySection(itemID: item.id).id("way")
+                }
+            }
             }
             .modifier(LeftBehind(leave: leave))
             }
