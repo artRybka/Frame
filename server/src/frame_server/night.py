@@ -981,7 +981,8 @@ def tasks(service: FrameService) -> list[NightTask]:
         NightTask(
             "read again", read_again, "Rodzaj i autor czytane ponownie", group=text, stage=FACTS
         ),
-        NightTask("places", places, "Miejsca zdjęć", group=text, stage=FACTS),
+        # His photographs' towns: no step of a work's way, beside it.
+        NightTask("places", places, "Miejsca zdjęć", group=text, stage=BESIDE),
         # 6. Keywords, Polish texts and the sheets' pen sketches drawn anew
         # (``ai.redraw``) nobody waits for, through the Batch API at half
         # the price (their answers come in by day): after the sieves, so
@@ -996,7 +997,9 @@ def tasks(service: FrameService) -> list[NightTask]:
         ),
         # In the period's last days, what Claude's limit leaves goes on more
         # studies (leftover.py), through the Batch API.
-        NightTask("leftover", leftover, "Studia z zapasu", paid=True, group=disc, stage=TEXTS),
+        # No step of a work's way (beside it in Zadania), but ordered here,
+        # with the texts, while the Batch has the day to answer.
+        NightTask("leftover", leftover, "Studia z zapasu", paid=True, group=disc, stage=BESIDE),
         # 7. What is worked out from the catalogue, once, as the night left
         # it (:data:`KEPT_FOR` of the night is kept for these): the groups
         # of copies and Szukaj's hints first, the rest goes by them.
