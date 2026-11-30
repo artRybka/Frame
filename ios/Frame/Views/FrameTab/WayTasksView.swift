@@ -100,7 +100,7 @@ struct WayTasks: View {
         let days = settings.leftoverDays ?? 3
         let reserve = TasksSection.amount(settings.leftoverReserveUsd ?? 0)
         let theirs = (settings.leftoverState?.uses ?? []).filter { $0.when == .rest && $0.able }.map(\.label)
-        let about = "W ostatnich \(days) dniach okresu niewydana część limitu Claude, ponad rezerwę \(reserve), idzie na zadania ustawione na „Koniec okresu”."
+        let about = "W ostatnich \(days) dniach okresu niewydana część limitu Claude, ponad zapas \(reserve), idzie na zadania ustawione na „Koniec okresu”."
         guard !theirs.isEmpty else {
             return about + " Teraz żadne zadanie nie ma tej pory, więc przełącznik niczego nie zmienia."
         }
