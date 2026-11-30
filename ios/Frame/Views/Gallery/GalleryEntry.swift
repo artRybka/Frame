@@ -36,15 +36,31 @@ enum GalleryEntry {
         let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
         guard !playing, !inGrid, !UIAccessibility.isReduceMotionEnabled,
               let window = scenes.first?.keyWindow ?? scenes.first?.windows.first,
-              let root = window.rootViewController?.view, root.superview === window,
-              let page = window.snapshotView(afterScreenUpdates: false)
+              let root = window.rootViewController?.view,
+              // What the window holds the app in: on iOS 27 the root view
+              // lies in a shadow view of the system's (the probe's log,
+              // 2026-11-30), and that is the card.
+              let card = holder(of: root, in: window)
         else { return }
+        // The bar on its own, then the page with no bar on it: the bar
+        // goes down off the screen while the page steps back.
+        let tabBar = find(UITabBar.self, in: root).flatMap { !$0.isHidden && $0.alpha > 0 ? $0 : nil }
+        let bar = tabBar.flatMap { tabBar -> UIView? in
+            guard let shot = tabBar.snapshotView(afterScreenUpdates: false) else { return nil }
+            shot.frame = tabBar.convert(tabBar.bounds, to: window)
+            shot.isUserInteractionEnabled = false
+            return shot
+        }
+        if bar != nil { tabBar?.alpha = 0 }
+        let page = window.snapshotView(afterScreenUpdates: bar != nil)
+        tabBar?.alpha = 1
+        guard let page else { return }
         playing = true
-        GalleryLog.note("entry: \(ready ? "ready" : "waits for its work")")
+        GalleryLog.note("entry: \(ready ? "ready" : "waits for its work")\(bar == nil ? ", no bar" : "")")
         let bounds = window.bounds
         let corner = ScreenCorner.radius(of: bounds.size)
 
-        // The page left, under the window's own view, and its shade.
+        // The page left, under the app, and its shade.
         let back = UIView(frame: bounds)
         back.backgroundColor = .black
         back.isUserInteractionEnabled = false
@@ -56,18 +72,15 @@ enum GalleryEntry {
         shade.backgroundColor = .black
         shade.alpha = 0
         page.addSubview(shade)
-        window.insertSubview(back, belowSubview: root)
-
-        // The bar, cut out of the screen as it was, over everything.
-        let bar = barShot(in: window, root: root)
+        window.insertSubview(back, belowSubview: card)
         if let bar { window.addSubview(bar) }
 
-        // The card: the window's own view, hidden till Galeria is ready.
-        root.alpha = 0
-        root.layer.cornerCurve = .continuous
-        root.layer.cornerRadius = corner
-        root.layer.masksToBounds = true
-        root.transform = cardStart(bounds)
+        // The card: the app itself, hidden till Galeria is ready.
+        card.alpha = 0
+        card.layer.cornerCurve = .continuous
+        card.layer.cornerRadius = corner
+        card.layer.masksToBounds = true
+        card.transform = cardStart(bounds)
 
         UIView.animate(withDuration: 0.4, delay: 0, options: [.curveEaseOut]) {
             page.transform = CGAffineTransform(scaleX: pageScale, y: pageScale)
@@ -90,16 +103,16 @@ enum GalleryEntry {
                 try? await Task.sleep(for: .milliseconds(16))
             }
             GalleryLog.note("entry: the card rises\(ready ? "" : ", its work not shown yet")")
-            UIView.animate(withDuration: 0.18, delay: 0, options: [.curveEaseOut]) { root.alpha = 1 }
+            UIView.animate(withDuration: 0.18, delay: 0, options: [.curveEaseOut]) { card.alpha = 1 }
             UIView.animate(
                 withDuration: 0.55, delay: 0, usingSpringWithDamping: 1, initialSpringVelocity: 0, options: []
             ) {
-                root.transform = .identity
+                card.transform = .identity
             } completion: { _ in
-                root.transform = .identity
-                root.alpha = 1
-                root.layer.cornerRadius = 0
-                root.layer.masksToBounds = false
+                card.transform = .identity
+                card.alpha = 1
+                card.layer.cornerRadius = 0
+                card.layer.masksToBounds = false
                 back.removeFromSuperview()
                 bar?.removeFromSuperview()
                 playing = false
@@ -112,45 +125,12 @@ enum GalleryEntry {
         CGAffineTransform(scaleX: cardScale, y: cardScale).concatenating(CGAffineTransform(translationX: 0, y: cardDrop))
     }
 
-    /// The tab bar as it was on the screen: its glass only, cut by its
-    /// own shapes (the page between and round them stays with the page).
-    private static func barShot(in window: UIWindow, root: UIView) -> UIView? {
-        guard let tabBar = find(UITabBar.self, in: root), !tabBar.isHidden, tabBar.alpha > 0 else { return nil }
-        let frame = tabBar.convert(tabBar.bounds, to: window).intersection(window.bounds)
-        guard !frame.isEmpty,
-              let shot = window.resizableSnapshotView(from: frame, afterScreenUpdates: false, withCapInsets: .zero)
-        else { return nil }
-        shot.frame = frame
-        shot.isUserInteractionEnabled = false
-        // Its glass: the rounded pieces it is drawn on, where they are found.
-        let pieces = platters(in: tabBar).map { tabBar.convert($0.bounds, from: $0) }
-        let path = UIBezierPath()
-        for piece in pieces.isEmpty ? [tabBar.bounds.insetBy(dx: 16, dy: 4)] : pieces {
-            path.append(UIBezierPath(roundedRect: piece, cornerRadius: min(piece.height, piece.width) / 2))
-        }
-        let mask = CAShapeLayer()
-        mask.path = path.cgPath
-        shot.layer.mask = mask
-        return shot
-    }
-
-    /// The bar's capsules: views about a finger high, rounded to half
-    /// their height, the largest that do not lie in one another.
-    private static func platters(in bar: UIView) -> [UIView] {
-        var found: [UIView] = []
-        func walk(_ view: UIView, depth: Int) {
-            for sub in view.subviews where !sub.isHidden && sub.alpha > 0.01 {
-                let size = sub.bounds.size
-                if (40 ... 110).contains(size.height), size.width >= size.height * 0.9,
-                   sub.layer.cornerRadius >= size.height * 0.4 {
-                    found.append(sub)
-                    continue
-                }
-                if depth < 4 { walk(sub, depth: depth + 1) }
-            }
-        }
-        walk(bar, depth: 0)
-        return found
+    /// The window's own child the root view lies in (itself, where the
+    /// window holds it directly).
+    private static func holder(of root: UIView, in window: UIWindow) -> UIView? {
+        var view: UIView? = root
+        while let at = view, at.superview !== window { view = at.superview }
+        return view
     }
 
     private static func find<T: UIView>(_ type: T.Type, in view: UIView) -> T? {
