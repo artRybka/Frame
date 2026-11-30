@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.145.464
+
+- Galeria, wejście w siatkę: dolne podcięcie karty, tytuł, autor i cień pod
+  nimi znikają płynnie razem z ruchem dzieła, a nie skokiem w pierwszej
+  klatce.
+
 ## 1.145.463
 
 - Tryb ciemny: wypełnione guziki („Uruchom cały ciąg teraz”, „Uruchom
