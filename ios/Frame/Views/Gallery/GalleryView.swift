@@ -581,6 +581,7 @@ struct GalleryView: View {
         camera.screen = area
         camera.tile = CGRect(x: area.minX + cell.minX, y: area.minY + top, width: cell.width, height: cell.height)
         camera.cell = lead + seen
+        camera.entering = true
         camera.pose(0)
         camera.on = true
         withTransaction(Self.quiet) {
@@ -989,6 +990,7 @@ struct GalleryView: View {
         camera.screen = area
         camera.tile = tile(of: index)
         camera.cell = gridLead + index - gridFirst
+        camera.entering = false
         camera.pose(1)
         camera.on = true
         returning = work.id
