@@ -341,6 +341,8 @@ def test_the_app_sets_the_key_and_never_gets_it_back(tmp_path: Path) -> None:
         resp = client.put("/api/ai/key", json={"key": f" {GOOD_KEY} "})
         assert resp.status_code == 200
         assert GOOD_KEY not in resp.text
+        summary = client.get("/api/ai/summary")
+        assert summary.json()["key_set"] is True and GOOD_KEY not in summary.text
         assert resp.json()["key_tail"] == "abcd" and resp.json()["key_from_app"] is True
 
         resp = client.put("/api/ai", json={"keywords_photos": False, "monthly_limit_usd": 2})

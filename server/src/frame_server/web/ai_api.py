@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import logging
+import time
 from typing import Annotated, Any
 
 import anthropic
@@ -25,6 +27,10 @@ from ..on_demand import USES as ON_DEMAND
 from ..on_demand import OnDemandError
 from ..service import FrameService
 from .deps import require_owner, service
+
+log = logging.getLogger(__name__)
+#: A view of Konfiguracja this slow has the times of its parts logged.
+SLOW_VIEW = 2.0
 
 router = APIRouter(prefix="/api/ai", dependencies=[Depends(require_owner)], tags=["ai"])
 Svc = Annotated[FrameService, Depends(service)]
@@ -282,18 +288,81 @@ class KeyUpdate(BaseModel):
     key: str
 
 
+class _Times:
+    """How long each part of a view took, logged when the whole was slow
+    (2026-11-30: ``GET /api/ai`` 11–17 s on the NAS, all of it here)."""
+
+    def __init__(self) -> None:
+        self.began = self.last = time.monotonic()
+        self.parts: list[tuple[str, float]] = []
+
+    def __call__(self, name: str) -> None:
+        now = time.monotonic()
+        self.parts.append((name, now - self.last))
+        self.last = now
+
+    def report(self, what: str) -> None:
+        took = time.monotonic() - self.began
+        if took >= SLOW_VIEW:
+            parts = ", ".join(f"{name} {s:.2f} s" for name, s in self.parts)
+            log.info("%s took %.1f s: %s", what, took, parts)
+
+
 def _view(svc: FrameService) -> AiView:
-    store, config = svc.ai_config, svc.ai_config.config
+    times = _Times()
     spent = svc.claude.spending.by_kind()
     painted = svc.painter.spending.by_kind()
+    times("spending")
     waiting, in_batch = svc.drawn.counts()
+    times("drawn")
     looks_done, looks_total = svc.looks.counts()
-    leftover = svc.leftover.view()
+    times("looks")
+    leftover = svc.leftover.view(times)
     for use in leftover["uses"]:
         if use["key"] in ON_DEMAND:
             use["now_each_usd"] = svc.on_demand.each_usd(use["key"])
             use["run"] = svc.on_demand.view(use["key"])
     leftover["now_free_usd"] = round(svc.on_demand.free_usd(), 2)
+    times("on demand")
+    review_count = _review_count(svc)
+    times("review count")
+    keywords_progress = svc.ai.progress(KEYWORDS)
+    pl_text_progress = svc.ai.progress(PL_TEXT)
+    times("progress")
+    study_refresh = StudyRefreshView(**svc.study_refresh.view())
+    times("study refresh")
+    text_review = TextReviewView(**svc.text_review.view())
+    times("text review")
+    claude_costs = [CostView(**row) for row in costs.rows(svc.claude.spending, costs.CLAUDE)]
+    gemini_costs = [CostView(**row) for row in costs.rows(svc.painter.spending, costs.GEMINI)]
+    times("costs")
+    view = _ai_view(
+        svc, spent, painted, waiting, in_batch, looks_done, looks_total, leftover,
+        review_count, keywords_progress, pl_text_progress, study_refresh, text_review,
+        claude_costs, gemini_costs,
+    )  # fmt: skip
+    times.report("ai view")
+    return view
+
+
+def _ai_view(
+    svc: FrameService,
+    spent: dict[str, float],
+    painted: dict[str, float],
+    waiting: int,
+    in_batch: int,
+    looks_done: int,
+    looks_total: int,
+    leftover: dict[str, Any],
+    review_count: int,
+    keywords_progress: Progress,
+    pl_text_progress: Progress,
+    study_refresh: StudyRefreshView,
+    text_review: TextReviewView,
+    claude_costs: list[CostView],
+    gemini_costs: list[CostView],
+) -> AiView:
+    store, config = svc.ai_config, svc.ai_config.config
     return AiView(
         key_set=bool(store.api_key),
         key_tail=store.key_tail,
@@ -311,12 +380,12 @@ def _view(svc: FrameService) -> AiView:
         web_facts=True,
         stages=True,
         varnish_blue=config.varnish_blue,
-        review_count=_review_count(svc),
+        review_count=review_count,
         monthly_limit_usd=config.monthly_limit_usd,
         spent_usd=round(sum(spent.values()), 4),
         spent_by_kind={k: round(v, 4) for k, v in spent.items()},
-        keywords_progress=svc.ai.progress(KEYWORDS),
-        pl_text_progress=svc.ai.progress(PL_TEXT),
+        keywords_progress=keywords_progress,
+        pl_text_progress=pl_text_progress,
         error=svc.ai.error,
         gemini_key_set=bool(store.gemini_key),
         gemini_key_tail=store.gemini_tail,
@@ -329,8 +398,8 @@ def _view(svc: FrameService) -> AiView:
         gemini_spent_by_kind={k: round(v, 4) for k, v in painted.items()},
         looks_done=looks_done,
         looks_total=looks_total,
-        study_refresh=StudyRefreshView(**svc.study_refresh.view()),
-        text_review=TextReviewView(**svc.text_review.view()),
+        study_refresh=study_refresh,
+        text_review=text_review,
         period_day=config.period_day,
         period_start=leftover.pop("period_start"),
         period_end=leftover.pop("period_end"),
@@ -338,14 +407,60 @@ def _view(svc: FrameService) -> AiView:
         leftover_days=config.leftover_days,
         leftover_reserve_usd=config.leftover_reserve_usd,
         leftover_state=LeftoverView(**leftover),
-        claude_costs=[CostView(**row) for row in costs.rows(svc.claude.spending, costs.CLAUDE)],
-        gemini_costs=[CostView(**row) for row in costs.rows(svc.painter.spending, costs.GEMINI)],
+        claude_costs=claude_costs,
+        gemini_costs=gemini_costs,
     )
 
 
 @router.get("", response_model=AiView)
 async def get_ai(svc: Svc) -> AiView:
     return await run_in_threadpool(_view, svc)
+
+
+class AiSummary(BaseModel):
+    """Konfiguracja's list: only what its rows say, nothing that goes
+    through the catalogue (Mateusz 2026-11-30: „Wejście w konfiguracja -
+    długo wisi”; the whole view took 11–17 s on the NAS). The pages ask
+    for the whole view."""
+
+    key_set: bool
+    spent_usd: float
+    gemini_key_set: bool
+    gemini_spent_usd: float
+    review_count: int
+    #: The label of the task run from the app going now, if any.
+    running: str | None = None
+
+
+@router.get("/summary", response_model=AiSummary)
+async def get_summary(svc: Svc) -> AiSummary:
+    return await run_in_threadpool(_summary, svc)
+
+
+def _summary(svc: FrameService) -> AiSummary:
+    times = _Times()
+    store = svc.ai_config
+    running = None
+    for key in ON_DEMAND:
+        run = svc.on_demand.view(key)
+        if run is not None and run["running"]:
+            running = str(run["label"])
+            break
+    times("on demand")
+    spent = round(svc.claude.spending.total(), 4)
+    painted = round(svc.painter.spending.total(), 4)
+    times("spending")
+    review_count = _review_count(svc)
+    times("review count")
+    times.report("ai summary")
+    return AiSummary(
+        key_set=bool(store.api_key),
+        spent_usd=spent,
+        gemini_key_set=bool(store.gemini_key),
+        gemini_spent_usd=painted,
+        review_count=review_count,
+        running=running,
+    )
 
 
 @router.put("", response_model=AiView)

@@ -204,6 +204,8 @@ def test_the_review_list_in_the_app(
         assert entry["item"]["id"] == "wmc:1"
         assert entry["seen_as_name"] == "Strona z tekstem albo dokument"
         assert client.get("/api/ai").json()["review_count"] == 1
+        summary = client.get("/api/ai/summary").json()  # Konfiguracja's list
+        assert summary["review_count"] == 1 and summary["running"] is None
         after = client.post("/api/ai/review/wmc:1/bring-back").json()
         assert after["set_aside"] == []
     item = service.library.get("wmc:1")

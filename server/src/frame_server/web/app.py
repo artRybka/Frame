@@ -31,7 +31,7 @@ from fastapi import (
 from fastapi.responses import FileResponse, PlainTextResponse, StreamingResponse
 from starlette.concurrency import run_in_threadpool
 
-from .. import build_version, golden, logbuffer, memory, night, notifications
+from .. import build_version, golden, logbuffer, memory, night, notifications, sampler
 from ..artist_people import START_DELAY
 from ..config import Settings
 from ..device import MdcError
@@ -630,6 +630,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "activity": log.activity.model_dump(),
             "fit": log.fit().model_dump(),
         }
+
+    @app.get("/api/debug/profile", dependencies=[Depends(require_owner)])
+    def profile(seconds: float = 15.0, top: int = 40) -> dict[str, object]:
+        """What the server's threads do for ``seconds`` (sampler.py): ask
+        it, then do the slow thing meanwhile (2026-11-30)."""
+        return sampler.sample(seconds, top=min(max(top, 1), 200))
 
     @app.get("/api/debug/memory", dependencies=[Depends(require_owner)])
     def memory_reading() -> dict[str, object]:

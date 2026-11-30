@@ -1102,6 +1102,14 @@ struct LiveBackend: FrameBackend {
 
     func aiSettings() async throws -> AiSettings { try await get("/api/ai") }
 
+    func aiSummary() async throws -> AiSummary {
+        do {
+            return try await get("/api/ai/summary")
+        } catch BackendError.http(404, _) {  // a server before 1.145.462
+            return AiSummary(try await aiSettings())
+        }
+    }
+
     // MARK: People
 
     func me() async throws -> Me { try await get("/api/me") }

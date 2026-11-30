@@ -58,6 +58,8 @@ RELEASES = "https://github.com/artRybka/Frame/releases/download"
 #: The model's files; their sums come in ``SHA256SUMS``.
 FILES = ("picture.onnx", "words.onnx", "tokenizer.json")
 SUMS = "SHA256SUMS"
+#: How long :meth:`Seen.counts` is kept while the numbers stay as they were (s).
+COUNTS_FRESH = 60.0
 #: The picture side for the phone (Core ML, made on the Mac from the same
 #: weights, ``scripts/look-model/phone.py``; an uncompressed tar): fetched
 #: beside the server's own and handed to the app, which numbers a photograph
@@ -493,6 +495,8 @@ class Seen:
         #: order: (the index's generation, the heads, form rows, subject rows).
         self._shaped: tuple[int, Heads, np.ndarray, np.ndarray] | None = None
         self._answers = (root / ANSWERS).exists()
+        #: The last :meth:`counts`: when, of what index, and the counts.
+        self._counted: tuple[float, tuple[int, int], tuple[int, int]] | None = None
 
     def answers(self) -> bool:
         """Whether SigLIP's numbers answer Szukaj: once
@@ -524,9 +528,20 @@ class Seen:
             self.index.add([(i, stamp, v) for (i, stamp, _), v in zip(part, vectors, strict=True)])
 
     def counts(self) -> tuple[int, int]:
-        """Works with their numbers here, and works that would have them."""
+        """Works with their numbers here, and works that would have them:
+        worked out again once a minute at most, or when the numbers
+        changed. It goes through the whole catalogue (1–2 s on the NAS),
+        and Konfiguracja asks every 20 s while open; it was kept a minute
+        before the numbers moved here (1.145.353), and the keeping was lost
+        on the way (2026-11-30)."""
+        made_of = (len(self.index), self.index.generation)
+        kept = self._counted
+        if kept is not None and kept[1] == made_of and time.monotonic() - kept[0] < COUNTS_FRESH:
+            return kept[2]
         wanted = {i.id for i in self.library.all_items() if Looks.wanted(i)}
-        return len(wanted & self.index.ids()), len(wanted)
+        counts = len(wanted & self.index.ids()), len(wanted)
+        self._counted = (time.monotonic(), made_of, counts)
+        return counts
 
     def waiting(self, limit: int) -> list[tuple[str, Path, int]]:
         """Up to ``limit`` works to number now (id, thumbnail, its stamp):
