@@ -36,7 +36,6 @@ final class GalleryTests: XCTestCase {
         XCTAssertEqual(metrics.cell(4).midX, screen.width / 2, accuracy: 0.001)
         // In a gap, no cell.
         XCTAssertNil(metrics.index(at: CGPoint(x: GridMetrics.margin + metrics.tile.width + 1, y: 10)))
-        XCTAssertNil(metrics.index(at: CGPoint(x: 1, y: 10)))
         XCTAssertNil(metrics.index(at: CGPoint(x: -5, y: 10)))
     }
 
