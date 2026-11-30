@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.145.463
+
+- Tryb ciemny: wypełnione guziki („Uruchom cały ciąg teraz”, „Uruchom
+  teraz” przy kroku i przy zadaniu, „Uruchom teraz za…”, „Zatwierdź” i „Bez
+  kadru” w „Sprawdź kadry”, odpowiedzi w „Ucz kadrowania”) miały biały
+  napis na kremowym albo łososiowym tle. Napis jest teraz ciemny, jak na
+  pozostałych wypełnionych guzikach aplikacji. To samo dla ikon skrótów
+  na górze Konfiguracji. W trybie jasnym bez zmian.
+
 ## 1.145.462
 
 - Galeria, wejście w siatkę: sąsiednie dzieła są od początku bliżej

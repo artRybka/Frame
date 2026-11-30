@@ -656,6 +656,7 @@ private struct NightRunButton: View {
             Label(running ? "Trwa" : "Uruchom teraz", systemImage: running ? "hourglass" : "play.fill")
                 .font(.subheadline.weight(.semibold))
                 .frame(maxWidth: .infinity)
+                .onFilled()
         }
         .buttonStyle(.borderedProminent)
         .tint(Theme.ink)
