@@ -71,6 +71,15 @@ final class GalleryTests: XCTestCase {
         XCTAssertGreaterThan(near, 1)
         XCTAssertGreaterThan(far, near)
         XCTAssertEqual(GalleryCamera.spread(0.5, cells: 0, ratio: ratio), 1)
+        // In early: further out a third of the way than two thirds, and
+        // the other way round on the way out.
+        XCTAssertGreaterThan(
+            GalleryCamera.spread(1.0 / 3, cells: 1, ratio: ratio), GalleryCamera.spread(2.0 / 3, cells: 1, ratio: ratio)
+        )
+        XCTAssertLessThan(
+            GalleryCamera.spread(1.0 / 3, cells: 1, ratio: ratio, entering: false),
+            GalleryCamera.spread(2.0 / 3, cells: 1, ratio: ratio, entering: false)
+        )
         // The work's own way, read back from its width.
         let page = CGRect(origin: .zero, size: screen)
         let tile = GridMetrics(area: screen, scale: 3).cell(4)

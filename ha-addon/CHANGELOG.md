@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.145.462
+
+- Galeria, wejście w siatkę: sąsiednie dzieła są od początku bliżej
+  i dobiegają szybciej, zanim dzieło skończy maleć. Przy wyjściu
+  rozbiegają się od razu na starcie.
+
 ## 1.145.461
 
 - Galeria, siatka: kafle sięgają do samych brzegów ekranu (bez marginesu

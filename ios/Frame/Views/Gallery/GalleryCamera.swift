@@ -84,6 +84,8 @@ struct GridMetrics: Equatable {
     var window = CGRect.zero
     /// The work's cell in the grid: the others run in to it (`Converge`).
     var cell: Int?
+    /// On the way into the grid (else out of it, to the work).
+    var entering = true
 
     /// How far between the page (0) and the tile (1), and how far below
     /// that a finger has dragged it.
@@ -130,17 +132,22 @@ struct GridMetrics: Equatable {
     /// tiles about it run in a little after it, the far ones later, and on
     /// the way out run off ahead of it (Mateusz 2026-11-30 16:34: "okoliczne
     /// dzieła ‚dolatywać’ z lekkim opóźnieniem jakby dobiegać do dzieła";
-    /// 17:01, both ways). A tile is as far along as the work was `lag * d`
-    /// of the way before, nothing at either end; 1 is its own place.
-    nonisolated static func spread(_ z: CGFloat, cells d: CGFloat, ratio: CGFloat) -> CGFloat {
+    /// 17:01, both ways). A tile is as far along as the work was
+    /// `lag * d * bulge` of the way before, nothing at either end; 1 is its
+    /// own place. The bulge is early on the way in and on the way out alike,
+    /// so the tiles are in before the work is (18:06 after 1.145.461:
+    /// "powinny od początku być bliżej i dynamiczniej / wcześniej dobiec").
+    nonisolated static func spread(_ z: CGFloat, cells d: CGFloat, ratio: CGFloat, entering: Bool = true) -> CGFloat {
         guard ratio > 0, ratio < 1, d > 0 else { return 1 }
         let z = min(max(z, 0), 1)
-        let behind = max(z - lag * d * z * (1 - z), 0)
+        // Highest (1) a third of the way from where the way starts.
+        let bulge = 27 / 4 * (entering ? z * (1 - z) * (1 - z) : z * z * (1 - z))
+        let behind = max(z - lag * d * bulge, 0)
         return pow(ratio, behind - z)
     }
 
-    /// How far behind the work a tile a cell away is, at the way's middle.
-    nonisolated static let lag: CGFloat = 0.7
+    /// How far behind the work a tile a cell away is at most, of the way.
+    nonisolated static let lag: CGFloat = 0.09
 
     /// How far the work is between its page (0) and its tile (1), by its
     /// width now: whichever way drew it there (a finger, a settle, a sweep).
@@ -214,7 +221,7 @@ struct Converge: ViewModifier {
         guard z > 0, z < 1 else { return .zero }
         let columns = GridMetrics.columns
         let d = hypot(CGFloat(n / columns - at / columns), CGFloat(n % columns - at % columns))
-        let k = GalleryCamera.spread(z, cells: d, ratio: ratio)
+        let k = GalleryCamera.spread(z, cells: d, ratio: ratio, entering: camera.entering)
         let mine = metrics.cell(n), its = metrics.cell(at)
         return CGSize(width: (mine.midX - its.midX) * (k - 1), height: (mine.midY - its.midY) * (k - 1))
     }
