@@ -34,6 +34,7 @@ from collections.abc import Callable, Iterator
 from email.utils import parsedate_to_datetime
 from pathlib import Path
 from typing import Any
+from urllib.request import getproxies
 
 import httpx
 
@@ -348,6 +349,35 @@ def walled(resp: httpx.Response) -> bool:
     return cloudflare and headers.get("content-type", "").startswith("text/html")
 
 
+#: A connection the guard keeps open (:class:`KeptOpen`) is closed after
+#: this long with nothing asked on it: a second under the shortest wait
+#: usual among servers (Apache's and Varnish's 5 s), so ours is the side
+#: that closes first, and a request is not written into a connection its
+#: server is just closing. The requests of one search, and the pictures of
+#: one page, follow each other faster than that (:data:`PACE`).
+KEPT_OPEN = 4.0
+#: Connections kept open with nothing asked on them, at most.
+KEPT_OPEN_AT_MOST = 40
+#: What a client is made with that makes its connections its own.
+OWN_CONNECTIONS = frozenset(
+    {"transport", "mounts", "verify", "cert", "proxy", "http1", "http2", "limits", "trust_env"}
+)
+
+
+class KeptOpen(httpx.BaseTransport):
+    """The guard's lasting connections as one client has them: closing the
+    client leaves them open for the next (``HostGuard.client``)."""
+
+    def __init__(self, held: httpx.BaseTransport) -> None:
+        self._held = held
+
+    def handle_request(self, request: httpx.Request) -> httpx.Response:
+        return self._held.handle_request(request)
+
+    def close(self) -> None:
+        return None
+
+
 class GuardedClient(httpx.Client):
     """A client whose requests keep to :data:`LIMITS` too: a slot taken
     when a request gets its turn is given back with its answer, or when it
@@ -417,6 +447,11 @@ class HostGuard:
         #: (:data:`BACKGROUND_SLOWER` for the process's guard).
         self.background_slower = 1.0
         self._lock = threading.Lock()
+        #: The connections its clients share (:meth:`client`), None where
+        #: each client has its own; looked into with the first client.
+        self._kept_open: KeptOpen | None = None
+        self._kept_open_asked = False
+        self._kept_open_lock = threading.Lock()
         #: When the next request to a host may go (by host).
         self._next: dict[str, float] = {}
         #: Requests waiting for their turn (by host): (0 urgent / 1 not, order).
@@ -814,8 +849,40 @@ class HostGuard:
             self._turns.notify_all()
 
     def client(self, **kwargs: Any) -> httpx.Client:
-        """A client keeping to this guard's paces, rests and limits."""
+        """A client keeping to this guard's paces, rests and limits.
+
+        A client is made for every use (``with client() as http``: a
+        search, a work's record, one picture) and closed after it, and each
+        had connections of its own: the certificates read anew (15 ms of a
+        processor in the cloud, several times that on the NAS) and a new
+        TLS handshake for every picture of a page, though the one before
+        came from the same host a moment earlier (the audit of 2026-11-30,
+        A6). The connections are now the guard's and outlive the client
+        (:class:`KeptOpen`, for :data:`KEPT_OPEN` seconds unused); what a
+        client keeps to itself is as before: its timeout, its headers, the
+        cookies of its one use."""
+        if not kwargs.keys() & OWN_CONNECTIONS:
+            shared = self._connections()
+            if shared is not None:
+                kwargs["transport"] = shared
         return GuardedClient(self, **kwargs)
+
+    def _connections(self) -> KeptOpen | None:
+        """The connections this guard's clients share, made with the first
+        client; None where the machine's settings name a proxy (found only
+        by a client with connections of its own: no server of ours, a
+        developer's machine)."""
+        with self._kept_open_lock:
+            if not self._kept_open_asked:
+                self._kept_open_asked = True
+                if not getproxies():
+                    limits = httpx.Limits(
+                        max_connections=None,
+                        max_keepalive_connections=KEPT_OPEN_AT_MOST,
+                        keepalive_expiry=KEPT_OPEN,
+                    )
+                    self._kept_open = KeptOpen(httpx.HTTPTransport(limits=limits))
+            return self._kept_open
 
     def _turn(self, host: str, pace: float, limit: int | None = None) -> None:
         """Waits until this request may go to ``host``: ``pace`` seconds

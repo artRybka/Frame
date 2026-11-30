@@ -15,6 +15,11 @@
 - Log: przy „stopped answering” jest nazwa muzeum, a muzeum, które ma
   przerwę albo wyczerpany limit, nie zapisuje już ostrzeżenia przy każdym
   wyszukiwaniu.
+- Pobieranie z muzeów: serwer nie zestawia już nowego szyfrowanego
+  połączenia dla każdej miniatury i każdego zapytania. Połączenie z muzeum
+  zostaje otwarte przez 4 s po ostatnim użyciu, więc kolejne obrazy z tej
+  samej strony wyników i kolejne strony wyszukiwania idą po tym samym.
+  Mniej pracy procesora na NAS i krótsze dociąganie dzieł.
 - Pomiar przed następną poprawką szybkości list: serwer liczy, co zmienia
   dzieła (dodanie, usunięcie, które pola) i ile list musiał przez to ułożyć
   od nowa, choć miał je w pamięci (`/api/debug/lists`, w skrócie także w
