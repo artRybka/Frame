@@ -2676,6 +2676,22 @@ class Library:
     # -- notes from a language model (ai) -----------------------------------
 
     def note(self, item_id: str, kind: str) -> Note | None:
+        """One item's note of ``kind``. From the kept notes of that kind
+        when they are in memory (:meth:`notes`), without the disk and its
+        lock: a card's Polish text asked this on the event loop while a
+        batch of writes held the connection, and with it stood every answer
+        of the server (seven of the fifteen stalls in the NAS's log of
+        2026-11-23…30). Its own copy, the data as a read of the disk gives
+        it (what JSON makes of it), so nothing the caller does to it shows
+        in the kept one."""
+        with self._notes_lock:
+            kept = self._notes.get(kind)
+            found = kept.get(item_id) if kept is not None else None
+        if kept is not None:
+            if found is None:
+                return None
+            data = json.loads(json.dumps(found.data, ensure_ascii=False))
+            return found.model_copy(update={"data": data})
         with self._db() as db:
             row = db.execute(
                 f"SELECT {_NOTE_COLUMNS} FROM ai_notes WHERE item_id = ? AND kind = ?",

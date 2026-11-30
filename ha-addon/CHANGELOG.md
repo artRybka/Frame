@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.145.466
+
+- Serwer nie staje już cały, gdy karta dzieła pyta o polski tekst albo
+  słowa kluczowe, a baza jest akurat zajęta. W logu NAS z 23–30.11 było
+  18 takich postojów po 5–51 s (miniatury, Szukaj i zapytania ramki czekały
+  razem z kartą), 9 z nich właśnie stąd. Notatka jednego dzieła jest teraz
+  czytana z pamięci, a polski tekst karty i zamówienie tekstu poza pętlą
+  serwera.
+- Serduszko i „Ukryj” przy dziele nie wstrzymują reszty serwera, gdy ramka
+  gra inteligentną playlistę: przegląd jej dzieł (na NAS zwykle ok. 3 s)
+  idzie w wątku. Tak samo widok kolejki po „Pomiń”, playlista z tematu
+  Odkrywaj i strona tematu.
+
 ## 1.145.465
 
 - Konfiguracja otwiera się od razu: lista pyta serwer tylko o to, co

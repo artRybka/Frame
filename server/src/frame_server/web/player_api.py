@@ -232,7 +232,9 @@ async def dequeue(item_id: str, svc: Svc) -> PlayerView:
     """Take back a work added with "Dodaj do kolejki"."""
     svc.player.dequeue(item_id)
     svc.background(svc.player.render_ahead())
-    return _player_view(svc)
+    # Read in a thread, as "Teraz" asks for it (``player``): the works'
+    # Polish titles and the playlist's count wait for the library's locks.
+    return await run_in_threadpool(_player_view, svc)
 
 
 @router.post(
@@ -242,7 +244,7 @@ async def skip(item_id: str, svc: Svc) -> PlayerView:
     """The picture waiting in the queue ("Pomiń") is not shown this round."""
     svc.player.skip(item_id)
     svc.background(svc.player.render_ahead())
-    return _player_view(svc)
+    return await run_in_threadpool(_player_view, svc)
 
 
 @router.post("/player/hold", response_model=PlayerView, dependencies=[Depends(require_frame)])

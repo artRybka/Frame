@@ -164,6 +164,37 @@ def _note(item_id: str, kind: str = "pl_text", **data) -> Note:
     return Note(item_id=item_id, kind=kind, model="m", prompt_version="1", data=data or {"a": 1})
 
 
+def test_one_note_is_answered_from_the_kept_ones_while_the_disk_is_busy(tmp_path) -> None:
+    """A card's Polish text is one work's note, asked for on the event loop:
+    with the kind's notes in memory it does not wait for the disk (seven of
+    the fifteen stalls of the loop in the NAS's log of 2026-11-23…30)."""
+    lib = Library(tmp_path / "lib.db")
+    lib.upsert(_item(1))
+    lib.save_note(_note("test:1", words=["a", "b"]))
+    first = lib.note("test:1", "pl_text")  # none kept yet: from the disk
+    assert first is not None and first.data == {"words": ["a", "b"]}
+    lib.notes("pl_text")
+    holder, release = _hold_disk(lib)
+    try:
+        started = time.monotonic()
+        found = lib.note("test:1", "pl_text")
+        assert lib.note("test:2", "pl_text") is None
+        assert time.monotonic() - started < 1  # from memory, not the disk
+    finally:
+        release.set()
+        holder.join(5)
+    assert found is not None and found == first
+    found.data["words"].append("c")  # its own copy: the kept note stays
+    again = lib.note("test:1", "pl_text")
+    assert again is not None and again.data == {"words": ["a", "b"]}
+    lib.save_note(_note("test:1", words=("d",)))  # as the disk gives it back
+    saved = lib.note("test:1", "pl_text")
+    assert saved is not None and saved.data == {"words": ["d"]}
+    lib.delete_notes("pl_text", "test:1")
+    assert lib.note("test:1", "pl_text") is None
+    assert Library(tmp_path / "lib.db").note("test:1", "pl_text") is None
+
+
 def test_notes_are_first_read_while_the_disk_is_busy(tmp_path) -> None:
     """A kind's first read goes on a connection of its own: the event loop
     stood 33 s waiting for the disk while every Polish title was read after

@@ -433,18 +433,33 @@ class Player:
         if self.settings.playlist_id == playlist_id:
             self.reset_queue()
 
-    def item_changed(self, item_id: str) -> None:
+    def has(self, item_id: str) -> bool | None:
+        """Whether the playlist the frame plays has the work among its works
+        now: what :meth:`item_changed` goes by, for a caller on the event
+        loop to ask in a thread first. A smart playlist's works are a query
+        of the whole catalogue, seconds on the NAS, and every answer of the
+        server waited for a heart (22 changes of a work of 2 s and more in
+        the log of 2026-11-23…30). None where a change of one work moves
+        nothing (Suggestions, or a queue drawn at the next change)."""
+        playlist = self.playlist()
+        if playlist is None or not self.state.queue:
+            return None
+        return any(i.id == item_id for i in self.library.playlist_items(playlist))
+
+    def item_changed(self, item_id: str, member: bool | None = None) -> None:
         """A work was liked, unliked, left out or brought back: the queue of
         the playlist the frame plays follows, without a redraw. A work that
         joined the playlist comes right after the next picture (already
         drawn ahead), or at the end if shown lately or the playlist keeps an
         album's order; one that left it is dropped. The owner's picks
-        (``queue_next``) stay either way."""
+        (``queue_next``) stay either way. ``member``: :meth:`has`'s answer,
+        where the caller asked already."""
         playlist = self.playlist()
         state = self.state
         if playlist is None or not state.queue:
             return  # Suggestions, or drawn from the playlist at the next change
-        member = any(i.id == item_id for i in self.library.playlist_items(playlist))
+        if member is None:
+            member = any(i.id == item_id for i in self.library.playlist_items(playlist))
         if not member:
             self.unqueue(item_id)
             return
