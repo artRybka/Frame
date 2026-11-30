@@ -19,9 +19,13 @@ enum GalleryEntry {
     /// Galeria was left in its grid, which has the tab bar.
     static var inGrid = false
 
-    /// The card's start: this much of the screen, this far down (points).
+    /// The card's start: this much of the screen, this share of the
+    /// screen down (from below its foot: it comes up where the bar went
+    /// down, and never fades in over the page; faded in, the page was
+    /// seen through it as Odkrywaj fading into the work, the probe's
+    /// fifth run).
     static let cardScale: CGFloat = 0.86
-    static let cardDrop: CGFloat = 60
+    static let cardDrop: CGFloat = 0.62
     /// The page left: how far it steps back and how dark it gets.
     static let pageScale: CGFloat = 0.94
     static let pageDark: CGFloat = 0.75
@@ -58,7 +62,7 @@ enum GalleryEntry {
         run(window: window, card: card, page: page, bar: bar, change: change)
     }
 
-    private static func run(window: UIWindow, card: UIView, page: UIView, bar: UIView?, change: () -> Void) {
+    private static func run(window: UIWindow, card: UIView, page: UIView, bar: UIView?, change: @escaping () -> Void) {
         GalleryLog.note("entry: \(ready ? "ready" : "waits for its work")\(bar == nil ? ", no bar" : "")")
         let bounds = window.bounds
         let corner = ScreenCorner.radius(of: bounds.size)
@@ -81,7 +85,6 @@ enum GalleryEntry {
         window.addSubview(back)
         if let bar { window.addSubview(bar) }
         let start = ContinuousClock.now
-        change()
 
         UIView.animate(withDuration: 0.4, delay: 0, options: [.curveEaseOut]) {
             page.transform = CGAffineTransform(scaleX: pageScale, y: pageScale)
@@ -91,9 +94,14 @@ enum GalleryEntry {
         if let bar {
             UIView.animate(withDuration: 0.3, delay: 0, options: [.curveEaseOut]) {
                 bar.transform = CGAffineTransform(translationX: 0, y: bar.bounds.height + 60)
-                bar.alpha = 0
             }
+            UIView.animate(withDuration: 0.22, delay: 0.04, options: [.curveEaseIn]) { bar.alpha = 0 }
         }
+        // The page and the bar on their way before Galeria is made: made
+        // in the same turn, the first time it held the main thread up to
+        // 1.7 s and these began only after it (the probe's fifth run).
+        CATransaction.flush()
+        DispatchQueue.main.async { change() }
 
         Task { @MainActor in
             // Galeria is drawn under the card first (a frame or two even
@@ -107,20 +115,19 @@ enum GalleryEntry {
             // still scrolling to it in the card: the probe's third run),
             // and the tabs' own cross-fade over (Odkrywaj was seen fading
             // in the card: the fourth).
-            if ready { try? await Task.sleep(for: .milliseconds(50)) }
+            if ready { try? await Task.sleep(for: .milliseconds(120)) }
             let least = start + .milliseconds(300)
             if ContinuousClock.now < least { try? await Task.sleep(until: least, clock: .continuous) }
             GalleryLog.note("entry: the card rises\(ready ? "" : ", its work not shown yet")")
             // The card: the app itself, from under the page to over it.
-            card.alpha = 0
             card.layer.cornerCurve = .continuous
             card.layer.cornerRadius = corner
             card.layer.masksToBounds = true
             card.transform = cardStart(bounds)
             window.insertSubview(back, belowSubview: card)
-            UIView.animate(withDuration: 0.18, delay: 0, options: [.curveEaseOut]) { card.alpha = 1 }
+            card.alpha = 1
             UIView.animate(
-                withDuration: 0.55, delay: 0, usingSpringWithDamping: 1, initialSpringVelocity: 0, options: []
+                withDuration: 0.6, delay: 0, usingSpringWithDamping: 1, initialSpringVelocity: 0, options: []
             ) {
                 card.transform = .identity
             } completion: { _ in
@@ -137,7 +144,7 @@ enum GalleryEntry {
     }
 
     private static func cardStart(_ bounds: CGRect) -> CGAffineTransform {
-        CGAffineTransform(scaleX: cardScale, y: cardScale).concatenating(CGAffineTransform(translationX: 0, y: cardDrop))
+        CGAffineTransform(scaleX: cardScale, y: cardScale).concatenating(CGAffineTransform(translationX: 0, y: bounds.height * cardDrop))
     }
 
     /// The bar's capsule on the screen (window points). Its height from
@@ -183,11 +190,13 @@ enum GalleryEntry {
         return shot
     }
 
-    /// The page as if no bar lay on it: the strip just above the capsule,
-    /// blurred, in the capsule's shape (a little larger, for its
-    /// shadow).
+    /// The page as if no bar lay on it: from the bar's top to the
+    /// screen's foot, the strip of the page just above, blurred, fading in
+    /// at its top edge (in the capsule's shape it was read as an empty
+    /// bar: the probe's fifth run).
     private static func patch(in window: UIWindow, under capsule: CGRect) -> UIView? {
-        let place = capsule.insetBy(dx: -4, dy: -4)
+        let screen = window.bounds
+        let place = CGRect(x: 0, y: capsule.minY - 16, width: screen.width, height: screen.maxY - capsule.minY + 16)
         let above = place.offsetBy(dx: 0, dy: -place.height)
         guard above.minY > 0,
               let strip = window.resizableSnapshotView(from: above, afterScreenUpdates: false, withCapInsets: .zero)
@@ -197,14 +206,14 @@ enum GalleryEntry {
         patch.clipsToBounds = true
         strip.frame = patch.bounds
         patch.addSubview(strip)
-        // Blurred out of reading: turned over, its words were read upside
-        // down (the probe's fourth run).
         let blur = UIVisualEffectView(effect: UIBlurEffect(style: .regular))
         blur.frame = patch.bounds
         patch.addSubview(blur)
-        let mask = CAShapeLayer()
-        mask.path = UIBezierPath(roundedRect: patch.bounds, cornerRadius: place.height / 2).cgPath
-        patch.layer.mask = mask
+        let fade = CAGradientLayer()
+        fade.frame = patch.bounds
+        fade.colors = [UIColor.clear.cgColor, UIColor.black.cgColor]
+        fade.locations = [0, NSNumber(value: Double(28 / place.height))]
+        patch.layer.mask = fade
         return patch
     }
 
