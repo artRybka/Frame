@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.145.455
+
+- Wejście do Galerii z innej karty jest płynne: strona, z której
+  przychodzisz, cofa się w ciemność, pasek kart zjeżdża w dół, a dzieło
+  wyrasta jak karta na cały ekran. Bez czarnego ekranu z kręciołkiem:
+  pierwsze dzieło Galerii jest wczytane w tle zaraz po starcie aplikacji.
+
 ## 1.145.454
 
 - Ciąg dzieła, etap pierwszy (serwer). Noc idzie teraz w kolejności kroków,

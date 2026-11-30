@@ -261,6 +261,16 @@ struct GalleryView: View {
         .task(id: joke.playing) { await joke.play() }
         // The work Galeria begins with is looked at too.
         .onChange(of: begun) { _, _ in lookedAtShown() }
+        // Its work on the screen: the card it comes in on may rise.
+        .onChange(of: begun && windowShown && readyPage == shown?.id, initial: true) { _, now in
+            GalleryEntry.ready = now
+            GalleryLog.note(
+                "entry ready \(now): begun \(begun), window \(windowShown), shown \(shown?.id ?? "-"), ready page \(readyPage ?? "-")"
+            )
+        }
+        // Left in the grid, it is come back to there, the tab bar with it:
+        // a tab like the others then, with no card (`GalleryEntry`).
+        .onChange(of: bars, initial: true) { _, now in GalleryEntry.inGrid = now }
         .onChange(of: joke.shown) { _, now in if !now { lookedAtShown() } }
         .onChange(of: position) { _, id in
             guard let id, let index = works.firstIndex(where: { $0.id == id }) else { return }
@@ -1334,6 +1344,32 @@ struct GalleryView: View {
         return works.filter { have.insert($0.id).inserted }
     }
 
+    /// The work Galeria starts with, of those kept (`begin`).
+    private static func startIndex(of works: [RemoteItem]) -> Int {
+        let kept = UserDefaults.standard.object(forKey: rememberedSeenKey) as? Int
+        let seen = LaunchRoute.screen.isEmpty ? kept ?? above : above
+        return min(max(seen, 0), above, works.count - 1)
+    }
+
+    /// The first work's picture and the point it is cut about, in memory
+    /// before Galeria is first chosen (`RootView`): its page has them from
+    /// its first frame, and the card it comes in on rises at once
+    /// (`GalleryEntry`; Mateusz 2026-11-30).
+    static func warm(_ backend: any FrameBackend) async {
+        let works = remembered()
+        guard works.count > 1 else { return }
+        let at = startIndex(of: works)
+        for work in works[at...].prefix(2) {
+            guard let request = picture(of: work.item, backend),
+                  let image = try? await ImageLoader.shared.image(
+                      for: request, maxPixel: GalleryPage.fullPixel, priority: .ahead
+                  )
+            else { continue }
+            _ = await SubjectFocus.shared.point(in: image, key: ImageLoader.pictureKey(request), subject: true)
+        }
+        GalleryLog.note("warmed \(works[at].id) before Galeria was chosen")
+    }
+
     /// The works from the one before the one shown on: those two were
     /// looked at and lie above the first the next launch starts with.
     private func remember() {
@@ -1360,9 +1396,7 @@ struct GalleryView: View {
         guard !begun else { return }
         defer { begun = true }
         guard works.count > 1 else { return }
-        let kept = UserDefaults.standard.object(forKey: Self.rememberedSeenKey) as? Int
-        let seen = LaunchRoute.screen.isEmpty ? kept ?? Self.above : Self.above
-        let at = min(max(seen, 0), Self.above, works.count - 1)
+        let at = Self.startIndex(of: works)
         let id = works[at].id
         run.reset(at: at)
         guard at > 0 else {
@@ -1620,7 +1654,7 @@ private struct GalleryPage: View {
     static let thumbPixel: CGFloat = 900
     /// The size the work's card asks its first picture at (`ItemDetailView`).
     static let cardPixel: CGFloat = 700
-    private static let fullPixel: CGFloat = 2800
+    static let fullPixel: CGFloat = 2800
 
     /// Where the whole work lies on the screen, for its card to take it
     /// from there (`CardArrival`).
