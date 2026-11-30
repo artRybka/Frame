@@ -12,7 +12,9 @@ struct ItemWaySection: View {
     @State private var going = false
 
     var body: some View {
-        Group {
+        // Not a Group: empty until the way is here, it would never start
+        // the task that asks for it.
+        VStack(spacing: 0) {
             if let way, !way.steps.isEmpty {
                 Card {
                     HStack(alignment: .firstTextBaseline) {

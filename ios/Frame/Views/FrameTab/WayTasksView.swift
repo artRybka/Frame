@@ -249,12 +249,20 @@ struct StageRow: View {
                             .foregroundStyle(Theme.inkSoft)
                             .fixedSize(horizontal: false, vertical: true)
                             .multilineTextAlignment(.leading)
-                        let line = Self.line(stage, entries)
-                        Text(bound: line.text)
-                            .font(.caption.monospacedDigit())
-                            .foregroundStyle(line.warn ? Theme.warn : Theme.ink.opacity(0.8))
-                            .fixedSize(horizontal: false, vertical: true)
-                            .multilineTextAlignment(.leading)
+                        // How it last went, and under it what waits: one
+                        // line together broke in the middle of either.
+                        if let last = ServerTaskRow.lastText(entries) {
+                            Text(bound: last.text)
+                                .font(.caption.monospacedDigit())
+                                .foregroundStyle(last.warn ? Theme.warn : Theme.ink.opacity(0.8))
+                                .fixedSize(horizontal: false, vertical: true)
+                                .multilineTextAlignment(.leading)
+                        }
+                        if let waiting = WayTasks.waitingText(stage.waiting) {
+                            Text(bound: waiting)
+                                .font(.caption.weight(.semibold).monospacedDigit())
+                                .foregroundStyle(stage.waiting == 0 ? Theme.inkSoft : Theme.ink)
+                        }
                     }
                     Spacer(minLength: 0)
                 }

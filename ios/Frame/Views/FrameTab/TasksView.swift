@@ -591,7 +591,7 @@ struct ServerTaskRow: View {
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
             VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 5) {
+                HStack(alignment: .firstTextBaseline, spacing: 5) {
                     Text(bound: row.label).foregroundStyle(Theme.ink)
                     if row.entries.contains(where: \.paid) { TaskAiMark() }
                 }
