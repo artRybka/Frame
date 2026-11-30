@@ -8,16 +8,22 @@ import XCTest
 final class GalleryTests: XCTestCase {
     private let screen = CGSize(width: 402, height: 874)
 
-    func testGridFillsTheScreenFromEdgeToEdge() {
+    func testGridFillsTheScreenWithinItsMargins() {
         let metrics = GridMetrics(area: screen, scale: 3)
-        // Three tiles and two gaps are the screen's width, to the pixel.
-        XCTAssertEqual(metrics.tile.width * 3 + GridMetrics.gap * 2, screen.width, accuracy: 0.001)
-        XCTAssertEqual(metrics.cell(2).maxX, screen.width, accuracy: 0.001)
+        // Three tiles, two gaps and two margins are the screen's width.
+        XCTAssertEqual(
+            metrics.tile.width * 3 + GridMetrics.gap * 2 + GridMetrics.margin * 2, screen.width, accuracy: 0.001
+        )
+        XCTAssertEqual(metrics.cell(0).minX, GridMetrics.margin, accuracy: 0.001)
+        XCTAssertEqual(metrics.cell(2).maxX, screen.width - GridMetrics.margin, accuracy: 0.001)
+        // The tile's corners are the screen's, as small as the tile.
+        XCTAssertEqual(metrics.corner, 62 * metrics.tile.width / screen.width, accuracy: 0.001)
         // Each tile is the screen's own shape, on whole pixels.
         XCTAssertEqual(metrics.tile.height / metrics.tile.width, screen.height / screen.width, accuracy: 0.002)
         XCTAssertEqual((metrics.tile.height * 3).rounded(), metrics.tile.height * 3, accuracy: 0.0001)
-        // Three rows to a screen, a sliver of the fourth at most.
-        XCTAssertEqual(metrics.pitch * 3, screen.height, accuracy: 8)
+        // Three rows to a screen, and a part of the fourth.
+        XCTAssertEqual(metrics.pitch * 3, screen.height, accuracy: 30)
+        XCTAssertLessThan(metrics.pitch * 3, screen.height)
     }
 
     func testCellsAndPointsAgree() {
@@ -29,7 +35,8 @@ final class GalleryTests: XCTestCase {
         // The middle column's middle is the screen's.
         XCTAssertEqual(metrics.cell(4).midX, screen.width / 2, accuracy: 0.001)
         // In a gap, no cell.
-        XCTAssertNil(metrics.index(at: CGPoint(x: metrics.tile.width + 1, y: 10)))
+        XCTAssertNil(metrics.index(at: CGPoint(x: GridMetrics.margin + metrics.tile.width + 1, y: 10)))
+        XCTAssertNil(metrics.index(at: CGPoint(x: 1, y: 10)))
         XCTAssertNil(metrics.index(at: CGPoint(x: -5, y: 10)))
     }
 

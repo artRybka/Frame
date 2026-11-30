@@ -3,7 +3,7 @@ import UIKit
 
 /// Galeria's other view (Mateusz 2026-11-24 18:31: "przejście w siatkę z
 /// pełnego ekranu niech będzie siatką miniatur"): the works as small
-/// screens, three to a row from edge to edge, the works seen above the
+/// screens with the screen's corners, three to a row, the works seen above the
 /// one shown and the works coming below it. A tap goes into that work.
 ///
 /// Every tile lies where `GridMetrics` says, to the pixel, and only the
@@ -163,13 +163,14 @@ struct GalleryGrid: View, Equatable {
                 } label: {
                     GridPicture(work: work, stock: stock)
                         .frame(width: rect.width, height: rect.height)
-                        .clipped()
-                        .contentShape(Rectangle())
+                        .clipShape(RoundedRectangle(cornerRadius: metrics.corner, style: .continuous))
+                        .contentShape(RoundedRectangle(cornerRadius: metrics.corner, style: .continuous))
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(work.item.displayTitle)
             } else if cell.n >= lead {
-                Rectangle().fill(waitingColour(cell.n).gradient)
+                RoundedRectangle(cornerRadius: metrics.corner, style: .continuous)
+                    .fill(waitingColour(cell.n).gradient)
             } else {
                 Color.clear
             }

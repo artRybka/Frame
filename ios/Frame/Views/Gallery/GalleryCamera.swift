@@ -9,7 +9,11 @@ import UIKit
 /// shrinking, nothing swapped on the way.
 struct GridMetrics: Equatable {
     static let columns = 3
-    static let gap: CGFloat = 2
+    /// Between two tiles, and between the side tiles and the screen's edge
+    /// (Mateusz 2026-11-30 14:26, sketch B: "zostajemy przy B"; was 2 and
+    /// edge to edge).
+    static let gap: CGFloat = 4
+    static let margin: CGFloat = 4
     /// Rows the grid is laid out for above the screen's top: the work
     /// drawn back in a quick run of swipes is past the top by the time it
     /// is a tile (`GalleryView.sweep`), and the wall round it is seen
@@ -18,15 +22,22 @@ struct GridMetrics: Equatable {
 
     let area: CGSize
     let tile: CGSize
+    /// Each tile's corners: the screen's own, as small as the tile is
+    /// (Mateusz 2026-11-30 13:52: "dzieła z zaokrąglonymi narożami jak
+    /// ekran telefonu"). The pages shrunk into a tile are cut by the
+    /// screen's corners (`GalleryView.pagesCorner`), so on the way they are
+    /// the same corners growing or shrinking.
+    let corner: CGFloat
 
     init(area: CGSize, scale: CGFloat = 3) {
         self.area = area
         let columns = CGFloat(Self.columns)
-        let width = max((area.width - Self.gap * (columns - 1)) / columns, 0)
+        let width = max((area.width - 2 * Self.margin - Self.gap * (columns - 1)) / columns, 0)
         let height = area.width > 0 ? width * area.height / area.width : 0
         let scale = max(scale, 1)
         // A whole number of pixels: every row lies on the pixel grid.
         tile = CGSize(width: width, height: (height * scale).rounded() / scale)
+        corner = area.width > 0 ? ScreenCorner.radius(of: area) * width / area.width : 0
     }
 
     /// From one row's top to the next.
@@ -37,15 +48,16 @@ struct GridMetrics: Equatable {
     func cell(_ n: Int) -> CGRect {
         let n = max(n, 0)
         return CGRect(
-            x: CGFloat(n % Self.columns) * (tile.width + Self.gap), y: CGFloat(n / Self.columns) * pitch,
+            x: Self.margin + CGFloat(n % Self.columns) * (tile.width + Self.gap), y: CGFloat(n / Self.columns) * pitch,
             width: tile.width, height: tile.height
         )
     }
 
     /// The cell at a point of the grid; nil in a gap or outside it.
     func index(at point: CGPoint) -> Int? {
-        guard tile.width > 0, pitch > 0, point.x >= 0, point.y >= 0 else { return nil }
-        let column = Int(point.x / (tile.width + Self.gap)), row = Int(point.y / pitch)
+        let x = point.x - Self.margin
+        guard tile.width > 0, pitch > 0, x >= 0, point.y >= 0 else { return nil }
+        let column = Int(x / (tile.width + Self.gap)), row = Int(point.y / pitch)
         guard column < Self.columns else { return nil }
         let n = row * Self.columns + column
         return cell(n).contains(point) ? n : nil
@@ -185,7 +197,13 @@ struct WindowZoom: ViewModifier {
     func body(content: Content) -> some View {
         let window = camera.window, screen = camera.screen
         let on = camera.on && window.width > 0 && screen.width > 0
-        content.modifier(
+        // Cut by the screen's own corners while the grid is laid, shrunk
+        // with them: in a tile they are the tile's (`GridMetrics.corner`),
+        // on the whole screen the screen's, so nothing is seen of the cut.
+        // Always cut (0 when not): a modifier come and gone would make the
+        // pages' scroll view anew.
+        let corner = on ? ScreenCorner.radius(of: screen.size) : 0
+        content.clipShape(RoundedRectangle(cornerRadius: corner, style: .continuous)).modifier(
             Seen(
                 scale: on ? window.width / screen.width : 1, anchor: .center,
                 moved: on ? CGSize(width: window.midX - screen.midX, height: window.midY - screen.midY) : .zero
