@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.145.469
+
+- Serwer: `GET /api/debug/seen?item=…&by=style&apart=true` (tylko właściciel)
+  pokazuje Formę albo Treść bez średniej muzeum w danej technice, tak jak
+  od 1.145.467 liczy się całość, do porównania na planszach. W aplikacji
+  nic się nie zmienia.
+
 ## 1.145.468
 
 - Strony Claude i Zadania szybciej: postęp słów kluczowych i polskich

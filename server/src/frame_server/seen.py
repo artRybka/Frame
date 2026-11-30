@@ -846,6 +846,7 @@ class Seen:
         off: float | None = None,
         among: int | None = None,
         of: str | None = None,
+        apart: bool = False,
     ) -> list[tuple[str, float]]:
         """The works nearest a work's (or a photograph's) numbers: by its
         whole look (``by`` empty), or by its form ("style") or its subject
@@ -865,16 +866,24 @@ class Seen:
         layer's directions out of the numbers changed nothing.) The scores
         are then told at the levels the half-and-half ones have at the same
         places (the n-th nearest gets the n-th nearest's score of before),
-        so the floors set on those still show as many works."""
+        so the floors set on those still show as many works.
+
+        ``apart`` (only ``/api/debug/seen``, for boards; Mateusz 2026-11-30
+        „Przygotuj”): the subject or the form too asked of the work's numbers
+        and every work's less their museum's kind's mean (:meth:`_apart`),
+        among the same nearest and told at the same levels."""
         query = _unit_rows(np.asarray(vector, dtype=np.float32)[None, :])[0]
         shaped = self.shaped() if by in ("style", "subject") else None
         if shaped is None:
             if by not in ("style", "subject") and of is not None:
-                apart = self._apart(query, of, count)
-                if apart is not None:
-                    return apart
+                bare = self._apart(query, of, count)
+                if bare is not None:
+                    return bare
             return self.index.nearest(query, count)
         heads, forms, subjects, ids, live = shaped
+        centres = self.centres() if apart and of is not None else None
+        if centres is not None and of is not None:
+            return self._shaped_apart(query, of, count, by, off, among, shaped, centres)
         style = by == "style"
         layer, answers = (heads.form, forms) if style else (heads.subject, subjects)
         other_layer, others = (heads.subject, subjects) if style else (heads.form, forms)
@@ -905,6 +914,53 @@ class Seen:
         before = [s for _, s in near[: len(ranked)]]
         return [(i, level) for (i, _), level in zip(ranked, before, strict=True)]
 
+    def _shaped_apart(
+        self,
+        query: np.ndarray,
+        of: str,
+        count: int,
+        by: str,
+        off: float | None,
+        among: int | None,
+        shaped: tuple[Heads, np.ndarray, np.ndarray, list[str], dict[str, int]],
+        centres: Centres,
+    ) -> list[tuple[str, float]]:
+        """:meth:`alike_near` by the subject or the form with ``apart``."""
+        heads, forms, subjects, ids, live = shaped
+        style = by == "style"
+        layer, answers = (heads.form, forms) if style else (heads.subject, subjects)
+        other_layer = heads.subject if style else heads.form
+        weight = OFF.get(by, 0.0) if off is None else off
+        key = self._group_of(of)
+        mean = centres.means[centres.groups.get(key, -1) if key is not None else -1]
+        bare = query - mean
+        bare /= max(float(np.linalg.norm(bare)), 1e-9)
+        asked, asked_bare = Heads.answer(layer, np.stack([query, bare]))
+        other_bare = Heads.answer(other_layer, bare[None, :])[0]
+        with self.index._lock:
+            rows, norms = self.index._rows, self.index._norms
+        size = min(len(answers), len(rows), len(centres.group))
+        levels = np.full(len(answers), -9.0, dtype=np.float32)
+        scores = np.full(len(answers), -9.0, dtype=np.float32)
+        for at in range(0, size, CHUNK):
+            end = min(at + CHUNK, size)
+            part = rows[at:end].astype(np.float32)
+            part /= np.maximum(norms[at:end, :1], 1e-9)
+            whole = part @ query
+            told = answers[at:end].astype(np.float32) @ asked
+            levels[at:end] = (whole + told) / 2
+            part -= centres.means[centres.group[at:end]]
+            part /= np.sqrt(centres.spread[at:end])[:, None]
+            told_bare = Heads.answer(layer, part) @ asked_bare
+            other_bare_ = Heads.answer(other_layer, part) @ other_bare if weight else 0.0
+            scores[at:end] = (part @ bare - weight * other_bare_ + told_bare) / 2
+        live = {i: r for i, r in live.items() if r < size}
+        wide = max(BARE_AMONG if among is None else among, count)
+        near = LookIndex.top(levels, ids, live, wide)
+        ranked = sorted(near, key=lambda pair: -float(scores[live[pair[0]]]))[:count]
+        before = [s for _, s in near[: len(ranked)]]
+        return [(i, level) for (i, _), level in zip(ranked, before, strict=True)]
+
     def like(
         self,
         item_id: str,
@@ -912,13 +968,14 @@ class Seen:
         by: str = "",
         off: float | None = None,
         among: int | None = None,
+        apart: bool = False,
     ) -> list[tuple[str, float]] | None:
-        """The works nearest this one (``by``, ``off``, ``among`` as
-        :meth:`alike_near`), or None when it has no numbers yet."""
+        """The works nearest this one (``by``, ``off``, ``among``, ``apart``
+        as :meth:`alike_near`), or None when it has no numbers yet."""
         vector = self.index.vector(item_id)
         if vector is None:
             return None
-        near = self.alike_near(vector, count + 1, by, off, among, of=item_id)
+        near = self.alike_near(vector, count + 1, by, off, among, of=item_id, apart=apart)
         return [(i, s) for i, s in near if i != item_id][:count]
 
     def words(self, text: str, count: int) -> list[tuple[str, float]]:
