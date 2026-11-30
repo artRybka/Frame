@@ -293,6 +293,10 @@ class NoteJob(ABC):
         return self.estimate_usd(len(items), batch)
 
 
+#: A work's place in a job's count (:meth:`AiWorker._count_each`).
+DONE, REFUSED, WAITING, OTHER = range(4)
+
+
 def _count(job: NoteJob, notes: dict[str, Note], items: Iterable[Item]) -> tuple[int, int, int]:
     """Of ``items``: with ``job``'s note, waiting for one, refused."""
     done = waiting = refused = 0
@@ -353,6 +357,9 @@ class AiWorker:
         #: A steady job's count, with what it was made of and the photos
         #: sent once, which are counted each time (:meth:`_counted`).
         self._counts: dict[str, tuple[object, tuple[int, int, int], list[Item]]] = {}
+        #: Each work's place in :meth:`_count_each`, by job: (what the job
+        #: minds, {id: (the work, its note, DONE/REFUSED/WAITING/OTHER)}).
+        self._each: dict[str, tuple[object, dict[str, tuple[Item, Note | None, int]]]] = {}
         self._asked: dict[tuple[str, str], tuple[threading.Lock, int]] = {}
         self._paused_until = 0.0
         self._next_sweep = 0.0
@@ -818,13 +825,49 @@ class AiWorker:
             items = library.all_items()
             if job.steady:
                 sent = [item for item in items if item.look is not None]
-                counts = _count(job, notes, (item for item in items if item.look is None))
+                counts = self._count_each(job, notes, (i for i in items if i.look is None))
                 self._counts[job.kind] = (made_of, counts, sent)
                 items = sent
             else:
                 counts = (0, 0, 0)
         more = _count(job, notes, items)
         return (counts[0] + more[0], counts[1] + more[1], counts[2] + more[2])
+
+    def _count_each(
+        self, job: NoteJob, notes: dict[str, Note], items: Iterable[Item]
+    ) -> tuple[int, int, int]:
+        """:func:`_count`, each work's answer kept while the work and its
+        note are the very same objects (the library and its notes put a new
+        one in at every change): only the works changed since are looked
+        at again. Gone through whole, the hashes of 265 000 works' texts
+        took 7.7 s on the NAS (2026-11-30), and the library changes all day
+        while the server works in the background, so the count kept whole
+        (``_counts``) was made anew at nearly every look at Konfiguracja."""
+        minds = job.minds()
+        known = self._each.get(job.kind)
+        before = known[1] if known is not None and known[0] == minds else {}
+        now: dict[str, tuple[Item, Note | None, int]] = {}
+        done = waiting = refused = 0
+        for item in items:
+            note = notes.get(item.id)
+            seen = before.get(item.id)
+            if seen is not None and seen[0] is item and seen[1] is note:
+                state = seen[2]
+            elif job.fresh(item, note):
+                assert note is not None
+                state = REFUSED if "refused" in note.data or "failed" in note.data else DONE
+            else:
+                state = WAITING if job.wanted(item) else OTHER
+            now[item.id] = (item, note, state)
+            if state == DONE:
+                done += 1
+            elif state == REFUSED:
+                done += 1
+                refused += 1
+            elif state == WAITING:
+                waiting += 1
+        self._each[job.kind] = (minds, now)
+        return done, waiting, refused
 
     # -- the whole library through the Batch API --------------------------
 
