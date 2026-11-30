@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.145.470
+
+- Serwer: `GET /api/debug/seen?item=…&by=style&apart=true` (tylko właściciel)
+  pokazuje Formę albo Treść bez średniej muzeum w danej technice, tak jak
+  od 1.145.467 liczy się całość, do porównania na planszach. W aplikacji
+  nic się nie zmienia.
+
 ## 1.145.469
 
 - Galeria odpowiada od razu także wtedy, gdy do katalogu właśnie doszło
@@ -46,6 +53,7 @@
   dzieła (dodanie, usunięcie, które pola) i ile list musiał przez to ułożyć
   od nowa, choć miał je w pamięci (`/api/debug/lists`, w skrócie także w
   linii „memory” co 10 minut). Niczego to jeszcze nie przyspiesza.
+
 ## 1.145.468
 
 - Strony Claude i Zadania szybciej: postęp słów kluczowych i polskich

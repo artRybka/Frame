@@ -465,6 +465,34 @@ def test_the_whole_look_is_compared_without_the_museums_photographs(
     assert found.centres() is not None and ("mnk", "oil") in found.centres().groups
 
 
+def test_the_form_without_the_museums_is_asked_for_boards(
+    service: FrameService, found: Seen, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Mateusz 2026-11-30 („Przygotuj”): Forma without the museums' means
+    too, only through ``/api/debug/seen?apart=``, told at the same levels."""
+    from frame_server.seen import Heads
+
+    monkeypatch.setattr(seen, "CENTRE_LEAST", 2)
+    for item_id in ("mnk:asked", "mnk:other", "met:one", "met:two"):
+        _work(service, item_id, "red", medium="olej na płótnie")
+    rng = np.random.default_rng(3)
+    found.index.add(
+        [
+            (i, 1, list(rng.normal(size=SIZE)))
+            for i in ("mnk:asked", "mnk:other", "met:one", "met:two")
+        ]
+    )
+    reads = rng.normal(size=(SIZE, 2)).astype(np.float32)
+    layer = np.vstack([reads, [[0.0, 0.0]], [[1.0, 1.0]]]).astype(np.float32)
+    found.heads = Heads(layer, layer.copy(), ["subject:a", "subject:b"], 4)
+    as_was = found.like("mnk:asked", 3, "style")
+    apart = found.like("mnk:asked", 3, "style", apart=True)
+    assert as_was is not None and apart is not None
+    assert sorted(i for i, _ in apart) == sorted(i for i, _ in as_was)
+    assert [s for _, s in apart] == pytest.approx([s for _, s in as_was])
+    assert found.like("mnk:asked", 3, "style") == as_was
+
+
 def test_the_words_side_stays_when_the_model_lets_go(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
