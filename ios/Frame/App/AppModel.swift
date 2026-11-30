@@ -90,7 +90,12 @@ final class AppModel {
     var updatingServerFrom: String?
     /// Claude's settings, spending and progress; loaded when Konfiguracja
     /// opens, nil on an older server.
-    var aiSettings: AiSettings?
+    var aiSettings: AiSettings? {
+        didSet { if let aiSettings { aiSummary = AiSummary(aiSettings) } }
+    }
+    /// What Konfiguracja's list says of Claude and Gemini: asked on its
+    /// own, at once, and kept up by every whole view the pages load.
+    var aiSummary: AiSummary?
     /// Keys of art sources; loaded when Konfiguracja opens, empty on an older server.
     var sourceKeys: [SourceKey] = []
     /// Tailscale built into the app (`Tailnet`): the key as the server has
@@ -338,7 +343,6 @@ final class AppModel {
         connect(demo: demo, url: url, remote: remote, token: token)
         restoreNow()
         restoreDiscover()
-        restoreSettings()
         watchNetwork()
         PushCenter.shared.onToken = { [weak self] token in
             Task { await self?.registerPush(token) }
@@ -409,6 +413,7 @@ final class AppModel {
         nightTasks = nil
         serverUpdate = nil
         aiSettings = nil
+        aiSummary = nil
         sourceKeys = []
         tailnetKey = nil
         notificationSettings = nil
@@ -419,7 +424,6 @@ final class AppModel {
         vocabulary = []
         restoreNow()
         restoreDiscover()
-        restoreSettings()
         await refreshAll()
     }
 
@@ -801,46 +805,6 @@ final class AppModel {
         dayPicks = picks.flatMap { $0.day == DailyWork.today ? $0 : nil }
         keptPicksCover = picks?.cover ?? []
     }
-
-    /// Konfiguracja as the server last answered it (`SettingsCache`): its
-    /// rows filled at once, the server asked meanwhile. What was under way
-    /// then is not taken for under way now.
-    private func restoreSettings() {
-        let saved = demoMode ? nil : SettingsCache.load(server: serverURL)
-        aiSettings = saved?.aiSettings
-        catalogueCounts = saved?.catalogueCounts
-        libraryStorage = saved?.libraryStorage
-        nightTasks = saved?.nightTasks.map { var night = $0; night.running = nil; return night }
-        panelApp = saved?.panelApp
-        notificationSettings = saved?.notificationSettings
-        sourceKeys = saved?.sourceKeys ?? []
-        tailnetKey = saved?.tailnetKey
-        rememberedCropCount = saved?.cropReviewCount
-    }
-
-    /// Keeps Konfiguracja's answers for the next launch.
-    func rememberSettings() {
-        guard !demoMode else { return }
-        let snapshot = SettingsCache.Snapshot(
-            aiSettings: aiSettings,
-            catalogueCounts: catalogueCounts,
-            libraryStorage: libraryStorage,
-            nightTasks: nightTasks,
-            panelApp: panelApp,
-            notificationSettings: notificationSettings,
-            sourceKeys: sourceKeys,
-            tailnetKey: tailnetKey,
-            cropReviewCount: cropReview.map { $0.cut.count + $0.unsure.count } ?? rememberedCropCount
-        )
-        SettingsCache.save(snapshot, server: serverURL)
-    }
-
-    /// How many cuts "Sprawdź kadry" holds: as last asked, until it is asked.
-    var cropReviewCount: Int {
-        cropReview.map { $0.cut.count + $0.unsure.count } ?? rememberedCropCount ?? 0
-    }
-
-    private var rememberedCropCount: Int?
 
     func refreshPlayer() async {
         guard let value = try? await backend.player() else { return }
@@ -1813,8 +1777,7 @@ final class AppModel {
             return
         }
         let load = Task {
-            // A failed ask keeps what is shown: Konfiguracja opens with the
-            // last answer (`SettingsCache`).
+            // A failed or cancelled ask keeps what is shown.
             if let value = try? await backend.aiSettings() { aiSettings = value }
         }
         aiSettingsLoad = load
@@ -1823,6 +1786,10 @@ final class AppModel {
     }
 
     @ObservationIgnored private var aiSettingsLoad: Task<Void, Never>?
+
+    func loadAiSummary() async {
+        if let value = try? await backend.aiSummary() { aiSummary = value }
+    }
 
     func saveAiSettings(_ update: AiSettingsUpdate) async {
         do {

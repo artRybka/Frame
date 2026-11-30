@@ -410,6 +410,8 @@ protocol FrameBackend: Sendable {
     /// A notification to this phone now; Apple's answer if it fails.
     func testPush(device: String) async throws -> PushTestResult
     func aiSettings() async throws -> AiSettings
+    /// Konfiguracja's list (`AiSummary`).
+    func aiSummary() async throws -> AiSummary
     func saveAiSettings(_ update: AiSettingsUpdate) async throws -> AiSettings
     /// A use of the month's rest run now for `usd`, at the full price
     /// ("Uruchom teraz"); 409 with the reason when it cannot.
@@ -543,6 +545,8 @@ extension FrameBackend {
     }
 
     func cropReview() async throws -> CropReview { CropReview(cut: [], unsure: []) }
+
+    func aiSummary() async throws -> AiSummary { AiSummary(try await aiSettings()) }
 
     func cropFine(itemID: String) async throws -> CropReview { throw BackendError.notFound }
 

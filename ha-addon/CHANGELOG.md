@@ -2,15 +2,15 @@
 
 ## 1.145.462
 
-- Konfiguracja otwiera się od razu kompletna: wydatki Claude i Gemini,
-  „Do sprawdzenia”, „Miejsce na serwerze”, zadania, ramka, powiadomienia
-  i klucze pokazują ostatnie znane wartości, a aplikacja w tym czasie pyta
-  serwer o świeże. Nieudane albo przerwane zapytanie nie czyści już
-  wiersza.
-- Serwer: liczba dzieł w katalogu (pod „Miejscem na serwerze”) przychodzi
-  od razu z ostatniego liczenia, także po restarcie; starsze niż minuta
-  liczy się ponownie w tle, zamiast trzymać ekran na liczeniu całego
-  katalogu i folderu oryginałów.
+- Konfiguracja otwiera się od razu: lista pyta serwer tylko o to, co
+  pokazują jej wiersze (wydatki Claude i Gemini, „Do sprawdzenia”, zadanie
+  w toku), nowym krótkim zapytaniem. Pełny widok Claude, który na NAS
+  liczył się 11–17 s i przy okazji spowalniał resztę serwera, wczytują
+  dopiero strony Claude, Gemini, Zadania, Klucze i Diagnostyka.
+- Nieudane albo przerwane zapytanie nie czyści już wiersza Konfiguracji.
+- Serwer: wolny pełny widok Claude zapisuje w logu czasy swoich części,
+  a `GET /api/debug/profile` pokazuje, czym zajęte są wątki serwera, żeby
+  znaleźć i usunąć samą przyczynę.
 
 ## 1.145.461
 

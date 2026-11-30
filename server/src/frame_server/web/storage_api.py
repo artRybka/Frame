@@ -24,9 +24,8 @@ async def get_storage(svc: Svc) -> StorageView:
 @router.get("/catalogue", response_model=CatalogueCounts)
 async def get_catalogue(svc: Svc) -> CatalogueCounts:
     """How many works the server has gathered, and how many of them in
-    large pictures: the last count at once, counted again beside when it
-    is over a minute old."""
-    return await run_in_threadpool(svc.storage.counts_at_once)
+    large pictures."""
+    return await run_in_threadpool(svc.storage.counts)
 
 
 @router.put("/storage", response_model=StorageView)
