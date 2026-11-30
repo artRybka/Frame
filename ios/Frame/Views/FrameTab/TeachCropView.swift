@@ -147,6 +147,7 @@ struct TeachCropView: View {
                 Text(bound: title).font(.subheadline.weight(.semibold)).multilineTextAlignment(.center)
             }
             .frame(maxWidth: .infinity, minHeight: 64)
+            .onFilled()
         }
         .buttonStyle(.borderedProminent)
         .tint(value == .whole ? Theme.inkSoft : Theme.vermilion)

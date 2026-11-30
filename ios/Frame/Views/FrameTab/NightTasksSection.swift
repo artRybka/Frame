@@ -71,6 +71,7 @@ struct NightTasksSection: View {
             Label("Uruchom wszystkie teraz", systemImage: "moon.stars.fill")
                 .font(.subheadline.weight(.semibold))
                 .frame(maxWidth: .infinity)
+                .onFilled()
         }
         .buttonStyle(.borderedProminent)
         .tint(Theme.ink)

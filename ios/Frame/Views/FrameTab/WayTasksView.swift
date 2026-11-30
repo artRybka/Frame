@@ -214,6 +214,7 @@ private struct LastNightCard: View {
                 Label("Uruchom cały ciąg teraz", systemImage: "play.fill")
                     .font(.subheadline.weight(.semibold))
                     .frame(maxWidth: .infinity)
+                    .onFilled()
             }
             .buttonStyle(.borderedProminent)
             .tint(Theme.ink)
@@ -396,6 +397,7 @@ struct StageRunButton: View {
                 Label(isCurrent || isWaiting ? "Trwa" : "Uruchom teraz", systemImage: isCurrent || isWaiting ? "hourglass" : "play.fill")
                     .font(.subheadline.weight(.semibold))
                     .frame(maxWidth: .infinity)
+                    .onFilled()
             }
             .buttonStyle(.borderedProminent)
             .tint(Theme.ink)
