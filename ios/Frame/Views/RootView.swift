@@ -96,7 +96,10 @@ struct RootView: View {
                 if selected == .now, tab == .now { model.nowTabTapped += 1 }
                 // Into Galeria from another tab: the work rises as a card
                 // over the page left (Mateusz 2026-11-30, variant B).
-                if selected == .gallery, tab != .gallery { GalleryEntry.play() }
+                if selected == .gallery, tab != .gallery {
+                    GalleryEntry.play { tab = selected }
+                    return
+                }
                 tab = selected
             }
         )

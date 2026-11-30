@@ -264,6 +264,9 @@ struct GalleryView: View {
         // Its work on the screen: the card it comes in on may rise.
         .onChange(of: begun && windowShown && readyPage == shown?.id, initial: true) { _, now in
             GalleryEntry.ready = now
+            GalleryLog.note(
+                "entry ready \(now): begun \(begun), window \(windowShown), shown \(shown?.id ?? "-"), ready page \(readyPage ?? "-")"
+            )
         }
         // Left in the grid, it is come back to there, the tab bar with it:
         // a tab like the others then, with no card (`GalleryEntry`).
