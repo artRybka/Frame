@@ -3,7 +3,7 @@ import UIKit
 
 /// Galeria's other view (Mateusz 2026-11-24 18:31: "przejście w siatkę z
 /// pełnego ekranu niech będzie siatką miniatur"): the works as small
-/// screens with the screen's corners, three to a row, the works seen above the
+/// screens with the screen's corners, three to a row from edge to edge, the works seen above the
 /// one shown and the works coming below it. A tap goes into that work.
 ///
 /// Every tile lies where `GridMetrics` says, to the pixel, and only the
@@ -24,6 +24,8 @@ struct GalleryGrid: View, Equatable {
     /// miniatur nie działa na siatce pełnego ekranu").
     let stock: GridStock
     let track: GridTrack
+    /// The tiles about the work run in to it on the way (`Converge`).
+    let camera: GalleryCamera
     /// Fingers spread on a tile: no scrolling meanwhile.
     let locked: Bool
     let pick: (RemoteItem) -> Void
@@ -46,7 +48,7 @@ struct GalleryGrid: View, Equatable {
 
     init(
         lead: Int, works: [RemoteItem], metrics: GridMetrics, start: CGFloat, stock: GridStock, track: GridTrack,
-        locked: Bool, pick: @escaping (RemoteItem) -> Void, more: @escaping () -> Void
+        camera: GalleryCamera, locked: Bool, pick: @escaping (RemoteItem) -> Void, more: @escaping () -> Void
     ) {
         self.lead = lead
         self.works = works
@@ -54,6 +56,7 @@ struct GalleryGrid: View, Equatable {
         self.start = start
         self.stock = stock
         self.track = track
+        self.camera = camera
         self.locked = locked
         self.pick = pick
         self.more = more
@@ -64,7 +67,7 @@ struct GalleryGrid: View, Equatable {
     /// same. What it calls back is the view's own, whichever copy.
     nonisolated static func == (a: GalleryGrid, b: GalleryGrid) -> Bool {
         guard a.lead == b.lead, a.metrics == b.metrics, a.start == b.start, a.locked == b.locked,
-              a.stock === b.stock, a.track === b.track, a.works.count == b.works.count
+              a.stock === b.stock, a.track === b.track, a.camera === b.camera, a.works.count == b.works.count
         else { return false }
         return zip(a.works, b.works).allSatisfy { $0.id == $1.id && $0.item.pictureVersion == $1.item.pictureVersion }
     }
@@ -176,6 +179,7 @@ struct GalleryGrid: View, Equatable {
             }
         }
         .frame(width: rect.width, height: rect.height)
+        .modifier(Converge(camera: camera, n: cell.n, metrics: metrics))
         .offset(x: rect.minX, y: metrics.above + rect.minY)
     }
 

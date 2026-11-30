@@ -539,7 +539,7 @@ struct GalleryView: View {
     private var wall: some View {
         GalleryGrid(
             lead: gridLead, works: Array(works.dropFirst(gridFirst)), metrics: metrics, start: gridStart,
-            stock: stock, track: track, locked: gridLocked,
+            stock: stock, track: track, camera: camera, locked: gridLocked,
             pick: { closeGrid(on: $0) },
             more: { Task { await more(count: Self.gridBatch) } }
         )
@@ -580,6 +580,7 @@ struct GalleryView: View {
         track.touched = { [coast] in coast.stop() }
         camera.screen = area
         camera.tile = CGRect(x: area.minX + cell.minX, y: area.minY + top, width: cell.width, height: cell.height)
+        camera.cell = lead + seen
         camera.pose(0)
         camera.on = true
         withTransaction(Self.quiet) {
@@ -987,6 +988,7 @@ struct GalleryView: View {
         coast.stop()
         camera.screen = area
         camera.tile = tile(of: index)
+        camera.cell = gridLead + index - gridFirst
         camera.pose(1)
         camera.on = true
         returning = work.id
