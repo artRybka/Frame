@@ -94,6 +94,9 @@ struct RootView: View {
             get: { tab },
             set: { selected in
                 if selected == .now, tab == .now { model.nowTabTapped += 1 }
+                // Into Galeria from another tab: the work rises as a card
+                // over the page left (Mateusz 2026-11-30, variant B).
+                if selected == .gallery, tab != .gallery { GalleryEntry.play() }
                 tab = selected
             }
         )
@@ -189,6 +192,13 @@ struct RootView: View {
             await model.settleLiveActivity()  // one left from before the app was closed
             await model.settleStudyActivities()
             await model.offerServerUpdate()  // the app was updated, the server not yet
+        }
+        .task {
+            // Galeria's first work ready before its tab is first chosen:
+            // the card that brings it rises with it, not over black.
+            guard tab != .gallery else { return }
+            try? await Task.sleep(for: .seconds(2))
+            await GalleryView.warm(model.backend)
         }
         .task {
             // The crop models ready before a card asks them (the owner's cards cut).
