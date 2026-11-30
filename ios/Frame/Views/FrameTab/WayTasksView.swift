@@ -104,14 +104,21 @@ struct WayTasks: View {
     /// nightly review.
     static func besideUses(_ uses: [LeftoverUse]) -> [LeftoverUse] {
         let stepped = Set(stageUses.values.flatMap { $0 })
-        return uses.filter { !stepped.contains($0.key) }
+        // The older studies' facts ("Uzupełnienie studiów") only while some
+        // wait: done once, the row would stand empty for good.
+        return uses.filter { use in
+            !stepped.contains(use.key)
+                && (use.key != "refresh" || (use.waiting ?? 0) > 0 || use.run?.running == true)
+        }
     }
 
     /// The server's work no step has: the museums' indexes as one row, the
     /// rest each its own. What a task of the AI's starts (the review) is
     /// that task's, above.
     static func besideRows(_ night: NightTasks, uses: [LeftoverUse]) -> [ServerRow] {
-        let theirs = Set(uses.flatMap { $0.nightTasks ?? [] })
+        var theirs = Set(uses.flatMap { $0.nightTasks ?? [] })
+        // The studies from the spare money are ordered by their own task.
+        if uses.contains(where: { $0.key == "studies" }) { theirs.insert("leftover") }
         let loose = night.tasks.filter { $0.stage == nil && !theirs.contains($0.name) }
         let indexes = loose.filter { $0.group == "indexes" }
         var rows = loose.filter { $0.group != "indexes" }.map { ServerRow(label: $0.label, entries: [$0]) }
