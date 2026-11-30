@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.145.473
+## 1.145.472
 
 - „Szukaj podobnych” w Formie porównuje dzieła bez średniej ich muzeum
   w danej technice, tak jak od 1.145.467 całość. Tło zdjęcia muzeum
