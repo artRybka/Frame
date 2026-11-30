@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.145.468
+
+- Strony Claude i Zadania szybciej: postęp słów kluczowych i polskich
+  opisów liczy od nowa tylko dzieła zmienione od ostatniego razu. Dotąd
+  każda zmiana w bibliotece (a w dzień serwer zmienia ją ciągle) kazała
+  przeliczyć cały katalog, co na NAS trwało 7,7 s przy każdym spojrzeniu
+  na te strony.
+- Liczenie, ile dzieł czeka na polskie opisy, nie kopiuje już wszystkich
+  opisów osobno dla każdego dzieła (zajmowało to ok. ćwierć czasu serwera).
+
 ## 1.145.467
 
 - „Szukaj podobnych” (całość) porównuje dzieła bez tego, co wspólne dla
@@ -11,6 +21,7 @@
   muzeum ciągnęło swoje ok. 3 razy ponad udział). Progi bez zmian: wyniki
   są podawane na poziomach dawnych, więc pokazuje się tyle samo dzieł.
   Treść, Forma i szukanie zdjęciem bez zmian.
+
 ## 1.145.466
 
 - Serwer nie staje już cały, gdy karta dzieła pyta o polski tekst albo
