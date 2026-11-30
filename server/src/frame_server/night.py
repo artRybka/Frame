@@ -62,10 +62,14 @@ LEFT_KEY = "night_left"
 #: to go first the next.
 TIDYING = "duplicates"
 #: New works are taken in for this long a night at most (seconds; the
-#: batch under way is finished). Mateusz 2026-11-11, after the audit: the
-#: tidying first; on 2026-11-11 the catalogue took 1 h 43 min of the night
-#: and the copies got five minutes.
-CATALOGUE_FOR = 45 * 60.0
+#: batch under way is finished). Mateusz 2026-11-11, after the audit: on
+#: 2026-11-11 the catalogue took 1 h 43 min of the night and the copies got
+#: five minutes, so it had three quarters of an hour, after the tidying.
+#: Since 2026-11-30 ("Wdrażamy zgodnie z Twoją rekomendacją") the new works
+#: come first and only at night, two hours at most: what comes in goes
+#: through the steps after it the same night (:data:`STAGES`), and what
+#: is worked out from the catalogue has its own time kept (:data:`KEPT_FOR`).
+CATALOGUE_FOR = 2 * 3600.0
 #: The classics' share of the night (classics.py), at most.
 CLASSICS_FOR = 20 * 60.0
 #: Sharper copies are looked for, at night, for this many next pictures.
@@ -75,6 +79,13 @@ SHARPER_AHEAD = 20
 ARCHIVES_A_NIGHT = 40
 #: One look for a sharper copy takes this long at most (seconds).
 SHARPER_WAIT = 600.0
+#: The kept pictures are looked through for printed screens (once for each
+#: ``sharper.PRINTED_VERSION``) for this long a night at most; it goes on
+#: where it stopped. Without it the look took the whole night twice
+#: (3 h 44 min on 2026-11-27, 3 h 52 min on 2026-11-30) and sixteen tasks
+#: after it never began: the copies, the crops, Odkrywaj's cards,
+#: Propozycje dnia, the new works.
+PRINTED_FOR = 30 * 60.0
 
 #: Works whose museum is looked up in one night, at most ...
 HOLDERS_A_NIGHT = 300
@@ -90,6 +101,49 @@ MEDIUM_WAIT = 60.0
 #: nocy”): this many a night at most, in this much of it.
 CROPS_A_NIGHT = 1500
 CROPS_FOR = 40 * 60.0
+
+#: The steps every work goes through, in this order (Mateusz 2026-11-30:
+#: "ciąg logiczny prac … logika procesowania każdego dzieła krok po kroku
+#: była spójna, logiczna i oszczędna"): what costs nothing first, so that
+#: nothing is paid for a work a step before would have left out. Each
+#: night task is one step's (:attr:`NightTask.stage`); the night runs them
+#: in the order of :func:`tasks`, which is this one.
+BEFORE, INTAKE, COPIES, SELECTION, PICTURE, FACTS, TEXTS, DISCOVER, BESIDE = range(9)
+#: key, name, what it does: for the app (Konfiguracja → Zadania).
+STAGES: list[tuple[int, str, str, str]] = [
+    (
+        INTAKE,
+        "intake",
+        "Nowe dzieła",
+        "Klasyka, losowania z muzeów, to, co pokazał Szukaj i co dobrały playlisty.",
+    ),
+    (
+        COPIES,
+        "copies",
+        "Kopie i detale",
+        "Czy to nowe dzieło, czy kopia albo fragment tego, co już jest.",
+    ),
+    (
+        SELECTION,
+        "selection",
+        "Selekcja",
+        "Znaczki, strony tekstu i zdjęcia sal odkładane na bok.",
+    ),
+    (PICTURE, "picture", "Obraz", "Lepsza kopia, raster druku, kadr, odcisk wyglądu, barwy."),
+    (FACTS, "facts", "Fakty", "Technika, muzeum i miasto, kim jest artysta."),
+    (TEXTS, "texts", "Opisy", "Słowa kluczowe i polskie opisy."),
+    (
+        DISCOVER,
+        "discover",
+        "Odkrywaj i ramka",
+        "Kopie razem, liczniki playlist, karty, Propozycje dnia, kolejka ramki, Studium dnia.",
+    ),
+]
+#: What is worked out from the catalogue (:data:`DISCOVER`) has this much
+#: of the night kept for it, whatever the steps before it took: on
+#: 2026-11-27 and 2026-11-30 one task took the whole night, and the morning
+#: had no new Propozycje dnia and no new cards in Odkrywaj.
+KEPT_FOR = 30 * 60.0
 
 #: When the app last asked the server something (time.monotonic()).
 _last_used = float("-inf")
@@ -161,6 +215,11 @@ class Night:
         """Waits ``seconds``; False when stopped."""
         return not self.stop.wait(seconds)
 
+    def before(self, seconds: float) -> Night:
+        """This night ending ``seconds`` before its end, for a task that
+        leaves the night's last part to others (:data:`KEPT_FOR`)."""
+        return replace(self, deadline=self.deadline - seconds)
+
     def within(self, seconds: float | None) -> Night:
         """This night as a task sees it that may take ``seconds`` of it at
         most (None: as long as the night lasts)."""
@@ -184,6 +243,9 @@ class NightTask:
     #: Orders its batch before the tidying's first task (the night's own
     #: run only), so that the answer is there when its turn comes.
     ahead: Callable[[], object] | None = None
+    #: The step of a work's way it is (:data:`STAGES`); :data:`BEFORE` and
+    #: :data:`BESIDE` for what is no step of it.
+    stage: int = BESIDE
 
 
 #: The tasks' packages in Konfiguracja → Zadania nocne, each started at once
@@ -220,6 +282,9 @@ GROUPS: list[tuple[str, str, str]] = [
         "odświeżane, gdy przyjdzie pora.",
     ),
 ]
+
+
+_STAGE_KEYS = {stage: key for stage, key, _, _ in STAGES}
 
 
 @dataclass
@@ -406,11 +471,19 @@ class NightQueue:
         ordered = run.asked  # by day each task orders its own
         left: list[str] = []
         try:
+            # The night's own run keeps its last part for what is worked
+            # out from the catalogue, when any of that is to come.
+            keeps = not run.asked and any(t.stage == DISCOVER for t in tasks)
+            early = night.before(KEPT_FOR) if keeps else night
             for at, task in enumerate(tasks):
                 if not night.quiet():
                     log.info("night: %s and the rest left for the next night", task.name)
-                    left = [t.name for t in tasks[at:]]
+                    left += [t.name for t in tasks[at:]]
                     break
+                if task.stage < DISCOVER and not early.open():
+                    log.info("night: %s left for the next night", task.name)
+                    left.append(task.name)
+                    continue
                 if not ordered and task.group == TIDYING:
                     ordered = True
                     self._order_ahead(tasks[at:])
@@ -420,7 +493,8 @@ class NightQueue:
                 failed = False
                 result: object = None
                 try:
-                    result = task.run(night.within(task.budget))
+                    mine = early if task.stage < DISCOVER else night
+                    result = task.run(mine.within(task.budget))
                 except Exception:
                     failed = True
                     log.exception("night: %s failed", task.name)
@@ -474,9 +548,19 @@ class NightQueue:
                     "label": t.label or t.name,
                     "paid": t.paid,
                     "group": t.group or None,
+                    "stage": _STAGE_KEYS.get(t.stage),
                     "last": runs.get(t.name),
                 }
                 for t in self.tasks
+            ],
+            "stages": [
+                {
+                    "key": key,
+                    "label": label,
+                    "about": about,
+                    "tasks": [t.name for t in self.tasks if t.stage == stage],
+                }
+                for stage, key, label, about in STAGES
             ],
             "groups": [
                 {
@@ -534,8 +618,8 @@ def _utc_now() -> str:
 
 
 def tasks(service: FrameService) -> list[NightTask]:
-    """The night's tasks, in order: first what changes the catalogue, then
-    what is worked out from it."""
+    """The night's tasks, in the order of a work's way (:data:`STAGES`):
+    first what changes the catalogue, then what is worked out from it."""
     from .library import courtauld, dumps, louvre, met_index, nga, rijks_index
     from .notifications import births_at_night
     from .web import discover_api
@@ -766,17 +850,172 @@ def tasks(service: FrameService) -> list[NightTask]:
         "wellcome": "Spis Wellcome Collection",
     }
     cat, dup, text, disc, idx = "catalogue", "duplicates", "descriptions", "discover", "indexes"
+    # A work's way, step by step (:data:`STAGES`): the new works first, then
+    # every step for them and for what waited, the cheap sieves before what
+    # is paid for; what is worked out from the catalogue once, at the end,
+    # from the catalogue as the night left it; the indexes and what is done
+    # once in whatever time is left. Within a step the works someone cares
+    # about go first (cared.py, Mateusz 2026-11-11).
     return [
-        NightTask("tidy", tidy, "Porządki w plikach", group=cat),
-        # Keywords, Polish texts and the sheets' pen sketches drawn anew
+        NightTask("tidy", tidy, "Porządki w plikach", group=cat, stage=BEFORE),
+        # 1. The classics first (classics.py, Mateusz 2026-11-29), then the
+        # draws, two hours at most; nothing is drawn by day (2026-11-30).
+        NightTask(
+            "classics",
+            classics,
+            "Klasyka malarstwa",
+            group=cat,
+            budget=CLASSICS_FOR,
+            stage=INTAKE,
+        ),
+        NightTask(
+            "catalogue",
+            player.grow_at_night,
+            "Nowe dzieła do katalogu",
+            group=cat,
+            budget=CATALOGUE_FOR,
+            stage=INTAKE,
+        ),
+        # 2 and 3. Is it a new work, and is it a work at all. The three
+        # that ask Claude order their batches before the first of these
+        # begins (``ahead``) and collect them when their turn comes; those
+        # the last night did not get to go first (``NightQueue.in_turn``).
+        # Copies under other titles and details, by their pictures.
+        NightTask("twins", twins, "Powtórki i detale", group=dup, stage=COPIES),
+        # Copies by the work their Commons pages name, however unlike their
+        # pictures (Mateusz 2026-11-23): after the pictures' look, which
+        # keeps details and photographs on a wall out of it.
+        NightTask("work ids", work_ids, "Kopie według Wikidaty", group=dup, stage=COPIES),
+        # The catalogue's gatekeeper before the judge: what it sets aside
+        # as no artwork the judge is not asked about (ai/gatekeeper.py).
+        NightTask(
+            "gatekeeper",
+            critic_night(service.gatekeeper, ("odłożone", "odłożone", "odłożonych")),
+            "Strażnik katalogu",
+            paid=True,
+            group=dup,
+            ahead=service.gatekeeper.ahead,
+            stage=SELECTION,
+        ),
+        # What the pictures could not settle, tonight's included: Haiku,
+        # then Haiku as the critic, a quarter of an hour at most for each
+        # batch (a later answer is collected the next night).
+        NightTask(
+            "twins judge",
+            twins_judge,
+            "Sędzia powtórek",
+            paid=True,
+            group=dup,
+            ahead=service.twins_judge.ahead,
+            stage=COPIES,
+        ),
+        # 4. The picture, in this order, so that the cut and the colours
+        # are made once, of the picture that stays: a sharper copy, the
+        # printed screen off, the cut (the phone's own model, no Claude).
+        NightTask("sharper", sharper, "Ostrzejsze kopie", group=cat, stage=PICTURE),
+        NightTask(
+            "printed",
+            printed,
+            "Raster druku w zdjęciach dzieł",
+            group=cat,
+            budget=PRINTED_FOR,
+            stage=PICTURE,
+        ),
+        NightTask(
+            "crops",
+            crops,
+            "Kadrowanie zdjęć dzieł",
+            group=dup,
+            budget=CROPS_FOR,
+            stage=PICTURE,
+        ),
+        # Downloads, gently, a limited number a night.
+        NightTask(
+            "kept originals",
+            service.kept.at_night,
+            "Oryginały Twoich dzieł",
+            group=cat,
+            stage=PICTURE,
+        ),
+        # 5. What is known of the work, asked of nobody who is paid.
+        NightTask("media", media, "Technika dzieł", group=text, stage=FACTS),
+        NightTask("museums", museums, "Gdzie wiszą dzieła", group=text, stage=FACTS),
+        NightTask(
+            "museum places",
+            lambda night: service.museum_places.at_night(night.quiet),
+            "Miasta muzeów",
+            group=text,
+            stage=FACTS,
+        ),
+        NightTask(
+            "artist people",
+            lambda night: service.artist_people.at_night(night.quiet),
+            "Kim są artyści",
+            group=text,
+            stage=FACTS,
+        ),
+        NightTask(
+            "read again", read_again, "Rodzaj i autor czytane ponownie", group=text, stage=FACTS
+        ),
+        NightTask("places", places, "Miejsca zdjęć", group=text, stage=FACTS),
+        # 6. Keywords, Polish texts and the sheets' pen sketches drawn anew
         # (``ai.redraw``) nobody waits for, through the Batch API at half
-        # the price (their answers come in by day).
+        # the price (their answers come in by day): after the sieves, so
+        # that none is ordered for what tonight made a copy or set aside.
         NightTask(
             "language model",
             lambda night: service.ai.order_night(),
             "Słowa kluczowe i polskie teksty",
             paid=True,
             group=text,
+            stage=TEXTS,
+        ),
+        # In the period's last days, what Claude's limit leaves goes on more
+        # studies (leftover.py), through the Batch API.
+        NightTask("leftover", leftover, "Studia z zapasu", paid=True, group=disc, stage=TEXTS),
+        # 7. What is worked out from the catalogue, once, as the night left
+        # it (:data:`KEPT_FOR` of the night is kept for these): the groups
+        # of copies and Szukaj's hints first, the rest goes by them.
+        NightTask(
+            "grouping",
+            grouping,
+            "Odświeżenie grup kopii i podpowiedzi Szukaj",
+            group=cat,
+            stage=DISCOVER,
+        ),
+        NightTask("playlists", playlists, "Liczniki playlist", group=disc, stage=DISCOVER),
+        NightTask(
+            "births",
+            lambda night: births_at_night(service, night),
+            "Urodziny artystów",
+            group=disc,
+            stage=DISCOVER,
+        ),
+        NightTask("daily", daily, "Studium dnia", paid=True, group=disc, stage=DISCOVER),
+        # Waits for its batch while the night is quiet (an hour at most),
+        # so that "themes" works out the new cards' covers.
+        NightTask(
+            "curator",
+            service.curator.at_night,
+            "Dziś dla Ciebie",
+            paid=True,
+            group=disc,
+            stage=DISCOVER,
+        ),
+        NightTask("themes", themes, "Karty Odkrywaj", group=disc, stage=DISCOVER),
+        NightTask("suggestions", suggestions, "Propozycje dnia", group=disc, stage=DISCOVER),
+        NightTask("frame line", frame_line, "Kolejka ramki", group=disc, stage=DISCOVER),
+        # Beside the way, in the time that is left: the night audit with
+        # its critic (ai/audit.py), the museums' indexes, what is done once
+        # a month, and last the Rijksmuseum's index (2.5 hours at most,
+        # NIGHT_SECONDS) until it is whole.
+        NightTask(
+            "audit",
+            critic_night(service.audit, ("do sprawdzenia", "do sprawdzenia", "do sprawdzenia")),
+            "Nocny przegląd dzieł",
+            paid=True,
+            group=dup,
+            ahead=service.audit.ahead,
         ),
         NightTask(
             "nga",
@@ -806,103 +1045,7 @@ def tasks(service: FrameService) -> list[NightTask]:
             NightTask(f"{key} dump", dump(key), dump_labels.get(key, ""), group=idx)
             for key in dumps.DUMPS
         ),
-        NightTask(
-            "births", lambda night: births_at_night(service, night), "Urodziny artystów", group=disc
-        ),
-        NightTask(
-            "artist people",
-            lambda night: service.artist_people.at_night(night.quiet),
-            "Kim są artyści",
-            group=text,
-        ),
-        NightTask("daily", daily, "Studium dnia", paid=True, group=disc),
-        # In the period's last days, what Claude's limit leaves goes on more
-        # studies (leftover.py), through the Batch API.
-        NightTask("leftover", leftover, "Studia z zapasu", paid=True, group=disc),
-        NightTask("playlists", playlists, "Liczniki playlist", group=disc),
-        NightTask("frame line", frame_line, "Kolejka ramki", group=disc),
-        NightTask("sharper", sharper, "Ostrzejsze kopie", group=cat),
-        NightTask("printed", printed, "Raster druku w zdjęciach dzieł", group=cat),
-        NightTask("museums", museums, "Gdzie wiszą dzieła", group=text),
-        NightTask("media", media, "Technika dzieł", group=text),
-        NightTask("read again", read_again, "Rodzaj i autor czytane ponownie", group=text),
-        NightTask(
-            "museum places",
-            lambda night: service.museum_places.at_night(night.quiet),
-            "Miasta muzeów",
-            group=text,
-        ),
-        NightTask("places", places, "Miejsca zdjęć", group=text),
-        # Waits for its batch while the night is quiet (an hour at most),
-        # so that "themes" works out the new cards' covers.
-        NightTask("curator", service.curator.at_night, "Dziś dla Ciebie", paid=True, group=disc),
-        NightTask("themes", themes, "Karty Odkrywaj", group=disc),
-        NightTask("suggestions", suggestions, "Propozycje dnia", group=disc),
-        # The tidying, Favourites, playlists and Discover first (cared.py),
-        # before the catalogue takes anything in and before "rijks"
-        # (2026-11-11: the catalogue took 1 h 43 min and the index the rest;
-        # the copies got 5 minutes, the gatekeeper and the audit never ran).
-        # The three that ask Claude order their batches before the first of
-        # these four begins (``ahead``) and collect them when their turn
-        # comes; those the last night did not get to go first
-        # (``NightQueue.in_turn``).
-        # Copies under other titles and details, by their pictures: what the
-        # night has time for (40 minutes at most), the rest the next.
-        NightTask("twins", twins, "Powtórki i detale", group=dup),
-        # Copies by the work their Commons pages name, however unlike their
-        # pictures (Mateusz 2026-11-23): after the pictures' look, which
-        # keeps details and photographs on a wall out of it.
-        NightTask("work ids", work_ids, "Kopie według Wikidaty", group=dup),
-        # The catalogue's gatekeeper before the judge: what it sets aside
-        # as no artwork the judge is not asked about (ai/gatekeeper.py).
-        NightTask(
-            "gatekeeper",
-            critic_night(service.gatekeeper, ("odłożone", "odłożone", "odłożonych")),
-            "Strażnik katalogu",
-            paid=True,
-            group=dup,
-            ahead=service.gatekeeper.ahead,
-        ),
-        # What the pictures could not settle, tonight's included: Haiku,
-        # then Haiku as the critic, a quarter of an hour at most for each
-        # batch (a later answer is collected the next night).
-        NightTask(
-            "twins judge",
-            twins_judge,
-            "Sędzia powtórek",
-            paid=True,
-            group=dup,
-            ahead=service.twins_judge.ahead,
-        ),
-        # Museum photographs cut by the phone's own model, here (no Claude).
-        NightTask("crops", crops, "Kadrowanie zdjęć dzieł", group=dup, budget=CROPS_FOR),
-        # The night audit, with its critic (ai/audit.py).
-        NightTask(
-            "audit",
-            critic_night(service.audit, ("do sprawdzenia", "do sprawdzenia", "do sprawdzenia")),
-            "Nocny przegląd dzieł",
-            paid=True,
-            group=dup,
-            ahead=service.audit.ahead,
-        ),
         # Once a month: Commons' files with a tile set ("Pod lupą").
         NightTask("tile sets", service.player.tile_sets_at_night, "Kafle „Pod lupą”", group=cat),
-        # Downloads, gently, a limited number a night.
-        NightTask("kept originals", service.kept.at_night, "Oryginały Twoich dzieł", group=cat),
-        # The classics first (classics.py, Mateusz 2026-11-29), then new
-        # works once the tidying is done, three quarters of an hour at
-        # most; then the groups of copies and Szukaj's hints made anew, so
-        # that the morning's first look does not wait for them.
-        NightTask("classics", classics, "Klasyka malarstwa", group=cat, budget=CLASSICS_FOR),
-        NightTask(
-            "catalogue",
-            player.grow_at_night,
-            "Nowe dzieła do katalogu",
-            group=cat,
-            budget=CATALOGUE_FOR,
-        ),
-        NightTask("grouping", grouping, "Odświeżenie grup kopii i podpowiedzi Szukaj", group=cat),
-        # Last: the Rijksmuseum's index, in whatever time the night has left
-        # (2.5 hours at most, NIGHT_SECONDS), until it is whole.
         NightTask("rijks", rijks, "Spis Rijksmuseum", group=idx),
     ]

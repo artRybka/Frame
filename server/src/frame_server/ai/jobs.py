@@ -328,6 +328,12 @@ class AiWorker:
         self.config = config
         self.jobs: dict[str, NoteJob] = {}
         self.error: str | None = None
+        #: The works left out of what is ordered for nobody who waits (the
+        #: night's order, the month's rest): the server's own needless
+        #: copies and what the gatekeeper set aside (``FrameService``;
+        #: Mateusz 2026-11-30: nothing paid for a work a step before left
+        #: out). What he kept is never among them.
+        self.left_out: Callable[[], Callable[[Item], bool]] = lambda: lambda item: False
         self._queue: queue.PriorityQueue[_Task] = queue.PriorityQueue()  # background
         self._now: queue.Queue[_Task] = queue.Queue()
         self._seq = itertools.count()
@@ -820,6 +826,7 @@ class AiWorker:
         answers come in as any batch's (:meth:`poll_batches`)."""
         sent = 0
         in_batches = self._batched()
+        left_out = self.left_out()
         for job in self.jobs.values():
             if not job.night or not job.enabled():
                 continue
@@ -830,6 +837,7 @@ class AiWorker:
                 if (job.kind, i.id) not in in_batches
                 and (job.kind, i.id) not in self._skipped
                 and i.id not in later
+                and not left_out(i)
             ]
             while items and job.estimate_items(items) > self.claude.budget_left():
                 items = items[: len(items) // 2]
@@ -857,6 +865,7 @@ class AiWorker:
         sent = 0
         asked: set[str] = set()
         in_batches = self._batched()
+        left_out = self.left_out()
         for kind in kinds:
             job = self.jobs.get(kind)
             if job is None or not job.enabled() or usd <= 0:
@@ -869,6 +878,7 @@ class AiWorker:
                     if (kind, i.id) not in in_batches
                     and (kind, i.id) not in self._skipped
                     and i.id not in later
+                    and not left_out(i)
                 ]
             )
             if works is not None:
