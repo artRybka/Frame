@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.145.468
+
+- „Dzisiaj” to teraz dzień według zegara ramki, nie zegara serwera (UTC).
+  Propozycje dnia, Studium dnia, karty Odkrywaj i dobre dzieła Galerii
+  zmieniają się o północy, a nie o 1:00 (latem byłoby to o 2:00). Po
+  zmianie czasu na letni praca nocna przygotowywałaby rzeczy „na dziś” na
+  dzień wczorajszy; tego błędu już nie będzie.
+- Yale: gdy jego wyszukiwarka odpowiada czymś, czego nie da się przeczytać
+  (ok. 1100 takich odpowiedzi w 8 dni), serwer po dziesięciu z rzędu daje
+  jej przerwę, tak jak muzeum, które odpowiada samymi błędami, zamiast
+  pytać dalej przy każdym wyszukiwaniu. Jedno nieczytelne dzieło nie
+  zabiera już całej strony wyników z Yale.
+- Log: przy „stopped answering” jest nazwa muzeum, a muzeum, które ma
+  przerwę albo wyczerpany limit, nie zapisuje już ostrzeżenia przy każdym
+  wyszukiwaniu.
+
 ## 1.145.467
 
 - Galeria odpowiada od razu także wtedy, gdy do katalogu właśnie doszło

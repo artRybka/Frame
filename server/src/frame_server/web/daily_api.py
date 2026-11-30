@@ -17,6 +17,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
+from .. import local
 from ..ai.composition import SHOWN, versions
 from ..ai.daily import (
     TEASER_CHARS,
@@ -471,7 +472,7 @@ async def daily(
     is written; ``wait``: seconds to wait for a page being written.
     ``lists=false``: without the lists under its text
     (``DailyWork.partial``), at once: Discover's tile."""
-    today = date.today()
+    today = local.today()
     day = day or today
     if day > today:
         raise HTTPException(400, "that day has not come yet")
@@ -548,7 +549,7 @@ async def daily_again(svc: Svc) -> DailyBrief:
     """Another work of the day for today, drawn now (Konfiguracja → "Wylosuj
     inne"); its page is asked for at once. 409 when the catalogue has no
     other work fit for it."""
-    today = date.today()
+    today = local.today()
     item = await run_in_threadpool(svc.daily.again, today)
     if item is None:
         raise HTTPException(409, "no other work for today")

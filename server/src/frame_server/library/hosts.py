@@ -436,6 +436,8 @@ class HostGuard:
         #: When each part's last rest for server errors began, by the wall
         #: clock, and how long it was (by :func:`part`).
         self._last_fail: dict[str, tuple[float, float]] = {}
+        #: Parts whose last answer could not be read (:meth:`unreadable`).
+        self._unread: set[str] = set()
         self._rests_file: Path | None = None
 
     def resting(self, host: str) -> float:
@@ -920,6 +922,8 @@ class HostGuard:
         long the last one was stays known for WALL_MEMORY, so that the next
         wall rests longer. A part that answers forgets its failures."""
         with self._lock:
+            if host in self._unread:
+                return  # an answer by its status only: what it held says
             self._fails.pop(host, None)
             self._last_fail.pop(host, None)
             until, rest = self._resting.get(host, (0.0, 0.0))
@@ -935,6 +939,27 @@ class HostGuard:
     def unanswered(self, url: httpx.URL) -> None:
         """A request to ``url`` got no answer (:data:`SILENT_STREAK`)."""
         self._failed(part(url), SILENT_STREAK)
+
+    def unreadable(self, url: httpx.URL) -> None:
+        """An answer from ``url`` was not what its API gives, though its
+        status said nothing wrong (a page where JSON was due): a server
+        error of its :func:`part`, and its answers end no rest until one
+        can be read again (:meth:`readable`). Yale's LUX answered so 1 100
+        times in eight days and was asked on and on (the NAS's log of
+        2026-11-23…30)."""
+        key = part(url)
+        with self._lock:
+            self._unread.add(key)
+        self._failed(key)
+
+    def readable(self, url: httpx.URL) -> None:
+        """An answer from ``url`` was read: its part answers again."""
+        key = part(url)
+        with self._lock:
+            if key not in self._unread:
+                return
+            self._unread.discard(key)
+        self._answered(key)
 
     def _failed(self, key: str, streak: int = FAIL_STREAK) -> None:
         """A server error from ``key`` (a :func:`part`): after ``streak``
@@ -1033,4 +1058,27 @@ class HostGuard:
 
 #: Shared by every client of the process: the museums see one address.
 guard = HostGuard(default_limit=DEFAULT_LIMIT, budgets=BUDGETS)
+
+
+def read_json(response: httpx.Response, by: HostGuard | None = None) -> Any:
+    """The JSON of a museum's answer. One that holds none (a page, or
+    nothing, under a status that says all is well) is its server's error:
+    counted against its part (:meth:`HostGuard.unreadable`), and told with
+    what did come, so the log says what the museum sent."""
+    by = by or guard
+    try:
+        body = response.json()
+    except ValueError as err:
+        by.unreadable(response.request.url)
+        kind = response.headers.get("content-type", "no type")
+        start = " ".join(response.text[:80].split())
+        raise httpx.DecodingError(
+            f"{response.request.url.host} answered {response.status_code} with no JSON "
+            f"({kind}: {start!r})",
+            request=response.request,
+        ) from err
+    by.readable(response.request.url)
+    return body
+
+
 guard.background_slower = BACKGROUND_SLOWER

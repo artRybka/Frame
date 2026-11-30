@@ -21,6 +21,7 @@ from PIL import Image
 from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
+from . import local
 from .device import MdcError
 from .imaging import PRESETS, RenderSettings
 from .imaging.grids import MAX_PHOTOS, MIN_PHOTOS
@@ -586,7 +587,7 @@ class Player:
         """``user``'s Propozycje dnia for today, made now if they are not
         yet (a query of the catalogue for each card: call off the event
         loop). The frame's line is drawn again when the frame plays them."""
-        today = today or date.today()
+        today = today or local.today()
         found = day_picks.kept(self.library, user)
         if found is not None and found.day == today.isoformat():
             return found
@@ -604,7 +605,7 @@ class Player:
         in the background (and the line drawn again then)."""
         user = self.suggestions_user
         found = day_picks.kept(self.library, user)
-        stale = found is None or found.day != date.today().isoformat()
+        stale = found is None or found.day != local.today().isoformat()
         if stale and self.service.settings.scheduler and not self._picking.locked():
             threading.Thread(
                 target=self.day_picks, args=(user,), name="day-picks", daemon=True
@@ -1261,7 +1262,7 @@ class Player:
             if len(picked) >= want:
                 return None
             artists = self.taste()
-            theme = theme_of_the_day(utcnow().date(), self.library)
+            theme = theme_of_the_day(local.today(), self.library)
             queries = theme.searches()
             queries = random.sample(queries, min(4, len(queries)))
 

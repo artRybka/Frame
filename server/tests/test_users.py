@@ -3,13 +3,13 @@ invitation, what each may do and what each has of their own."""
 
 from __future__ import annotations
 
-from datetime import date
 from pathlib import Path
 
 import pytest
 from conftest import jpeg_bytes
 from fastapi.testclient import TestClient
 
+from frame_server import local
 from frame_server.config import Settings
 from frame_server.library import ItemKind, Look, Playlist, PlaylistRules
 from frame_server.library.viewer import OWNER_ID
@@ -564,7 +564,7 @@ def test_each_person_has_restaurator_pro_works_a_day(tmp_path: Path) -> None:
         # Given back when never drawn.
         svc = app.state.service
         paulina = svc.users.user(client.get("/api/me", headers=member).json()["id"])
-        today = date.today()
+        today = local.today()
         svc.users.ordered_pro(paulina, today)
         assert svc.users.pro_left(paulina, today) == 2
         svc.users.unordered_pro(paulina.id, today)

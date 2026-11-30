@@ -7,7 +7,6 @@ person's day (2026-11-26)."""
 from __future__ import annotations
 
 import io
-from datetime import date
 from typing import Annotated
 
 import httpx
@@ -15,6 +14,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel
 from starlette.concurrency import run_in_threadpool
 
+from .. import local
 from ..ai import AiUnavailable
 from ..imaging import artsr
 from ..library.hosts import urgent_call
@@ -206,7 +206,7 @@ async def restore_item_pro(item_id: str, svc: Svc, user: CurrentUser) -> ProOrde
     their day's limit, 409 without Google's key, 422 for a work that is
     not drawn ("refused: …": the model would not draw it)."""
     item = await _work(svc, item_id)
-    today = date.today()
+    today = local.today()
     if svc.users.pro_left(user, today) == 0:
         stored = svc.users.user(user.id) or user
         limit = stored.pro_a_day()

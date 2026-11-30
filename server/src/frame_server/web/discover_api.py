@@ -23,7 +23,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
-from .. import gallery
+from .. import gallery, local
 from ..library import (
     Item,
     Job,
@@ -334,7 +334,7 @@ def _cards_key(svc: FrameService) -> tuple[object, ...]:
     lubisz"). A picture shown or a work described does not change it; the
     curator's new cards do (with the day, so at once)."""
     made = tuple(t.key for t in curated(svc.library))
-    return ((date.today(), made), *svc.library.catalogue_stamp())
+    return ((local.today(), made), *svc.library.catalogue_stamp())
 
 
 def _cards_stale(svc: FrameService, stamp: float) -> bool:
@@ -379,7 +379,7 @@ def work_out_cards(
         if cards and not force and key == _cards_from:
             return cards  # just worked out by another request
         cards = {}
-        day = date.today()
+        day = local.today()
         today = day.isoformat()
         mine: dict[str, Theme] = {}
         for user in svc.users.users():  # everyone's "Bo lubisz"
@@ -552,7 +552,7 @@ def _suggestion_rows(svc: FrameService) -> list[SuggestionRow]:
                 items=remote_items(svc, picked[::-1][:ROW_SIZE]),
             )
         )
-    today = date.today()
+    today = local.today()
     found = theme_of_the_day(today, svc.library)
     day = _day_row(svc, found, today)
     if day:
@@ -649,7 +649,7 @@ def suggestion_rows(svc: FrameService) -> list[SuggestionRow]:
     """The rows as last worked out while the library, Propozycje and the
     day stay as they were (worked out at night, and again after a change)."""
     viewer = viewer_id()
-    today = date.today()
+    today = local.today()
     key = (
         today,
         today in _theme_rows,  # the museums' row of the day came in since
@@ -777,11 +777,11 @@ def _theme_list(svc: FrameService) -> list[ThemeCard]:
     playlists = svc.library.playlists(viewer_id())
     # The week's themes and "Ponieważ lubisz" once the cards have them
     # (worked out with them), the latter before the week's pairs.
-    weekly = [t for t in for_you(svc.library, date.today()) if t.key in cards]
+    weekly = [t for t in for_you(svc.library, local.today()) if t.key in cards]
     mine = [t for t in liked(svc.library) if t.key in cards]
     pairs = [t for t in weekly if t.key.startswith(MIX_PREFIX)]
     weekly = [t for t in weekly if t not in pairs]
-    colours = [t for t in colour_themes(svc.library, date.today()) if t.key in cards]
+    colours = [t for t in colour_themes(svc.library, local.today()) if t.key in cards]
     every = [*weekly, *mine, *pairs, *THEMES, *OTHER_ART_THEMES, *colours]
     private = svc.player.settings.private_use
     every = [t for t in every if private or not t.private]
@@ -810,7 +810,7 @@ def _work_out_page(svc: FrameService, found: Theme, page: int, user: str) -> tup
     pages = _pages_of(svc.library)
     key = _page_key(found, page, user)
     try:
-        day = date.today()
+        day = local.today()
         stamp = _page_stamp(svc, day)
         total, items = svc.library.query(
             found.rules(),
@@ -842,7 +842,7 @@ def catalogue_page(svc: FrameService, found: Theme, page: int = 1) -> tuple[list
     key = _page_key(found, page, user)
     with pages.lock:
         kept = pages.kept.get(key)
-        stale = kept is not None and kept[0] != _page_stamp(svc, date.today())
+        stale = kept is not None and kept[0] != _page_stamp(svc, local.today())
         again = stale and key not in pages.working
         if again:
             pages.working.add(key)
@@ -882,10 +882,10 @@ def _new_artist(svc: FrameService) -> ThemeCard | None:
     """Another artist of the week, with its card worked out at once (the
     other cards stay as they are)."""
     global _cards
-    found = new_artist_of_the_week(svc.library, date.today())
+    found = new_artist_of_the_week(svc.library, local.today())
     if found is None:
         return None
-    day = date.today()
+    day = local.today()
     total, items = svc.library.query(
         found.rules(), sort="good", seed=day.toordinal(), proposing=True
     )

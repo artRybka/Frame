@@ -10,6 +10,7 @@ from typing import Any
 
 from fastapi.testclient import TestClient
 
+from frame_server import local
 from frame_server.library import Item, ItemKind
 from frame_server.library.themes import THEMES, kept_close
 from frame_server.library.vocabulary import PER_WORK, _is_manuscript
@@ -81,14 +82,8 @@ def test_a_set_is_worked_out_again_on_another_day(service, monkeypatch) -> None:
     the page as last worked out comes at once, the day's own for the next
     visit."""
 
-    class Today(date):
-        day = date(2026, 11, 12)
-
-        @classmethod
-        def today(cls) -> date:
-            return cls.day
-
-    monkeypatch.setattr(discover_api, "date", Today)
+    day = [date(2026, 11, 12)]
+    monkeypatch.setattr(local, "today", lambda: day[0])
     _paintings(service, 2)
     discover_api.catalogue_page(service, PAINTERS)
     seeds: list[int] = []
@@ -102,7 +97,7 @@ def test_a_set_is_worked_out_again_on_another_day(service, monkeypatch) -> None:
     monkeypatch.setattr(service.library, "query", asked)
     discover_api.catalogue_page(service, PAINTERS)
     assert not seeds  # the same day: as worked out
-    Today.day = date(2026, 11, 13)
+    day[0] = date(2026, 11, 13)
     items, _ = discover_api.catalogue_page(service, PAINTERS)
     assert {i.id for i in items} == {"met:0", "met:1"}  # at once
     for _ in range(100):

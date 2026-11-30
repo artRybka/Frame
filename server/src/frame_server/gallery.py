@@ -26,6 +26,7 @@ from datetime import date
 
 from pydantic import BaseModel, Field
 
+from . import local
 from .imaging.cut import cut_size
 from .library.images import OWN_SOURCES
 from .library.models import Item, ItemKind, PlaylistRules
@@ -318,7 +319,7 @@ def next_works(
     only works high enough for the whole screen come (:func:`tall_enough`),
     and those of unknown size are handed to ``measure`` (at most
     :data:`MEASURE_MOST`) to come once they are known."""
-    day = day or date.today()
+    day = day or local.today()
     rng = rng or random.Random()
     seen_list: list[str] = list(library.get_state(seen_key(user), []))
     seen = set(seen_list)

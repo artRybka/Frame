@@ -5,7 +5,7 @@ Batch API one by one; the short ones are asked at once."""
 from __future__ import annotations
 
 import time
-from datetime import date, timedelta
+from datetime import timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -14,6 +14,7 @@ from fastapi.testclient import TestClient
 from test_ai import GOOD_KEY, FakeAnthropic, _message
 from test_daily import ANSWER_PX, _app, _catalogue, _like, composing, written
 
+from frame_server import local
 from frame_server.ai import AiConfigUpdate, study_pick
 from frame_server.ai.client import FABLE, OPUS
 from frame_server.ai.daily import KIND as DAILY
@@ -209,7 +210,7 @@ def test_tomorrows_page_is_ordered_for_later_and_kept_for_its_day(tmp_path: Path
     _batched(fake)
     with TestClient(app):
         _catalogue(svc)
-        today = date.today()
+        today = local.today()
         svc.daily.tick(today)
         tomorrow = svc.daily.item(today + timedelta(days=1))
         work = svc.daily.item(today)

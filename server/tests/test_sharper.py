@@ -13,6 +13,7 @@ import pytest
 from fastapi.testclient import TestClient
 from PIL import Image, ImageDraw, ImageFilter, ImageOps
 
+from frame_server import local
 from frame_server.config import Settings
 from frame_server.imaging.descreen import screen
 from frame_server.library import Item, ItemKind
@@ -332,7 +333,6 @@ def test_the_card_asks_and_the_frame_gets_the_copy(tmp_path: Path) -> None:
 
 
 def test_the_work_of_the_day_gets_its_sharper_copy_before_its_page(frame: Any) -> None:
-    from datetime import date
 
     from frame_server.daily import HISTORY_KEY
 
@@ -343,7 +343,7 @@ def test_the_work_of_the_day_gets_its_sharper_copy_before_its_page(frame: Any) -
     answer([copy])
     asked: list[str | None] = []
     service.daily.ask = lambda item: asked.append(item.sharper and item.sharper.item_id)  # type: ignore[method-assign]
-    service.library.set_state(HISTORY_KEY, {date.today().isoformat(): own.id})
+    service.library.set_state(HISTORY_KEY, {local.today().isoformat(): own.id})
     service.daily.tick()
     assert asked == ["wmc:9"]  # the page is written from the sharper copy
 

@@ -8,6 +8,7 @@ from datetime import date
 
 import pytest
 
+from frame_server import local
 from frame_server.library import Item, ItemKind
 from frame_server.library.artists import (
     ArtistNames,
@@ -268,7 +269,7 @@ def test_konfiguracja_draws_another_artist_of_the_week(service) -> None:
             for n, artist in enumerate(["Theodore Robinson", "Mary Cassatt"]):
                 for k in range(14):
                     library.upsert(_work(100 * n + k, artist))
-        first = artist_of_the_week(library, date.today())
+        first = artist_of_the_week(library, local.today())
         assert first is not None
         cards = client.get("/api/themes").json()
         assert first.key in [c["key"] for c in cards]

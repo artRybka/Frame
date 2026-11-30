@@ -18,6 +18,7 @@ from collections import Counter
 from datetime import date, timedelta
 from typing import TYPE_CHECKING, Any
 
+from .. import local
 from ..library.artists import is_artist
 from ..library.models import ItemKind, PlaylistRules
 from ..library.themes import (
@@ -272,5 +273,5 @@ class Curator(NightOrder):
         ordered (the night runs after midnight: "tomorrow" is the day that
         has begun) and waited for while the night lasts."""
         self.collect()
-        if self.order(date.today()):
+        if self.order(local.today()):
             self.waited(night)

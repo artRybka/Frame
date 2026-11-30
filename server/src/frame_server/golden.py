@@ -25,10 +25,11 @@ import gzip
 import json
 import zlib
 from collections.abc import Callable, Iterator
-from datetime import UTC, date, datetime
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from . import local
 from .library.artists import IDS_STATE, PEOPLE_STATE
 from .library.duplicates import same_work
 from .library.images import OWN_SOURCES
@@ -242,7 +243,7 @@ def decisions(service: FrameService) -> dict[str, Any]:
         if pair_key(a, b) not in linked and keep(a, b):
             apart.append({"a": a, "b": b, "by": "judge"})
 
-    studied = {i.id for i in service.daily.pool(date.today(), [])}
+    studied = {i.id for i in service.daily.pool(local.today(), [])}
     kept = [
         {
             "id": item.id,

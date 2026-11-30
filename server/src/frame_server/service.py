@@ -5,16 +5,17 @@ from __future__ import annotations
 import asyncio
 import io
 import logging
+import weakref
 from collections.abc import AsyncIterator, Callable, Coroutine
 from contextlib import asynccontextmanager
 from dataclasses import asdict, dataclass
-from datetime import UTC, date, datetime, timedelta, tzinfo
+from datetime import UTC, datetime, timedelta, tzinfo
 from pathlib import Path
 
 import numpy as np
 from PIL import Image
 
-from . import gallery, notifications
+from . import gallery, local, notifications
 from .ai import AiConfigStore, AiWorker, Claude, DailyJob, KeywordsJob, PlTextJob
 from .ai.audit import Audit
 from .ai.composition import ComposeJob
@@ -206,6 +207,17 @@ class Panel:
         await mdc.set_power(False)
 
 
+def _zone_of(service: weakref.ref[FrameService]) -> Callable[[], tzinfo | None]:
+    """The frame's time zone as its settings have it now; none once the
+    service is gone (a test's)."""
+
+    def zone() -> tzinfo | None:
+        alive = service()
+        return alive.player.settings.tz() if alive is not None else None
+
+    return zone
+
+
 class FrameService:
     def __init__(self, settings: Settings) -> None:
         self.settings = settings
@@ -278,6 +290,8 @@ class FrameService:
         self.progress.likely_asleep = lambda: self.status.sleeping
         self.app = PanelApp(self)
         self.player = Player(self)
+        # "Today" is the frame's day, not the container's clock's (local.py).
+        local.follow(_zone_of(weakref.ref(self)))
         #: Originals of Favourites and manual/album playlists, always here.
         self.kept = KeptOriginals(self)
         self.power = PowerManager(self)
@@ -530,7 +544,7 @@ class FrameService:
         day's limit."""
         title = notifications.item_title(self, item)
         if not ok:
-            self.users.unordered_pro(by, date.today())
+            self.users.unordered_pro(by, local.today())
         self.notifier.notify(
             "restored",
             "Restauracja gotowa" if ok else "Restauracja nie wyszła",
@@ -612,7 +626,7 @@ class FrameService:
     def _to_come(self, item_id: str) -> bool:
         """The work is the work of a day still to come."""
         day = self.daily.day_of(item_id)
-        return day is not None and day > date.today()
+        return day is not None and day > local.today()
 
     def _drawn_covers(self, item_id: str, view: View) -> bool:
         item = self.library.get(item_id)

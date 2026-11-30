@@ -11,7 +11,7 @@ import base64
 import io
 import json
 import re
-from datetime import date, timedelta
+from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
@@ -23,6 +23,7 @@ from test_composition import _old_page as _written
 from test_daily import _app, _catalogue
 
 import frame_server.drawn as drawn_module
+from frame_server import local
 from frame_server.ai import AiConfigUpdate
 from frame_server.ai import drawn as ai_drawn
 from frame_server.ai.client import HAIKU, AiUnavailable, Answer
@@ -950,13 +951,13 @@ def test_a_take_about_to_be_made_anew_waits_and_tomorrows_page_goes_through_the_
         svc.library.save_note(page.model_copy(update={"kind": DAILY, "data": data}))
         svc.compose.forget()
         assert not svc.drawn.replacing("met:1")
-        svc.daily.day_of = lambda item_id: date.today() + timedelta(days=1)  # type: ignore[method-assign]
+        svc.daily.day_of = lambda item_id: local.today() + timedelta(days=1)  # type: ignore[method-assign]
         assert svc.drawn.at_once() == []
         assert [i.id for i, _ in svc.drawn.saved()] == ["met:1"]
         assert not svc.drawn.pending(item, _shown(svc))
         assert _step(svc) is False and stood.calls == [] and len(stood.batches) == 1
         # Its day came before Google answered: drawn at once.
-        svc.daily.day_of = lambda item_id: date.today()  # type: ignore[method-assign]
+        svc.daily.day_of = lambda item_id: local.today()  # type: ignore[method-assign]
         assert [i.id for i, _ in svc.drawn.at_once()] == ["met:1"]
         assert svc.drawn.pending(item, _shown(svc))
         assert svc.drawn.ahead() is True and stood.calls == [KIND] * 2

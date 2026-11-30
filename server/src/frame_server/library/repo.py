@@ -18,11 +18,12 @@ import weakref
 from collections import Counter, OrderedDict
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
 from contextlib import contextmanager
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from functools import lru_cache
 from pathlib import Path
 from typing import Any, Literal, NamedTuple
 
+from .. import local
 from .artists import IDS_STATE, PEOPLE_STATE, known_names, learn, made_by
 from .colors import has_colours
 from .duplicates import Works, better, dedupe, regroups
@@ -1843,7 +1844,7 @@ class Library:
             # frescoes). They go as Propozycje dnia do, the good ones by many
             # hands first, others each day (Mateusz 2026-11-29: "A").
             sort = "good"
-            seed = seed or date.today().toordinal()
+            seed = seed or local.today().toordinal()
         elif sort in ("relevance", "suitability") and _searches(rules):
             sort = "relevance"  # a search's best first ("suitability" is no more)
         elif sort == "relevance":

@@ -18,7 +18,7 @@ from PIL import Image, ImageDraw, ImageOps, ImageStat
 from test_ai import GOOD_KEY, FakeAnthropic, _message
 
 from frame_server import daily as daily_module
-from frame_server import sizes
+from frame_server import local, sizes
 from frame_server.ai import AiConfigUpdate, study_pick
 from frame_server.ai.client import HAIKU, OPUS, SONNET
 from frame_server.ai.daily import (
@@ -264,7 +264,7 @@ def _like(service: FrameService) -> None:
 
 def _today_is(service: FrameService, item_id: str) -> None:
     """Today's pick made, so the page tests do not hang on the date."""
-    service.library.set_state(HISTORY_KEY, {date.today().isoformat(): item_id})
+    service.library.set_state(HISTORY_KEY, {local.today().isoformat(): item_id})
 
 
 @pytest.fixture
@@ -434,7 +434,7 @@ def test_without_a_key_the_page_shows_what_the_museum_says(tmp_path: Path) -> No
         assert tile["teaser"] == work["teaser"] and tile["similar"] == []
         assert work["partial"] is False
 
-        tomorrow = (date.today() + timedelta(days=1)).isoformat()
+        tomorrow = (local.today() + timedelta(days=1)).isoformat()
         assert client.get(f"/api/daily?day={tomorrow}").status_code == 400
         assert client.get("/api/daily?day=2001-01-01").status_code == 404
 
@@ -464,7 +464,7 @@ def test_konfiguracja_draws_another_work_of_the_day(tmp_path: Path) -> None:
         answer = client.post("/api/daily/again")
         assert answer.status_code == 200
         drawn = answer.json()
-        assert drawn["day"] == date.today().isoformat()
+        assert drawn["day"] == local.today().isoformat()
         assert drawn["item"]["item"]["id"] not in {"met:1", "met:2"}  # not Hokusai again
         assert client.get("/api/daily").json()["item"]["item"]["id"] == drawn["item"]["item"]["id"]
         assert client.post("/api/daily/again").status_code == 200
@@ -512,12 +512,12 @@ def test_claude_writes_the_page(tmp_path: Path) -> None:
         ]
         details = work["details"]
         assert [d["title"] for d in details] == ["Pazury piany", "Wioślarze"]
-        assert details[0]["image"].startswith(f"/api/daily/detail?day={date.today()}&n=0&v=")
+        assert details[0]["image"].startswith(f"/api/daily/detail?day={local.today()}&n=0&v=")
         # Cut from the original (900 × 600 here): 0.3 × 0.4 of it.
         cut = client.get(details[1]["image"])
         assert cut.status_code == 200 and cut.headers["content-type"] == "image/jpeg"
         assert Image.open(io.BytesIO(cut.content)).size == (270, 240)
-        assert client.get(f"/api/daily/detail?day={date.today()}&n=5").status_code == 404
+        assert client.get(f"/api/daily/detail?day={local.today()}&n=5").status_code == 404
         # Asked on a picture the model reads as it is: its boxes are kept as written.
         kept = svc.library.note("met:1", svc.daily.job.kind)
         assert kept is not None and kept.data["boxes"] == 2
@@ -685,7 +685,7 @@ def test_the_day_page_is_the_works_study(tmp_path: Path) -> None:
     svc.claude.factory = lambda key: fake
     svc.ai_config.set_key(GOOD_KEY)
     svc.ai_config.update(AiConfigUpdate(pl_text=False, keywords_artworks=False))
-    yesterday = (date.today() - timedelta(days=1)).isoformat()
+    yesterday = (local.today() - timedelta(days=1)).isoformat()
     with TestClient(app) as client:
         _catalogue(svc)
         svc.library.set_state(HISTORY_KEY, {yesterday: "met:1"})

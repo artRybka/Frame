@@ -20,6 +20,7 @@ from typing import Any
 
 import httpx
 
+from .. import local
 from .artists import is_artist, made_by, same_hand
 from .importer import Importer
 from .models import Item, ItemKind, PlaylistRules
@@ -1316,7 +1317,7 @@ def theme(key: str, library: Library | None = None) -> Theme:
     week's or of "Bo lubisz" (those two need ``library``)."""
     found = BY_KEY.get(key) or _weekly.get(key)
     if found is None and library is not None:
-        weekly_themes(library, date.today())
+        weekly_themes(library, local.today())
         curated(library)
         mine = [*liked(library), *liked(library, OWNER_ID)]
         found = _weekly.get(key) or next((t for t in mine if t.key == key), None)
@@ -2077,7 +2078,7 @@ def browse_catalogue(
     total, items = library.query(
         found.rules(),
         sort="good",
-        seed=date.today().toordinal(),
+        seed=local.today().toordinal(),
         offset=(page - 1) * limit,
         limit=limit,
         proposing=True,

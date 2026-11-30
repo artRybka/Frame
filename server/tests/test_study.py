@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import io
 import time
-from datetime import date, timedelta
+from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
@@ -14,6 +14,7 @@ from PIL import Image
 from test_ai import GOOD_KEY, FakeAnthropic
 from test_daily import ANSWER_PX, _app, _catalogue, _like, _today_is, written
 
+from frame_server import local
 from frame_server.ai import AiConfigUpdate
 from frame_server.ai.client import OPUS
 from frame_server.ai.study import KIND
@@ -318,7 +319,7 @@ def test_discover_lists_the_works_of_the_day_too(tmp_path: Path) -> None:
     svc.claude.factory = lambda key: fake
     svc.ai_config.set_key(GOOD_KEY)
     svc.ai_config.update(AiConfigUpdate(pl_text=False, keywords_artworks=False))
-    today = date.today()
+    today = local.today()
     yesterday = (today - timedelta(days=1)).isoformat()
     with TestClient(app) as client:
         _catalogue(svc)
