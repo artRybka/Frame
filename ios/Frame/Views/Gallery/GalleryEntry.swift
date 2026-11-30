@@ -119,28 +119,58 @@ enum GalleryEntry {
             let least = start + .milliseconds(300)
             if ContinuousClock.now < least { try? await Task.sleep(until: least, clock: .continuous) }
             GalleryLog.note("entry: the card rises\(ready ? "" : ", its work not shown yet")")
-            // The card: the app itself, from under the page to over it.
+            // The card: a picture of the app as it lies under the page, so
+            // the app itself never moves. Moved, its safe area changed on
+            // the way and the work and its caption sprang up some points
+            // as it came to rest (the probe's sixth run).
+            if let shot = card.snapshotView(afterScreenUpdates: false) {
+                shot.frame = bounds
+                shot.isUserInteractionEnabled = false
+                shot.layer.cornerCurve = .continuous
+                shot.layer.cornerRadius = corner
+                shot.layer.masksToBounds = true
+                shot.transform = cardStart(bounds)
+                window.insertSubview(shot, aboveSubview: back)
+                rise(shot) {
+                    // The app was there under it all along: the page and
+                    // the picture go together.
+                    back.removeFromSuperview()
+                    shot.removeFromSuperview()
+                    bar?.removeFromSuperview()
+                    finish()
+                }
+                return
+            }
+            // No picture of it: the app itself moves.
             card.layer.cornerCurve = .continuous
             card.layer.cornerRadius = corner
             card.layer.masksToBounds = true
             card.transform = cardStart(bounds)
             window.insertSubview(back, belowSubview: card)
-            card.alpha = 1
-            UIView.animate(
-                withDuration: 0.6, delay: 0, usingSpringWithDamping: 1, initialSpringVelocity: 0, options: []
-            ) {
+            rise(card) {
                 card.transform = .identity
-            } completion: { _ in
-                card.transform = .identity
-                card.alpha = 1
                 card.layer.cornerRadius = 0
                 card.layer.masksToBounds = false
                 back.removeFromSuperview()
                 bar?.removeFromSuperview()
-                playing = false
-                GalleryLog.note("entry: done")
+                finish()
             }
         }
+    }
+
+    private static func rise(_ view: UIView, then done: @escaping () -> Void) {
+        UIView.animate(
+            withDuration: 0.6, delay: 0, usingSpringWithDamping: 1, initialSpringVelocity: 0, options: []
+        ) {
+            view.transform = .identity
+        } completion: { _ in
+            done()
+        }
+    }
+
+    private static func finish() {
+        playing = false
+        GalleryLog.note("entry: done")
     }
 
     private static func cardStart(_ bounds: CGRect) -> CGAffineTransform {
