@@ -586,3 +586,19 @@ def test_every_pick_is_a_new_picture_for_the_app(app: Any) -> None:
         client.put(url, json={"item_id": "wmc:9"}).json()["picture_stamp"],
     ]
     assert all(stamps) and len(set(stamps)) == 4
+
+
+def test_a_copy_with_a_little_more_of_the_work_round_it_is_a_copy(app: Any) -> None:
+    """Van Gogh's "Pont du Carrousel" (2026-11-30): a book's scan cut close,
+    and Commons' photograph of the whole canvas with a strip of its frame,
+    told "Z marginesem" and left out. A little more round it is a copy."""
+    client, service, web, hits = app
+    own = _own(service)
+    canvas = _print(2, (3600, 2400))  # the canvas past the close cut
+    canvas.paste(_print(1, (3312, 2208)), (144, 96))
+    framed = ImageOps.expand(canvas, border=40, fill=(60, 45, 20))
+    copy = _copy(8, width=framed.width, height=framed.height)
+    _offer(web, copy, framed)
+    hits[:] = [copy]
+    told = _final(_lines(client, own.id))["wmc:8"]
+    assert "edge" in told["notes"] and told["verdict"] == "better"

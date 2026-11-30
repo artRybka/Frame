@@ -446,6 +446,7 @@ struct CopyRow: View {
         case "colour-off": CopyTag.Tag(text: "Inne kolory", tone: .warn)
         case "fragment": CopyTag.Tag(text: "Tylko fragment", tone: .bad)
         case "page": CopyTag.Tag(text: "Z marginesem", tone: .bad)
+        case "edge": CopyTag.Tag(text: "Więcej obrazu na brzegach", tone: .plain)
         case "whole-work": CopyTag.Tag(text: "Całe dzieło", tone: .bad)
         case "turned": CopyTag.Tag(text: "Obrócona", tone: .bad)
         case "grey": CopyTag.Tag(text: "Czarno-biała", tone: .bad)
