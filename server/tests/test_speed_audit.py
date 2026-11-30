@@ -135,7 +135,8 @@ def test_the_count_is_kept_until_a_work_a_note_or_the_settings_change(
     assert worker.progress(KIND).waiting == 1 and len(looked) == 2  # kept
 
     library.update("met:2", show_count=1)  # a pooled work once shown is the owner's
-    assert worker.progress(KIND).waiting == 2 and len(looked) == 4
+    # Only the work changed is looked at again (2026-11-30: 7.7 s on the NAS).
+    assert worker.progress(KIND).waiting == 2 and looked[2:] == ["met:2"]
 
     held = library.get("met:1")
     assert held is not None
