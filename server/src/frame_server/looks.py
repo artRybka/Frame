@@ -841,10 +841,11 @@ class Looks:
             [c.id for c in works.groups[own] if c.id != item.id] if own is not None else []
         )
         asked = self.seen.index
-        vector = next((v for c in copies if (v := asked.vector(c)) is not None), None)
-        if vector is None:
+        hit = next(((c, v) for c in copies if (v := asked.vector(c)) is not None), None)
+        if hit is None:
             return []
-        near = self._alike_near(vector, limit * 3 + 8, by)
+        of, vector = hit
+        near = self._alike_near(vector, limit * 3 + 8, by, of)
         near = [
             (i, s) for i, s in near if i != item.id and (own is None or works.group_index(i) != own)
         ]
@@ -972,9 +973,11 @@ class Looks:
     ) -> list[tuple[str, float]]:
         return self.seen.index.nearest(vector, count)
 
-    def _alike_near(self, vector: np.ndarray, count: int, by: By = "") -> list[tuple[str, float]]:
-        """The works nearest a work's (or a photograph's) numbers, by ``by``."""
-        return self.seen.alike_near(vector, count, by)
+    def _alike_near(
+        self, vector: np.ndarray, count: int, by: By = "", of: str | None = None
+    ) -> list[tuple[str, float]]:
+        """The works nearest a work's (``of``) or a photograph's numbers, by ``by``."""
+        return self.seen.alike_near(vector, count, by, of=of)
 
     def _answer(
         self,

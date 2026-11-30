@@ -731,14 +731,22 @@ class PlTextJob(NoteJob):
             and note.source_hash == self.source_hash(item)
         )
 
-    def written(self, item: Item) -> Written:
-        """A translation of the museum's description, or a note."""
-        if written_for(item) == "note" or self.general(item):
+    def written(self, item: Item, notes: dict[str, Note] | None = None) -> Written:
+        """A translation of the museum's description, or a note. ``notes``:
+        the Polish texts by work, when the caller has them already."""
+        if written_for(item) == "note":
             return "note"
-        return "translation"
+        note = notes.get(item.id) if notes is not None else None
+        if notes is not None and note is None:
+            return "translation"
+        return "note" if self.general(item, note) else "translation"
 
     def estimate_items(self, items: list[Item], batch: bool = True) -> float:
-        notes = sum(1 for i in items if self.written(i) == "note")
+        # The texts read once: each work's own read copied all of them, for
+        # each of the 240 000 works waiting (a quarter of the NAS's time
+        # while the count of the month's rest ran, 2026-11-30).
+        texts = self.library.notes(KIND)
+        notes = sum(1 for i in items if self.written(i, texts) == "note")
         return (
             cost(HAIKU, TRANSLATION_USAGE, batch) * (len(items) - notes)
             + cost(SONNET, NOTE_USAGE, batch) * notes

@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.145.467
+## 1.145.469
 
 - Galeria odpowiada od razu także wtedy, gdy do katalogu właśnie doszło
   nowe dzieło. Dotąd po każdym takim dziele serwer od nowa układał dla niej
@@ -46,6 +46,27 @@
   dzieła (dodanie, usunięcie, które pola) i ile list musiał przez to ułożyć
   od nowa, choć miał je w pamięci (`/api/debug/lists`, w skrócie także w
   linii „memory” co 10 minut). Niczego to jeszcze nie przyspiesza.
+## 1.145.468
+
+- Strony Claude i Zadania szybciej: postęp słów kluczowych i polskich
+  opisów liczy od nowa tylko dzieła zmienione od ostatniego razu. Dotąd
+  każda zmiana w bibliotece (a w dzień serwer zmienia ją ciągle) kazała
+  przeliczyć cały katalog, co na NAS trwało 7,7 s przy każdym spojrzeniu
+  na te strony.
+- Liczenie, ile dzieł czeka na polskie opisy, nie kopiuje już wszystkich
+  opisów osobno dla każdego dzieła (zajmowało to ok. ćwierć czasu serwera).
+
+## 1.145.467
+
+- „Szukaj podobnych” (całość) porównuje dzieła bez tego, co wspólne dla
+  zdjęć jednego muzeum: od odcisku każdego dzieła odejmowana jest średnia
+  dzieł jego muzeum w tej samej technice (olej albo papier). Szare tło,
+  passe-partout czy margines papieru przestają przyciągać sąsiadów z tego
+  samego muzeum; zostają artysta, temat i sposób malowania. Na NAS przy
+  polskim dziele 58% sąsiadów było polskich przy 23% w katalogu (każde
+  muzeum ciągnęło swoje ok. 3 razy ponad udział). Progi bez zmian: wyniki
+  są podawane na poziomach dawnych, więc pokazuje się tyle samo dzieł.
+  Treść, Forma i szukanie zdjęciem bez zmian.
 
 ## 1.145.466
 
