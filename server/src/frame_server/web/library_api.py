@@ -466,6 +466,27 @@ async def get_item(item_id: str, svc: Svc) -> Item:
     return item
 
 
+@router.get("/library/items/{item_id:item}/way", dependencies=OWNER_ONLY)
+async def item_way(item_id: str, svc: Svc) -> dict[str, Any]:
+    """Which of its steps the work has behind it (way.py), for its card:
+    why a work has no cut or no text yet."""
+    item = svc.library.get(item_id)
+    if item is None:
+        raise HTTPException(404, "nie ma takiego dzieła w katalogu")
+    return await run_in_threadpool(svc.way.of, item)
+
+
+@router.post("/library/items/{item_id:item}/way/run", dependencies=OWNER_ONLY)
+async def run_item_way(item_id: str, svc: Svc) -> dict[str, Any]:
+    """ "Przeprowadź teraz": the work through the steps it waits for, in
+    the background; its way as it stands is the answer."""
+    item = svc.library.get(item_id)
+    if item is None:
+        raise HTTPException(404, "nie ma takiego dzieła w katalogu")
+    svc.way.soon([item_id])
+    return await run_in_threadpool(svc.way.of, item)
+
+
 class FragmentPlace(BaseModel):
     """A fragment's place on its whole work: left, top, width and height
     as fractions of the whole's."""
@@ -1070,6 +1091,7 @@ async def patch_item(item_id: str, patch: ItemPatch, svc: Svc, user: CurrentUser
         svc.player.item_changed(item_id)  # e.g. a new favourite joins Ulubione playing now
     if liked:
         svc.kept.soon([item_id])  # a favourite's original stays on the server
+        svc.way.soon([item_id])  # and it goes through its steps at once
     player, state = svc.player, svc.player.state
     if "look" in changes and updated.look != item.look:
         if state.current_item_id == item_id:

@@ -1,0 +1,389 @@
+"""A work's way: which of its steps a work has behind it, told in one place
+(Mateusz 2026-11-30: "ciąg logiczny prac … logika procesowania każdego
+dzieła krok po kroku była spójna, logiczna i oszczędna", "czytelny i prosty
+podgląd automatyzacji, możliwość jej wykonywania na żądanie").
+
+Every work goes through the steps of :data:`night.STAGES` in their order,
+however it came in (a night's draw, the classics, Szukaj, a playlist, a
+heart). Each step is done by a part of the server that keeps its own mark
+of what it looked at (``Item.twins_seen``, the gatekeeper's asked, the
+crops' looked, the notes). Here those marks are read together:
+
+- :meth:`Way.of` says, for one work, what each step did with it and where
+  it stands (its card's "Etap", for the owner);
+- :meth:`Way.waiting` counts, for every step, the works it still has to
+  look at: the one number the app shows as "czeka", made in one go over the
+  catalogue and kept for a while, never while a question waits for it;
+- :meth:`Way.soon` takes the works someone just kept (a heart, a playlist)
+  through their steps at once, in the background, without waiting for the
+  night (those that ask Claude at the usual price: a few works, a fraction
+  of a cent each).
+
+A work a step leaves out goes no further and nothing more is spent on it:
+a copy the server took in of a work it shows in another, a detail, what the
+gatekeeper set aside. What someone kept is never left out.
+"""
+
+from __future__ import annotations
+
+import logging
+import threading
+import time
+from collections.abc import Callable, Iterable
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any
+
+from . import holders as holders_module
+from . import media as media_module
+from .ai.crops import Crops
+from .ai.gatekeeper import asked_by_rules
+from .library import Item, ItemKind
+from .library.images import OWN_SOURCES
+from .library.twins import VERSION as TWINS_VERSION
+from .library.twins import artist_key, candidate
+from .night import COPIES, FACTS, PICTURE, SELECTION, STAGES, TEXTS
+
+if TYPE_CHECKING:
+    from .service import FrameService
+
+log = logging.getLogger(__name__)
+
+#: How long the counts are kept (seconds); asked again sooner, the app
+#: gets those it has, and new ones are made in the background.
+FRESH_FOR = 600.0
+#: Works taken through their steps at once, waiting at most.
+SOON_QUEUE = 400
+#: One look of a step for one work takes this long at most (seconds).
+STEP_WAIT = 120.0
+
+#: What a step did with a work.
+DONE, WAITS, LEFT_OUT, NOT_ITS = "done", "waits", "left_out", "none"
+#: Why a work goes no further.
+COPY, DETAIL, SET_ASIDE = "copy", "detail", "set_aside"
+WHY = {
+    COPY: "Kopia dzieła pokazywanego z innego źródła",
+    DETAIL: "Detal innego dzieła",
+    SET_ASIDE: "Odłożone przez strażnika katalogu",
+}
+#: The parts of the steps that have several, as the app names them.
+PARTS: dict[str, tuple[tuple[str, str], ...]] = {
+    "facts": (("medium", "Technika"), ("holder", "Muzeum")),
+    "texts": (("keywords", "Słowa kluczowe"), ("pl_text", "Polski opis")),
+}
+_KEYS = {stage: key for stage, key, _, _ in STAGES}
+
+
+@dataclass
+class Marks:
+    """What the steps keep about the works, read once for a look at many."""
+
+    spare: frozenset[str]
+    asked: dict[str, Any]
+    kept: set[str]
+    looked: dict[str, Any]
+    notes: dict[str, dict[str, Any]]
+    #: The texts' jobs that are on, and whether each runs by itself.
+    texts: dict[str, bool]
+
+
+class Way:
+    def __init__(self, service: FrameService) -> None:
+        self.service = service
+        self.clock: Callable[[], float] = time.monotonic
+        self._lock = threading.Lock()
+        self._counted: tuple[float, dict[str, Any]] | None = None
+        self._counting = False
+        self._soon: dict[str, None] = {}
+        self._going = False
+
+    # -- the marks -------------------------------------------------------------------
+
+    def marks(self) -> Marks:
+        svc = self.service
+        gate = svc.gatekeeper.state()
+        texts: dict[str, bool] = {}
+        for kind, _ in PARTS["texts"]:
+            job = svc.ai.jobs.get(kind)
+            if job is not None and job.enabled():
+                texts[kind] = svc.leftover.runs_itself(kind)
+        kinds = (media_module.KIND, holders_module.KIND, *texts)
+        return Marks(
+            spare=svc.library.spare_copies(),
+            asked=dict(gate.get("asked") or {}),
+            kept=set(gate.get("kept") or []),
+            looked=svc.phone_crops.looked(),
+            notes={kind: svc.library.notes(kind) for kind in kinds},
+            texts=texts,
+        )
+
+    @staticmethod
+    def applies(item: Item) -> bool:
+        """A museum's work: what the steps are for. Not his photographs,
+        nor his own works (they have their own way in, ``own_works``)."""
+        return (
+            item.kind == ItemKind.ARTWORK
+            and item.look is None
+            and not item.excluded
+            and item.source not in OWN_SOURCES
+        )
+
+    @staticmethod
+    def left_out(item: Item, marks: Marks) -> str:
+        """Why ``item`` goes no further ("" when it does). Never what
+        someone kept."""
+        if not item.pooled or item.favorite:
+            return ""
+        if item.detail_of:
+            return DETAIL
+        if item.id in marks.spare:
+            return COPY
+        return SET_ASIDE if item.seen_as else ""
+
+    def _parts(self, item: Item, marks: Marks) -> dict[str, dict[str, str]]:
+        """What each step did with ``item``, part by part (a step with one
+        part has it under its own key)."""
+        svc = self.service
+        out = self.left_out(item, marks)
+        state: dict[str, dict[str, str]] = {}
+
+        def put(stage: int, part: str, waits: bool, its: bool = True) -> None:
+            key = _KEYS[stage]
+            if not its:
+                told = NOT_ITS
+            elif waits:
+                told = WAITS
+            else:
+                told = DONE
+            state.setdefault(key, {})[part] = told
+
+        copies = candidate(item) and bool(artist_key(item.artist))
+        put(COPIES, "copies", item.twins_seen < TWINS_VERSION, copies)
+        gate = asked_by_rules(item) and item.id not in marks.kept
+        # A copy or a detail went no further at the step before.
+        gate = gate and not item.seen_as and out not in (COPY, DETAIL)
+        put(SELECTION, "selection", item.id not in marks.asked, gate)
+        if out:
+            # Left out here: the steps after are not its own any more.
+            for stage in (PICTURE, FACTS, TEXTS):
+                for part, _ in PARTS.get(_KEYS[stage], ((_KEYS[stage], ""),)):
+                    put(stage, part, False, False)
+            return state
+        put(PICTURE, "picture", svc.phone_crops.wants(item, marks.looked), Crops.wanted(item))
+        medium = marks.notes[media_module.KIND].get(item.id)
+        put(
+            FACTS,
+            "medium",
+            medium is None or medium.prompt_version != media_module.VERSION,
+            svc.media.applies(item),
+        )
+        holder = marks.notes[holders_module.KIND].get(item.id)
+        put(
+            FACTS,
+            "holder",
+            (holder is None or holder.prompt_version != holders_module.VERSION)
+            and not svc.holders.fill(item).held_by,
+            svc.holders.applies(item),
+        )
+        for kind, _ in PARTS["texts"]:
+            job = svc.ai.jobs.get(kind)
+            its = kind in marks.texts and job is not None and job.in_library(item)
+            waits = its and job is not None and not job.fresh(item, marks.notes[kind].get(item.id))
+            put(TEXTS, kind, waits, its)
+        return state
+
+    # -- one work --------------------------------------------------------------------
+
+    def of(self, item: Item) -> dict[str, Any]:
+        """``item``'s way for its card: every step with what it did, the
+        step it waits for and why it goes no further, if it does not."""
+        if not self.applies(item):
+            return {"steps": [], "at": None, "left_out": None, "done": 0, "of": 0}
+        marks = self.marks()
+        parts = self._parts(item, marks)
+        out = self.left_out(item, marks)
+        steps: list[dict[str, Any]] = []
+        for _stage, key, label, _ in STAGES:
+            mine = parts.get(key)
+            if mine is None:
+                continue
+            told = set(mine.values())
+            if WAITS in told:
+                state = WAITS
+            elif DONE in told:
+                state = DONE
+            else:
+                state = NOT_ITS
+            names = dict(PARTS.get(key, ()))
+            steps.append(
+                {
+                    "key": key,
+                    "label": label,
+                    "state": state,
+                    "waits": [names.get(p, label) for p, s in mine.items() if s == WAITS],
+                }
+            )
+        its = [s for s in steps if s["state"] != NOT_ITS]
+        at = next((s["key"] for s in its if s["state"] == WAITS), None)
+        return {
+            "steps": steps,
+            "at": at,
+            "left_out": {"why": out, "label": WHY[out]} if out else None,
+            "done": sum(1 for s in its if s["state"] == DONE),
+            "of": len(its),
+        }
+
+    # -- every work ------------------------------------------------------------------
+
+    def count(self) -> dict[str, Any]:
+        """How many works each step still has to look at, in one go over
+        the catalogue: by step and by part, and how many went no further."""
+        began = self.clock()
+        marks = self.marks()
+        waits: dict[str, dict[str, int]] = {}
+        left: dict[str, int] = {}
+        works = 0
+        for item in self.service.library.all_items():
+            if not self.applies(item):
+                continue
+            works += 1
+            if out := self.left_out(item, marks):
+                left[out] = left.get(out, 0) + 1
+            for key, parts in self._parts(item, marks).items():
+                mine = waits.setdefault(key, {})
+                for part, told in parts.items():
+                    mine[part] = mine.get(part, 0) + (told == WAITS)
+        steps: dict[str, Any] = {}
+        for _stage, key, _label, _ in STAGES:
+            counted = waits.get(key)
+            if counted is None:
+                continue
+            # A part that runs only when he asks is told, not counted as
+            # what the night has before it.
+            own = sum(n for part, n in counted.items() if marks.texts.get(part, True))
+            steps[key] = {"waiting": own, "parts": counted}
+        log.info("way: %d works counted in %.1f s", works, self.clock() - began)
+        return {"works": works, "left_out": left, "steps": steps}
+
+    def waiting(self, wait: bool = False) -> dict[str, Any] | None:
+        """The counts (:meth:`count`) as last made, made anew in the
+        background when they are older than :data:`FRESH_FOR`; None while
+        there are none yet. ``wait``: made here and now when stale."""
+        with self._lock:
+            kept = self._counted
+            fresh = kept is not None and self.clock() - kept[0] < FRESH_FOR
+            start = not fresh and not self._counting and not wait
+            if start:
+                self._counting = True
+        if wait and not fresh:
+            return self.recount()
+        if start:
+            threading.Thread(target=self._recount, name="way", daemon=True).start()
+        return kept[1] if kept is not None else None
+
+    def _recount(self) -> None:
+        try:
+            self.recount()
+        except Exception:
+            log.exception("way: counting")
+        finally:
+            with self._lock:
+                self._counting = False
+
+    def recount(self) -> dict[str, Any]:
+        found = self.count()
+        with self._lock:
+            self._counted = (self.clock(), found)
+        return found
+
+    def view(self) -> list[dict[str, Any]]:
+        """The steps for the app, each with what waits for it (None while
+        not counted yet)."""
+        counted = self.waiting()
+        steps = (counted or {}).get("steps", {})
+        found: list[dict[str, Any]] = []
+        for _stage, key, label, about in STAGES:
+            mine = steps.get(key)
+            names = dict(PARTS.get(key, ()))
+            found.append(
+                {
+                    "key": key,
+                    "label": label,
+                    "about": about,
+                    "waiting": mine["waiting"] if mine else None,
+                    "parts": [
+                        {"key": part, "label": names.get(part, label), "waiting": n}
+                        for part, n in (mine["parts"] if mine else {}).items()
+                        if part in names
+                    ],
+                }
+            )
+        return found
+
+    # -- the works someone just kept, at once ----------------------------------------
+
+    def soon(self, item_ids: Iterable[str]) -> None:
+        """The works just kept (a heart, a playlist) taken through their
+        steps in the background, one after another."""
+        with self._lock:
+            for item_id in item_ids:
+                if len(self._soon) >= SOON_QUEUE:
+                    break
+                self._soon[item_id] = None
+            if self._going or not self._soon:
+                return
+            self._going = True
+        threading.Thread(target=self._drain, name="way-soon", daemon=True).start()
+
+    def _drain(self) -> None:
+        while True:
+            with self._lock:
+                if not self._soon:
+                    self._going = False
+                    return
+                item_id = next(iter(self._soon))
+                del self._soon[item_id]
+            try:
+                self.now(item_id)
+            except Exception:
+                log.exception("way: %s through its steps", item_id)
+
+    def now(self, item_id: str) -> list[str]:
+        """One work through the steps it waits for, in their order, now;
+        which were taken. The gatekeeper is the night's alone (what someone
+        kept it never sets aside)."""
+        svc = self.service
+        item = svc.library.get(item_id)
+        if item is None or not self.applies(item):
+            return []
+        took: list[str] = []
+        marks = self.marks()
+        parts = self._parts(item, marks)
+
+        def waits(key: str, part: str) -> bool:
+            return parts.get(key, {}).get(part) == WAITS
+
+        if waits("copies", "copies"):
+            svc.twins.look({artist_key(item.artist)})
+            took.append("copies")
+            item = svc.library.get(item_id) or item
+            parts = self._parts(item, self.marks())
+        if waits("picture", "picture") and svc.phone_crops.look_here(item) is not None:
+            took.append("picture")
+            item = svc.library.get(item_id) or item
+        for part, look in (("medium", svc.media.soon), ("holder", svc.holders.soon)):
+            if waits("facts", part):
+                try:
+                    look(item).result(STEP_WAIT)
+                    took.append(part)
+                except Exception as err:
+                    log.info("way: %s of %s: %s", part, item_id, err)
+        for kind, _ in PARTS["texts"]:
+            if waits("texts", kind):
+                try:
+                    svc.ai.need_now(item_id, kind).result(STEP_WAIT)
+                    took.append(kind)
+                except Exception as err:
+                    log.info("way: %s of %s: %s", kind, item_id, err)
+        if took:
+            log.info("way: %s through %s", item_id, ", ".join(took))
+        return took

@@ -1658,7 +1658,10 @@ class Player:
         """The night's task: a catalogue still filling up takes in batches
         while the night lasts; a full one nothing. How many batches."""
         batches = 0
-        while batches < NIGHT_BATCHES and night.quiet():
+        most = NIGHT_BATCHES
+        if night.works is not None:  # he asked for about this many, by day
+            most = max(1, -(-night.works // CATALOGUE_BATCH))
+        while batches < most and night.quiet():
             job = self.grow_catalogue(night=True)
             if job is None:
                 break

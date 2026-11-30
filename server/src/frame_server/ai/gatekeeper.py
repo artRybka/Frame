@@ -290,11 +290,15 @@ class Gatekeeper(CriticNight):
         like_cover = self.like_written("blank")
         like_chart = self.like_written("diagram")
         self.before = self.earlier()
+        # Not the server's needless copies of a work shown in another: the
+        # step before left them out (``night.STAGES``, Mateusz 2026-11-30).
+        spare = self.library.spare_copies()
         found = [
             i
             for i in self.library.all_items()
             if i.id not in asked
             and i.id not in kept_by_owner
+            and (i.id not in spare or i.favorite)
             and (asked_by_rules(i) or (i.id in like_cover and _open(i)))
             and keys(i, self.before.get(i.id))
         ]
