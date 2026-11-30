@@ -15,14 +15,16 @@ import sqlite3
 import threading
 import time
 import weakref
-from collections import Counter, OrderedDict
+from collections import Counter, OrderedDict, deque
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
 from contextlib import contextmanager
-from datetime import UTC, date, datetime, timedelta
+from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
 from functools import lru_cache
 from pathlib import Path
 from typing import Any, Literal, NamedTuple
 
+from .. import local
 from .artists import IDS_STATE, PEOPLE_STATE, known_names, learn, made_by
 from .colors import has_colours
 from .duplicates import Works, better, dedupe, regroups
@@ -95,6 +97,10 @@ SEARCH_DEAD_SHARE = 0.3
 #: Searches whose whole answer is kept for their next pages (while the
 #: library stays as it is).
 QUERIES_KEPT = 16
+#: The works' last changes remembered with the versions they made
+#: (``Library.lists_told``: which of them came between a list kept and the
+#: same list asked again).
+CHANGES_KEPT = 4096
 #: A list's order is remembered for its next pages this long after its
 #: last page was asked for, and no longer than :data:`ORDER_AT_MOST` after
 #: it was made (``Library.query`` with ``paged``), in seconds.
@@ -104,6 +110,44 @@ ORDER_AT_MOST = 300.0
 #: works by their texts alone get no works only by how they look; theirs
 #: are put in the order of how near they look (Mateusz 2026-11-19).
 SEEN_PLENTY = 60
+
+
+@dataclass
+class ListsTold:
+    """What became of the lists asked for since the start
+    (``Library.query``). Every change of a work drops the lists kept: which
+    changes those are on his NAS, and how many lists were worked out a
+    second time for them, says what a memory of lists is to outlive (the
+    audit of 2026-11-30, A4). Counted only, nothing goes by it."""
+
+    #: Answered with a list kept; a next page from its first page's order.
+    kept: int = 0
+    next_pages: int = 0
+    #: Worked out, not asked before (or pushed out by others since).
+    new: int = 0
+    new_seconds: float = 0.0
+    #: Worked out again: asked before, the library another since.
+    again: int = 0
+    again_seconds: float = 0.0
+    #: Only how many (never kept), and among given works (never kept).
+    counted: int = 0
+    counted_seconds: float = 0.0
+    among: int = 0
+    among_seconds: float = 0.0
+    #: The lists worked out again by what had changed meanwhile, every kind
+    #: of change once for a list; and those one kind alone came between.
+    since: Counter[str] = field(default_factory=Counter)
+    alone: Counter[str] = field(default_factory=Counter)
+    #: The seconds of working out by the order asked for.
+    seconds_by_sort: dict[str, float] = field(default_factory=dict)
+
+
+def _differs(old: Item, new: Item, what: str = "", among: Iterable[str] | None = None) -> str:
+    """The fields ``new`` differs from ``old`` in (of ``among``, where only
+    those can), as one name for ``Library.lists_told``."""
+    names = type(new).model_fields if among is None else sorted(among)
+    fields = "+".join(k for k in names if getattr(old, k, None) != getattr(new, k, None))
+    return f"{what}: {fields or 'as it was'}" if what else fields
 
 
 class _Counted(NamedTuple):
@@ -877,10 +921,19 @@ class Library:
         #: has "night watch" (:func:`said_as`).
         self.wording: Callable[[str], tuple[str, ...]] | None = None
         #: Searches' whole answers, for their next pages (:meth:`query`).
-        self._queries: OrderedDict[tuple[Any, ...], tuple[tuple[Any, ...], list[Item]]] = (
-            OrderedDict()
-        )
+        #: By what was asked: the library's versions it was answered at,
+        #: what else it was made with, the works.
+        self._queries: OrderedDict[
+            tuple[Any, ...], tuple[tuple[int, ...], tuple[Any, ...], list[Item]]
+        ] = OrderedDict()
         self._queries_lock = threading.Lock()
+        #: What changed the works since the start, by what it was, the last
+        #: of those changes with the version each made, and what became of
+        #: the lists asked for (:meth:`lists_told`).
+        self._changes: Counter[str] = Counter()
+        self._changes_lately: deque[tuple[int, str]] = deque(maxlen=CHANGES_KEPT)
+        self._lists = ListsTold()
+        self._told_since = time.monotonic()
         #: The order of lists someone scrolls, for their next pages though
         #: the library has changed: when made, when last asked, the works.
         self._orders: OrderedDict[tuple[Any, ...], tuple[float, float, list[Item]]] = OrderedDict()
@@ -941,7 +994,7 @@ class Library:
                 self._items = None  # the cache may hold rolled back changes
                 self._kv = None
                 self._drop_works("a rolled back write")
-                self._version += 1
+                self._changed("a rolled back write")
                 self._catalogue_version += 1
                 self._favorites = None
                 self._hearts_version += 1
@@ -1018,6 +1071,64 @@ class Library:
     def has(self, item_id: str) -> bool:
         return item_id in self._all()
 
+    def _changed(self, what: str) -> None:
+        """An item is another, by ``what`` (added, deleted, the fields
+        changed): the lists kept are no more, and what dropped them is
+        counted (:meth:`lists_told`)."""
+        self._version += 1
+        self._changes[what] += 1
+        self._changes_lately.append((self._version, what))
+
+    def lists_told(self) -> dict[str, Any]:
+        """What changed the works since the start and what became of the
+        lists asked for (:class:`ListsTold`), for ``/api/debug/lists``."""
+        told = self._lists
+        works = self.count()  # the library's lock, never inside the lists' own
+        with self._queries_lock:
+            return {
+                "seconds": round(time.monotonic() - self._told_since),
+                "works": works,
+                "changes": dict(self._changes.most_common()),
+                "lists": {
+                    "kept": told.kept,
+                    "next_pages": told.next_pages,
+                    "new": told.new,
+                    "new_seconds": round(told.new_seconds, 1),
+                    "again": told.again,
+                    "again_seconds": round(told.again_seconds, 1),
+                    "counted": told.counted,
+                    "counted_seconds": round(told.counted_seconds, 1),
+                    "among": told.among,
+                    "among_seconds": round(told.among_seconds, 1),
+                    "again_since": dict(told.since.most_common()),
+                    "again_for_one_alone": dict(told.alone.most_common()),
+                    "seconds_by_sort": {
+                        k: round(v, 1)
+                        for k, v in sorted(told.seconds_by_sort.items(), key=lambda kv: -kv[1])
+                    },
+                },
+            }
+
+    def _since(
+        self,
+        had: tuple[tuple[int, ...], tuple[Any, ...], list[Item]],
+        state: tuple[int, ...],
+        made_with: tuple[Any, ...],
+    ) -> set[str]:
+        """What came between a list kept (``had``) and the library as it is
+        (``state``, ``made_with``): the kinds of the works' changes, and
+        whatever else a list is made with."""
+        was, with_what, _ = had
+        lately = list(self._changes_lately)
+        between = {what for at, what in lately if was[0] < at <= state[0]}
+        if state[0] > was[0] and (not lately or lately[0][0] > was[0] + 1):
+            between.add("changes before the last remembered")
+        others = ("hearts", "playlists", "hides")
+        between.update(n for n, a, b in zip(others, was[1:], state[1:], strict=True) if a != b)
+        parts = ("works grouped anew", "names", "places")
+        between.update(n for n, a, b in zip(parts, with_what, made_with, strict=True) if a is not b)
+        return between
+
     def upsert(self, item: Item) -> Item:
         with self._lock:
             existing = self._all().get(item.id)
@@ -1057,7 +1168,7 @@ class Library:
                 )
             self._all()[item.id] = item
             self._indexed(item.id, item)
-            self._version += 1
+            self._changed("added" if existing is None else _differs(existing, item, "re-import"))
             if existing is None or existing.excluded != item.excluded:
                 self._catalogue_version += 1
             if existing is None and item.favorite:  # brought in liked: the asker's heart
@@ -1093,7 +1204,7 @@ class Library:
                 )
             self._all()[item_id] = updated
             self._indexed(item_id, updated)
-            self._version += 1
+            self._changed(_differs(item, updated, among=changes))
             if item.excluded != updated.excluded:
                 self._catalogue_version += 1
             self._regroup(item, updated, "change")
@@ -1146,7 +1257,7 @@ class Library:
                         changed[item_id] = None
             removed = self._all().pop(item_id)
             self._indexed(item_id, None)
-            self._version += 1
+            self._changed("deleted")
             self._catalogue_version += 1
             if self._favorites is not None:
                 self._favorites = {u: h - {item_id} for u, h in self._favorites.items()}
@@ -1843,7 +1954,7 @@ class Library:
             # frescoes). They go as Propozycje dnia do, the good ones by many
             # hands first, others each day (Mateusz 2026-11-29: "A").
             sort = "good"
-            seed = seed or date.today().toordinal()
+            seed = seed or local.today().toordinal()
         elif sort in ("relevance", "suitability") and _searches(rules):
             sort = "relevance"  # a search's best first ("suitability" is no more)
         elif sort == "relevance":
@@ -1863,8 +1974,7 @@ class Library:
             # background the household's (``hidden(user)``).
             asking() is not None,
         )
-        kept = (
-            *asked,
+        state = (
             self._version,
             self._hearts_version,
             self._playlists_version,
@@ -1877,40 +1987,67 @@ class Library:
             plain = rules.model_copy(update={"exclude_ids": []}) if rules.exclude_ids else rules
             order_key = (plain.model_dump_json(), *asked[1:])
         end = None if limit is None else offset + limit
+        told = self._lists
         if among is not None:
+            started = time.monotonic()
             try:
                 few = self._query(
                     rules, sort, seed, include_excluded, user, limit == 0, proposing, set(among)
                 )
             except _NotNow:
                 return 0, []
+            told.among += 1
+            told.among_seconds += time.monotonic() - started
             return len(few), few[offset:end]
         if order_key is not None and offset > 0:
             order = self._order(order_key)
             if order is not None:
+                told.next_pages += 1
                 return len(order), self._held_now(
                     order[offset:end], rules.exclude_ids, user if asking() is not None else None
                 )
         # What else decides the answer, compared as the objects they are.
         made_with = (works, known_names(), known_places())
         with self._queries_lock:
-            found = self._queries.get(kept)
-            if found is not None and all(a is b for a, b in zip(found[0], made_with, strict=True)):
-                self._queries.move_to_end(kept)
-                items: list[Item] | None = found[1]
+            found = self._queries.get(asked)
+            if (
+                found is not None
+                and found[0] == state
+                and all(a is b for a, b in zip(found[1], made_with, strict=True))
+            ):
+                self._queries.move_to_end(asked)
+                items: list[Item] | None = found[2]
+                told.kept += 1
             else:
                 items = None
         if items is None:
             _short.words_alone = False
+            started = time.monotonic()
             try:
                 items = self._query(
                     rules, sort, seed, include_excluded, user, limit == 0, proposing
                 )
             except _NotNow:
                 return 0, []  # asked again next time
-            if limit != 0 and not _short.words_alone:
-                with self._queries_lock:
-                    self._queries[kept] = (made_with, items)
+            took = time.monotonic() - started
+            with self._queries_lock:
+                told.seconds_by_sort[sort] = told.seconds_by_sort.get(sort, 0.0) + took
+                if limit == 0:
+                    told.counted += 1
+                    told.counted_seconds += took
+                elif found is None:
+                    told.new += 1
+                    told.new_seconds += took
+                else:
+                    told.again += 1
+                    told.again_seconds += took
+                    between = self._since(found, state, made_with)
+                    told.since.update(between)
+                    if len(between) == 1:
+                        told.alone.update(between)
+                if limit != 0 and not _short.words_alone:
+                    self._queries[asked] = (state, made_with, items)
+                    self._queries.move_to_end(asked)
                     while len(self._queries) > QUERIES_KEPT:
                         self._queries.popitem(last=False)
         if order_key is not None:

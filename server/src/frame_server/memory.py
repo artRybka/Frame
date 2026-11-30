@@ -11,9 +11,12 @@ numbers are missing.
 from __future__ import annotations
 
 import contextlib
+import gc
 import logging
+import queue
 import threading
-from collections.abc import Callable
+import time
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 log = logging.getLogger(__name__)
@@ -93,32 +96,195 @@ def census(top: int = 30) -> list[dict[str, object]]:
     """Python's objects by type, the most numerous first, with their own
     sizes (not what they hold). Goes through every object: seconds with the
     catalogue in memory, the owner's question only."""
-    import gc
     import sys
 
     counts: dict[str, list[int]] = {}
-    for obj in gc.get_objects():
-        name = type(obj).__qualname__
-        entry = counts.get(name)
-        if entry is None:
-            entry = counts[name] = [0, 0]
-        entry[0] += 1
-        with contextlib.suppress(TypeError):
-            entry[1] += sys.getsizeof(obj)
+    with _all_in_reach():
+        for obj in gc.get_objects():
+            name = type(obj).__qualname__
+            entry = counts.get(name)
+            if entry is None:
+                entry = counts[name] = [0, 0]
+            entry[0] += 1
+            with contextlib.suppress(TypeError):
+                entry[1] += sys.getsizeof(obj)
     ranked = sorted(counts.items(), key=lambda kv: kv[1][1], reverse=True)[:top]
     return [
         {"type": name, "count": n, "mb": round(size / 1048576, 1)} for name, (n, size) in ranked
     ]
 
 
+# -- the collector's pauses (2026-11-30) ---------------------------------------------------
+#
+# Python's collector of cycles stops every thread while it looks through the
+# objects it tracks, and now and then it looks through all of them. With the
+# catalogue in memory that is 5.8 million objects that never go: 2.6 to
+# 3.8 s of nothing answered each time (261 000 works, measured on a copy of
+# his catalogue; the NAS's log of 2026-11-23…30 has the event loop standing
+# for 5 s and more with nothing running on it). What is in memory once the
+# server has started stays there, so it is set aside (``gc.freeze``): the
+# collector looks through what came since and no more, 0.02 to 0.3 s in the
+# same work. Objects set aside are still freed when nothing holds them (the
+# indexes made anew ten times over left the process as large as it was);
+# only a cycle of them is not found until all are looked through again
+# (:func:`settle` with ``whole``), which the server does once a night, and
+# says in the log how many it freed.
+#
+# Only in the server itself (:func:`settling`): a test's objects are its own.
+
+#: A collection that stopped every thread this long is written in the log.
+PAUSE_LOGGED = 0.5
+#: A settling as long as this has its own line in the log.
+SETTLE_LOGGED = 0.1
+#: All of it is looked through again (cycles among what was set aside) no
+#: more often than this.
+WHOLE_EVERY = 20 * 3600.0
+
+_settling = False
+#: One settling, or one census, at a time.
+_settle_lock = threading.Lock()
+_whole_at = 0.0
+#: Pauses to write: the collector's callback writes nothing itself (it runs
+#: wherever a collection began, also inside the logging's own code).
+_pauses: queue.SimpleQueue[tuple[float, int, int] | None] = queue.SimpleQueue()
+_began = 0.0
+
+
+def settling(on: bool = True) -> None:
+    """From now on :func:`settle` does its work, and the collector's long
+    pauses are written in the log. The server's own start switches it on."""
+    global _settling, _whole_at
+    if on == _settling:
+        return
+    _settling = on
+    if on:
+        _whole_at = time.monotonic()
+        gc.callbacks.append(_watch)
+        threading.Thread(target=_tell, name="memory-pauses", daemon=True).start()
+    else:
+        with contextlib.suppress(ValueError):
+            gc.callbacks.remove(_watch)
+        _pauses.put(None)
+        gc.unfreeze()
+
+
+def _watch(phase: str, info: dict[str, int]) -> None:
+    """The collector's callback: how long each collection took. One runs at
+    a time, so one start is enough to remember."""
+    global _began
+    if phase == "start":
+        _began = time.perf_counter()
+        return
+    took = time.perf_counter() - _began
+    if took >= PAUSE_LOGGED:
+        _pauses.put((took, info.get("generation", -1), info.get("collected", 0)))
+
+
+def _tell() -> None:
+    while (pause := _pauses.get()) is not None:
+        took, generation, collected = pause
+        log.warning(
+            "memory: the collector stopped every thread for %.1f s "
+            "(generation %d, %d objects freed)",
+            took,
+            generation,
+            collected,
+        )
+
+
+@contextlib.contextmanager
+def uncollected(why: str) -> Iterator[None]:
+    """No collections meanwhile: for the catalogue's first read, which
+    makes millions of objects that all stay. The collector looked through
+    what was read so far again and again, 7.5 s of the 20.6 s 261 000
+    works took to read; the read leaves 36 objects in cycles behind.
+
+    What is there at the end is set aside as it is (:func:`settle` with no
+    look) before the collector is let on again: let on first, its next
+    look, a small one, went through everything just read (1.2 s)."""
+    if not _settling or not gc.isenabled():
+        yield
+        return
+    gc.disable()
+    try:
+        yield
+    finally:
+        settle(why, look=False)
+        gc.enable()
+
+
+def settle(why: str, whole: bool = False, look: bool = True) -> float | None:
+    """What is in memory now is counted as staying: the collector does not
+    look through it again. First it looks once through what came since the
+    last time (``look`` False: not even that, after a read known to leave
+    no cycles). ``whole``: through everything, what was set aside before
+    too (as long as one of the old pauses: for the night). Returns how
+    long every thread stood, None where nothing is settled (a test)."""
+    global _whole_at
+    if not _settling:
+        return None
+    with _settle_lock:
+        started = time.perf_counter()
+        if whole:
+            gc.unfreeze()
+            _whole_at = time.monotonic()
+        freed = gc.collect() if look or whole else 0
+        gc.freeze()
+        took = time.perf_counter() - started
+    # Every ten minutes with nothing to tell: not a line each time.
+    log.log(
+        logging.INFO if whole or freed or took >= SETTLE_LOGGED else logging.DEBUG,
+        "memory: settled after %s in %.2f s (%d objects freed%s)",
+        why,
+        took,
+        freed,
+        ", all looked through" if whole else "",
+    )
+    return took
+
+
+def whole_due() -> bool:
+    """Whether it is time to look through everything again (:data:`WHOLE_EVERY`)."""
+    return _settling and time.monotonic() - _whole_at >= WHOLE_EVERY
+
+
+@contextlib.contextmanager
+def _all_in_reach() -> Iterator[None]:
+    """Every object where ``gc.get_objects`` finds it, for a census: those
+    set aside are not among them otherwise. With the collector off
+    meanwhile: back among the others, they would all be looked through."""
+    if not _settling:
+        yield
+        return
+    with _settle_lock:
+        was = gc.isenabled()
+        gc.disable()
+        gc.unfreeze()
+        try:
+            yield
+        finally:
+            gc.freeze()
+            if was:
+                gc.enable()
+
+
 class MemoryLog:
     """A line in the log every :data:`LOG_EVERY` seconds: the process's
     memory, the machine's and what ``parts`` say (works, indexes, the
-    model), so a day's log shows when it grew and beside what."""
+    model), so a day's log shows when it grew and beside what.
 
-    def __init__(self, parts: Callable[[], dict[str, object]], every: float = LOG_EVERY) -> None:
+    ``quiet``: whether nobody is waiting for the server now (the night):
+    the time to look through everything in memory again (:func:`settle`)."""
+
+    def __init__(
+        self,
+        parts: Callable[[], dict[str, object]],
+        every: float = LOG_EVERY,
+        quiet: Callable[[], bool] | None = None,
+    ) -> None:
         self.parts = parts
         self.every = every
+        self.quiet = quiet
         self._stop = threading.Event()
 
     def start(self) -> None:
@@ -150,13 +316,26 @@ class MemoryLog:
         process from 5.85 to 4.98 GB in 0.24 s (2026-11-21): glibc kept what
         the start's work had freed, and kept more as the day's big passing
         arrays (SigLIP's teaching, pictures decoded) came and went."""
+        # What came to stay since the last round is set aside first (a
+        # part made anew, a kind of notes first read): see settle().
+        whole = whole_due() and (self.quiet is None or self._quiet())
+        settle("ten minutes" if not whole else "a day", whole=whole)
         before = _resident()
         trimmed = trim()
         line = self.line()
         after = _resident()
         if trimmed and before is not None and after is not None:
             line += f" trimmed={before - after}MB"
+        if _settling:
+            line += f" set_aside={gc.get_freeze_count()}"
         return line
+
+    def _quiet(self) -> bool:
+        assert self.quiet is not None
+        try:
+            return self.quiet()
+        except Exception:  # the settings read mid-change: next round
+            return False
 
     def _run(self) -> None:
         while not self._stop.wait(self.every):

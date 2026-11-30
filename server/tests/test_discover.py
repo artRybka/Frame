@@ -9,6 +9,7 @@ import pytest
 from fastapi.testclient import TestClient
 from test_pools import _wait, museums  # noqa: F401  (fixture)
 
+from frame_server import local
 from frame_server.library import Item, ItemKind, PlaylistRules
 from frame_server.library.importer import fill_queries, span
 from frame_server.library.models import SharperCopy
@@ -616,7 +617,6 @@ def test_theme_playlists_and_terms(museums, monkeypatch) -> None:  # noqa: F811
 def test_discover_does_not_wait_for_slow_work(museums, monkeypatch) -> None:  # noqa: F811
     import threading
     import time
-    from datetime import date
 
     from frame_server.library.themes import Theme
     from frame_server.web import discover_api
@@ -762,7 +762,7 @@ def test_the_last_period_reaches_this_year() -> None:
     """With "Użytek prywatny" sources give works still in copyright, so
     the period after 1945 no longer stops at the last free death year."""
     late = term("period:post-1945")
-    assert late is not None and late.year_to == date.today().year
+    assert late is not None and late.year_to == local.today().year
     assert late.name == "Po 1945"
     composition = _work(1, title="Composition", year=1950)
     assert matches(composition, PlaylistRules(terms=["period:post-1945"]))

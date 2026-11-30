@@ -23,6 +23,7 @@ from datetime import date
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
+from . import local
 from .ai.client import AiUnavailable
 from .ai.study import KIND, StudyJob
 from .library.low_res import low_side
@@ -201,7 +202,7 @@ class Study:
             add(item_id, self.job, None, order)
         for item_id in set(self.daily.history().values()):
             day = self.daily.day_of(item_id)
-            if day is None or day <= date.today():  # tomorrow's is shown tomorrow
+            if day is None or day <= local.today():  # tomorrow's is shown tomorrow
                 add(item_id, self.daily.job, day, -1)
         ranked = sorted(found.values(), key=lambda entry: entry[0], reverse=True)
         return [(item, essay, day) for _, item, essay, day in ranked]

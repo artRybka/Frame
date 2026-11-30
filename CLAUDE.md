@@ -125,6 +125,9 @@ uv run mypy src
   (constants and the fixture rows in `PhonePaletteTests.swift`).
 - `web/app.py` FastAPI: `/panel/*` for the panel (no auth, must never 404
   once content exists), `/api/*` for the app (Bearer token).
+- The day is the frame's own (`local.today()`, by the time zone in its
+  settings), never `date.today()`: the container's clock is UTC
+  (`tests/test_local.py` fails on it; a test compares with `local.today()`).
 - Never hand-edit `uv.lock`; use `uv add` / `uv lock`.
 - The rules that decide which works are shown and which are one work are
   being made one (`docs/RULES.md`, the audit of 2026-11-11 and its plan).

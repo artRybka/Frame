@@ -20,6 +20,7 @@ from frame_server.library.hosts import (
     SILENT_STREAK,
     HostGuard,
     Resting,
+    read_json,
 )
 from frame_server.library.policy import DAY
 
@@ -28,6 +29,7 @@ LOC = "https://www.loc.gov/collections/prokudin-gorskii/?fo=json"
 SMK = "https://api.smk.dk/api/v1/art/search/?keys=x"
 MNK = "https://cdn-zbiory.mnk.pl/upload/cache/multimedia_big/1.jpg"
 MNK_ORIGINAL = "https://cdn-zbiory.mnk.pl/upload/multimedia/1.jpg"
+LUX = "https://lux.collections.yale.edu/api/search/item?q=x"
 
 
 class Clocks:
@@ -146,6 +148,46 @@ def test_a_host_answering_only_errors_gets_a_break() -> None:
             answer[0] = httpx.Response(502 if n % 2 else 200)
             http.get(MNK)
         assert guard.resting("cdn-zbiory.mnk.pl/upload/cache") == 0
+
+
+def test_a_museum_answering_no_json_gets_a_break_too() -> None:
+    """Yale's LUX answered its searches with something that was no JSON,
+    under a status that said all was well, 1 100 times in eight days
+    (2026-11-23…30): each a warning, and the next page asked all the same.
+    What an answer holds counts, not its status alone."""
+    clocks = Clocks()
+    guard = _guard(clocks, {})
+    page = httpx.Response(200, headers={"content-type": "text/html"}, content=b"<html>Soon</html>")
+    answer = [page]
+    sent: list[str] = []
+    part = "lux.collections.yale.edu/api/search"
+    with _client(guard, answer, sent) as http:
+        for _ in range(FAIL_STREAK):
+            with pytest.raises(httpx.DecodingError, match="answered 200 with no JSON") as told:
+                read_json(http.get(LUX), guard)
+            assert "text/html" in str(told.value) and "Soon" in str(told.value)
+        with pytest.raises(Resting):  # left alone: nothing is sent
+            http.get(LUX)
+        assert len(sent) == FAIL_STREAK
+        assert guard.resting(part) == pytest.approx(FAILING_REST)
+        # Still no JSON at the first request after the break: twice as long.
+        clocks.tick(FAILING_REST)
+        with pytest.raises(httpx.DecodingError):
+            read_json(http.get(LUX), guard)
+        assert guard.resting(part) == pytest.approx(2 * FAILING_REST)
+        # Its JSON again: read, and asked as before.
+        clocks.tick(2 * FAILING_REST)
+        answer[0] = httpx.Response(200, json={"orderedItems": []})
+        assert read_json(http.get(LUX), guard) == {"orderedItems": []}
+        assert guard.resting(part) == 0
+        # A page now and then among its answers adds up to no break.
+        for n in range(3 * FAIL_STREAK):
+            answer[0] = page if n % 2 else httpx.Response(200, json={})
+            try:
+                read_json(http.get(LUX), guard)
+            except httpx.DecodingError:
+                continue
+        assert guard.resting(part) == 0 and len(sent) == 4 * FAIL_STREAK + 2
 
 
 def test_failing_originals_rest_longer_each_time_and_spare_the_thumbnails() -> None:
@@ -283,3 +325,46 @@ def test_yale_s_waf_challenge_rests_its_search() -> None:
             http.get(lux)
     assert len(sent) == 1
     assert guard.resting("lux.collections.yale.edu") == pytest.approx(REST)
+
+
+def test_a_museum_that_stops_answering_is_named_and_a_resting_one_is_no_warning(
+    tmp_path: Path, monkeypatch, caplog
+) -> None:
+    """ "a museum stopped answering: Expecting value…" 779 times in eight
+    days, and no telling which (2026-11-30); and a museum left alone says
+    so at every search though nothing is sent."""
+    import logging
+
+    from frame_server.config import Settings
+    from frame_server.library.importer import Job
+    from frame_server.service import FrameService
+
+    importer = FrameService(
+        Settings(data_dir=tmp_path, seed_library=False, scheduler=False)
+    ).importer
+    request = httpx.Request("GET", LUX)
+    failing: list[Exception] = [
+        httpx.DecodingError("lux answered 200 with no JSON", request=request)
+    ]
+
+    def search(source: str, query: str, **asked: object) -> tuple[int, list[object]]:
+        raise failing[0]
+
+    monkeypatch.setattr(importer, "search", search)
+
+    def take() -> None:
+        job = Job(id="j", description="")
+        streams = [importer.stream("yale", "Monet")]
+        importer._take(streams, 2, job, before=lambda i: True, after=lambda i: True)
+
+    caplog.set_level(logging.INFO, logger="frame_server.library.importer")
+    take()
+    told = [r for r in caplog.records if "stopped answering" in r.getMessage()]
+    assert [r.levelno for r in told] == [logging.WARNING]
+    assert told[0].getMessage().startswith("yale stopped answering: lux answered 200")
+    caplog.clear()
+    failing[0] = Resting("lux.collections.yale.edu turned us away; not asked", request=request)
+    take()
+    told = [r for r in caplog.records if "stopped answering" in r.getMessage()]
+    assert [r.levelno for r in told] == [logging.INFO]
+    assert told[0].getMessage().startswith("yale stopped answering")

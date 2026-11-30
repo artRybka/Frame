@@ -52,12 +52,12 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from dataclasses import field as dataclass_field
-from datetime import date
 from typing import TYPE_CHECKING, Any
 
 import anthropic
 from PIL import Image
 
+from .. import local
 from ..imaging.layout import load_image
 from ..imaging.text import sentences
 from ..library.markup import strip_markup
@@ -847,7 +847,7 @@ class ComposeJob(NoteJob):
 
     def params(self, item: Item) -> dict[str, Any]:
         facts = self.page.wikidata.facts(self.page.http, item)
-        return question(self.images, item, Context(day=date.today(), facts=facts))
+        return question(self.images, item, Context(day=local.today(), facts=facts))
 
     def revise(
         self, item: Item, params: dict[str, Any], answer: Answer, ask: Callable[..., Answer]

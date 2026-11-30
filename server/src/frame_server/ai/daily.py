@@ -29,6 +29,7 @@ import httpx
 from PIL import Image
 from pydantic import BaseModel, Field, ValidationError
 
+from .. import local
 from ..imaging.cut import cut_seen
 from ..imaging.layout import load_image
 from ..imaging.text import sentences
@@ -1069,7 +1070,7 @@ def _year_of(value: Any) -> int | None:
         year = int(value)
     except (TypeError, ValueError):
         return None
-    return year if 0 < year <= date.today().year else None
+    return year if 0 < year <= local.today().year else None
 
 
 def extras(data: dict[str, Any]) -> dict[str, Any]:
@@ -1080,7 +1081,7 @@ def extras(data: dict[str, Any]) -> dict[str, Any]:
     if born is not None and died is not None and not 10 < died - born < 110:
         born = died = None
     low = born if born is not None else (died - 110 if died is not None else 0)
-    high = died + 1 if died is not None else date.today().year
+    high = died + 1 if died is not None else local.today().year
     moments: dict[int, Milestone] = {}
     for m in _dicts(data.get("milestones")):
         year, text = _year_of(m.get("year")), _text(m.get("text"), 60).rstrip(".")
@@ -1410,7 +1411,7 @@ class DailyJob(NoteJob):
         """What Wikidata and Wikipedia say of the work and its artist."""
         facts = self.wikidata.facts(self.http, item)
         return Context(
-            day=self.day_of(item.id) or date.today(),
+            day=self.day_of(item.id) or local.today(),
             facts=facts,
             wiki_pl=self._wiki("pl", facts.wiki_pl) if facts else "",
             wiki_en=self._wiki("en", facts.wiki_en) if facts else "",

@@ -33,6 +33,7 @@ from typing import TYPE_CHECKING
 import httpx
 from PIL import Image
 
+from . import local
 from .ai.daily import KIND, DailyJob, Detail, Essay, Seen
 from .ai.jobs import text_hash
 from .ai.study import KIND as STUDY
@@ -661,7 +662,7 @@ class Daily:
 
     def _written(self, item_id: str) -> None:
         day = self.day_of(item_id)
-        if day is not None and day > date.today():
+        if day is not None and day > local.today():
             return  # tomorrow's page, written a day ahead: its study on its day
         item = self.library.get(item_id)
         if item is not None and self.on_written is not None and self.job.essay(item):
@@ -782,7 +783,7 @@ class Daily:
         not in yet: what its batches answered is not asked again), then the
         next day's ordered for later, for less (Mateusz 2026-11-04)."""
         self.adopt_all()
-        today = day or date.today()
+        today = day or local.today()
         item = self.pick(today)
         if item is not None:
             item = self._sharper(item)

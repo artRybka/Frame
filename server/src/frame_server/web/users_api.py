@@ -3,12 +3,12 @@ invitation, and the owner's Konfiguracja → Domownicy."""
 
 from __future__ import annotations
 
-from datetime import date
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
+from .. import local
 from ..library.seed import ensure_favorites
 from ..service import FrameService
 from ..users import Invite, JoinError, Role, User
@@ -125,8 +125,8 @@ def _me(svc: FrameService, user: User, request: Request) -> MeView:
         name=user.name,
         role=user.role,
         device_id=device.id if device is not None else None,
-        studies_left=svc.users.studies_left(user, date.today()),
-        pro_left=svc.users.pro_left(user, date.today()),
+        studies_left=svc.users.studies_left(user, local.today()),
+        pro_left=svc.users.pro_left(user, local.today()),
         people=svc.users.enabled,
     )
 

@@ -304,6 +304,50 @@ def test_yale_takes_works_its_manifests_call_public_domain() -> None:
     assert {"producedDate": "1890-12-31T23:59:59.999Z", "_comp": "<="} in discover["AND"]
 
 
+def test_yale_answering_a_page_in_place_of_json_is_told_and_counted() -> None:
+    """LUX answered searches with something that was no JSON under a status
+    that said all was well: "Expecting value: line 1 column 1 (char 0)",
+    1 100 times in eight days (2026-11-30). The failure says what came, a
+    record whose manifest cannot be read is left out, and both count
+    against Yale's servers (``hosts.read_json``)."""
+    from frame_server.library.hosts import guard, part
+
+    soon = httpx.Response(200, headers={"content-type": "text/html"}, text="<html>Soon</html>")
+    search = [soon]
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        url = str(request.url)
+        if "/api/search/" in url:
+            return search[0]
+        if "/data/object/" in url:
+            number = "25955" if url.endswith("/a") else "52642"
+            return httpx.Response(
+                200, text=f'{{"x": "https://manifests.collections.yale.edu/yuag/obj/{number}"}}'
+            )
+        if url.endswith("/yuag/obj/25955"):
+            return httpx.Response(200, json=_manifest("Public domain"))
+        return soon  # the other work's manifest
+
+    lux = part(httpx.URL(YaleMuseums.api))
+    manifests = "manifests.collections.yale.edu/yuag/obj"
+    try:
+        with httpx.Client(transport=httpx.MockTransport(answer)) as http:
+            yale = YaleMuseums(http)
+            with pytest.raises(httpx.HTTPError, match=r"answered 200 with no JSON.*Soon"):
+                yale.search("Monet", limit=2)
+            assert lux in guard._unread
+            items = [{"id": f"https://lux.collections.yale.edu/data/object/{n}"} for n in "ab"]
+            search[0] = httpx.Response(
+                200, json={"partOf": [{"totalItems": 2}], "orderedItems": items}
+            )
+            total, found = yale.search("Monet", limit=2)
+        assert total == 2 and [i.id for i in found] == ["yale:yuag-25955"]
+        assert lux not in guard._unread and manifests in guard._unread
+    finally:
+        guard._unread.clear()
+        guard._fails.clear()
+
+
 SI_ROW = {
     "id": "edanmdm-saam_1909.7.35",
     "title": "William T. Evans",

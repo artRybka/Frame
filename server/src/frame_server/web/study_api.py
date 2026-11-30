@@ -5,7 +5,6 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-from datetime import date
 from typing import Annotated
 from urllib.parse import quote
 
@@ -14,6 +13,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel
 from starlette.concurrency import run_in_threadpool
 
+from .. import local
 from ..ai.composition import KIND as COMPOSITION
 from ..ai.composition import PAGES, versions
 from ..ai.daily import Detail
@@ -69,12 +69,12 @@ def _view(
 
         work = page(svc, item, svc.study.job, day="", writing=False, url=detail_url, lists=lists)
         # "Why today" on the day the work is the study of the day only.
-        today = svc.daily.day_of(item.id) == date.today()
+        today = svc.daily.day_of(item.id) == local.today()
         essay = svc.daily.job.essay(item) if today else None
         work = work.model_copy(update={"why_today": essay.why_today if essay else ""})
     cost = svc.study.job.estimate_usd(1, batch=False)
     later = svc.study.job.estimate_usd(1, batch=True)
-    left = svc.users.studies_left(user, date.today()) if user is not None else None
+    left = svc.users.studies_left(user, local.today()) if user is not None else None
     progress = svc.study.progress(item.id) if item is not None and status in PENDING else None
     return StudyView(
         status=status,
@@ -191,7 +191,7 @@ async def prepare_study(
         raise HTTPException(409, "Claude jest wyłączony: dodaj klucz API w Konfiguracji.")
     status, _ = await run_in_threadpool(svc.study.status, svc.library.get(item_id))
     new = again or status in ("none", "failed")
-    today = date.today()
+    today = local.today()
     if new and svc.users.studies_left(user, today) == 0:
         stored = svc.users.user(user.id) or user
         limit = stored.studies_a_day()  # this person's own (Mateusz 2026-11-28)

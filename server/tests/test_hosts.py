@@ -3,15 +3,18 @@ left alone for a while (the AIC's Cloudflare, the Met's Imperva)."""
 
 from __future__ import annotations
 
+import http.server
 import itertools
 import threading
 import time
+from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import httpx
 import pytest
 
+from frame_server.library import hosts
 from frame_server.library.aic import aic_width
 from frame_server.library.hosts import (
     PROBE_EVERY,
@@ -370,6 +373,100 @@ def test_a_failed_request_gives_its_slot_back() -> None:
             http.get(AIC_SEARCH)
         done = ThreadPoolExecutor(1).submit(http.get, AIC_SEARCH)
         assert done.result(timeout=5).status_code == 200
+
+
+class _Counting(http.server.BaseHTTPRequestHandler):
+    """A server that keeps its connections open and counts them."""
+
+    protocol_version = "HTTP/1.1"
+    opened = 0
+
+    def setup(self) -> None:
+        type(self).opened += 1
+        super().setup()
+
+    def do_GET(self) -> None:
+        body = (self.headers.get("Cookie") or "none").encode()
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(body)))
+        if self.path == "/cookie":
+            self.send_header("Set-Cookie", "seen=1")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *args: object) -> None:
+        pass
+
+
+@pytest.fixture
+def counting() -> Iterator[tuple[type[_Counting], str]]:
+    class Counted(_Counting):
+        opened = 0
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Counted)
+    server.daemon_threads = True
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        yield Counted, f"http://127.0.0.1:{server.server_address[1]}"
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_one_client_after_another_asks_on_the_connection_left_open(
+    counting: tuple[type[_Counting], str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The audit of 2026-11-30 (A6): a client is made for every use and
+    closed after it, and with it went its connections: a new handshake for
+    every picture of a page. The connections are the guard's now; what a
+    client has to itself stays its own."""
+    server, url = counting
+    monkeypatch.setattr(hosts, "getproxies", dict)
+    guard = HostGuard({})
+    for _ in range(3):
+        with guard.client(timeout=30) as client:
+            assert client.get(url).text == "none"
+    assert server.opened == 1
+    # A client's timeout and cookies are its own (the importer shortens the
+    # wait of a search asked while typing, importer._ask_museum).
+    with guard.client(timeout=30) as hasty:
+        hasty.timeout = httpx.Timeout(0.5)
+        hasty.get(f"{url}/cookie")
+        assert hasty.get(url).text == "seen=1"
+    with guard.client(timeout=30) as next_one:
+        assert next_one.timeout == httpx.Timeout(30)
+        assert next_one.get(url).text == "none"
+    assert server.opened == 1
+    # A client asked for connections of its own has them, as before.
+    with guard.client(limits=httpx.Limits()) as own:
+        own.get(url)
+    assert server.opened == 2
+
+
+def test_a_connection_left_unused_is_closed_before_its_server_would(
+    counting: tuple[type[_Counting], str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    server, url = counting
+    monkeypatch.setattr(hosts, "getproxies", dict)
+    monkeypatch.setattr(hosts, "KEPT_OPEN", 0.2)
+    guard = HostGuard({})
+    with guard.client() as client:
+        client.get(url)
+    time.sleep(0.4)
+    with guard.client() as client:
+        client.get(url)
+    assert server.opened == 2
+    assert hosts.KEPT_OPEN < 5.0  # Apache's and Varnish's wait
+
+
+def test_behind_a_proxy_every_client_has_connections_of_its_own(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(hosts, "getproxies", lambda: {"https": "http://proxy.example:3128"})
+    guard = HostGuard({})
+    assert guard._connections() is None
+    with guard.client() as client:
+        assert not isinstance(client._transport, hosts.KeptOpen)
 
 
 def test_a_redirect_within_the_lane_does_not_wait_for_itself() -> None:

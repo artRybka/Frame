@@ -30,7 +30,7 @@ from .dates import text_year
 from .draw_plan import Limits, Share, Shared, Yields
 from .duplicates import better, dedupe
 from .fragments import Fragments, split_part
-from .hosts import SHOWN, as_asked, asking_for, deferrable
+from .hosts import SHOWN, Resting, as_asked, asking_for, deferrable
 from .images import ImageCache
 from .lifespan import LifeDates
 from .models import Item, ItemKind, Look, PhotoInfo, PlaylistRules
@@ -288,6 +288,15 @@ def dated(item: Item) -> Item:
         return item
     year = text_year(item.date_text)
     return item if year is None else item.model_copy(update={"year": year})
+
+
+def _told(err: Exception) -> int:
+    """How loud a museum's failure is in the log: one left alone for a
+    while (its wall, its errors, its spent quota) is refused here with
+    nothing sent, at every search, and its rest has a line of its own
+    already (Paris Musées' spent quota: 169 warnings in eight days,
+    2026-11-23…30)."""
+    return logging.INFO if isinstance(err, Resting) else logging.WARNING
 
 
 class Importer:
@@ -641,7 +650,11 @@ class Importer:
         size = min(MUSEUMS[source].page_size, 24)
         page = 1
         while True:
-            total, items = self.search(source, query, limit=size, page=page, kind=kind)
+            try:
+                total, items = self.search(source, query, limit=size, page=page, kind=kind)
+            except Exception as err:
+                err.add_note(source)  # whoever stops asking says which museum
+                raise
             yield from items
             if page * size >= total:
                 return
@@ -1064,7 +1077,7 @@ class Importer:
             try:
                 count, items = future.result()
             except (httpx.HTTPError, ValueError) as err:
-                log.warning("asking %s failed: %s", key, err)
+                log.log(_told(err), "asking %s failed: %s", key, err)
                 failed.append(key)
                 continue
             except Exception:
@@ -1447,7 +1460,8 @@ class Importer:
                     streams.remove(stream)
                     continue
                 except Exception as err:
-                    log.warning("a museum stopped answering: %s", err)
+                    who = ", ".join(getattr(err, "__notes__", ())) or "a museum"
+                    log.log(_told(err), "%s stopped answering: %s", who, err)
                     streams.remove(stream)
                     continue
                 drawn += 1

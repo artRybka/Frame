@@ -18,7 +18,7 @@ from typing import Any, ClassVar
 import httpx
 
 from .dates import text_year
-from .hosts import Resting, as_asked
+from .hosts import Resting, as_asked, read_json
 from .models import Item
 from .museums import Discovery, Museum
 from .records import Records, records
@@ -162,7 +162,7 @@ class YaleMuseums(Museum):
             params={"q": json.dumps(query), "page": page, "pageLength": limit},
         )
         resp.raise_for_status()
-        body = resp.json()
+        body = read_json(resp)
         total = int(((body.get("partOf") or [{}])[0]).get("totalItems") or 0)
         records = [o["id"] for o in body.get("orderedItems") or [] if o.get("id")]
         items: list[Item] = []
@@ -222,7 +222,7 @@ class YaleMuseums(Museum):
                 kept.put(self.key, source_id, None)
             return None
         resp.raise_for_status()
-        manifest = resp.json()
+        manifest = read_json(resp)
         if kept is not None and isinstance(manifest, dict):
             kept.put(self.key, source_id, manifest)
         return self._map(source_id, manifest)

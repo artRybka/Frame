@@ -699,7 +699,130 @@ def test_the_owner_asks_where_the_memory_goes(tmp_path: Path) -> None:
         assert memory.MemoryLog(lambda: memory_parts(service)).round().startswith("memory: ")
 
 
+def test_what_stays_in_memory_is_set_aside_from_the_collector(caplog) -> None:
+    """With the catalogue in memory the collector of cycles looked through
+    5.8 million objects that never go, 2.6 to 3.8 s with every thread
+    stopped (2026-11-30). The server sets aside what is there once it has
+    started and after each round of its memory's log; a census still counts
+    all of it, and a long pause is written down."""
+    import gc
+
+    class Kept:
+        pass
+
+    kept = [Kept() for _ in range(100)]
+    for one in kept:
+        one.ring = one  # a cycle: only the collector frees it
+    assert memory.settle("a test") is None and gc.get_freeze_count() == 0  # not in a test
+    with memory.uncollected("a test"):
+        assert gc.isenabled()
+    assert gc.get_freeze_count() == 0
+    memory.settling()
+    try:
+        with memory.uncollected("the works read"):
+            assert not gc.isenabled()
+        # Set aside as read, before the collector is on again.
+        assert gc.isenabled()
+        aside = gc.get_freeze_count()
+        assert aside > 100 and not any(isinstance(o, Kept) for o in gc.get_objects())
+        seen = {row["type"]: row["count"] for row in memory.census(top=100_000)}
+        assert seen[Kept.__qualname__] == 100  # the census counts those set aside
+        assert gc.get_freeze_count() >= aside and gc.isenabled()
+        # Let go, a cycle set aside is found only when all is looked through.
+        del kept, one
+        memory.settle("ten minutes")
+        assert Kept.__qualname__ in {row["type"] for row in memory.census(top=100_000)}
+        assert not memory.whole_due()
+        memory.settle("a day", whole=True)
+        assert Kept.__qualname__ not in {row["type"] for row in memory.census(top=100_000)}
+        # A long pause of the collector is written in the log.
+        caplog.set_level("WARNING", logger="frame_server.memory")
+        memory.PAUSE_LOGGED, before = 0.0, memory.PAUSE_LOGGED
+        try:
+            gc.collect()
+        finally:
+            memory.PAUSE_LOGGED = before
+        end = time.monotonic() + 5
+        while "the collector stopped every thread" not in caplog.text:
+            assert time.monotonic() < end
+            time.sleep(0.01)
+    finally:
+        memory.settling(False)
+    assert gc.get_freeze_count() == 0 and memory.settle("a test") is None
+
+
+def test_the_memory_log_looks_through_everything_at_night_once_a_day(monkeypatch) -> None:
+    told: list[tuple[str, bool]] = []
+    monkeypatch.setattr(memory, "settle", lambda why, whole=False: told.append((why, whole)))
+    monkeypatch.setattr(memory, "trim", lambda: False)
+    due = [False]
+    monkeypatch.setattr(memory, "whole_due", lambda: due[0])
+    quiet = [False]
+    rounds = memory.MemoryLog(dict, quiet=lambda: quiet[0])
+    rounds.round()
+    due[0] = True  # a day since: not by day
+    rounds.round()
+    quiet[0] = True
+    rounds.round()
+    assert told == [("ten minutes", False), ("ten minutes", False), ("a day", True)]
+
+
 # -- the start ---------------------------------------------------------------
+
+
+def test_the_owner_reads_what_dropped_the_lists_kept(tmp_path: Path) -> None:
+    """The audit of 2026-11-30 (A4): every change of a work drops the lists
+    kept, and a list asked again is worked out again. Which changes those
+    are, and how many lists they cost, is counted to be read from his NAS
+    before a memory of lists is made to outlive some of them."""
+    library = Library(tmp_path / "lib.db")
+    works = _catalogue(library, 6)
+    first, second = works[0].id, works[1].id
+    asked: dict[str, Any] = {"rules": PlaylistRules(), "sort": "recent", "limit": 3}
+    assert library.lists_told()["changes"] == {"added": 6}
+
+    whole = library.query(**asked)[1]
+    assert library.query(**asked)[1] == whole  # from memory
+    library.update(first, show_count=7, last_shown_at="2026-11-30T12:00:00+00:00")
+    library.update(first, show_count=7)  # as it is: no change
+    assert [i.id for i in library.query(**asked)[1]] == [i.id for i in whole]
+    library.update(second, keywords=["sea"])
+    library.update(first, show_count=8)
+    library.query(**asked)
+    library.set_favorite("owner", second, True)
+    library.query(**asked)
+    library.query(**{**asked, "limit": 0})  # how many: of the list kept
+    library.query(**{**asked, "among": [first]})
+
+    told = library.lists_told()
+    assert told["works"] == 6
+    assert told["changes"] == {
+        "added": 6,
+        "show_count": 1,
+        "keywords": 1,
+        "last_shown_at+show_count": 1,
+        "favorite": 1,
+    }
+    lists = told["lists"]
+    assert (lists["new"], lists["again"], lists["kept"]) == (1, 3, 2)
+    assert (lists["counted"], lists["among"], lists["next_pages"]) == (0, 1, 0)
+    assert lists["again_since"] == {
+        "show_count": 1,
+        "keywords": 1,
+        "last_shown_at+show_count": 1,
+        "favorite": 1,
+        "hearts": 1,
+    }
+    assert lists["again_for_one_alone"] == {"last_shown_at+show_count": 1}
+    assert set(lists["seconds_by_sort"]) == {"recent"}
+
+    app = create_app(Settings(data_dir=tmp_path / "served", seed_library=False, scheduler=False))
+    with TestClient(app) as client:
+        served = client.get("/api/debug/lists").json()
+        assert served.keys() == told.keys() and served["lists"].keys() == lists.keys()
+        from frame_server.web.app import memory_parts
+
+        assert {"lists", "lists_again_s"} <= memory_parts(app.state.service).keys()
 
 
 def test_a_list_waits_for_the_search_index_while_it_is_made(tmp_path: Path) -> None:

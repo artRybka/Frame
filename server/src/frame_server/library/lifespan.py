@@ -20,6 +20,8 @@ from typing import Any
 
 import httpx
 
+from .. import local
+
 #: Years of protection after the author's death (art. 36 of the Polish act).
 TERM_YEARS = 70
 
@@ -29,12 +31,12 @@ WIKIDATA_ENTITY = re.compile(r"^https?://www\.wikidata\.org/entity/(Q\d+)$")
 
 def free_in_eu(death_year: int, today: date | None = None) -> bool:
     """True once the 70 years after ``death_year`` have run out."""
-    return death_year + TERM_YEARS < (today or date.today()).year
+    return death_year + TERM_YEARS < (today or local.today()).year
 
 
 def last_free_year(today: date | None = None) -> int:
     """The last death year whose works are free: 1955 in 2026."""
-    return (today or date.today()).year - TERM_YEARS - 1
+    return (today or local.today()).year - TERM_YEARS - 1
 
 
 #: Life dates written into a name: "Kandinsky, Wassily (1866-1944)",
