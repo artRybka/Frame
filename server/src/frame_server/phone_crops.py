@@ -163,7 +163,15 @@ class PhoneCrops:
         """The works the phone is to look at, those cared about first; and
         how many there are in all."""
         looked = self._state()["looked"]
-        found = [i for i in self.library.all_items() if self.wants(i, looked)]
+        # Not the server's needless copies of a work shown in another
+        # (Mateusz 2026-11-30): a museum is asked for no photograph nobody
+        # sees. A copy that takes the work's place waits like any work.
+        spare = self.library.spare_copies()
+        found = [
+            i
+            for i in self.library.all_items()
+            if self.wants(i, looked) and (i.id not in spare or i.favorite)
+        ]
         return self.crops.ranked(found)[:limit], len(found)
 
     # -- what the phone found ---------------------------------------------------------

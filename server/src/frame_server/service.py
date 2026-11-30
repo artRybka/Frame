@@ -359,6 +359,7 @@ class FrameService:
         # Favourites, playlists and Discover's works first in the night's
         # tidying (Mateusz 2026-11-11).
         self.cared = Cared(self)
+        self.ai.left_out = self._left_out
         for tidier in (self.twins, self.twins_judge, self.gatekeeper, self.audit, self.crops):
             tidier.cared = self.cared.ranks
         self.daily.sharper = self.sharper
@@ -569,6 +570,21 @@ class FrameService:
         if look.startswith(PHOTO):
             return self.looks.judge_photo(look, items)
         return self.looks.judge(look, items)
+
+    def _left_out(self) -> Callable[[Item], bool]:
+        """Which works the steps a work goes through leave out of what is
+        paid for or asked of a museum for nobody who waits: a copy the
+        server took in of a work it shows in another, and what the
+        gatekeeper set aside (``night.STAGES``, Mateusz 2026-11-30). Never
+        what someone kept."""
+        spare = self.library.spare_copies()
+
+        def left_out(item: Item) -> bool:
+            if not item.pooled or item.favorite:
+                return False
+            return item.id in spare or bool(item.seen_as)
+
+        return left_out
 
     def _polish_title(self, item_id: str) -> str:
         """The work's Polish title as its texts give it, "" for none yet."""

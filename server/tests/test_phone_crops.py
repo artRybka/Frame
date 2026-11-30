@@ -475,3 +475,25 @@ def test_the_server_looks_at_night_as_the_phone_would(
         assert not client.get("/api/crops/phone/mnw:1").json()["look"]
         assert service.phone_crops.waiting(10)[1] == 0
     assert fake.asked == []
+
+
+def test_the_servers_needless_copies_are_cut_by_nobody_and_paid_for_by_nobody(
+    service: FrameService,
+) -> None:
+    # Mateusz 2026-11-30: a work goes through its steps in one order, and
+    # what a step left out costs nothing after it.
+    same = {"title": "Bociany", "artist": "Józef Chełmoński", "medium": "olej, płótno"}
+    _work(service, "mnw:1", pooled=True, **same)
+    _work(service, "wmc:2", pooled=True, **same)  # the same work, a lesser source
+    _work(service, "wmc:3", pooled=True, title="Znaczek", seen_as="stamp")
+    assert service.library.spare_copies() == {"wmc:2"}
+    works, total = service.phone_crops.waiting(10)
+    assert [w.id for w in works] == ["mnw:1"] and total == 1
+    left_out = service._left_out()
+    by_id = {i.id: i for i in service.library.all_items()}
+    assert not left_out(by_id["mnw:1"])
+    assert left_out(by_id["wmc:2"]) and left_out(by_id["wmc:3"])
+    # What he kept is his: cut and described whatever it is.
+    service.library.update("wmc:2", favorite=True)
+    assert not service._left_out()(service.library.get("wmc:2"))  # type: ignore[arg-type]
+    assert {w.id for w in service.phone_crops.waiting(10)[0]} >= {"wmc:2"}

@@ -1,5 +1,24 @@
 # Changelog
 
+## 1.145.454
+
+- Ciąg dzieła, etap pierwszy (serwer). Noc idzie teraz w kolejności kroków,
+  przez które przechodzi każde dzieło: Nowe dzieła, Kopie i detale,
+  Selekcja, Obraz, Fakty, Opisy, Odkrywaj i ramka; spisy muzeów i prace
+  jednorazowe w czasie, który zostaje. Nowe dzieła wchodzą na początku
+  nocy (do 2 godzin) i tej samej nocy przechodzą kolejne kroki.
+- Serwer nie losuje już nowych dzieł co godzinę w dzień. W dzień katalog
+  rośnie od Szukaj, playlist i serc albo po uruchomieniu „Nowe dzieła
+  do katalogu” w Zadaniach.
+- Ostatnie pół godziny nocy jest zawsze dla Propozycji dnia, kart Odkrywaj,
+  liczników playlist i kolejki ramki, cokolwiek działo się wcześniej.
+- „Raster druku” zajmuje najwyżej 30 minut nocy i kończy tam, gdzie
+  przerwał (27 i 30.11 zajął prawie całą noc i 16 zadań nie ruszyło).
+- Opisy i słowa kluczowe są zamawiane po krokach kopii i selekcji i nie dla
+  zbędnych kopii ani dzieł odłożonych przez strażnika. Nocne kadrowanie
+  pomija zbędne kopie, odcisk wyglądu liczy je na końcu. To, co masz
+  w Ulubionych, jest zawsze obrabiane.
+
 ## 1.145.453
 
 - „Kopie dzieła”: kopia, która pokazuje trochę więcej dzieła niż obecne

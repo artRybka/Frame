@@ -6,7 +6,7 @@ from __future__ import annotations
 import os
 import threading
 import time
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from test_pools import _wait, museums  # noqa: F401  (fixture)
@@ -408,14 +408,83 @@ def test_a_task_takes_its_budget_of_the_night_at_most(service, monkeypatch) -> N
     assert 590 < seen["long"] <= 600  # never past the night's own end
 
 
-def test_the_catalogue_takes_new_works_in_for_three_quarters_of_an_hour(service) -> None:
+def test_the_catalogue_takes_new_works_in_for_two_hours(service) -> None:
     by_name = {t.name: t for t in night.tasks(service)}
-    assert by_name["catalogue"].budget == CATALOGUE_FOR == 45 * 60
+    assert by_name["catalogue"].budget == CATALOGUE_FOR == 2 * 3600
     # The batch under way is finished, no other begun: the night it is given
     # is over when its budget is.
     over = Night(threading.Event(), time.monotonic() + 3600).within(0.0)
     assert not over.open() and not over.quiet()
     assert service.player.grow_at_night(over) == 0
+
+
+def test_what_is_worked_out_from_the_catalogue_has_its_time_kept(service, monkeypatch) -> None:
+    # 2026-11-27 and 2026-11-30: one task took the whole night, and the
+    # morning had no new Propozycje dnia.
+    monkeypatch.setattr(night, "_last_used", time.monotonic() - 3600)
+    seen: dict[str, float] = {}
+
+    def look(name: str):
+        return lambda n: seen.__setitem__(name, n.deadline - time.monotonic())
+
+    kept = night.KEPT_FOR
+    listed = [
+        NightTask("early", look("early"), stage=night.PICTURE),
+        NightTask("cards", look("cards"), stage=night.DISCOVER),
+        NightTask("index", look("index")),
+    ]
+    queue = _queue(service, listed)
+    queue.work(date(2026, 11, 3), kept + 600)
+    assert 590 < seen["early"] <= 600  # the rest of the night is not its own
+    assert kept + 590 < seen["cards"] <= kept + 600
+    assert kept + 590 < seen["index"] <= kept + 600
+    # A night with only the kept time left: the steps before wait, what is
+    # worked out from the catalogue runs.
+    seen.clear()
+    queue.work(date(2026, 11, 4), kept - 60)
+    assert "early" not in seen and "cards" in seen and "index" in seen
+    assert service.library.get_state(night.LEFT_KEY) == ["early"]
+    # A run he asks for by day keeps nothing back.
+    seen.clear()
+    monkeypatch.setattr(night, "ASKED_FOR", timedelta(seconds=kept - 60))
+    run = queue.start(["early"])
+    assert run is not None
+    deadline = time.monotonic() + 10
+    while queue.current is not None and time.monotonic() < deadline:
+        time.sleep(0.02)
+    assert "early" in seen
+
+
+def test_the_app_is_told_the_steps_of_a_works_way(service) -> None:
+    view = NightQueue(service, night.tasks(service)).view()
+    assert [s["label"] for s in view["stages"]] == [
+        "Nowe dzieła",
+        "Kopie i detale",
+        "Selekcja",
+        "Obraz",
+        "Fakty",
+        "Opisy",
+        "Odkrywaj i ramka",
+    ]
+    assert all(s["tasks"] for s in view["stages"])
+    by_name = {t["name"]: t for t in view["tasks"]}
+    assert by_name["crops"]["stage"] == "picture"
+    assert by_name["rijks"]["stage"] is None
+
+
+def test_no_works_are_drawn_by_day_where_there_is_a_night(service, monkeypatch) -> None:
+    # Mateusz 2026-11-30: new works only at night (or when he asks).
+    calls: list[str] = []
+    player = service.player
+    monkeypatch.setattr(player, "grow_catalogue", lambda *a, **k: calls.append("grow"))
+    monkeypatch.setattr(player, "top_up", lambda: calls.append("top up"))
+    monkeypatch.setattr(player, "grow_playlists", lambda: calls.append("playlists"))
+    player.at_night = True
+    player.hourly()
+    assert calls == ["top up", "playlists"]
+    player.at_night = False  # no night queue (a test, a server without one)
+    player.hourly()
+    assert calls[2:] == ["grow", "top up", "playlists"]
 
 
 def test_the_look_for_printed_screens_takes_half_an_hour_of_a_night(service) -> None:
