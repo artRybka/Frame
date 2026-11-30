@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.145.460
+
+- Galeria, siatka: dzieła mają zaokrąglone narożniki jak ekran telefonu,
+  tylko mniejsze (narożnik ekranu w skali kafla), z odstępem 4 pt między
+  kaflami i przy brzegach ekranu. W drodze z kafla na cały ekran i z
+  powrotem narożnik płynnie rośnie do narożnika ekranu.
+
 ## 1.145.459
 
 - Praca w tle w dzień. Gdy nikt nie korzysta z aplikacji przez 10 minut,
