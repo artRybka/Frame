@@ -769,6 +769,61 @@ def test_the_memory_log_looks_through_everything_at_night_once_a_day(monkeypatch
 # -- the start ---------------------------------------------------------------
 
 
+def test_the_owner_reads_what_dropped_the_lists_kept(tmp_path: Path) -> None:
+    """The audit of 2026-11-30 (A4): every change of a work drops the lists
+    kept, and a list asked again is worked out again. Which changes those
+    are, and how many lists they cost, is counted to be read from his NAS
+    before a memory of lists is made to outlive some of them."""
+    library = Library(tmp_path / "lib.db")
+    works = _catalogue(library, 6)
+    first, second = works[0].id, works[1].id
+    asked: dict[str, Any] = {"rules": PlaylistRules(), "sort": "recent", "limit": 3}
+    assert library.lists_told()["changes"] == {"added": 6}
+
+    whole = library.query(**asked)[1]
+    assert library.query(**asked)[1] == whole  # from memory
+    library.update(first, show_count=7, last_shown_at="2026-11-30T12:00:00+00:00")
+    library.update(first, show_count=7)  # as it is: no change
+    assert [i.id for i in library.query(**asked)[1]] == [i.id for i in whole]
+    library.update(second, keywords=["sea"])
+    library.update(first, show_count=8)
+    library.query(**asked)
+    library.set_favorite("owner", second, True)
+    library.query(**asked)
+    library.query(**{**asked, "limit": 0})  # how many: of the list kept
+    library.query(**{**asked, "among": [first]})
+
+    told = library.lists_told()
+    assert told["works"] == 6
+    assert told["changes"] == {
+        "added": 6,
+        "show_count": 1,
+        "keywords": 1,
+        "last_shown_at+show_count": 1,
+        "favorite": 1,
+    }
+    lists = told["lists"]
+    assert (lists["new"], lists["again"], lists["kept"]) == (1, 3, 2)
+    assert (lists["counted"], lists["among"], lists["next_pages"]) == (0, 1, 0)
+    assert lists["again_since"] == {
+        "show_count": 1,
+        "keywords": 1,
+        "last_shown_at+show_count": 1,
+        "favorite": 1,
+        "hearts": 1,
+    }
+    assert lists["again_for_one_alone"] == {"last_shown_at+show_count": 1}
+    assert set(lists["seconds_by_sort"]) == {"recent"}
+
+    app = create_app(Settings(data_dir=tmp_path / "served", seed_library=False, scheduler=False))
+    with TestClient(app) as client:
+        served = client.get("/api/debug/lists").json()
+        assert served.keys() == told.keys() and served["lists"].keys() == lists.keys()
+        from frame_server.web.app import memory_parts
+
+        assert {"lists", "lists_again_s"} <= memory_parts(app.state.service).keys()
+
+
 def test_a_list_waits_for_the_search_index_while_it_is_made(tmp_path: Path) -> None:
     library = Library(tmp_path / "lib.db")
     _catalogue(library, 6)

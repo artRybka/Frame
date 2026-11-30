@@ -203,8 +203,13 @@ def memory_parts(service: FrameService) -> dict[str, object]:
     """What :class:`memory.MemoryLog` writes beside the process's numbers:
     the parts that grow with the catalogue."""
     seen = service.seen
+    lists = service.library.lists_told()["lists"]
     return {
         "works": service.library.count(),
+        # Lists answered from memory / worked out / worked out again after
+        # a change, and the seconds of the last (Library.lists_told).
+        "lists": f"{lists['kept']}/{lists['new']}/{lists['again']}",
+        "lists_again_s": lists["again_seconds"],
         "seen_rows": len(seen.index),
         "seen_mb": seen.index._rows.nbytes >> 20,
         "seen_model": seen.model.loaded(),
@@ -759,6 +764,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         """Who the catalogue's artists are as Wikidata told (golden.py):
         with the catalogue, what a change of "the same artist" is tried on."""
         return golden.artists(request.app.state.service.library)
+
+    @app.get("/api/debug/lists", dependencies=[Depends(require_owner)])
+    def lists_told() -> dict[str, Any]:
+        """What changed the works since the start, and the lists asked for:
+        answered from memory, worked out, worked out again and for which
+        changes (``Library.lists_told``)."""
+        return service.library.lists_told()
 
     @app.get("/api/debug/hosts", dependencies=[Depends(require_owner)])
     def host_tally() -> dict[str, Any]:

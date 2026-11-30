@@ -15,6 +15,10 @@
 - Log: przy „stopped answering” jest nazwa muzeum, a muzeum, które ma
   przerwę albo wyczerpany limit, nie zapisuje już ostrzeżenia przy każdym
   wyszukiwaniu.
+- Pomiar przed następną poprawką szybkości list: serwer liczy, co zmienia
+  dzieła (dodanie, usunięcie, które pola) i ile list musiał przez to ułożyć
+  od nowa, choć miał je w pamięci (`/api/debug/lists`, w skrócie także w
+  linii „memory” co 10 minut). Niczego to jeszcze nie przyspiesza.
 
 ## 1.145.467
 
