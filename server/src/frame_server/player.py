@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING, Any
 
 import httpx
 from PIL import Image
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, PrivateAttr
 from starlette.concurrency import run_in_threadpool
 
 from . import local
@@ -274,6 +274,52 @@ class PlayerState(BaseModel):
     #: wrzuca dane dzieło na ramkę"). Only while on the frame or waiting
     #: in ``requested``; the rotation goes by the owner's.
     cleaned_as: dict[str, bool] = Field(default_factory=dict)
+    #: The state as it was written when this one was read (its JSON), for
+    #: ``Player._save_state``: what was written since is not written over.
+    _read: str | None = PrivateAttr(default=None)
+
+
+def _line(mine: list[str], base: list[str], theirs: list[str]) -> list[str]:
+    """A line of works (the rotation, the owner's picks) changed here
+    (``mine``) and by someone else meanwhile (``theirs``), both from
+    ``base``: mine, with what they did to theirs done to it. What they took
+    out is out, what they put in is in where they put it, and the one they
+    sent to the back ("Pomiń") is at the back. A line either of the two
+    emptied stays empty: it is to be drawn again."""
+    if mine == base:
+        return list(theirs)
+    if theirs == base:
+        return mine
+    if not mine or not theirs:
+        return []
+    was, have = set(base), set(mine)
+    gone = was - set(theirs)
+    line = [i for i in mine if i not in gone]
+    for at, item_id in enumerate(theirs):
+        if item_id not in was and item_id not in have:
+            line.insert(min(at, len(line)), item_id)
+    last = theirs[-1]
+    if last in was and base[-1] != last and last in line:
+        line.remove(last)
+        line.append(last)
+    return line
+
+
+def merged(mine: PlayerState, base: PlayerState, theirs: PlayerState) -> None:
+    """``mine`` made the state it would be had its changes been made to
+    ``theirs`` (what was written since ``mine`` was read as ``base``):
+    what ``mine`` did not change is theirs, what it changed stays, and the
+    two lines of works are put together (:func:`_line`)."""
+    lines = ("queue", "requested")
+    for name in PlayerState.model_fields:
+        if name not in lines and getattr(mine, name) == getattr(base, name):
+            setattr(mine, name, getattr(theirs, name))
+    for name in lines:
+        setattr(mine, name, _line(getattr(mine, name), getattr(base, name), getattr(theirs, name)))
+    # A work they asked for next is not also waiting its turn in the rotation.
+    asked = set(mine.requested)
+    if asked.intersection(mine.queue):
+        mine.queue = [i for i in mine.queue if i not in asked]
 
 
 # Pictures the owner sends from the app (not the schedule, the end of a
@@ -386,6 +432,8 @@ class Player:
         self._preview_boards: dict[tuple[object, ...], tuple[float, list[str]]] = {}
         #: Propozycje dnia being made (:meth:`day_picks`), one at a time.
         self._picking = threading.Lock()
+        #: One write of the state at a time (:meth:`_save_state`).
+        self._state_lock = threading.Lock()
 
     @property
     def busy(self) -> bool:
@@ -417,10 +465,35 @@ class Player:
 
     @property
     def state(self) -> PlayerState:
-        return PlayerState.model_validate(self.library.get_state(STATE_KEY, {}))
+        """The state as it is written now: a copy of the caller's own, to
+        change and hand to :meth:`_save_state`."""
+        text = self.library.state_text(STATE_KEY)
+        state = PlayerState() if text is None else PlayerState.model_validate_json(text)
+        state._read = text
+        return state
 
     def _save_state(self, state: PlayerState) -> None:
-        self.library.set_state(STATE_KEY, state.model_dump(mode="json"))
+        """Writes ``state`` as read with :attr:`state` and changed since.
+
+        The state is read, changed and written in more than twenty places,
+        by the schedule, by "Teraz" (in a thread) and by the app's buttons,
+        and between the read and the write of a change of picture lie the
+        download of the original, the drawing and the push to the frame:
+        seconds, sometimes minutes. Whatever was written meanwhile was
+        written over, a work put in the queue or a hold taken off gone
+        without a trace (the audit of 2026-11-30, B1). Now what was written
+        since the read is kept (:func:`merged`) and ``state`` becomes what
+        is written. Kept, not written through (``Library.keep_state``): a
+        busy database held this write, and with it the event loop, for as
+        long as it was busy."""
+        with self._state_lock:
+            now = self.library.state_text(STATE_KEY)
+            if now != state._read:
+                base = PlayerState.model_validate_json(state._read) if state._read else None
+                theirs = PlayerState.model_validate_json(now) if now else PlayerState()
+                merged(state, base or PlayerState(), theirs)
+            self.library.keep_state(STATE_KEY, state.model_dump(mode="json"))
+            state._read = self.library.state_text(STATE_KEY)
 
     def reset_queue(self) -> None:
         """Forget the order of the next pictures; it is drawn again."""

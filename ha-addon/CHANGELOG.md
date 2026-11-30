@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.145.471
+
+- Kolejka ramki nie gubi już tego, co zrobisz w aplikacji, kiedy ramka
+  właśnie zmienia obraz. Zmiana obrazu trwa od kilku sekund do paru minut
+  (pobranie oryginału, rysowanie, wysłanie na ramkę) i na końcu zapisywała
+  stan kolejki taki, jaki przeczytała na początku: dzieło dodane w tym
+  czasie do kolejki, „Pomiń” albo zdjęte wstrzymanie znikały bez śladu.
+  Teraz zapis dokłada swoje zmiany do tego, co zapisano w międzyczasie.
+- Zapis stanu kolejki nie czeka już na zajętą bazę (i nie wstrzymuje przez
+  to reszty serwera).
+
 ## 1.145.470
 
 - Serwer: `GET /api/debug/seen?item=…&by=style&apart=true` (tylko właściciel)
