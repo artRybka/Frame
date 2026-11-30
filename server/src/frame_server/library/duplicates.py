@@ -587,7 +587,14 @@ class Works:
         for n, held in enumerate(group):
             if held.id == item.id:
                 group[n] = item
-                self._changes += 1
+                # Of a copy :meth:`spare` reads only whether the server
+                # added it and where it is from: any other change (a
+                # showing counted, a picture measured) leaves the spare
+                # copies as they were worked out. Counted as a change,
+                # each one had the next search work them out again, a
+                # quarter of a second of 261 000 works (2026-11-30).
+                if held.pooled != item.pooled or held.source != item.source:
+                    self._changes += 1
                 return True
         return False
 
@@ -622,6 +629,7 @@ class Works:
         found = frozenset(
             i.id
             for group in self.groups
+            if len(group) > 1  # most works have one copy: none to spare
             for i in [i for i in group if i.source not in left_out][1:]
             if i.pooled
         )
@@ -633,18 +641,25 @@ class Works:
         """``items`` (grouped here) with each work once: of its copies among
         them the best, where they were."""
         kept: dict[int, tuple[int, str]] = {}
+        best: set[str] = set()
         for item in items:
             index = self._group.get(item.id)
             if index is None:
                 continue
             group = self.groups[index]
+            if len(group) == 1:
+                # Most works have one copy, the best there is (a third of
+                # a list's time went into looking for its place).
+                if group[0].id == item.id:
+                    best.add(item.id)
+                continue
             # None: taken out meanwhile (``remove``, from another thread).
             place = next((n for n, i in enumerate(group) if i.id == item.id), None)
             if place is None:
                 continue
             if index not in kept or place < kept[index][0]:
                 kept[index] = (place, item.id)
-        best = {item_id for _, item_id in kept.values()}
+        best.update(item_id for _, item_id in kept.values())
         return [i for i in items if i.id in best or i.id not in self._group]
 
     def best(self, item: Item) -> Item | None:

@@ -1,5 +1,30 @@
 # Changelog
 
+## 1.145.467
+
+- Galeria odpowiada od razu także wtedy, gdy do katalogu właśnie doszło
+  nowe dzieło. Dotąd po każdym takim dziele serwer od nowa układał dla niej
+  dobre dzieła z całego katalogu: w logu NAS z 8 dni było 405 odpowiedzi
+  dłuższych niż 2 s, zwykle 5,5 s. Teraz Galeria dostaje ułożoną wcześniej
+  pulę, a nowa układa się w tle (najwyżej co 15 minut) i jest pamiętana
+  także po restarcie serwera.
+- Serwer nie zatrzymuje się już na kilka sekund, gdy Python porządkuje
+  pamięć. Przy katalogu 261 tys. dzieł taki przegląd trwał 2,6–3,8 s i
+  wstrzymywał wszystko naraz (miniatury, Szukaj, zapytania ramki). To, co
+  zostaje w pamięci na stałe, jest teraz z tego przeglądu wyłączone:
+  najdłuższa pauza w tej samej pracy to 0,3 s. Pełny przegląd idzie raz na
+  dobę, w nocy. Pauza od 0,5 s jest zapisywana w logu.
+- Wczytanie katalogu przy starcie serwera jest o ponad jedną trzecią
+  krótsze (na kopii katalogu 20,6 s → 12,9 s).
+- Listy i Szukaj po zwykłej zmianie dzieła (policzone pokazanie, zmierzony
+  obraz) nie liczą już od nowa zapasowych kopii w całym katalogu: po takiej
+  zmianie lista dzieł jest o ok. 0,6 s szybsza, a wąskie wyszukiwanie
+  („monet ogród”) wraca w 0,03 s zamiast 0,25 s.
+- Aplikacja: Galeria kadruje kolejne dzieła z obrazu, który i tak pobiera
+  dla ich stron, zamiast prosić serwer o osobne zdjęcie każdego. Takich
+  próśb było 8 601 wolniejszych niż 2 s w 8 dni (zwykle 4,2 s) i
+  spowalniały resztę serwera.
+
 ## 1.145.466
 
 - Serwer nie staje już cały, gdy karta dzieła pyta o polski tekst albo

@@ -4,6 +4,8 @@ like them and a few new ones; the works given out lately not again."""
 from __future__ import annotations
 
 import random
+import threading
+import time
 from datetime import date
 from pathlib import Path
 
@@ -77,6 +79,55 @@ def test_a_round_starts_again_when_everything_was_shown(tmp_path: Path) -> None:
         assert len(first) == 4
         second = gallery.next_works(lib, "owner", 4, lambda i, n: [], day=DAY)
         assert len(second) == 4  # the round began again
+
+
+def test_good_works_are_kept_while_works_join_the_catalogue(tmp_path: Path, monkeypatch) -> None:
+    """Galeria's good works are one query of the whole catalogue. It ran
+    again after every work that joined, and the NAS's Galeria answered in
+    5.5 s (2026-11-30): the kept ones are given out as they are, newer ones
+    worked out behind them once they are old, and the last ones are there
+    after a restart."""
+    app = _app(tmp_path)
+    svc = app.state.service
+    with TestClient(app):
+        lib = svc.library
+        first = set(_works(svc, "Ala Malarka", 3))
+        asked: list[str] = []  # the threads that worked the good works out
+        query = lib.query
+
+        def counted(rules, *args, **kwargs):
+            if kwargs.get("sort") == "good" and not rules.artists:
+                asked.append(threading.current_thread().name)
+            return query(rules, *args, **kwargs)
+
+        monkeypatch.setattr(lib, "query", counted)
+        here = threading.current_thread().name
+        assert set(gallery._good_works(lib, "owner", DAY)) == first
+        assert asked == [here]
+        new = set(_works(svc, "Ola Rytowniczka", 2))
+        assert set(gallery._good_works(lib, "owner", DAY)) == first  # as kept
+        assert asked == [here]
+
+        monkeypatch.setattr(gallery, "GOOD_FOR", 0.0)  # old now
+        assert set(gallery._good_works(lib, "owner", DAY)) == first  # at once, as kept
+        _until(lambda: set(gallery._good_works(lib, "owner", DAY)) == first | new)
+        assert asked == [here, "gallery-good"]  # worked out behind it
+        gallery._good_works(lib, "owner", DAY)  # the catalogue as it was: not again
+        assert asked == [here, "gallery-good"]
+
+        # After a restart: what the library kept at once, newer ones behind.
+        del gallery._good[lib]
+        assert set(gallery._good_works(lib, "owner", DAY)) == first | new
+        _until(lambda: len(asked) == 3)
+        assert asked[-1] == "gallery-good"
+        _until(lambda: not gallery._good[lib]["owner"].making)
+
+
+def _until(done, timeout: float = 5.0) -> None:
+    end = time.monotonic() + timeout
+    while not done():
+        assert time.monotonic() < end, "not in time"
+        time.sleep(0.01)
 
 
 def test_the_endpoint_gives_light_works(tmp_path: Path) -> None:

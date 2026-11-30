@@ -14,7 +14,7 @@ import sys
 import threading
 import time
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from contextlib import ExitStack, asynccontextmanager
 from dataclasses import asdict
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any
@@ -186,7 +186,17 @@ def after_start(service: FrameService) -> None:
             log.exception("start: %s failed", name)
         else:
             log.info("start: %s in %.1f s", name, time.monotonic() - started)
+        # What the step made stays: the collector looks through it no more
+        # (memory.settle; nothing in a test).
+        memory.settle(name)
     log.info("start: all of it in %.1f s", time.monotonic() - whole)
+
+
+def in_the_night(service: FrameService) -> bool:
+    """Whether it is the night's hours by the frame's clock (night.py):
+    nobody waits for an answer then."""
+    now = datetime.now(service.player.settings.tz()).time()
+    return night.NIGHT_START <= now < night.NIGHT_END
 
 
 def memory_parts(service: FrameService) -> dict[str, object]:
@@ -210,6 +220,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         tasks = []
+        reading = ExitStack()
         logbuffer.install()  # again: uvicorn's logging setup dropped it
         if settings.scheduler:  # the server itself, not a test
             logbuffer.keep_on_disk(settings.data_dir / "logs")
@@ -220,6 +231,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             # instead of 7.5 while one thread was busy, and two busy
             # threads were no slower for it (the audit of 2026-11-14).
             sys.setswitchinterval(SWITCH_INTERVAL)
+            # The catalogue in memory is set aside from the collector of
+            # cycles, whose look through all of it stopped every thread for
+            # seconds (memory.settle); and no collections until the works
+            # are read, whichever of the start's threads reads them.
+            memory.settling()
+            reading.enter_context(memory.uncollected("the works read"))
         service.notifier.bind(asyncio.get_running_loop())
         if settings.scheduler:
             tasks = [
@@ -232,7 +249,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 asyncio.create_task(LoopWatch().run()),
             ]
             service.ai.start()
-            memory.MemoryLog(lambda: memory_parts(service)).start()
+            memory.MemoryLog(
+                lambda: memory_parts(service), quiet=lambda: in_the_night(service)
+            ).start()
         service.app.ensure_package()  # built and signed here (panel_package.py)
         seed_playlists(service.importer)
         service.player.drop_set_aside()  # once: the catalogue leaves them out now
@@ -241,6 +260,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             # loop would hold it for as long); grouping them and what
             # follows goes after (after_start), with the server answering.
             service.library.count()
+            reading.close()  # what was read is set aside, the collector on again
             # Odkrywaj's cards of today as they stood before the restart.
             discover_api.restore_cards(service)
         else:

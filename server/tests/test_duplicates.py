@@ -772,6 +772,34 @@ def test_a_change_regroups_as_grouping_everything_anew_would() -> None:
         assert works.spare() == Works(items.values()).spare()
 
 
+def test_spare_copies_are_worked_out_again_only_when_a_change_can_move_them(tmp_path) -> None:
+    """A showing counted or a picture measured changes no copy's place: the
+    spare copies stay as they were worked out. Each such change had the
+    next list work them out again, a quarter of a second of 261 000 works
+    (2026-11-30)."""
+    lib = Library(tmp_path / "lib.db")
+    lib.upsert(_work("met", 1))
+    lib.upsert(_work("wmc", "a", pooled=True))  # the same work: its copy
+    lib.upsert(_work("met", 2, title="Irises"))
+    works = lib.works()
+    spare = works.spare()
+    assert spare == {"wmc:a"}
+    lib.update("met:2", show_count=3)
+    lib.update("wmc:a", show_count=1)
+    assert lib.works() is works and works.spare() is spare  # not worked out again
+    copy = works.groups[works.group_index("wmc:a")][1]  # type: ignore[index]
+    assert copy.id == "wmc:a" and copy.show_count == 1  # the copy as it is now
+    lib.update("wmc:a", pooled=False)  # he kept it: no spare copy any more
+    assert lib.works().spare() == frozenset()
+    lib.update("wmc:a", pooled=True)
+    assert lib.works().spare() == {"wmc:a"}
+    # Each work once, in its best copy; a work alone in its group as it is.
+    listed = [i for i in map(lib.get, ("wmc:a", "met:2", "met:1")) if i is not None]
+    assert [i.id for i in lib.works().once(listed)] == ["met:2", "met:1"]
+    gone = _work("met", 9, title="Sunflowers")
+    assert [i.id for i in lib.works().once([gone, *listed])] == ["met:9", "met:2", "met:1"]
+
+
 def test_a_copy_named_joins_its_work_and_the_rest_stays(tmp_path) -> None:
     lib = Library(tmp_path / "lib.db")
     for n in range(1, 4):

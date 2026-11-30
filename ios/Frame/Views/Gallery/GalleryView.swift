@@ -1562,10 +1562,20 @@ struct GalleryView: View {
     }
 
     /// The work as it is once cut, nil when nothing was cut.
+    ///
+    /// The model looks at the picture the work's page shows (its address,
+    /// so the one fetched for the page is the one read here), as the card
+    /// does since 2026-11-25. Asked of the server as a photograph of its
+    /// own, made smaller there for each work, it was 8 601 answers of over
+    /// 2 s in eight days of the NAS's log, 4.2 s as a rule (the audit of
+    /// 2026-11-30), beside everything else the server did. After the
+    /// pictures on the screen: nobody looks at these works yet.
     private func cutDown(_ item: Item) async -> Item? {
         guard item.kind == .artwork, ItemDetailView.cutsByItself(item) else { return nil }
         guard model.isOwner, !item.isOwnWork,
-              let found = try? await MuseumCrop.look(itemID: item.id, backend: model.backend),
+              let found = try? await MuseumCrop.look(
+                  itemID: item.id, backend: model.backend, picture: item.originalRef, priority: .ahead
+              ),
               found.cut
         else { return nil }
         return found.item

@@ -14,10 +14,14 @@ remembered for each person, so the next batch brings others.
 from __future__ import annotations
 
 import logging
+import math
 import queue
 import random
 import threading
+import time
+import weakref
 from collections.abc import Callable, Iterable
+from dataclasses import dataclass
 from datetime import date
 
 from pydantic import BaseModel, Field
@@ -41,6 +45,12 @@ NEAR = 12
 WEIGHTS = {"near": 4.0, "artist": 2.0, "heart": 1.0, "good": 1.0}
 #: The catalogue's good works kept for a person for the day.
 GOOD_POOL = 240
+#: How long they are given out as kept after the catalogue changed, before
+#: they are worked out again (in the background: Galeria does not wait).
+GOOD_FOR = 15 * 60.0
+#: Those of another day (the first ask after midnight, or kept from before
+#: a restart) are worked out anew at once; after a failure, this much later.
+GOOD_AGAIN = 60.0
 #: Hearted artists whose other works are asked for in one batch.
 ARTISTS = 8
 #: Works of one artist in a batch at most (a run of one artist's works
@@ -62,6 +72,8 @@ MEASURE_MOST = 24
 
 #: The owner's joke in Galeria, kept for the whole household.
 JOKE_KEY = "gallery_joke"
+#: ``gallery_good:<user id>``: the good works last worked out for them.
+GOOD_KEY = "gallery_good"
 
 Neighbours = Callable[[str, int], list[str]]
 #: The size of the picture a work is shown from, None when not known
@@ -165,34 +177,114 @@ def set_joke(library: Library, new: Joke) -> Joke:
     return new
 
 
-_good: dict[tuple[str, str, int, int], list[str]] = {}
+@dataclass
+class _Good:
+    """A person's good works of a day: the catalogue they were worked out
+    of, when, and whether newer ones are being worked out now."""
+
+    day: str
+    catalogue: int
+    ids: list[str]
+    made: float
+    making: bool = False
+
+
+_good: weakref.WeakKeyDictionary[Library, dict[str, _Good]] = weakref.WeakKeyDictionary()
 _good_lock = threading.Lock()
+#: One person's first ones worked out at a time: who asks meanwhile takes them.
+_good_first = threading.Lock()
 
 
 def seen_key(user: str) -> str:
     return f"{SEEN_KEY}:{user}"
 
 
+def good_key(user: str) -> str:
+    return f"{GOOD_KEY}:{user}"
+
+
 def _good_works(library: Library, user: str, day: date) -> list[str]:
-    """The catalogue's good works in the day's order (one query of the
-    whole catalogue, kept for the day)."""
-    key = (user, day.isoformat(), id(library), library.catalogue_version)
+    """The catalogue's good works in the day's order: one query of the
+    whole catalogue, kept for the day.
+
+    They were worked out again whenever a work joined the catalogue (a
+    search's, the night's, all day long): 405 of Galeria's answers in eight
+    days took 2 s and more on the NAS, 5.5 s the usual one and 21 s every
+    tenth, each holding the next behind it (the log of 2026-11-23…30;
+    4.7 s of the 261 000 works in the cloud). Now the kept
+    ones are given out as they are, and once the catalogue has changed and
+    they are :data:`GOOD_FOR` old (or of another day) newer ones are worked
+    out in the background and take their place. What has gone or been
+    hidden since is left out as each work is drawn (``next_works``); a work
+    that joined comes with the next ones worked out. The last ones are
+    kept over a restart too: Galeria does not wait for them while the
+    server starts."""
     with _good_lock:
-        found = _good.get(key)
-        if found is None:
-            _, items = library.query(
-                PlaylistRules(kinds=[ItemKind.ARTWORK]),
-                sort="good",
-                seed=day.toordinal(),
-                limit=GOOD_POOL,
-                user=user,
-                proposing=True,
-            )
-            found = [i.id for i in items]
-            for old in [k for k in _good if k[1:] != key[1:]]:
-                del _good[old]
-            _good[key] = found
-        return list(found)  # the caller draws from it
+        kept = _kept_good(library, user)
+        if kept is not None:
+            _renew(library, user, day, kept)
+            return list(kept.ids)  # the caller draws from it
+    with _good_first:
+        with _good_lock:
+            kept = _kept_good(library, user)
+        if kept is None:  # else worked out meanwhile, by who asked first
+            kept = _work_out(library, user, day)
+        return list(kept.ids)
+
+
+def _kept_good(library: Library, user: str) -> _Good | None:
+    """``user``'s good works as kept: in memory, or from before a restart
+    (of no catalogue this server knows, so newer ones are worked out at
+    once). With ``_good_lock`` held."""
+    mine = _good.setdefault(library, {})
+    kept = mine.get(user)
+    if kept is None:
+        before = library.get_state(good_key(user), None)
+        ids = before.get("ids") if isinstance(before, dict) else None
+        if isinstance(ids, list) and ids:
+            kept = mine[user] = _Good("", -1, [str(i) for i in ids], -math.inf)
+    return kept
+
+
+def _renew(library: Library, user: str, day: date, kept: _Good) -> None:
+    """Newer good works than ``kept`` worked out in the background when it
+    is time (with ``_good_lock`` held)."""
+    if kept.making:
+        return
+    today = kept.day == day.isoformat()
+    if today and kept.catalogue == library.catalogue_version:
+        return
+    if time.monotonic() - kept.made < (GOOD_FOR if today else GOOD_AGAIN):
+        return
+    kept.making = True
+
+    def make() -> None:
+        try:
+            _work_out(library, user, day)
+        except Exception:  # the kept ones stay, tried again in a while
+            log.exception("Galeria's good works not worked out")
+            with _good_lock:
+                kept.made = time.monotonic()
+                kept.making = False
+
+    threading.Thread(target=make, name="gallery-good", daemon=True).start()
+
+
+def _work_out(library: Library, user: str, day: date) -> _Good:
+    catalogue = library.catalogue_version
+    _, items = library.query(
+        PlaylistRules(kinds=[ItemKind.ARTWORK]),
+        sort="good",
+        seed=day.toordinal(),
+        limit=GOOD_POOL,
+        user=user,
+        proposing=True,
+    )
+    found = _Good(day.isoformat(), catalogue, [i.id for i in items], time.monotonic())
+    with _good_lock:
+        _good.setdefault(library, {})[user] = found
+    library.keep_state(good_key(user), {"day": found.day, "ids": found.ids})
+    return found
 
 
 def _artists_works(library: Library, artists: list[str], user: str, day: date) -> list[str]:

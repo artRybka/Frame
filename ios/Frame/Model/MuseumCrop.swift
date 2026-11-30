@@ -422,10 +422,13 @@ extension MuseumCrop {
     /// `picture`: the work's picture as the card shows it (the museum's
     /// photograph while it is not cut), read through the app's own cache
     /// instead of asking the server for the photograph again (Mateusz
-    /// 2026-11-25: seconds behind other downloads there). `seen`: what the
-    /// model found, and the picture it looked at, before the server is told.
+    /// 2026-11-25: seconds behind other downloads there). `priority`: its
+    /// place among the app's pictures (the card's is looked at now, Galeria's
+    /// next works are not). `seen`: what the model found, and the picture it
+    /// looked at, before the server is told.
     static func look(
         itemID: String, backend: any FrameBackend, asked: PhoneCropAsk? = nil, picture: ImageRef? = nil,
+        priority: ImageLoader.Priority = .high,
         seen: (@MainActor (Found, UIImage) async -> Void)? = nil
     ) async throws -> PhoneCropResult? {
         let ask: PhoneCropAsk
@@ -433,7 +436,7 @@ extension MuseumCrop {
         guard ask.look, ask.model == modelOf(ask.kind) else { return nil }
         var shown: UIImage?
         if let picture, let request = backend.request(for: picture) {
-            shown = try? await ImageLoader.shared.image(for: request, maxPixel: CGFloat(ask.side), priority: .high)
+            shown = try? await ImageLoader.shared.image(for: request, maxPixel: CGFloat(ask.side), priority: priority)
         }
         let looked: (found: Found, columns: Int, rows: Int)
         if let image = shown?.cgImage {
