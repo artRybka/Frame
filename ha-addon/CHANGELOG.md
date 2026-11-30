@@ -1,30 +1,5 @@
 # Changelog
 
-## 1.145.468
-
-- „Dzisiaj” to teraz dzień według zegara ramki, nie zegara serwera (UTC).
-  Propozycje dnia, Studium dnia, karty Odkrywaj i dobre dzieła Galerii
-  zmieniają się o północy, a nie o 1:00 (latem byłoby to o 2:00). Po
-  zmianie czasu na letni praca nocna przygotowywałaby rzeczy „na dziś” na
-  dzień wczorajszy; tego błędu już nie będzie.
-- Yale: gdy jego wyszukiwarka odpowiada czymś, czego nie da się przeczytać
-  (ok. 1100 takich odpowiedzi w 8 dni), serwer po dziesięciu z rzędu daje
-  jej przerwę, tak jak muzeum, które odpowiada samymi błędami, zamiast
-  pytać dalej przy każdym wyszukiwaniu. Jedno nieczytelne dzieło nie
-  zabiera już całej strony wyników z Yale.
-- Log: przy „stopped answering” jest nazwa muzeum, a muzeum, które ma
-  przerwę albo wyczerpany limit, nie zapisuje już ostrzeżenia przy każdym
-  wyszukiwaniu.
-- Pobieranie z muzeów: serwer nie zestawia już nowego szyfrowanego
-  połączenia dla każdej miniatury i każdego zapytania. Połączenie z muzeum
-  zostaje otwarte przez 4 s po ostatnim użyciu, więc kolejne obrazy z tej
-  samej strony wyników i kolejne strony wyszukiwania idą po tym samym.
-  Mniej pracy procesora na NAS i krótsze dociąganie dzieł.
-- Pomiar przed następną poprawką szybkości list: serwer liczy, co zmienia
-  dzieła (dodanie, usunięcie, które pola) i ile list musiał przez to ułożyć
-  od nowa, choć miał je w pamięci (`/api/debug/lists`, w skrócie także w
-  linii „memory” co 10 minut). Niczego to jeszcze nie przyspiesza.
-
 ## 1.145.467
 
 - Galeria odpowiada od razu także wtedy, gdy do katalogu właśnie doszło
@@ -49,6 +24,28 @@
   dla ich stron, zamiast prosić serwer o osobne zdjęcie każdego. Takich
   próśb było 8 601 wolniejszych niż 2 s w 8 dni (zwykle 4,2 s) i
   spowalniały resztę serwera.
+- „Dzisiaj” to teraz dzień według zegara ramki, nie zegara serwera (UTC).
+  Propozycje dnia, Studium dnia, karty Odkrywaj i dobre dzieła Galerii
+  zmieniają się o północy, a nie o 1:00 (latem byłoby to o 2:00). Po
+  zmianie czasu na letni praca nocna przygotowywałaby rzeczy „na dziś” na
+  dzień wczorajszy; tego błędu już nie będzie.
+- Yale: gdy jego wyszukiwarka odpowiada czymś, czego nie da się przeczytać
+  (ok. 1100 takich odpowiedzi w 8 dni), serwer po dziesięciu z rzędu daje
+  jej przerwę, tak jak muzeum, które odpowiada samymi błędami, zamiast
+  pytać dalej przy każdym wyszukiwaniu. Jedno nieczytelne dzieło nie
+  zabiera już całej strony wyników z Yale.
+- Log: przy „stopped answering” jest nazwa muzeum, a muzeum, które ma
+  przerwę albo wyczerpany limit, nie zapisuje już ostrzeżenia przy każdym
+  wyszukiwaniu.
+- Pobieranie z muzeów: serwer nie zestawia już nowego szyfrowanego
+  połączenia dla każdej miniatury i każdego zapytania. Połączenie z muzeum
+  zostaje otwarte przez 4 s po ostatnim użyciu, więc kolejne obrazy z tej
+  samej strony wyników i kolejne strony wyszukiwania idą po tym samym.
+  Mniej pracy procesora na NAS i krótsze dociąganie dzieł.
+- Pomiar przed następną poprawką szybkości list: serwer liczy, co zmienia
+  dzieła (dodanie, usunięcie, które pola) i ile list musiał przez to ułożyć
+  od nowa, choć miał je w pamięci (`/api/debug/lists`, w skrócie także w
+  linii „memory” co 10 minut). Niczego to jeszcze nie przyspiesza.
 
 ## 1.145.466
 
