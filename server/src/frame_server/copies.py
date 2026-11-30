@@ -40,7 +40,7 @@ from .library.duplicates import surname
 from .library.hosts import as_asked
 from .library.images import FRAME_SIDE, display_copy, own_copy
 from .library.importer import language_of
-from .library.likeness import WHOLE_TURN, Fit, keypoints, whole_work
+from .library.likeness import WHOLE_TURN, Fit, keypoints, little_more, whole_work
 from .library.verdict import Place, against
 from .library.vocabulary import archive_own, is_photograph
 from .library.wording import Wording
@@ -97,7 +97,9 @@ class CopyView(BaseModel):
     same picture, not sharper), "off" (a detail, a page around it, a grey
     plate, a reproduction, another work: only to look at), "checking"
     (being compared). ``notes``: why, as codes the app names: "whole",
-    "colours", "fragment", "page", "whole-work" (the work's picture is a
+    "colours", "fragment", "page", "edge" (a little more of the work round
+    the picture shown, a strip of its frame maybe: a copy like a whole one),
+    "whole-work" (the work's picture is a
     detail of the copy: only to look at, never chosen), "turned", "grey",
     "reproduction", "other" (another picture: the same title,
     another work), "unseen" (its thumbnail could not be had), "printed"
@@ -557,8 +559,13 @@ class Copies:
         else:
             # The work's own picture a detail of the copy: the copy is the
             # whole work, never its picture (Mateusz 2026-11-09).
-            notes.append("whole-work" if whole_work(fit) else "page")
-            off = True
+            # A little more of the work round it (the picture shown cut
+            # close) is a copy like a whole one (Mateusz 2026-11-30).
+            if little_more(fit):
+                notes.append("edge")
+            else:
+                notes.append("whole-work" if whole_work(fit) else "page")
+                off = True
         try:
             colours = colour_note(tone(own_thumb), tone(copy_thumb))
         except OSError:
