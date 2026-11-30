@@ -13,7 +13,7 @@ from pydantic import ValidationError
 
 from frame_server.imaging.layout import Orientation
 from frame_server.library import Item, ItemKind, Playlist, PlaylistRules
-from frame_server.player import RETRY_AFTER, Hold, hold_from
+from frame_server.player import RETRY_AFTER, Hold, PlayerState, _line, hold_from, merged
 from frame_server.rendered import RenderCache
 from frame_server.schedule import (
     FrameSettings,
@@ -703,6 +703,97 @@ async def test_work_added_to_the_queue_is_shown_next(service, monkeypatch) -> No
     assert player.state.requested == [d.id, a.id]
     player.dequeue(d.id)
     assert player.upcoming(1)[0].id == a.id
+
+
+def test_a_line_changed_by_two_is_put_together() -> None:
+    """What `_save_state` makes of a line of works changed here (the first)
+    and by someone else meanwhile (the last), both from the one between."""
+    base = ["a", "b", "c", "d"]
+    popped = ["b", "c", "d"]  # the change of picture took "a"
+    assert _line(popped, base, base) == popped  # no one else: as before
+    assert _line(base, base, ["a", "c", "d"]) == ["a", "c", "d"]  # theirs alone
+    assert _line(popped, base, ["a", "b", "d"]) == ["b", "d"]  # taken out by them
+    assert _line(popped, base, ["a", "x", "b", "c", "d"]) == ["b", "x", "c", "d"]  # put in
+    assert _line(popped, base, [*base, "x"]) == [*popped, "x"]  # at the end
+    assert _line(popped, base, ["a", "c", "d", "b"]) == ["c", "d", "b"]  # "Pomiń"
+    assert _line(popped, base, []) == []  # to be drawn again
+    assert _line([], base, ["a", "x", "b", "c", "d"]) == []
+    # A work they put in that is here already stays where it is here.
+    assert _line(["x", "b", "c", "d"], base, ["a", "b", "x", "c", "d"]) == ["x", "b", "c", "d"]
+
+    was = PlayerState(current_item_id="z", queue=base, hold=None, next_change_at="2026-12-01")
+    mine = was.model_copy(deep=True)
+    mine.current_item_id, mine.queue, mine.history = "a", popped, ["z"]
+    theirs = was.model_copy(deep=True)
+    theirs.requested, theirs.queue = ["c"], ["a", "b", "d"]  # "Dodaj do kolejki"
+    theirs.hold, theirs.last_error = Hold(forever=True), "theirs"
+    merged(mine, was, theirs)
+    assert (mine.current_item_id, mine.history) == ("a", ["z"])  # mine stay
+    assert (mine.requested, mine.queue) == (["c"], ["b", "d"])
+    assert mine.hold == Hold(forever=True) and mine.last_error == "theirs"
+
+
+async def test_what_the_owner_does_while_the_picture_changes_is_kept(service, monkeypatch) -> None:
+    """The audit of 2026-11-30 (B1): a change of picture read the state,
+    downloaded, drew and pushed for seconds or minutes, and wrote the state
+    it had read: a work put in the queue meanwhile, one skipped or a hold
+    set were gone without a trace."""
+    a, _, _, d = (_add(service, n, (200, 40 * n, 40), "Ala") for n in range(4))
+    playlist = service.library.save_playlist(
+        Playlist(name="Ala", rules=PlaylistRules(artists=["Ala"]))
+    )
+    player = service.player
+    settings = player.settings
+    settings.playlist_id, settings.shuffle = playlist.id, False
+    player.save_settings(settings)
+    await player.next()
+    outsider = _add(service, 9, (40, 40, 200), "Ola")
+    ahead = [i.id for i in player.upcoming(8)]
+    assert len(ahead) == 3
+
+    publish = player._publish
+
+    async def slowly(board, settings) -> None:
+        # While it is drawn: the owner's taps in the app.
+        player.queue_next(outsider.id)
+        player.skip(ahead[1])
+        player.set_hold(Hold(forever=True))
+        await publish(board, settings)
+
+    monkeypatch.setattr(player, "_publish", slowly)
+    shown = await player.next()
+    monkeypatch.setattr(player, "_publish", publish)
+    state = player.state
+    assert shown is not None and state.current_item_id == shown.id == ahead[0]
+    assert state.requested == [outsider.id]
+    assert state.queue == [ahead[2], ahead[1]]  # skipped: after the rest
+    assert state.hold == Hold(forever=True)
+    assert state.history[-1:] and state.last_change_at
+
+    # And while the original is fetched, before anything is drawn.
+    ensure = service.images.ensure_image
+
+    def fetched(item, urgent=False):
+        player.queue_next(a.id)
+        return ensure(item, urgent)
+
+    monkeypatch.setattr(service.images, "ensure_image", fetched)
+    player.set_hold(None)
+    assert (await player.next()).id == outsider.id
+    assert player.state.requested[:1] == [a.id]
+
+    # One snapshot written twice stands on what the first write made of it.
+    kept = player.state
+    player.queue_next(d.id)
+    kept.last_error = "first"
+    player._save_state(kept)
+    assert kept.requested[0] == d.id  # it became what is written
+    kept.last_error = "second"
+    player._save_state(kept)
+    assert player.state.requested[0] == d.id and player.state.last_error == "second"
+    # Written a moment later by the state's writer, read back at once.
+    service.library.write_kept()
+    assert json.loads(service.library.state_text("player"))["last_error"] == "second"
 
 
 async def test_presenting_a_playlist_shows_it_before_the_picks(service) -> None:
