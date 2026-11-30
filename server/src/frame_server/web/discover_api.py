@@ -930,7 +930,9 @@ async def theme_page(key: str, svc: Svc, page: Annotated[int, Query(ge=1)] = 1) 
         raise HTTPException(502, f"{key}: {err}") from err
     await run_in_threadpool(svc.importer.measure, items)
     if kept_close(found):
-        svc.player.keep_searched(items)
+        # In a thread: the room "Sztuki inne" has left is counted over the
+        # whole catalogue when it was last counted long ago.
+        await run_in_threadpool(svc.player.keep_searched, items)
     return ThemePage(
         items=remote_items(svc, items), more=following is not None, next_page=following
     )
@@ -1076,27 +1078,35 @@ async def theme_playlist(
     if request.play and user.is_guest:
         raise HTTPException(403, "gość nie steruje ramką")
     found = await run_in_threadpool(_theme, key, svc)
-    playlist = _theme_playlist(svc, found)
-    job_id = None
-    if playlist is None:
-        playlist = svc.library.save_playlist(
-            Playlist(
-                name=found.playlist or found.name,
-                description=found.description,
-                kind=PlaylistKind.SMART,
-                rules=found.rules(),
-                theme=found.key,
-                owner=viewer_id(),
+
+    def made() -> tuple[Playlist, str | None, PlaylistSummary]:
+        """The theme's playlist, the job filling a new one, and how the app
+        shows it. In a thread: the playlists are read from the disk, and a
+        playlist's works are a query of the whole catalogue."""
+        playlist = _theme_playlist(svc, found)
+        job_id = None
+        if playlist is None:
+            playlist = svc.library.save_playlist(
+                Playlist(
+                    name=found.playlist or found.name,
+                    description=found.description,
+                    kind=PlaylistKind.SMART,
+                    rules=found.rules(),
+                    theme=found.key,
+                    owner=viewer_id(),
+                )
             )
-        )
-        have = len(svc.library.playlist_items(playlist))
-        if have < POOL_SIZE and (found.artists or found.terms):
-            rules = playlist.rules
+            have = len(svc.library.playlist_items(playlist))
+            if have < POOL_SIZE and (found.artists or found.terms):
+                rules = playlist.rules
 
-            def fill(job: Job) -> None:
-                fill_card(svc.importer, rules, POOL_SIZE - have, job, pooled=True)
+                def fill(job: Job) -> None:
+                    fill_card(svc.importer, rules, POOL_SIZE - have, job, pooled=True)
 
-            job_id = svc.importer.start_job(f"theme: {key}", fill).id
+                job_id = svc.importer.start_job(f"theme: {key}", fill).id
+        return playlist, job_id, summary(svc, playlist)
+
+    playlist, job_id, brief = await run_in_threadpool(made)
     assert playlist.id is not None
     if request.play:
         settings = svc.player.settings
@@ -1104,7 +1114,7 @@ async def theme_playlist(
         svc.player.save_settings(settings)
         svc.player.set_hold(None)
         svc.background(svc.player.next("playlist", picks=False))  # its own first picture
-    return ThemePlaylist(playlist=summary(svc, playlist), job_id=job_id)
+    return ThemePlaylist(playlist=brief, job_id=job_id)
 
 
 # -- words to search by ---------------------------------------------------------

@@ -859,6 +859,43 @@ async def test_liked_works_join_the_favourites_playing_now(service) -> None:
         assert favourites["item_count"] == 3
 
 
+async def test_a_changed_work_moves_the_queue_by_what_was_asked_before(
+    service, monkeypatch
+) -> None:
+    """A heart given in the app: whether the playlist playing has the work
+    is asked in a thread (``has``), and the queue is then changed on the
+    event loop without asking the playlist for its works again (a query of
+    the whole catalogue, for which every answer of the server waited)."""
+    a, b, c, d = (_add(service, n, (40 * n, 40, 200), "Ala") for n in range(1, 5))
+    for item in (a, b, c):
+        service.library.update(item.id, favorite=True)
+    playlist = service.library.save_playlist(
+        Playlist(name="Ulubione", rules=PlaylistRules(favorites_only=True))
+    )
+    player = service.player
+    assert player.has(d.id) is None  # Suggestions play: a heart moves nothing
+    settings = player.settings
+    settings.playlist_id = playlist.id
+    player.save_settings(settings)
+    assert player.has(a.id) is None  # no queue drawn yet
+    await player.next()
+    waiting = [i.id for i in player.upcoming(8)]
+
+    assert player.has(d.id) is False
+    service.library.update(d.id, favorite=True)
+    assert player.has(d.id) is True
+
+    def never(*args, **kwargs):
+        raise AssertionError("the playlist's works were asked for again")
+
+    with monkeypatch.context() as patched:
+        patched.setattr(service.library, "playlist_items", never)
+        player.item_changed(d.id, True)
+        assert player.state.queue == [waiting[0], d.id, waiting[1]]
+        player.item_changed(waiting[1], False)  # its heart taken back
+        assert player.state.queue == [waiting[0], d.id]
+
+
 async def test_favourites_shown_lately_stay_in_the_queue(service) -> None:
     works = [_add(service, n, (40 * n, 40, 200), "Ala") for n in range(1, 7)]
     lately = datetime.now(UTC).isoformat(timespec="seconds")

@@ -11,6 +11,7 @@ import logging
 import threading
 import time
 from collections.abc import AsyncIterator, Mapping
+from concurrent.futures import Future
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
@@ -62,7 +63,7 @@ from ..imaging.pipeline import (
     plan_for,
     render_original,
 )
-from ..library import Item, ItemKind, ItemSummary, Job, Look, PhotoInfo, PlaylistRules
+from ..library import Item, ItemKind, ItemSummary, Job, Look, Note, PhotoInfo, PlaylistRules
 from ..library.duplicates import work_key
 from ..library.hosts import OverBudget, Resting, urgent_call
 from ..library.images import Gone, kept_side
@@ -689,13 +690,16 @@ async def item_polish(
     item = await _work(svc, item_id)
     if not job.enabled() or not job.applies(item):
         return PolishView(status="off")
-    if (text := job.text(item)) is not None:
+    # The notes and Wikidata's records are read in a thread, never here:
+    # each waits for a lock a write may hold for seconds, and the event
+    # loop stood with it (the NAS's log, 2026-11-25…29).
+    if (text := await run_in_threadpool(job.text, item)) is not None:
         return PolishView(status="ready", text=text)
     if svc.library.get(item_id) is None:  # a museum work only looked at: pooled
         item = await run_in_threadpool(svc.importer.add, item.model_copy(update={"pooled": True}))
-    future = svc.ai.need_now(item_id, PL_TEXT)
+    future = await run_in_threadpool(svc.ai.need_now, item_id, PL_TEXT)
     if wait:
-        written = asyncio.wrap_future(future)
+        answer = asyncio.wrap_future(future)
         loop = asyncio.get_running_loop()
         until = loop.time() + wait
         try:
@@ -704,16 +708,20 @@ async def item_polish(
                     break
                 try:
                     await asyncio.wait_for(
-                        asyncio.shield(written), min(left, EARLY_POLL) if early else left
+                        asyncio.shield(answer), min(left, EARLY_POLL) if early else left
                     )
                     break
                 except TimeoutError:
                     continue
         except Exception:  # the model is unavailable: the card stays in English
             return PolishView(status="none")
-    if (text := job.text(item)) is not None:
+    if (text := await run_in_threadpool(job.text, item)) is not None:
         return PolishView(status="ready", text=text)
-    done = future.done() or job.fresh(item, svc.library.note(item_id, PL_TEXT))
+
+    def written() -> bool:
+        return job.fresh(item, svc.library.note(item_id, PL_TEXT))
+
+    done = future.done() or await run_in_threadpool(written)
     if done:
         return PolishView(status="none")
     return PolishView(status="waiting", title=job.early_title(item_id))
@@ -751,7 +759,7 @@ async def describe_item(
     polish, pending = svc.museum_words.polish(labels.all)
     words: list[str] = []
     if status == "ready":
-        note = svc.library.note(item_id, KEYWORDS)
+        note = await run_in_threadpool(svc.library.note, item_id, KEYWORDS)
         words = polish_words(note.data) if note is not None else []
         status = "ready" if words else "none"
     if pending and status != "waiting":
@@ -779,7 +787,13 @@ async def _keywords(svc: FrameService, item: Item, wait: float) -> str:
         return "off"
     if svc.library.get(item.id) is None:  # a museum work only looked at: pooled
         item = await run_in_threadpool(svc.importer.add, item.model_copy(update={"pooled": True}))
-    futures = {job.kind: svc.ai.need_now(item.id, job.kind) for job in jobs}
+    work = item
+
+    def ask() -> dict[str, Future[Note | None]]:
+        # Each reads the work's note: in a thread (see ``item_polish``).
+        return {job.kind: svc.ai.need_now(work.id, job.kind) for job in jobs}
+
+    futures = await run_in_threadpool(ask)
     future = futures.get(KEYWORDS)
     if future is None:
         return "off"
@@ -790,7 +804,7 @@ async def _keywords(svc: FrameService, item: Item, wait: float) -> str:
             pass
         except Exception:  # the model is unavailable
             return "none"
-    note = svc.library.note(item.id, KEYWORDS)
+    note = await run_in_threadpool(svc.library.note, item.id, KEYWORDS)
     if note is not None and svc.ai.jobs[KEYWORDS].fresh(item, note):
         return "ready"
     return "none" if future.done() else "waiting"
@@ -1078,20 +1092,35 @@ async def patch_item(item_id: str, patch: ItemPatch, svc: Svc, user: CurrentUser
             raise HTTPException(422, "only a photo sent once has a look of its own")
         changes["look"] = patch.look
     liked = changes.pop("favorite", None)
-    if liked is not None:  # the asking person's own heart
-        svc.library.set_favorite(viewer_id(), item.id, liked)
+    if liked is not None:
         changes.setdefault("favorite", liked)  # for the player below
     hide = changes.get("excluded")
-    if hide is not None:  # the asking person's own (Mateusz 2026-11-20)
-        svc.library.set_hidden(viewer_id(), item.id, hide)
     stored = {k: v for k, v in changes.items() if k not in ("favorite", "excluded")}
-    updated = svc.library.update(item.id, **stored) if stored else svc.library.get(item.id)
+
+    moves = bool(changes.keys() & {"favorite", "excluded"})
+
+    def change() -> tuple[Item | None, bool | None]:
+        # In a thread: a heart writes to the disk, and the playlist the
+        # frame plays is asked for its works again (a query of the whole
+        # catalogue for a smart one), which is seconds on the NAS. Here,
+        # every answer of the server waited for it.
+        if liked is not None:  # the asking person's own heart
+            svc.library.set_favorite(viewer_id(), item.id, liked)
+        if hide is not None:  # the asking person's own (Mateusz 2026-11-20)
+            svc.library.set_hidden(viewer_id(), item.id, hide)
+        updated = svc.library.update(item.id, **stored) if stored else svc.library.get(item.id)
+        member = svc.player.has(item_id) if moves else None
+        if liked:
+            svc.kept.soon([item_id])  # a favourite's original stays on the server
+            svc.way.soon([item_id])  # and it goes through its steps at once
+        return updated, member
+
+    updated, member = await run_in_threadpool(change)
     assert updated is not None
-    if changes.keys() & {"favorite", "excluded"}:
-        svc.player.item_changed(item_id)  # e.g. a new favourite joins Ulubione playing now
-    if liked:
-        svc.kept.soon([item_id])  # a favourite's original stays on the server
-        svc.way.soon([item_id])  # and it goes through its steps at once
+    if moves:
+        # The queue itself is changed here, as every change of it asked for
+        # on the event loop is: one after another.
+        svc.player.item_changed(item_id, member)  # e.g. a new favourite joins Ulubione
     player, state = svc.player, svc.player.state
     if "look" in changes and updated.look != item.look:
         if state.current_item_id == item_id:
