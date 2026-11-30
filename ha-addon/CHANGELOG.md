@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.145.458
+
+- Ciąg dzieła, porządki. „Miejsca zdjęć” i „Studia z zapasu” nie są
+  krokami dzieła: stoją teraz w Zadaniach „Obok ciągu”. „Uzupełnienie
+  studiów” widać tylko, gdy coś na nie czeka.
+- Na stronie kroku „Opisy” część, którą uruchamiasz tylko sam, jest
+  podpisana „(na żądanie)”: jej liczba nie wchodzi do „czeka” kroku.
+
 ## 1.145.457
 
 - Konfiguracja → Zadania pokazuje teraz ciąg dzieła: kartę „Ostatnia noc”
