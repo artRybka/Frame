@@ -657,6 +657,45 @@ final class FrameAPITests: XCTestCase {
         let old = try LiveBackend.decoder().decode(NightTasks.self, from: Data(older.utf8))
         XCTAssertNil(old.groups)
         XCTAssertNil(old.tasks[0].group)
+        XCTAssertNil(old.stages)
+    }
+
+    /// The steps of a work's way (Mateusz 2026-11-30), as the server gives
+    /// them, and a work's own way for its card.
+    func testTheWorksWayDecodes() throws {
+        let json = """
+        {"tasks": [
+           {"name": "media", "label": "Technika dzieł", "paid": false, "group": "descriptions",
+            "stage": "facts", "last": null},
+           {"name": "tidy", "label": "Porządki w plikach", "paid": false, "group": "catalogue",
+            "stage": null, "last": null}],
+         "stages": [
+           {"key": "facts", "label": "Fakty", "about": "Technika, muzeum…", "tasks": ["media"],
+            "waiting": 610, "parts": [{"key": "medium", "label": "Technika", "waiting": 410}]},
+           {"key": "texts", "label": "Opisy", "about": "Słowa…", "tasks": [], "waiting": null, "parts": []}],
+         "left": ["themes"], "groups": [],
+         "running": null, "night_start": "01:30", "night_end": "06:00", "last_night": "2026-11-30"}
+        """
+        let night = try LiveBackend.decoder().decode(NightTasks.self, from: Data(json.utf8))
+        XCTAssertEqual(night.stages?.map(\.key), ["facts", "texts"])
+        XCTAssertEqual(night.stages?[0].parts?.first?.waiting, 410)
+        XCTAssertNil(night.stages?[1].waiting)
+        XCTAssertEqual(night.tasks.map(\.stage), ["facts", nil])
+        XCTAssertEqual(night.left, ["themes"])
+        let way = """
+        {"steps": [{"key": "copies", "label": "Kopie i detale", "state": "done", "waits": []},
+                   {"key": "texts", "label": "Opisy", "state": "waits", "waits": ["Polski opis"]}],
+         "at": "texts", "left_out": {"why": "copy", "label": "Kopia dzieła"}, "done": 1, "of": 2}
+        """
+        let got = try LiveBackend.decoder().decode(ItemWay.self, from: Data(way.utf8))
+        XCTAssertEqual(got.at, "texts")
+        XCTAssertEqual(got.leftOut?.why, "copy")
+        XCTAssertEqual(ItemWaySection.line(got.steps[1]), "Opisy: czeka Polski opis")
+        XCTAssertEqual(ItemWaySection.count(got), "1 z 2")
+        let start = try LiveBackend.encoder().encode(NightStart(stage: "intake", works: 600))
+        let sent = try XCTUnwrap(JSONSerialization.jsonObject(with: start) as? [String: Any])
+        XCTAssertEqual(sent["stage"] as? String, "intake")
+        XCTAssertEqual(sent["works"] as? Int, 600)
     }
 
     func testTidyChangesDecode() throws {
