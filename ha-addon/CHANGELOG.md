@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.145.459
+## 1.145.460
 
 - Galeria, siatka: dzieła mają zaokrąglone narożniki jak ekran telefonu,
   tylko mniejsze (narożnik ekranu w skali kafla), z odstępem 4 pt między
