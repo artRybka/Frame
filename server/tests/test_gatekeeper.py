@@ -177,51 +177,12 @@ def test_the_switch_and_no_key_ask_nothing(
     fake: FakeAnthropic,  # noqa: F811
 ) -> None:
     _work(service, "wmc:1", pooled=True)
-    service.ai_config.update(AiConfigUpdate(gatekeeper=False, audit=False))
-    assert not service.gatekeeper.order() and not service.audit.order()
-    service.ai_config.update(AiConfigUpdate(gatekeeper=True, audit=True))
+    service.ai_config.update(AiConfigUpdate(gatekeeper=False))
+    assert not service.gatekeeper.order()
+    service.ai_config.update(AiConfigUpdate(gatekeeper=True))
     service.ai_config.set_key(None)
-    assert not service.gatekeeper.order() and not service.audit.order()
+    assert not service.gatekeeper.order()
     assert fake.batches == {}
-
-
-# -- K4: the night audit -----------------------------------------------------------------
-
-
-def test_the_audit_lists_only_what_the_critic_keeps(
-    service: FrameService,
-    fake: FakeAnthropic,  # noqa: F811
-) -> None:
-    _work(service, "met:1", title="Portrait of a Man", artist="Rembrandt", year=1900)
-    audit = service.audit
-    fake.ended = True
-    _answer(
-        fake,
-        {
-            "why": "A landscape with a river",
-            "title_fits": False,
-            "date_fits": False,
-            "polish_fits": True,
-            "picture_fits": True,
-            "problems": [
-                {"field": "title", "problem": "Tytuł mówi o portrecie, a to pejzaż"},
-                {"field": "date", "problem": "Rembrandt nie żył w 1900"},
-            ],
-            "confidence": 0.8,
-        },
-    )
-    assert audit.order() and audit.collect()
-    assert len(audit.state()["claims"]["met:1"]["problems"]) == 2
-    assert audit.order()
-    critic = fake.batches["batch_2"][0]["params"]
-    assert "1. Tytuł" in str(critic["messages"]) and "2. Data" in str(critic["messages"])
-    _answer(fake, {"why": "The date is real", "real": [2], "confidence": 0.8})
-    assert audit.collect()
-    (finding,) = audit.written()
-    assert finding["id"] == "met:1"
-    assert finding["problems"] == [{"field": "date", "problem": "Rembrandt nie żył w 1900"}]
-    item = service.library.get("met:1")
-    assert item is not None and item.title == "Portrait of a Man"  # nothing changed
 
 
 def test_the_review_list_in_the_app(

@@ -31,7 +31,7 @@ log = logging.getLogger(__name__)
 
 #: The task in Zadania each switch's work is (``leftover``): the gatekeeper
 #: is the catalogue's tidying with the judge of copies.
-TASKS = {"gatekeeper": "tidy", "audit": "audit", "crops": "crops"}
+TASKS = {"gatekeeper": "tidy", "crops": "crops"}
 
 #: The rank of a work nobody cares about (``cared``).
 REST = 2

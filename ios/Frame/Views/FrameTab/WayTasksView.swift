@@ -4,9 +4,12 @@ import SwiftUI
 /// logiczny prac, mechanizm ich automatycznej pracy… czytelny i prosty
 /// podgląd automatyzacji, możliwość jej wykonywania na żądanie"): how the
 /// last night went, the seven steps every work goes through in their order
-/// (each with what waits for it and a button to run it now), what runs
-/// beside the way, and the month's money. The steps and their tasks are the
-/// server's (`night.STAGES`); a step opens its page (`StagePage`).
+/// (each with what waits for it and a button to run it now) and the
+/// month's money. What is no step of a work's way stands on the page of the
+/// step it goes with (Mateusz 2026-11-30: „czy sekcje „obok ciągu” da się
+/// może wpleść w nasze 7 kroków?”); only what a server lists with no step
+/// is left "Obok ciągu". The steps and their tasks are the server's
+/// (`night.STAGES`); a step opens its page (`StagePage`).
 struct WayTasks: View {
     @Environment(AppModel.self) private var model
     let settings: AiSettings
@@ -30,10 +33,7 @@ struct WayTasks: View {
             }
             LastNightCard(night: night)
             VStack(alignment: .leading, spacing: 10) {
-                SectionHeader(
-                    title: "Ciąg dzieła",
-                    subtitle: "Każde dzieło przechodzi te kroki po kolei. Co noc od \(night.nightStart) do \(night.nightEnd), a Twoje dzieła od razu."
-                )
+                SectionHeader(title: "Ciąg dzieła", subtitle: Self.waySubtitle(night))
                 Card(padding: 0) {
                     VStack(spacing: 0) {
                         ForEach(Array(stages.enumerated()), id: \.element.key) { index, stage in
@@ -44,7 +44,7 @@ struct WayTasks: View {
                 }
             }
             .id("way")
-            let beside = Self.besideUses(uses)
+            let beside = Self.besideUses(uses, stages: stages)
             let work = Self.besideRows(night, uses: uses)
             if !beside.isEmpty || !work.isEmpty {
                 VStack(alignment: .leading, spacing: 10) {
@@ -58,20 +58,6 @@ struct WayTasks: View {
                             if index > 0 || !beside.isEmpty { Divider() }
                             ServerTaskRow(row: row, running: night.running)
                         }
-                        Divider()
-                        NavigationLink {
-                            TidyChangesView()
-                        } label: {
-                            HStack {
-                                Text(bound: "Co zmieniła noc").foregroundStyle(Theme.ink)
-                                Spacer(minLength: 8)
-                                Image(systemName: "chevron.right")
-                                    .font(.caption.weight(.semibold))
-                                    .foregroundStyle(Theme.inkSoft)
-                            }
-                            .contentShape(.rect)
-                        }
-                        .buttonStyle(.plain)
                     }
                 }
                 .id("beside")
@@ -87,39 +73,85 @@ struct WayTasks: View {
                         Text(bound: "Wykorzystaj resztkę okresu")
                     }
                     .tint(Theme.ink)
+                    Text(bound: Self.restNote(settings))
+                        .font(.caption)
+                        .foregroundStyle(Theme.inkSoft)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
             .id("rest")
         }
     }
 
-    /// The AI's tasks of each step, by the step's key (the texts' two, the
-    /// catalogue's checks).
+    /// "Każde dzieło przechodzi te kroki po kolei. Co noc od 01:30 do
+    /// 06:00, a Twoje dzieła od razu.", and what goes on by day when the
+    /// server says it does.
+    static func waySubtitle(_ night: NightTasks) -> String {
+        var text = "Każde dzieło przechodzi te kroki po kolei. Co noc od \(night.nightStart) do \(night.nightEnd), a Twoje dzieła od razu."
+        if night.background?.isEmpty == false {
+            text += " W dzień, gdy nikt nie korzysta z aplikacji, serwer nadrabia w tle bezpłatne kroki."
+        }
+        return text
+    }
+
+    /// What the switch of the month's rest does, and what it would go on
+    /// as the tasks are set now.
+    static func restNote(_ settings: AiSettings) -> String {
+        let days = settings.leftoverDays ?? 3
+        let reserve = TasksSection.amount(settings.leftoverReserveUsd ?? 0)
+        let theirs = (settings.leftoverState?.uses ?? []).filter { $0.when == .rest && $0.able }.map(\.label)
+        let about = "W ostatnich \(days) dniach okresu niewydana część limitu Claude, ponad zapas \(reserve), idzie na zadania ustawione na „Koniec okresu”."
+        guard !theirs.isEmpty else {
+            return about + " Teraz żadne zadanie nie ma tej pory, więc przełącznik niczego nie zmienia."
+        }
+        return about + " Teraz: " + theirs.joined(separator: ", ") + "."
+    }
+
+    /// The AI's tasks of each step, by the step's key (the catalogue's
+    /// checks, the texts' two, the studies from the spare money and the
+    /// older studies' facts).
     static let stageUses: [String: [String]] = [
         "selection": ["tidy"],
         "texts": ["keywords", "pl_text"],
+        "discover": ["studies", "refresh"],
     ]
 
-    /// The AI's tasks no step has: the studies from the spare money, the
-    /// nightly review.
-    static func besideUses(_ uses: [LeftoverUse]) -> [LeftoverUse] {
-        let stepped = Set(stageUses.values.flatMap { $0 })
-        // The older studies' facts ("Uzupełnienie studiów") only while some
-        // wait: done once, the row would stand empty for good.
-        return uses.filter { use in
-            !stepped.contains(use.key)
-                && (use.key != "refresh" || (use.waiting ?? 0) > 0 || use.run?.running == true)
+    /// The AI's tasks of `stage` as its page lists them: the older
+    /// studies' facts ("Uzupełnienie studiów") only while some wait (done
+    /// once, the row would stand empty for good).
+    static func uses(of stage: String, _ uses: [LeftoverUse]) -> [LeftoverUse] {
+        (stageUses[stage] ?? []).compactMap { key in uses.first { $0.key == key } }.filter { use in
+            use.key != "refresh" || (use.waiting ?? 0) > 0 || use.run?.running == true
         }
     }
 
-    /// The server's work no step has: the museums' indexes as one row, the
-    /// rest each its own. What a task of the AI's starts (the review) is
-    /// that task's, above.
+    /// The AI's tasks no step has (none, with the steps a server names
+    /// now; one it does not name stays here).
+    static func besideUses(_ uses: [LeftoverUse], stages: [NightTasks.Stage]) -> [LeftoverUse] {
+        let named = Set(stages.map(\.key))
+        let stepped = Set(stageUses.filter { named.contains($0.key) }.values.flatMap { $0 })
+        return uses.filter { !stepped.contains($0.key) }
+    }
+
+    /// The server's work listed with no step: the museums' indexes as one
+    /// row, the rest each its own (all of it, from a server that names no
+    /// step for it). What a task of the AI's starts is that task's.
     static func besideRows(_ night: NightTasks, uses: [LeftoverUse]) -> [ServerRow] {
+        let placed = Set((night.stages ?? []).flatMap { $0.beside ?? [] })
+        let loose = night.tasks.filter { $0.stage == nil && !placed.contains($0.name) }
+        return rows(loose, uses: uses)
+    }
+
+    /// What stands on `stage`'s page beside its own tasks.
+    static func besideRows(of stage: NightTasks.Stage, _ night: NightTasks, uses: [LeftoverUse]) -> [ServerRow] {
+        rows(night.beside(of: stage), uses: uses)
+    }
+
+    private static func rows(_ entries: [NightTasks.Entry], uses: [LeftoverUse]) -> [ServerRow] {
         var theirs = Set(uses.flatMap { $0.nightTasks ?? [] })
         // The studies from the spare money are ordered by their own task.
         if uses.contains(where: { $0.key == "studies" }) { theirs.insert("leftover") }
-        let loose = night.tasks.filter { $0.stage == nil && !theirs.contains($0.name) }
+        let loose = entries.filter { !theirs.contains($0.name) }
         let indexes = loose.filter { $0.group == "indexes" }
         var rows = loose.filter { $0.group != "indexes" }.map { ServerRow(label: $0.label, entries: [$0]) }
         if !indexes.isEmpty { rows.insert(ServerRow(label: "Spisy muzeów", entries: indexes), at: 0) }
@@ -445,9 +477,7 @@ struct StagePage: View {
             }
         }
         if let settings = model.aiSettings {
-            let uses = (WayTasks.stageUses[stage.key] ?? []).compactMap { key in
-                settings.leftoverState?.uses?.first { $0.key == key }
-            }
+            let uses = WayTasks.uses(of: stage.key, settings.leftoverState?.uses ?? [])
             let switches = WayTasks.switches(stage.key, settings)
             if !uses.isEmpty || !switches.isEmpty {
                 VStack(alignment: .leading, spacing: 10) {
@@ -476,6 +506,19 @@ struct StagePage: View {
             }
         }
         .id("tasks")
+        let beside = WayTasks.besideRows(of: stage, night, uses: model.aiSettings?.leftoverState?.uses ?? [])
+        if !beside.isEmpty {
+            VStack(alignment: .leading, spacing: 10) {
+                SectionHeader(title: "Przy tym kroku", subtitle: "Nie dotyczy pojedynczego dzieła. Idzie nocą; uruchomisz też osobno")
+                Card {
+                    ForEach(Array(beside.enumerated()), id: \.element.label) { index, row in
+                        if index > 0 { Divider() }
+                        ServerTaskRow(row: row, running: night.running)
+                    }
+                }
+            }
+            .id("beside")
+        }
         VStack(alignment: .leading, spacing: 10) {
             SectionHeader(title: "Na żądanie", subtitle: "Cały krok teraz, tak jak w nocy")
             Card { StageRunButton(night: night, stage: stage) }

@@ -83,7 +83,6 @@ ASKS = {
     "Szukaj w muzeach": Place.SOUGHT,
     "karta Odkrywaj z muzeów": Place.SOUGHT,
     "Strażnik": Place.TIDIED,
-    "Nocny przegląd": Place.TIDIED,
     "powtórki": Place.COMPARED,
     "studium na karcie": Place.STUDIED,
 }

@@ -83,7 +83,7 @@ actor DemoBackend: FrameBackend {
     ]
     private var aiValue = AiSettings(
         keySet: false, keyTail: nil, keyFromApp: false, plText: true, keywordsArtworks: true,
-        keywordsPhotos: true, daily: true, searchWords: true, curator: true, twinsJudge: true, gatekeeper: true, audit: true, journey: true, webFacts: true, stages: true, varnishBlue: true,
+        keywordsPhotos: true, daily: true, searchWords: true, curator: true, twinsJudge: true, gatekeeper: true, journey: true, webFacts: true, stages: true, varnishBlue: true,
         reviewCount: 2, monthlyLimitUsd: 100, spentUsd: 11.14,
         keywordsProgress: .init(done: 0, waiting: 0, refused: 0, batchItems: 0, batchDone: 0),
         plTextProgress: nil,
@@ -114,7 +114,6 @@ actor DemoBackend: FrameBackend {
             AiCost(key: "gatekeeper", label: "Strażnik katalogu", daysUsd: 0.09, periodUsd: 0.16),
             AiCost(key: "twins_judge", label: "Sędzia powtórek", daysUsd: 0.02, periodUsd: 0.05),
             AiCost(key: "varnish_blue", label: "Błękit pod werniksem", daysUsd: 0.004, periodUsd: 0.004),
-            AiCost(key: "audit", label: "Nocny przegląd", daysUsd: 0.06, periodUsd: 0.11),
             AiCost(key: "study_refresh", label: "Uzupełnianie starszych studiów", daysUsd: 0, periodUsd: 5.15),
         ],
         geminiCosts: [
@@ -2230,7 +2229,6 @@ actor DemoBackend: FrameBackend {
             ("twins", "Powtórki i detale", false, 1_420, 900, "duplicates"),
             ("twins judge", "Sędzia powtórek", true, 610, 120, "duplicates"),
             ("gatekeeper", "Strażnik katalogu", true, 420, 200, "duplicates"),
-            ("audit", "Nocny przegląd dzieł", true, 380, 30, "duplicates"),
             ("kept originals", "Oryginały Twoich dzieł", false, 95, 0, "catalogue"),
             ("tile sets", "Kafle „Pod lupą”", false, 140, 6, "catalogue"),
             ("artist people", "Kim są artyści", false, 64, 18, "descriptions"),
@@ -2248,7 +2246,7 @@ actor DemoBackend: FrameBackend {
         ]
         let packages: [(String, String, String)] = [
             ("catalogue", "Utrzymanie katalogu", "Nowe dzieła, porządki w plikach, kopie razem, ostrzejsze kopie i oryginały Twoich dzieł."),
-            ("duplicates", "Powtórki i jakość", "Powtórki i detale, sędzia powtórek, strażnik katalogu, nocny przegląd i kadrowanie zdjęć dzieł. Najpierw Ulubione, playlisty i Odkrywaj."),
+            ("duplicates", "Powtórki i jakość", "Powtórki i detale, sędzia powtórek, strażnik katalogu i kadrowanie zdjęć dzieł. Najpierw Ulubione, playlisty i Odkrywaj."),
             ("descriptions", "Opisy i fakty", "Polskie teksty i słowa kluczowe, kim są artyści, gdzie wiszą dzieła, miasta i miejsca."),
             ("discover", "Odkrywaj i ramka", "Studium dnia, Dziś dla Ciebie, karty Odkrywaj, Propozycje dnia, playlisty, kolejka ramki i urodziny artystów."),
             ("indexes", "Spisy muzeów", "Lokalne spisy kolekcji (Met, NGA, Luwr, Rijksmuseum i inne), odświeżane, gdy przyjdzie pora."),
@@ -2260,7 +2258,6 @@ actor DemoBackend: FrameBackend {
             "twins": "900 obrazów obejrzanych, 41 kopii, 14 detali",
             "twins judge": "12 par połączonych, 96 par osobno, 3 odrzucone przez krytyka",
             "gatekeeper": "200 dzieł obejrzanych, 4 odłożone",
-            "audit": "30 dzieł obejrzanych, 2 do sprawdzenia",
             "catalogue": "3 nowe dzieła",
             "sharper": "12 ostrzejszych kopii",
             "museums": "300 dzieł, 21 nowych miejsc",
@@ -2294,9 +2291,16 @@ actor DemoBackend: FrameBackend {
         ]
         var stageOf: [String: String] = [:]
         for step in steps { for name in step.3 { stageOf[name] = step.0 } }
+        // What is no step of a work's way, by the step it is listed with.
+        let beside: [String: [String]] = [
+            "intake": ["met", "nga", "louvre", "rijks"],
+            "picture": ["tidy", "tile sets"],
+            "facts": ["places"],
+            "discover": ["leftover"],
+        ]
         let stages = steps.map { key, label, about, its, waiting, parts in
             NightTasks.Stage(
-                key: key, label: label, about: about, tasks: its, waiting: waiting,
+                key: key, label: label, about: about, tasks: its, beside: beside[key] ?? [], waiting: waiting,
                 parts: parts.map { NightTasks.Stage.Part(key: $0.0, label: $0.1, waiting: $0.2) }
             )
         }
@@ -2309,13 +2313,15 @@ actor DemoBackend: FrameBackend {
                     at: nightAsked[name] ?? iso.string(from: night.addingTimeInterval(took)),
                     took: took, failed: false, count: count,
                     nothing: count == 0 || ["met", "nga", "louvre"].contains(name),
-                    asked: nightAsked[name] != nil,
+                    asked: nightAsked[name] != nil || name == "media",
+                    idle: name == "media" && nightAsked[name] == nil,
                     summary: demoSummaries[name]
                 )
             )
         }
         return NightTasks(
-            tasks: tasks, groups: groups, stages: stages, left: [], running: nil,
+            tasks: tasks, groups: groups, stages: stages, left: [],
+            background: ["twins", "media", "museums", "museum places", "artist people"], running: nil,
             nightStart: "01:30", nightEnd: "06:00",
             lastNight: iso.string(from: .now).prefix(10).description
         )
@@ -2465,7 +2471,6 @@ actor DemoBackend: FrameBackend {
         if let value = update.twinsJudge { aiValue.twinsJudge = value }
         if let value = update.gatekeeper { aiValue.gatekeeper = value }
         if let value = update.varnishBlue { aiValue.varnishBlue = value }
-        if let value = update.audit { aiValue.audit = value }
         if let value = update.journey { aiValue.journey = value }
         if let value = update.webFacts { aiValue.webFacts = value }
         if let value = update.stages { aiValue.stages = value }
@@ -2518,7 +2523,6 @@ actor DemoBackend: FrameBackend {
         if let usd = update.nightUsd { uses[index].nightUsd = usd == 0 ? nil : usd }
         if let usd = update.periodUsd { uses[index].periodUsd = usd == 0 ? nil : usd }
         if let mode = update.mode { uses[index].mode = mode }
-        if let more = update.moreAtEnd { uses[index].moreAtEnd = more }
         aiValue.leftoverState?.uses = uses
         return aiValue
     }
@@ -2581,39 +2585,6 @@ actor DemoBackend: FrameBackend {
     }()
 
     func aiReview() async throws -> AiReview { reviewValue }
-
-    /// What the tidying changed, in the demo: one pair from the judge, two
-    /// from the pictures.
-    private lazy var tidyValue: TidyChanges = {
-        let works = items.filter { $0.kind == .artwork }.map(\.summary)
-        guard works.count >= 4 else { return TidyChanges(doubtful: [], sure: []) }
-        return TidyChanges(
-            doubtful: [TidyChanges.Change(
-                at: "2026-11-11T02:41:00+00:00", a: works[1], b: works[0], relation: "detail",
-                relationName: "Detal dzieła", by: "judge",
-                why: "B shows the woman's head and the window of A at a larger scale.",
-                critic: "The crop lines up with A; nothing in B lies outside A."
-            )],
-            sure: [
-                TidyChanges.Change(
-                    at: "2026-11-11T01:12:00+00:00", a: works[2], b: works[0], relation: "copy",
-                    relationName: "Kopia tego samego dzieła", by: "hash"
-                ),
-                TidyChanges.Change(
-                    at: "2026-11-11T01:10:00+00:00", a: works[3], b: works[0], relation: "scene",
-                    relationName: "Zdjęcie dzieła na ścianie", by: "pictures"
-                ),
-            ]
-        )
-    }()
-
-    func tidyChanges() async throws -> TidyChanges { tidyValue }
-
-    func keepApart(_ apart: TidyApart) async throws -> TidyChanges {
-        tidyValue.doubtful.removeAll { $0.a.id == apart.a && $0.b.id == apart.b }
-        tidyValue.sure.removeAll { $0.a.id == apart.a && $0.b.id == apart.b }
-        return tidyValue
-    }
 
     func bringBack(itemID: String) async throws -> AiReview {
         reviewValue.setAside.removeAll { $0.item.id == itemID }
@@ -2892,13 +2863,6 @@ extension DemoBackend {
             on: true, able: true, waiting: nil, eachUsd: 0, waitingUsd: nil, aNight: nil,
             done: 0, doneUsd: 0, when: .night, mode: .batch, modes: [.batch],
             whens: [.night, .demand, .off], nightTasks: ["gatekeeper", "twins judge"]
-        ),
-        LeftoverUse(
-            key: "audit", label: "Przegląd dzieł",
-            about: "Losowe dzieła: tytuł, data, opis i obraz; co nie pasuje, trafia do „Do sprawdzenia”.",
-            on: true, able: true, waiting: nil, eachUsd: 0.002, waitingUsd: nil, aNight: 270,
-            done: 420, doneUsd: 0.84, when: .night, aNightChoices: [100, 270, 500, 1000],
-            mode: .batch, modes: [.batch], periodSpentUsd: 0.84, moreAtEnd: false, nightTasks: ["audit"]
         ),
         LeftoverUse(
             key: "studies", label: "Nowe studia",

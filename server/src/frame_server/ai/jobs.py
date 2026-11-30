@@ -54,6 +54,9 @@ BATCH_SIZE = 1000
 #: How often to look for items wanting a note, and at most how many to queue.
 SWEEP_SECONDS = 60.0
 SWEEP_ITEMS = 20
+#: A count of the whole catalogue nobody waits for stops this long (s)
+#: every so many works, for the app's requests (as ``way.BREATH``).
+BREATH_EVERY, BREATH = 200, 0.004
 #: A look goes through every note and item: when the last one found
 #: nothing and the library, its notes and the jobs stayed as they were, the
 #: next waits this long (2026-11-02: not a whole look every minute).
@@ -217,6 +220,14 @@ class NoteJob(ABC):
 
     def enabled(self) -> bool:
         return self.config.enabled(self.kind)
+
+    def minds(self) -> object:
+        """What of the settings :meth:`wanted` and :meth:`fresh` go by: the
+        kept count of a :attr:`steady` job stands until this changes. All
+        of them unless a job says less (a switch of something else turned
+        in Konfiguracja had every work of the catalogue counted again
+        while the app waited for its answer, 2026-11-30)."""
+        return self.config.config
 
     @abstractmethod
     def wanted(self, item: Item) -> bool:
@@ -733,12 +744,19 @@ class AiWorker:
 
     # -- background --------------------------------------------------------
 
-    def _stale(self, job: NoteJob, wanted: Any) -> list[Item]:
-        """Items ``wanted`` picks that have no up-to-date note."""
+    def _stale(self, job: NoteJob, wanted: Any, breath: bool = False) -> list[Item]:
+        """Items ``wanted`` picks that have no up-to-date note. ``breath``:
+        with a pause every few hundred works, for a count nobody waits for
+        (the whole catalogue gone through at once held the app's requests
+        for seconds on the NAS)."""
         notes = self.library.notes(job.kind)
-        return [
-            i for i in self.library.all_items() if wanted(i) and not job.fresh(i, notes.get(i.id))
-        ]
+        found: list[Item] = []
+        for n, i in enumerate(self.library.all_items(), 1):
+            if breath and n % BREATH_EVERY == 0:
+                time.sleep(BREATH)
+            if wanted(i) and not job.fresh(i, notes.get(i.id)):
+                found.append(i)
+        return found
 
     def sweep(self) -> int:
         """Queue a few items wanting a note; how many were queued."""
@@ -791,7 +809,7 @@ class AiWorker:
         Photos sent once are counted each time: theirs also depends on
         whether they were shown (``sent_photo_ids``), and they are few."""
         library = self.library
-        made_of = (library.stamp(), library.notes_version, self.config.config)
+        made_of = (library.stamp(), library.notes_version, job.minds())
         notes = library.notes(job.kind)
         kept = self._counts.get(job.kind) if job.steady else None
         if kept is not None and kept[0] == made_of:
@@ -810,13 +828,15 @@ class AiWorker:
 
     # -- the whole library through the Batch API --------------------------
 
-    def library_waiting(self, kind: str) -> tuple[list[str], float]:
+    def library_waiting(self, kind: str, breath: bool = False) -> tuple[list[str], float]:
         """The items "describe the library" would ask about (the whole
         catalogue, not only what the background asks), and about what it
-        costs."""
+        costs. ``breath``: counted with pauses (:meth:`_stale`)."""
         job = self.jobs[kind]
         in_batches = self._batched()
-        items = [i for i in self._stale(job, job.in_library) if (kind, i.id) not in in_batches]
+        items = [
+            i for i in self._stale(job, job.in_library, breath) if (kind, i.id) not in in_batches
+        ]
         return [i.id for i in items], job.estimate_items(items)
 
     def order_night(self) -> int:

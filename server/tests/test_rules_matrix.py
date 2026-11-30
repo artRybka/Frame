@@ -209,7 +209,6 @@ PLACES = (
     "Szukaj w muzeach",
     "karta Odkrywaj z muzeów",
     "Strażnik",
-    "Nocny przegląd",
     "powtórki",
     "studium na karcie",
 )
@@ -221,39 +220,39 @@ PLACES = (
 #: picture and an archive's colour slide it takes, the creative restorer
 #: drawing them larger first.
 EXPECTED: dict[str, tuple[str, str]] = {
-    "obraz z muzeum": ("+++++++-+++", "+++++++-+++"),
-    "obraz ze zbioru plików": ("+++++++++++", "+++++++++++"),
-    "detal w tytule": ("-----------", "++---------"),
-    "detal po obrazie": ("-----------", "++---------"),
-    "zdjęcie sali z dziełem": ("-----------", "++---------"),
-    "reprodukcja": ("-----------", "++---------"),
-    "szara kopia obrazu": ("-----------", "++---------"),
-    "szary rysunek z WikiArt": ("+++++++++++", "+++++++++++"),
-    "szara kopia obrazu z WikiArt": ("-----------", "++---------"),
-    "szara grafika z muzeum": ("+++++++-+++", "+++++++-+++"),
-    "znaczek": ("-----------", "+----------"),
-    "dokument": ("-----------", "+----------"),
-    "akta z archiwum": ("-----------", "+----------"),
-    "zdjęcie przyrodnicze": ("-----------", "+----------"),
-    "archiwum fotografii": ("-----------", "++---------"),
+    "obraz z muzeum": ("+++++++-++", "+++++++-++"),
+    "obraz ze zbioru plików": ("++++++++++", "++++++++++"),
+    "detal w tytule": ("----------", "++--------"),
+    "detal po obrazie": ("----------", "++--------"),
+    "zdjęcie sali z dziełem": ("----------", "++--------"),
+    "reprodukcja": ("----------", "++--------"),
+    "szara kopia obrazu": ("----------", "++--------"),
+    "szary rysunek z WikiArt": ("++++++++++", "++++++++++"),
+    "szara kopia obrazu z WikiArt": ("----------", "++--------"),
+    "szara grafika z muzeum": ("+++++++-++", "+++++++-++"),
+    "znaczek": ("----------", "+---------"),
+    "dokument": ("----------", "+---------"),
+    "akta z archiwum": ("----------", "+---------"),
+    "zdjęcie przyrodnicze": ("----------", "+---------"),
+    "archiwum fotografii": ("----------", "++--------"),
     # Left out until a copy takes its place (Mateusz 2026-11-22: "Szukaj
     # kopii, potem ukryj").
-    "archiwum sztuki, kolor": ("-----------", "+----------"),
-    "archiwum sztuki, szare": ("-----------", "+----------"),
-    "kopia z Openverse": ("-----------", "++---------"),
-    "fotografia z Openverse": ("-----------", "+----------"),
-    "fotografia z muzeum": ("----+----+-", "+---+----+-"),
-    "rękopis": ("----+----+-", "+---+----+-"),
-    "rzeźba": ("----+----+-", "+---+----+-"),
-    "ceramika": ("----+----+-", "+---+----+-"),
-    "plakat": ("+++++++-+++", "+++++++-+++"),
-    "odłożone przez Strażnika": ("-----------", "++---------"),
-    "mały obraz": ("++-++++++++", "++-++++++++"),
-    "kartka szkiców": ("++-++++-++-", "++-++++-++-"),
-    "projekt architekta": ("++-++++-++-", "++-++++-++-"),
-    "szkicownik z muzeum": ("+++++++++++", "+++++++++++"),
-    "okładka odłożona przez Strażnika": ("-----------", "++---------"),
-    "schemat z Commons": ("-----------", "++---------"),
+    "archiwum sztuki, kolor": ("----------", "+---------"),
+    "archiwum sztuki, szare": ("----------", "+---------"),
+    "kopia z Openverse": ("----------", "++--------"),
+    "fotografia z Openverse": ("----------", "+---------"),
+    "fotografia z muzeum": ("----+---+-", "+---+---+-"),
+    "rękopis": ("----+---+-", "+---+---+-"),
+    "rzeźba": ("----+---+-", "+---+---+-"),
+    "ceramika": ("----+---+-", "+---+---+-"),
+    "plakat": ("+++++++-++", "+++++++-++"),
+    "odłożone przez Strażnika": ("----------", "++--------"),
+    "mały obraz": ("++-+++++++", "++-+++++++"),
+    "kartka szkiców": ("++-++++-+-", "++-++++-+-"),
+    "projekt architekta": ("++-++++-+-", "++-++++-+-"),
+    "szkicownik z muzeum": ("++++++++++", "++++++++++"),
+    "okładka odłożona przez Strażnika": ("----------", "++--------"),
+    "schemat z Commons": ("----------", "++--------"),
 }
 
 #: K1: works the owner kept that the catalogue lists while it
@@ -317,8 +316,6 @@ def _places(service: FrameService) -> dict[str, Callable[[Item], bool]]:
     studied = {i.id for i in service.daily.pool(date(2026, 11, 11), [])}
     by_monet = art.model_copy(update={"artists": [MONET]})
     proposed = {i.id for i in library.query(by_monet, proposing=True)[1]}
-    service.audit.per_night = 10_000
-    audited = {i.id for i in service.audit.candidates({})}
     importer = service.importer
     return {
         "katalog": lambda i: i.id in browsed,
@@ -335,7 +332,6 @@ def _places(service: FrameService) -> dict[str, Callable[[Item], bool]]:
         # themes.search_page, of a card that asks for no category.
         "karta Odkrywaj z muzeów": lambda i: not against(i, Place.SOUGHT),
         "Strażnik": asked_by_rules,
-        "Nocny przegląd": lambda i: i.id in audited,
         "powtórki": candidate,
         # "Studium dzieła" on its card (study.Study.why_not, Mateusz 2026-11-13).
         "studium na karcie": lambda i: service.study.why_not(i) is None,

@@ -89,9 +89,8 @@ final class TasksTests: XCTestCase {
         XCTAssertTrue(tidy.isCheck)
         XCTAssertEqual(tidy.whens, [.night, .demand, .off])
         XCTAssertEqual(tidy.nightTasks, ["gatekeeper", "twins judge"])
-        let audit = try XCTUnwrap(uses.first { $0.key == "audit" })
-        XCTAssertFalse(audit.isCheck)
-        XCTAssertEqual(audit.nightTasks, ["audit"])
+        // the night audit is gone (Mateusz 2026-11-30)
+        XCTAssertNil(uses.first { $0.key == "audit" })
         XCTAssertEqual(uses.first { $0.key == "studies" }?.whens, [.rest, .night, .off])
         let texts = try XCTUnwrap(uses.first { $0.key == "pl_text" })
         XCTAssertEqual(TasksSection.chips(texts), ["Koniec okresu", "Batch ½"])
@@ -128,8 +127,9 @@ final class TasksTests: XCTestCase {
     }
 
     /// Mateusz 2026-11-30: Zadania as a work's way. Every task is a step's
-    /// or stands beside the way, none twice; the AI's tasks of no step
-    /// stand beside it too.
+    /// or stands on a step's page beside its own, none twice; nothing is
+    /// left "beside the way" („czy sekcje „obok ciągu” da się może wpleść
+    /// w nasze 7 kroków?”).
     func testTheTasksFollowAWorksWay() async throws {
         let demo = DemoBackend()
         let night = try await demo.nightTasks()
@@ -142,13 +142,28 @@ final class TasksTests: XCTestCase {
         let stepped = stages.flatMap(\.tasks)
         XCTAssertEqual(stepped.count, Set(stepped).count)
         XCTAssertTrue(stepped.allSatisfy { name in night.tasks.contains { $0.name == name } })
-        let beside = WayTasks.besideRows(night, uses: uses)
-        XCTAssertEqual(beside.first?.label, "Spisy muzeów")
-        let besideNames = beside.flatMap(\.entries).map(\.name)
-        XCTAssertTrue(Set(besideNames).isDisjoint(with: stepped))
-        // the review is its AI task's, not a row of its own
-        XCTAssertFalse(besideNames.contains("audit"))
-        XCTAssertEqual(Set(WayTasks.besideUses(uses).map(\.key)), ["studies", "audit"])
+        let woven = stages.flatMap { $0.beside ?? [] }
+        XCTAssertEqual(woven.count, Set(woven).count)
+        XCTAssertTrue(Set(woven).isDisjoint(with: stepped))
+        XCTAssertEqual(Set(stepped + woven), Set(night.tasks.map(\.name)))
+        XCTAssertTrue(WayTasks.besideRows(night, uses: uses).isEmpty)
+        XCTAssertTrue(WayTasks.besideUses(uses, stages: stages).isEmpty)
+        // the museums' indexes one row with the new works, the files'
+        // tidying with the picture; the studies from the spare money are
+        // their AI task's on the last step's page, not a row of their own
+        XCTAssertEqual(WayTasks.besideRows(of: stages[0], night, uses: uses).map(\.label), ["Spisy muzeów"])
+        XCTAssertEqual(
+            WayTasks.besideRows(of: stages[3], night, uses: uses).map(\.label),
+            ["Porządki w plikach", "Kafle „Pod lupą”"]
+        )
+        XCTAssertTrue(WayTasks.besideRows(of: stages[6], night, uses: uses).isEmpty)
+        XCTAssertEqual(WayTasks.uses(of: "discover", uses).map(\.key), ["studies"])
+        // a server that names no step for them: all beside the way, as before
+        var older = night
+        older.stages = stages.map { var stage = $0; stage.beside = nil; return stage }
+        XCTAssertEqual(WayTasks.besideRows(older, uses: uses).first?.label, "Spisy muzeów")
+        // what the switch of the month's rest goes on, told under it
+        XCTAssertTrue(WayTasks.restNote(settings).contains("Koniec okresu"))
         XCTAssertEqual(WayTasks.switches("discover", settings).map(\.title), ["Studium dnia", "Propozycje kuratora"])
         XCTAssertEqual(WayTasks.waitingText(2140), "czeka " + 2140.grouped)
         XCTAssertEqual(WayTasks.waitingText(0), "nic nie czeka")

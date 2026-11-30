@@ -4,7 +4,7 @@ dotyczyły tych dzieł, które są w moich ulubionych, playlistach oraz w karcie
 Odkrywaj").
 
 Copies and details (``twins`` and its judge), the catalogue's gatekeeper,
-the night audit, sharper copies and the museums the works hang in each have
+sharper copies and the museums the works hang in each have
 more to do than a night allows: what they pick first is, in this order,
 
 0. what someone keeps: anyone's Favourites and the works of manual and

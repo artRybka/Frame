@@ -50,7 +50,13 @@ log = logging.getLogger(__name__)
 
 #: How long the counts are kept (seconds); asked again sooner, the app
 #: gets those it has, and new ones are made in the background.
-FRESH_FOR = 600.0
+#: An hour: a count of 265 thousand works took 77 s on the NAS (2026-11-30)
+#: and the app's other requests waited up to 20 s meanwhile; the night
+#: counts anew when it ends.
+FRESH_FOR = 3600.0
+#: The count lets the server's other threads in: a pause after this many
+#: works (the requests of the app waited for the whole count otherwise).
+BREATH_EVERY, BREATH = 200, 0.004
 #: Works taken through their steps at once, waiting at most.
 SOON_QUEUE = 400
 #: One look of a step for one work takes this long at most (seconds).
@@ -246,6 +252,8 @@ class Way:
             if not self.applies(item):
                 continue
             works += 1
+            if works % BREATH_EVERY == 0:
+                time.sleep(BREATH)
             if out := self.left_out(item, marks):
                 left[out] = left.get(out, 0) + 1
             for key, parts in self._parts(item, marks).items():
