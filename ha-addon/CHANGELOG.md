@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.145.467
+
+- „Szukaj podobnych” (całość) porównuje dzieła bez tego, co wspólne dla
+  zdjęć jednego muzeum: od odcisku każdego dzieła odejmowana jest średnia
+  dzieł jego muzeum w tej samej technice (olej albo papier). Szare tło,
+  passe-partout czy margines papieru przestają przyciągać sąsiadów z tego
+  samego muzeum; zostają artysta, temat i sposób malowania. Na NAS przy
+  polskim dziele 58% sąsiadów było polskich przy 23% w katalogu (każde
+  muzeum ciągnęło swoje ok. 3 razy ponad udział). Progi bez zmian: wyniki
+  są podawane na poziomach dawnych, więc pokazuje się tyle samo dzieł.
+  Treść, Forma i szukanie zdjęciem bez zmian.
 ## 1.145.466
 
 - Serwer nie staje już cały, gdy karta dzieła pyta o polski tekst albo
