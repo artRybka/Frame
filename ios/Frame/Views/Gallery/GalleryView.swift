@@ -333,7 +333,14 @@ struct GalleryView: View {
             if let at, hand == .idle, underAt != at + 1, abs(underAt - at - 1) > 1 { underAt = at + 1 }
         }
         .task(id: grid) {
-            guard !grid else { withTransaction(Self.quiet) { stacking = false }; return }
+            guard !grid else {
+                // Once the card's foot has gone (`bare`): before, the next
+                // work's edge under it went in one frame.
+                try? await Task.sleep(for: .seconds(Self.undress + 0.05))
+                guard !Task.isCancelled, grid else { return }
+                withTransaction(Self.quiet) { stacking = false }
+                return
+            }
             guard !stacking else { return }
             try? await Task.sleep(for: Self.stackAfter)
             guard !Task.isCancelled, !grid else { return }
@@ -359,7 +366,15 @@ struct GalleryView: View {
     /// the way back from it, the tile growing into a card (Mateusz
     /// 2026-11-27 18:47: "Gdy wracam z siatki do pełnego ekranu nie podoba
     /// mi się że dolną krawędź dopiero pojawia się po chwili").
-    private var carded: Bool { !grid || returning != nil }
+    private var carded: Bool { !bare || returning != nil }
+
+    /// The pages without their caption and card's foot: the grid is up.
+    /// Not quietly with `grid`, which goes in one frame (Mateusz
+    /// 2026-11-30 19:11, a film of the way into the grid: "jest skok
+    /// (zmiana wysokości (redukcja podcięcia pod dziełem) i usunięcie
+    /// przyciemnienia, tytułu i autora) to trzeba zrobić płynnie"): they
+    /// go as the work draws back (`layGrid`).
+    @State private var bare = false
 
     /// The pages laid as a stack: not under the grid, and back from it
     /// only once the pages lie still and have their pictures. Laid at once,
@@ -369,11 +384,14 @@ struct GalleryView: View {
     @State private var underAt = 1
     @State private var stacking = true
     nonisolated static let stackAfter: Duration = .milliseconds(500)
+    /// How long the caption and the card's foot take to go on the way into
+    /// the grid.
+    nonisolated static let undress: Double = 0.3
 
     private func page(_ work: RemoteItem, at index: Int, insets: EdgeInsets) -> some View {
         GalleryPage(
             work: work, current: work.id == shown?.id, whole: peek == work.id, pressed: pressed == work.id, still: grid,
-            card: carded,
+            bare: bare, card: carded,
             insets: insets, pull: pull, stock: stock,
             above: index > 0 ? works[index - 1] : nil,
             below: index + 1 < works.count ? works[index + 1] : nil,
@@ -594,6 +612,7 @@ struct GalleryView: View {
             grid = true
         }
         withAnimation(.easeOut(duration: 0.15)) { heartShown = false }
+        withAnimation(.easeOut(duration: Self.undress)) { bare = true }
         stockFor(index)
         GalleryLog.note("grid laid at \(index): top \(Int(top)), start \(Int(cell.minY - top)), lead \(lead)")
         return cell.minY - top
@@ -956,6 +975,7 @@ struct GalleryView: View {
             // `returning` goes, so the card stays one (`carded`): the other
             // way round, a frame of the page uncut (the probe's run 12).
             grid = false
+            bare = false
             withTransaction(Self.quiet) {
                 windowShown = true
                 gridOpen = false
@@ -1573,9 +1593,12 @@ private struct GalleryPage: View {
     /// 07:09: "delikatne, stopniowe pomniejszenie dzieła, sugestie że da
     /// się je wcisnąć").
     var pressed = false
-    /// The grid is up: cut as its tile is, no closer and no further, and
-    /// no caption, so the two are one picture on the way between them.
+    /// The grid is up: cut as its tile is, no closer and no further, so
+    /// the two are one picture on the way between them.
     var still = false
+    /// No caption: the grid is up (`GalleryView.bare`, going with an
+    /// animation of its own, not at once with `still`).
+    var bare = false
     /// Cut as a card above the next work's edge (`StackedPage`).
     var card = true
     /// The screen's own edges (`GalleryView.insets`).
@@ -1863,8 +1886,8 @@ private struct GalleryPage: View {
                 // film), there again once the work is back.
                 caption(geo)
                     .modifier(Scened(press: press, way: way) { _, way in CardScene.caption(way) })
-                    .opacity(still ? 0 : 1)
-                    .animation(still ? .easeOut(duration: 0.12) : .easeOut(duration: 0.3), value: still)
+                    .opacity(bare ? 0 : 1)
+                    .animation(bare ? .easeOut(duration: 0.25) : .easeOut(duration: 0.3), value: bare)
                     .scaleEffect(sink)
                     // Laid only on the shown page (on every page, a swipe
                     // lost frames, run 19), coming in gently.
