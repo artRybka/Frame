@@ -291,36 +291,47 @@ class PhoneCrops:
         for item in works:
             if not quiet():
                 break
-            stored = self.library.get(item.id)
-            if stored is None or not self.wants(stored):
-                continue
-            kind = kind_of(stored.classification, stored.medium)
-            try:
-                rgb = self._photo(stored)
-                found = self.looker.look(rgb, kind)
-                verdict = self.found(
-                    stored,
-                    verdict=found.verdict,
-                    sure=found.sure,
-                    work=found.work,
-                    surround=found.surround,
-                    size=(rgb.shape[1], rgb.shape[0]),
-                    picture=stored.picture_key(),
-                    model=model_of(kind),
-                    sheet=found.sheet,
-                    plate_alone=found.plate,
-                    plates=PLATE,
-                    night=True,
-                )
-            except (OSError, ValueError, LookupError, httpx.HTTPError) as err:
-                # A museum that turns us away tonight (``hosts.Resting``):
-                # its work waits for another night, the rest go on.
-                log.warning("phone crops: %s not looked at tonight: %s", stored.id, err)
-                continue
+            verdict = self.look_here(item)
             if verdict in done:
                 done[verdict] += 1
         log.info("phone crops at night: %s", done)
         return done
+
+    def looked(self) -> dict[str, Any]:
+        """What was looked at, by work (for :meth:`wants` asked of many)."""
+        looked: dict[str, Any] = self._state()["looked"]
+        return looked
+
+    def look_here(self, item: Item) -> str | None:
+        """``item`` looked at here as the phone would, if it waits for it
+        (the night's look, and a work just kept: ``way.Way.now``); the
+        verdict kept, None when it was not looked at."""
+        stored = self.library.get(item.id)
+        if stored is None or not self.wants(stored):
+            return None
+        kind = kind_of(stored.classification, stored.medium)
+        try:
+            rgb = self._photo(stored)
+            found = self.looker.look(rgb, kind)
+            return self.found(
+                stored,
+                verdict=found.verdict,
+                sure=found.sure,
+                work=found.work,
+                surround=found.surround,
+                size=(rgb.shape[1], rgb.shape[0]),
+                picture=stored.picture_key(),
+                model=model_of(kind),
+                sheet=found.sheet,
+                plate_alone=found.plate,
+                plates=PLATE,
+                night=True,
+            )
+        except (OSError, ValueError, LookupError, httpx.HTTPError) as err:
+            # A museum that turns us away now (``hosts.Resting``): its work
+            # waits for another night, the rest go on.
+            log.warning("phone crops: %s not looked at: %s", stored.id, err)
+            return None
 
     # -- prints cut down round their impression, once ----------------------------------
 

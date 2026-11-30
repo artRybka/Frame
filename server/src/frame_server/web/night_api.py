@@ -6,7 +6,7 @@ from __future__ import annotations
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
 from ..library.models import ItemSummary
@@ -21,6 +21,10 @@ Svc = Annotated[FrameService, Depends(service)]
 class NightStart(BaseModel):
     #: The tasks' names; none for the whole night.
     tasks: list[str] | None = None
+    #: A step of a work's way instead (``night.STAGES``): all its tasks.
+    stage: str | None = None
+    #: How many new works to take in, about ("Nowe dzieła" started by day).
+    works: int | None = Field(default=None, ge=1, le=5000)
 
 
 def _queue(svc: FrameService) -> NightQueue:
@@ -38,7 +42,10 @@ def night_tasks(svc: Svc) -> dict[str, Any]:
 def start_tasks(start: NightStart, svc: Svc) -> dict[str, Any]:
     queue = _queue(svc)
     try:
-        run = queue.start(start.tasks)
+        names = start.tasks
+        if start.stage is not None:
+            names = queue.stage_tasks(start.stage)
+        run = queue.start(names, works=start.works)
     except ValueError as err:
         raise HTTPException(404, f"nie ma takich zadań: {err}") from err
     if run is None:
