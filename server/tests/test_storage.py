@@ -190,3 +190,21 @@ def test_the_catalogue_count_over_the_api(tmp_path: Path) -> None:
         counts = client.get("/api/library/catalogue")
         assert counts.status_code == 200, counts.text
         assert set(counts.json()) >= {"works", "pictures", "originals", "frame_size", "own"}
+
+
+def test_konfiguracja_has_the_last_count_at_once(service: FrameService) -> None:
+    """A count over a minute old is shown as it is and counted again
+    beside; the count is kept over a restart (Mateusz 2026-11-30)."""
+    library, storage = service.library, service.storage
+    library.upsert(Item(id="aic:1", source="aic", source_id="1"))
+    assert storage.counts_at_once().works == 1  # never counted: counted now
+    library.upsert(Item(id="aic:2", source="aic", source_id="2"))
+    assert storage.counts_at_once().works == 1  # fresh enough
+    assert storage._counts is not None
+    storage._counts = storage._counts.model_copy(update={"counted_at": 0.0})
+    assert storage.counts_at_once().works == 1  # the old one, at once
+    assert storage._recount is not None
+    storage._recount.join(5)
+    assert storage.counts_at_once().works == 2
+    again = StorageStore(service.settings, library, service.images, service.store)
+    assert again._counts is not None and again._counts.works == 2

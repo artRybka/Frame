@@ -85,3 +85,26 @@ enum CacheFile {
         }
     }
 }
+
+/// Konfiguracja's rows as the server last answered them (Claude's and
+/// Gemini's spending, the library's size, the night's tasks, the frame's
+/// app, notifications, keys, how many cuts wait), so the list opens whole
+/// at once while it asks again (Mateusz 2026-11-30: „Wejście w
+/// konfiguracja - długo wisi”).
+enum SettingsCache {
+    struct Snapshot: Codable, Sendable {
+        var aiSettings: AiSettings?
+        var catalogueCounts: CatalogueCounts?
+        var libraryStorage: LibraryStorage?
+        var nightTasks: NightTasks?
+        var panelApp: PanelAppView?
+        var notificationSettings: NotificationSettings?
+        var sourceKeys: [SourceKey]?
+        var tailnetKey: TailnetKey?
+        var cropReviewCount: Int?
+    }
+
+    static func load(server: String) -> Snapshot? { CacheFile.load(Snapshot.self, "settings", server: server) }
+
+    static func save(_ snapshot: Snapshot, server: String) { CacheFile.save(snapshot, "settings", server: server) }
+}

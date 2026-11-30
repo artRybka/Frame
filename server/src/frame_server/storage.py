@@ -54,6 +54,9 @@ MEASURE_MAX_AGE = 26 * 3600.0
 COUNT_MAX_AGE = 60.0
 #: How old a count may be to carry the disk's measure forward by.
 SHOWN_COUNT_AGE = 600.0
+#: The last count of the catalogue, kept over a restart (Konfiguracja shows
+#: it at once while the server counts again).
+COUNTS_KEY = "catalogue_counts"
 #: The frame's long side: an original at least this large shows it whole.
 FRAME_SIDE = 2560
 
@@ -132,8 +135,9 @@ class StorageStore:
         self._again: threading.Thread | None = None
         self._forgets = 0
         self._starting = threading.Lock()
-        self._counts: CatalogueCounts | None = None
+        self._counts: CatalogueCounts | None = self._kept_counts()
         self._counting = threading.Lock()
+        self._recount: threading.Thread | None = None
         catalogue = library.get_state(CATALOGUE_KEY)
         if catalogue:
             settings.catalogue_mb = int(catalogue)
@@ -206,7 +210,7 @@ class StorageStore:
             return self.usage()
         # A count a few minutes old is near enough for an estimate: counting
         # walks every work and the originals' folder (seconds on a busy NAS).
-        counts = self.counts(max_age=SHOWN_COUNT_AGE)
+        counts = self.counts_at_once(max_age=SHOWN_COUNT_AGE)
         catalogue = _scaled(usage.catalogue_bytes, usage.pictures, counts.pictures + counts.own)
         originals = _scaled(usage.originals_bytes, usage.originals_count, counts.originals)
         if (catalogue, originals) == (usage.catalogue_bytes, usage.originals_bytes):
@@ -312,7 +316,47 @@ class StorageStore:
             counts = self._counts
             if counts is None or time.time() - counts.counted_at > max_age:
                 counts = self._counts = self._count()
+                self.library.keep_state(COUNTS_KEY, counts.model_dump(mode="json"))
             return counts
+
+    def counts_at_once(self, max_age: float = COUNT_MAX_AGE) -> CatalogueCounts:
+        """The last count for Konfiguracja, without waiting: one older than
+        ``max_age`` is counted again beside, for the next look. Only a
+        server that never counted counts now. Counting walks every work and
+        lists the originals' folder, and "Miejsce na serwerze" stood empty
+        for as long as that took on the NAS (Mateusz 2026-11-30: „Wejście w
+        konfiguracja - długo wisi”)."""
+        counts = self._counts
+        if counts is None:
+            return self.counts(max_age)
+        if time.time() - counts.counted_at > max_age:
+            self._count_behind(max_age)
+        return counts
+
+    def _count_behind(self, max_age: float) -> None:
+        with self._starting:
+            again = self._recount
+            if again is not None and again.is_alive():
+                return
+            self._recount = threading.Thread(
+                target=self._count_again, args=(max_age,), name="storage-count", daemon=True
+            )
+            self._recount.start()
+
+    def _count_again(self, max_age: float) -> None:
+        try:
+            self.counts(max_age)
+        except Exception as err:  # the library closed meanwhile
+            log.info("storage: not counted: %s", err)
+
+    def _kept_counts(self) -> CatalogueCounts | None:
+        kept = self.library.get_state(COUNTS_KEY)
+        if not kept:
+            return None
+        try:
+            return CatalogueCounts.model_validate(kept)
+        except ValidationError:
+            return None
 
     def _count(self) -> CatalogueCounts:
         on_disk = set(own_names(self.images.images))

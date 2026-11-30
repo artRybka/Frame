@@ -338,6 +338,7 @@ final class AppModel {
         connect(demo: demo, url: url, remote: remote, token: token)
         restoreNow()
         restoreDiscover()
+        restoreSettings()
         watchNetwork()
         PushCenter.shared.onToken = { [weak self] token in
             Task { await self?.registerPush(token) }
@@ -418,6 +419,7 @@ final class AppModel {
         vocabulary = []
         restoreNow()
         restoreDiscover()
+        restoreSettings()
         await refreshAll()
     }
 
@@ -799,6 +801,46 @@ final class AppModel {
         dayPicks = picks.flatMap { $0.day == DailyWork.today ? $0 : nil }
         keptPicksCover = picks?.cover ?? []
     }
+
+    /// Konfiguracja as the server last answered it (`SettingsCache`): its
+    /// rows filled at once, the server asked meanwhile. What was under way
+    /// then is not taken for under way now.
+    private func restoreSettings() {
+        let saved = demoMode ? nil : SettingsCache.load(server: serverURL)
+        aiSettings = saved?.aiSettings
+        catalogueCounts = saved?.catalogueCounts
+        libraryStorage = saved?.libraryStorage
+        nightTasks = saved?.nightTasks.map { var night = $0; night.running = nil; return night }
+        panelApp = saved?.panelApp
+        notificationSettings = saved?.notificationSettings
+        sourceKeys = saved?.sourceKeys ?? []
+        tailnetKey = saved?.tailnetKey
+        rememberedCropCount = saved?.cropReviewCount
+    }
+
+    /// Keeps Konfiguracja's answers for the next launch.
+    func rememberSettings() {
+        guard !demoMode else { return }
+        let snapshot = SettingsCache.Snapshot(
+            aiSettings: aiSettings,
+            catalogueCounts: catalogueCounts,
+            libraryStorage: libraryStorage,
+            nightTasks: nightTasks,
+            panelApp: panelApp,
+            notificationSettings: notificationSettings,
+            sourceKeys: sourceKeys,
+            tailnetKey: tailnetKey,
+            cropReviewCount: cropReview.map { $0.cut.count + $0.unsure.count } ?? rememberedCropCount
+        )
+        SettingsCache.save(snapshot, server: serverURL)
+    }
+
+    /// How many cuts "Sprawdź kadry" holds: as last asked, until it is asked.
+    var cropReviewCount: Int {
+        cropReview.map { $0.cut.count + $0.unsure.count } ?? rememberedCropCount ?? 0
+    }
+
+    private var rememberedCropCount: Int?
 
     func refreshPlayer() async {
         guard let value = try? await backend.player() else { return }
@@ -1566,8 +1608,9 @@ final class AppModel {
         if let counts = try? await backend.catalogueCounts() { catalogueCounts = counts }
     }
 
+    /// A failed or cancelled ask keeps what is shown (as `loadLibraryStorage`).
     func loadNightTasks() async {
-        nightTasks = try? await backend.nightTasks()
+        if let value = try? await backend.nightTasks() { nightTasks = value }
     }
 
     /// The night's tasks started now: `names`, or all of them for nil;
@@ -1638,7 +1681,7 @@ final class AppModel {
     }
 
     func loadServerUpdate() async {
-        serverUpdate = try? await backend.serverUpdate()
+        if let value = try? await backend.serverUpdate() { serverUpdate = value }
     }
 
     /// The server asks the image registry and answers at once (newer servers);
@@ -1727,7 +1770,7 @@ final class AppModel {
     }
 
     func loadPanelApp() async {
-        panelApp = try? await backend.panelApp()
+        if let value = try? await backend.panelApp() { panelApp = value }
     }
 
     /// Points the panel's launcher at the Frame app and starts it (installs
@@ -1769,7 +1812,11 @@ final class AppModel {
             await asked.value
             return
         }
-        let load = Task { aiSettings = try? await backend.aiSettings() }
+        let load = Task {
+            // A failed ask keeps what is shown: Konfiguracja opens with the
+            // last answer (`SettingsCache`).
+            if let value = try? await backend.aiSettings() { aiSettings = value }
+        }
         aiSettingsLoad = load
         await load.value
         aiSettingsLoad = nil
@@ -1897,7 +1944,7 @@ final class AppModel {
     }
 
     func loadSourceKeys() async {
-        sourceKeys = (try? await backend.sourceKeys()) ?? []
+        if let value = try? await backend.sourceKeys() { sourceKeys = value }
     }
 
     /// True when the source accepted the key and the server kept it.

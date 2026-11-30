@@ -135,7 +135,7 @@ extension AppModel {
     func loadNotifications() async {
         let push = PushCenter.shared
         await push.refreshAuthorization()
-        notificationSettings = try? await backend.notifications(device: push.token)
+        if let value = try? await backend.notifications(device: push.token) { notificationSettings = value }
         if let token = push.token, notificationSettings?.device == nil,
            push.authorization == .authorized || push.authorization == .provisional {
             await registerPush(token)

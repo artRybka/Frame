@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.145.462
+
+- Konfiguracja otwiera się od razu kompletna: wydatki Claude i Gemini,
+  „Do sprawdzenia”, „Miejsce na serwerze”, zadania, ramka, powiadomienia
+  i klucze pokazują ostatnie znane wartości, a aplikacja w tym czasie pyta
+  serwer o świeże. Nieudane albo przerwane zapytanie nie czyści już
+  wiersza.
+- Serwer: liczba dzieł w katalogu (pod „Miejscem na serwerze”) przychodzi
+  od razu z ostatniego liczenia, także po restarcie; starsze niż minuta
+  liczy się ponownie w tle, zamiast trzymać ekran na liczeniu całego
+  katalogu i folderu oryginałów.
+
 ## 1.145.461
 
 - Galeria, siatka: kafle sięgają do samych brzegów ekranu (bez marginesu

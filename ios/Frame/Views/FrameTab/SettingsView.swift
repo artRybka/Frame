@@ -153,7 +153,7 @@ struct ConnectionSettingsView: View {
                         TopShortcut(
                             symbol: "checkmark.rectangle.stack", title: "Sprawdź kadry",
                             subtitle: "Kadry modelu: zatwierdź, popraw albo pomiń",
-                            count: model.cropReview.map { $0.cut.count + $0.unsure.count } ?? 0,
+                            count: model.cropReviewCount,
                             hint: "Otwiera kadry modelu jeden po drugim"
                         ) { checkingCrops = true }
                         TopShortcut(
@@ -207,6 +207,7 @@ struct ConnectionSettingsView: View {
             async let notifications: Void = model.loadNotifications()
             async let crops: Void = model.refreshCropReview()
             _ = await (storage, counts, night, panel, update, ai, keys, notifications, crops)
+            model.rememberSettings()
     }
 }
 
