@@ -485,12 +485,33 @@ def test_the_form_without_the_museums_is_asked_for_boards(
     reads = rng.normal(size=(SIZE, 2)).astype(np.float32)
     layer = np.vstack([reads, [[0.0, 0.0]], [[1.0, 1.0]]]).astype(np.float32)
     found.heads = Heads(layer, layer.copy(), ["subject:a", "subject:b"], 4)
-    as_was = found.like("mnk:asked", 3, "style")
+    as_was = found.like("mnk:asked", 3, "style", apart=False)
     apart = found.like("mnk:asked", 3, "style", apart=True)
     assert as_was is not None and apart is not None
     assert sorted(i for i, _ in apart) == sorted(i for i, _ in as_was)
     assert [s for _, s in apart] == pytest.approx([s for _, s in as_was])
-    assert found.like("mnk:asked", 3, "style") == as_was
+    # Forma is asked so by default (Mateusz 2026-12-01 „A w formie”).
+    assert found.like("mnk:asked", 3, "style") == apart
+    assert found.like("mnk:asked", 3, "subject") == found.like(
+        "mnk:asked", 3, "subject", apart=False
+    )
+
+
+def test_one_artist_fills_at_most_half_of_formas_first_twelve(
+    service: FrameService, found: Seen
+) -> None:
+    """Mateusz 2026-12-01: „Limit - jeżeli już, to jakiś luźny”."""
+    for n in range(10):
+        _work(service, f"aic:{n}", "red", artist="Adriaen Collaert")
+    for n in range(10):
+        _work(service, f"met:{n}", "red", artist="Anonymous" if n < 3 else f"Artist {n}")
+    ranked = [(f"aic:{n}", 1.0) for n in range(10)] + [(f"met:{n}", 0.5) for n in range(10)]
+    loose = found._loosened(ranked, "aic:0")
+    first = [i for i, _ in loose[: seen.ARTIST_AMONG]]
+    # The asked work itself is not counted: six more of Collaert's.
+    assert sum(1 for i in first if i.startswith("aic:")) == 1 + seen.ARTIST_MOST
+    assert loose[seen.ARTIST_AMONG][0] == "aic:7"
+    assert sorted(loose) == sorted(ranked)
 
 
 def test_the_words_side_stays_when_the_model_lets_go(

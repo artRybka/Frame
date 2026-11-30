@@ -357,6 +357,16 @@ TEACH_AGAIN = 0.05
 CENTRE_LEAST = 100
 #: ... worked out anew once the works with numbers grew by this share.
 CENTRE_AGAIN = 0.05
+#: Forma is asked so too (Mateusz 2026-12-01 „A w formie”), and then one
+#: artist's series fills it: of its first :data:`ARTIST_AMONG`, at most
+#: :data:`ARTIST_MOST` by one artist („Limit - jeżeli już, to jakiś
+#: luźny”), the rest of theirs right after.
+ARTIST_AMONG = 12
+ARTIST_MOST = 6
+#: Artists that are no one in particular: never limited.
+NO_ARTIST = frozenset(
+    {"", "anonymous", "anonim", "nieznany", "unknown", "artyści różni", "various artists"}
+)
 HEADS = "heads.npz"
 _YEAR = re.compile(r"(1[0-9]{3}|20[0-2][0-9])")
 
@@ -846,7 +856,7 @@ class Seen:
         off: float | None = None,
         among: int | None = None,
         of: str | None = None,
-        apart: bool = False,
+        apart: bool | None = None,
     ) -> list[tuple[str, float]]:
         """The works nearest a work's (or a photograph's) numbers: by its
         whole look (``by`` empty), or by its form ("style") or its subject
@@ -868,10 +878,14 @@ class Seen:
         places (the n-th nearest gets the n-th nearest's score of before),
         so the floors set on those still show as many works.
 
-        ``apart`` (only ``/api/debug/seen``, for boards; Mateusz 2026-11-30
-        „Przygotuj”): the subject or the form too asked of the work's numbers
+        ``apart``: the subject or the form too asked of the work's numbers
         and every work's less their museum's kind's mean (:meth:`_apart`),
-        among the same nearest and told at the same levels."""
+        among the same nearest and told at the same levels; by default the
+        form (Mateusz 2026-12-01 „A w formie”, on boards of six works), one
+        artist at most :data:`ARTIST_MOST` of the first :data:`ARTIST_AMONG`.
+        ``/api/debug/seen`` asks either way for boards."""
+        if apart is None:
+            apart = by == "style"
         query = _unit_rows(np.asarray(vector, dtype=np.float32)[None, :])[0]
         shaped = self.shaped() if by in ("style", "subject") else None
         if shaped is None:
@@ -941,25 +955,56 @@ class Seen:
             rows, norms = self.index._rows, self.index._norms
         size = min(len(answers), len(rows), len(centres.group))
         levels = np.full(len(answers), -9.0, dtype=np.float32)
-        scores = np.full(len(answers), -9.0, dtype=np.float32)
         for at in range(0, size, CHUNK):
             end = min(at + CHUNK, size)
-            part = rows[at:end].astype(np.float32)
-            part /= np.maximum(norms[at:end, :1], 1e-9)
-            whole = part @ query
+            whole = rows[at:end].astype(np.float32) @ query
+            whole /= np.maximum(norms[at:end, 0], 1e-9)
             told = answers[at:end].astype(np.float32) @ asked
             levels[at:end] = (whole + told) / 2
-            part -= centres.means[centres.group[at:end]]
-            part /= np.sqrt(centres.spread[at:end])[:, None]
-            told_bare = Heads.answer(layer, part) @ asked_bare
-            other_bare_ = Heads.answer(other_layer, part) @ other_bare if weight else 0.0
-            scores[at:end] = (part @ bare - weight * other_bare_ + told_bare) / 2
         live = {i: r for i, r in live.items() if r < size}
         wide = max(BARE_AMONG if among is None else among, count)
         near = LookIndex.top(levels, ids, live, wide)
-        ranked = sorted(near, key=lambda pair: -float(scores[live[pair[0]]]))[:count]
+        # Only the nearest of before are told apart (both layers' answers
+        # over the whole catalogue would take seconds on the NAS).
+        picked = np.array([live[i] for i, _ in near], dtype=np.int64)
+        part = rows[picked].astype(np.float32) / np.maximum(norms[picked, :1], 1e-9)
+        part -= centres.means[centres.group[picked]]
+        part /= np.sqrt(centres.spread[picked])[:, None]
+        told_bare = Heads.answer(layer, part) @ asked_bare
+        other_bare_ = Heads.answer(other_layer, part) @ other_bare if weight else 0.0
+        found = (part @ bare - weight * other_bare_ + told_bare) / 2
+        scores = {i: float(f) for (i, _), f in zip(near, found, strict=True)}
+        ranked = sorted(near, key=lambda pair: -scores[pair[0]])
+        if style:
+            ranked = self._loosened(ranked, of)
+        ranked = ranked[:count]
         before = [s for _, s in near[: len(ranked)]]
         return [(i, level) for (i, _), level in zip(ranked, before, strict=True)]
+
+    def _artist(self, item_id: str) -> str:
+        item = self.library.get(item_id)
+        name = item.artist.strip().lower() if item is not None else ""
+        return "" if name in NO_ARTIST else name
+
+    def _loosened(self, ranked: list[tuple[str, float]], of: str) -> list[tuple[str, float]]:
+        """``ranked`` with no artist more than :data:`ARTIST_MOST` times in
+        its first :data:`ARTIST_AMONG` (the asked work, ``of``, not counted):
+        the others of theirs follow right after, in their order."""
+        head: list[tuple[str, float]] = []
+        later: list[tuple[str, float]] = []
+        counts: dict[str, int] = {}
+        at = 0
+        while at < len(ranked) and len(head) < ARTIST_AMONG:
+            pair = ranked[at]
+            at += 1
+            name = self._artist(pair[0]) if pair[0] != of else ""
+            if name and counts.get(name, 0) >= ARTIST_MOST:
+                later.append(pair)
+                continue
+            if name:
+                counts[name] = counts.get(name, 0) + 1
+            head.append(pair)
+        return head + later + ranked[at:]
 
     def like(
         self,
@@ -968,7 +1013,7 @@ class Seen:
         by: str = "",
         off: float | None = None,
         among: int | None = None,
-        apart: bool = False,
+        apart: bool | None = None,
     ) -> list[tuple[str, float]] | None:
         """The works nearest this one (``by``, ``off``, ``among``, ``apart``
         as :meth:`alike_near`), or None when it has no numbers yet."""
