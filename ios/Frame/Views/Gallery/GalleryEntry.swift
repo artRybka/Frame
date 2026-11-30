@@ -53,7 +53,7 @@ enum GalleryEntry {
         let shape = tabBar.map { capsule(of: $0, in: window) }
         let bar = shape.flatMap { barShot(in: window, capsule: $0) }
         // Where the bar was, the page goes on under it: the strip just
-        // above it, turned over, laid on the page in the capsule's shape.
+        // above it, blurred, laid on the page in the capsule's shape.
         if let shape, bar != nil, let cover = patch(in: window, under: shape) { page.addSubview(cover) }
         run(window: window, card: card, page: page, bar: bar, change: change)
     }
@@ -75,15 +75,12 @@ enum GalleryEntry {
         shade.backgroundColor = .black
         shade.alpha = 0
         page.addSubview(shade)
-        window.insertSubview(back, belowSubview: card)
+        // Over the app while Galeria is made: the app is drawn as ever
+        // under it (hidden by alpha, its pages were asked to the work 19
+        // times before they lay there: the probe's fourth run).
+        window.addSubview(back)
         if let bar { window.addSubview(bar) }
-
-        // The card: the app itself, hidden till Galeria is ready.
-        card.alpha = 0
-        card.layer.cornerCurve = .continuous
-        card.layer.cornerRadius = corner
-        card.layer.masksToBounds = true
-        card.transform = cardStart(bounds)
+        let start = ContinuousClock.now
         change()
 
         UIView.animate(withDuration: 0.4, delay: 0, options: [.curveEaseOut]) {
@@ -107,9 +104,20 @@ enum GalleryEntry {
                 try? await Task.sleep(for: .milliseconds(16))
             }
             // The pages a moment to lie at the work (they were seen
-            // still scrolling to it in the card: the probe's third run).
+            // still scrolling to it in the card: the probe's third run),
+            // and the tabs' own cross-fade over (Odkrywaj was seen fading
+            // in the card: the fourth).
             if ready { try? await Task.sleep(for: .milliseconds(50)) }
+            let least = start + .milliseconds(300)
+            if ContinuousClock.now < least { try? await Task.sleep(until: least, clock: .continuous) }
             GalleryLog.note("entry: the card rises\(ready ? "" : ", its work not shown yet")")
+            // The card: the app itself, from under the page to over it.
+            card.alpha = 0
+            card.layer.cornerCurve = .continuous
+            card.layer.cornerRadius = corner
+            card.layer.masksToBounds = true
+            card.transform = cardStart(bounds)
+            window.insertSubview(back, belowSubview: card)
             UIView.animate(withDuration: 0.18, delay: 0, options: [.curveEaseOut]) { card.alpha = 1 }
             UIView.animate(
                 withDuration: 0.55, delay: 0, usingSpringWithDamping: 1, initialSpringVelocity: 0, options: []
@@ -176,7 +184,7 @@ enum GalleryEntry {
     }
 
     /// The page as if no bar lay on it: the strip just above the capsule,
-    /// turned over, in the capsule's shape (a little larger, for its
+    /// blurred, in the capsule's shape (a little larger, for its
     /// shadow).
     private static func patch(in window: UIWindow, under capsule: CGRect) -> UIView? {
         let place = capsule.insetBy(dx: -4, dy: -4)
@@ -188,8 +196,12 @@ enum GalleryEntry {
         patch.isUserInteractionEnabled = false
         patch.clipsToBounds = true
         strip.frame = patch.bounds
-        strip.transform = CGAffineTransform(scaleX: 1, y: -1)
         patch.addSubview(strip)
+        // Blurred out of reading: turned over, its words were read upside
+        // down (the probe's fourth run).
+        let blur = UIVisualEffectView(effect: UIBlurEffect(style: .regular))
+        blur.frame = patch.bounds
+        patch.addSubview(blur)
         let mask = CAShapeLayer()
         mask.path = UIBezierPath(roundedRect: patch.bounds, cornerRadius: place.height / 2).cgPath
         patch.layer.mask = mask
