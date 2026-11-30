@@ -60,6 +60,25 @@ final class GalleryTests: XCTestCase {
         XCTAssertEqual(half.midY, fixed + (page.midY - fixed) * halfScale, accuracy: 0.01)
     }
 
+    /// The tiles about the work run in after it and off ahead of it, the
+    /// far ones more, and lie in their places at either end (Mateusz
+    /// 2026-11-30 16:34).
+    func testTilesRunInToTheWork() {
+        let ratio: CGFloat = 0.32
+        XCTAssertEqual(GalleryCamera.spread(1, cells: 1, ratio: ratio), 1, accuracy: 0.0001)
+        XCTAssertEqual(GalleryCamera.spread(0, cells: 1, ratio: ratio), 1, accuracy: 0.0001)
+        let near = GalleryCamera.spread(0.5, cells: 1, ratio: ratio)
+        let far = GalleryCamera.spread(0.5, cells: 2, ratio: ratio)
+        XCTAssertGreaterThan(near, 1)
+        XCTAssertGreaterThan(far, near)
+        XCTAssertEqual(GalleryCamera.spread(0.5, cells: 0, ratio: ratio), 1)
+        // The work's own way, read back from its width.
+        let page = CGRect(origin: .zero, size: screen)
+        let tile = GridMetrics(area: screen, scale: 3).cell(4)
+        let half = GalleryCamera.between(page, tile, 0.4)
+        XCTAssertEqual(GalleryCamera.way(hero: half, screen: page, tile: tile), 0.4, accuracy: 0.001)
+    }
+
     /// How many works swiped past bring the grid, by how quickly (Mateusz
     /// 2026-11-25 08:43: six within 1.5 s each, twelve within 3 s, three
     /// within 0.8 s, "płynne przejście" between them).

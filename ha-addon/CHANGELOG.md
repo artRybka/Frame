@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.145.461
+
+- Galeria, siatka: kafle sięgają do samych brzegów ekranu (bez marginesu
+  4 pt), odstęp 4 pt między nimi zostaje.
+- Wejście w siatkę: sąsiednie dzieła dobiegają do dzieła z lekkim
+  opóźnieniem, dalsze trochę później. Przy powrocie na cały ekran
+  rozbiegają się na boki przed dziełem.
+
 ## 1.145.460
 
 - Galeria, siatka: dzieła mają zaokrąglone narożniki jak ekran telefonu,

@@ -9,11 +9,11 @@ import UIKit
 /// shrinking, nothing swapped on the way.
 struct GridMetrics: Equatable {
     static let columns = 3
-    /// Between two tiles, and between the side tiles and the screen's edge
-    /// (Mateusz 2026-11-30 14:26, sketch B: "zostajemy przy B"; was 2 and
-    /// edge to edge).
+    /// Between two tiles (Mateusz 2026-11-30 14:26, sketch B: "zostajemy
+    /// przy B"; was 2). None at the screen's edges (16:34: "zrezygnować z
+    /// marginesu 4pt przy brzegach - trochę szkoda miejsca").
     static let gap: CGFloat = 4
-    static let margin: CGFloat = 4
+    static let margin: CGFloat = 0
     /// Rows the grid is laid out for above the screen's top: the work
     /// drawn back in a quick run of swipes is past the top by the time it
     /// is a tile (`GalleryView.sweep`), and the wall round it is seen
@@ -82,6 +82,8 @@ struct GridMetrics: Equatable {
     /// Where the pages' window lies now: the page's own place, but for the
     /// page still on its way in from below (`GalleryView.sweep`).
     var window = CGRect.zero
+    /// The work's cell in the grid: the others run in to it (`Converge`).
+    var cell: Int?
 
     /// How far between the page (0) and the tile (1), and how far below
     /// that a finger has dragged it.
@@ -121,6 +123,30 @@ struct GridMetrics: Equatable {
             x: page.midX + (tile.midX - page.midX) * share, y: page.midY + (tile.midY - page.midY) * share
         )
         return CGRect(x: middle.x - width / 2, y: middle.y - height / 2, width: width, height: height)
+    }
+
+    /// How much further out than its place in the wall a tile `d` cells
+    /// from the work lies while the work is `z` of the way to its tile: the
+    /// tiles about it run in a little after it, the far ones later, and on
+    /// the way out run off ahead of it (Mateusz 2026-11-30 16:34: "okoliczne
+    /// dzieła ‚dolatywać’ z lekkim opóźnieniem jakby dobiegać do dzieła";
+    /// 17:01, both ways). A tile is as far along as the work was `lag * d`
+    /// of the way before, nothing at either end; 1 is its own place.
+    nonisolated static func spread(_ z: CGFloat, cells d: CGFloat, ratio: CGFloat) -> CGFloat {
+        guard ratio > 0, ratio < 1, d > 0 else { return 1 }
+        let z = min(max(z, 0), 1)
+        let behind = max(z - lag * d * z * (1 - z), 0)
+        return pow(ratio, behind - z)
+    }
+
+    /// How far behind the work a tile a cell away is, at the way's middle.
+    nonisolated static let lag: CGFloat = 0.7
+
+    /// How far the work is between its page (0) and its tile (1), by its
+    /// width now: whichever way drew it there (a finger, a settle, a sweep).
+    nonisolated static func way(hero: CGRect, screen: CGRect, tile: CGRect) -> CGFloat {
+        guard screen.width > 0, tile.width > 0, tile.width < screen.width, hero.width > 0 else { return 1 }
+        return min(max(log(hero.width / screen.width) / log(tile.width / screen.width), 0), 1)
     }
 
     /// How far past the page or the tile a spring may take the work.
@@ -166,6 +192,31 @@ struct WallZoom: ViewModifier {
                 moved: on ? CGSize(width: hero.midX - tile.midX, height: hero.midY - tile.midY) : .zero
             ).ignoredByLayout()
         )
+    }
+}
+
+/// A tile of the wall moved out from the work's as far as `spread` says,
+/// in the wall's own measures (`WallZoom` scales it with the rest).
+struct Converge: ViewModifier {
+    let camera: GalleryCamera
+    let n: Int
+    let metrics: GridMetrics
+
+    func body(content: Content) -> some View {
+        content.offset(shift)
+    }
+
+    private var shift: CGSize {
+        guard camera.on, let at = camera.cell, at != n else { return .zero }
+        let screen = camera.screen, tile = camera.tile
+        let ratio = screen.width > 0 ? tile.width / screen.width : 1
+        let z = GalleryCamera.way(hero: camera.hero, screen: screen, tile: tile)
+        guard z > 0, z < 1 else { return .zero }
+        let columns = GridMetrics.columns
+        let d = hypot(CGFloat(n / columns - at / columns), CGFloat(n % columns - at % columns))
+        let k = GalleryCamera.spread(z, cells: d, ratio: ratio)
+        let mine = metrics.cell(n), its = metrics.cell(at)
+        return CGSize(width: (mine.midX - its.midX) * (k - 1), height: (mine.midY - its.midY) * (k - 1))
     }
 }
 
