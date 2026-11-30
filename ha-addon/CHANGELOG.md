@@ -7,6 +7,10 @@
   w toku), nowym krótkim zapytaniem. Pełny widok Claude, który na NAS
   liczył się 11–17 s i przy okazji spowalniał resztę serwera, wczytują
   dopiero strony Claude, Gemini, Zadania, Klucze i Diagnostyka.
+- Licznik „Szukanie wyglądem” znów pamięta wynik przez minutę (dopóki nie
+  przybędzie odcisków). Przy przenosinach do nowego modelu ta pamięć
+  zniknęła i każde pytanie Konfiguracji przeglądało cały katalog
+  (1–2 s na NAS).
 - Nieudane albo przerwane zapytanie nie czyści już wiersza Konfiguracji.
 - Serwer: wolny pełny widok Claude zapisuje w logu czasy swoich części,
   a `GET /api/debug/profile` pokazuje, czym zajęte są wątki serwera, żeby
