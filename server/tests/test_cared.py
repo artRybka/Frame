@@ -81,19 +81,27 @@ def test_the_judge_asks_about_pairs_of_cared_works_first(
     ]
 
 
-def test_the_tidying_runs_before_the_rijks_index(service: FrameService) -> None:
+def test_the_night_goes_by_a_works_way(service: FrameService) -> None:
+    # Mateusz 2026-11-30: the new works first, then every step for them,
+    # the sieves before what is paid for, what is worked out from the
+    # catalogue at the end, the indexes in the time left.
     names = [t.name for t in tasks(service)]
-    for name in ("twins", "twins judge", "gatekeeper", "audit", "kept originals"):
-        assert names.index(name) < names.index("rijks")
-        # ... and before the catalogue takes new works in (2026-11-11: it
-        # took 1 h 43 min of the night, the copies got five minutes).
-        assert names.index(name) < names.index("catalogue")
-    assert names.index("twins") < names.index("twins judge")
-    # The pictures' look keeps details out of the works Wikidata joins.
-    assert names.index("twins") < names.index("work ids") < names.index("twins judge")
-    # What the gatekeeper sets aside the judge is not asked about.
-    assert names.index("gatekeeper") < names.index("twins judge")
-    assert names.index("catalogue") < names.index("grouping") < names.index("rijks")
+
+    def order(*these: str) -> bool:
+        places = [names.index(n) for n in these]
+        return places == sorted(places)
+
+    assert order("classics", "catalogue", "twins", "work ids", "gatekeeper", "twins judge")
+    assert order("twins judge", "sharper", "printed", "crops", "media", "language model")
+    assert order("language model", "grouping", "playlists", "themes", "suggestions", "frame line")
+    assert order("frame line", "audit", "nga", "tile sets", "rijks")
+    # The pictures' look keeps details out of the works Wikidata joins, and
+    # what the gatekeeper sets aside the judge is not asked about.
+    assert order("twins", "work ids", "twins judge") and order("gatekeeper", "twins judge")
+    # The new works are bounded (2026-11-11: they took 1 h 43 min of the
+    # night, the copies got five minutes).
+    by_name = {t.name: t for t in tasks(service)}
+    assert by_name["catalogue"].budget and by_name["classics"].budget
 
 
 def test_every_task_has_a_package(service: FrameService) -> None:

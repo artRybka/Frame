@@ -224,7 +224,7 @@ def test_a_work_that_fails_oddly_does_not_end_the_downloads(museum, monkeypatch)
 
 def test_kept_originals_come_after_the_tidying_before_the_rijks_index(service) -> None:
     names = [t.name for t in tasks(service)]
-    assert names.index("kept originals") > names.index("audit")
+    assert names.index("kept originals") > names.index("twins judge")
     assert names[-1] == "rijks"  # whatever time the night has left
 
 

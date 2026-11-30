@@ -535,7 +535,10 @@ class Seen:
         ranks = self.cared()
         have = self.index.ids()
         items = [i for i in self.library.all_items() if Looks.wanted(i)]
-        items.sort(key=lambda i: (ranks.get(i.id, 99), i.id in have))
+        # The server's needless copies of a work shown in another last
+        # (Mateusz 2026-11-30): numbered once nothing that is seen waits.
+        spare = self.library.spare_copies()
+        items.sort(key=lambda i: (ranks.get(i.id, 99), i.id in spare, i.id in have))
         found: list[tuple[str, Path, int]] = []
         now = self.clock()
         for item in items:

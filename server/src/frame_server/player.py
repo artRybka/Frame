@@ -211,7 +211,7 @@ THIN_DRAWS = 60
 #: How long the room each technique has is trusted (seconds), for searches.
 OTHER_ART_ROOM_FOR = 600.0
 #: At night a catalogue still filling up takes in at most this many batches.
-NIGHT_BATCHES = 6
+NIGHT_BATCHES = 15
 # A picture that waited for the panel and was shown this close before a
 # change takes that change's place (``postpone``): as long as the economy
 # mode's early change (``panel_app.CHANGE_EARLY_DEEP``).
@@ -2024,6 +2024,18 @@ class Player:
         finally:
             self._due_at = None
 
+    def hourly(self) -> None:
+        """What the scheduler does every :data:`CATALOGUE_EVERY`: the
+        playlists filled up. New works are drawn at night only, where there
+        is one (Mateusz 2026-11-30): what comes in then goes through every
+        step after it the same night, and what the night worked out stays
+        true all day. By day the catalogue grows by what he does (Szukaj,
+        playlists, hearts) and by a run he asks for (Zadania)."""
+        if not self.at_night:
+            self.grow_catalogue()
+        self.top_up()
+        self.grow_playlists()
+
     async def run(self, period: float = 30.0) -> None:
         grown: datetime | None = None
         ahead = False
@@ -2043,9 +2055,7 @@ class Player:
                     # walk over the disk, a top-up queries the whole
                     # catalogue; the frame's questions do not wait for them
                     # (104 s after a start, 2026-11-04).
-                    await run_in_threadpool(self.grow_catalogue)
-                    await run_in_threadpool(self.top_up)
-                    await run_in_threadpool(self.grow_playlists)
+                    await run_in_threadpool(self.hourly)
             except Exception:
                 log.exception("scheduler tick failed")
             await asyncio.sleep(period)
