@@ -67,7 +67,6 @@ from .library.artists import same_hand
 
 if TYPE_CHECKING:
     from .ai import AiWorker
-    from .ai.audit import Audit
     from .ai.client import Claude
     from .ai.config import AiConfig, AiConfigStore, TaskUpdate
     from .ai.refresh import StudyRefresh
@@ -102,29 +101,26 @@ DESCRIPTIONS = ("keywords", "pl_text")
 
 #: What the rest may go on, in the order it has unless the owner sets
 #: another (Mateusz 2026-11-15): the cheap work on what he has first.
-REFRESH, CROPS, REVIEW, STUDIES, KEYWORDS, POLISH, AUDIT = (
+REFRESH, CROPS, REVIEW, STUDIES, KEYWORDS, POLISH = (
     "refresh",
     "crops",
     "text_review",
     "studies",
     "keywords",
     "pl_text",
-    "audit",
 )
 #: The saved texts' review is the Polish texts' since 2026-11-17 (Mateusz:
 #: "Przegląd zapisanych opisów - czy to nie powielenie nocnego przeglądu i
 #: częściowo zaszłość?"): the works without a text first, then the older
 #: texts written anew.
-USES = (REFRESH, STUDIES, KEYWORDS, POLISH, AUDIT)
+USES = (REFRESH, STUDIES, KEYWORDS, POLISH)
 #: The crops (Haiku and Opus) were one of them until 2026-11-23, when the
 #: phone's model took their place (Mateusz: „Kadrowanie dzieła robi teraz
 #: iPhone … wyłączyć poprzednie funkcje”); their key stays for the spending
 #: kept under it and the settings saved with it, which are passed over.
-#: Tasks that are also the night's own portion, its switch in ``AiConfig``
-#: (Mateusz 2026-11-17: "„Nocny przegląd” chyba trzeba połączyć z „Większy
-#: nocny przegląd”"): every night the switch's portion, and in the period's
-#: last days more from the rest when the owner wants it (``more_at_end``).
-BASE = {AUDIT: "audit"}
+#: So was the night audit ("Przegląd dzieł": Haiku and its critic over
+#: works drawn at random) until Mateusz 2026-11-30: „usuń funkcję „Przegląd
+#: dzieł””; what it found before stays on "Do sprawdzenia" (``ai.audit``).
 #: The catalogue's tidying (Mateusz 2026-11-17, "Porządki katalogu"): the
 #: gatekeeper and the judge of copies, each its switch in ``AiConfig``, run
 #: every night, only when the owner asks, or not at all; nothing of the
@@ -135,7 +131,7 @@ TIDY_SWITCHES = ("gatekeeper", "twins_judge")
 TASKS = (TIDY, *USES)
 #: The night's tasks a task's "Uruchom teraz" starts when it has no run of
 #: its own on demand (``on_demand``): through the Batch API, as at night.
-NIGHT_TASKS = {TIDY: ["gatekeeper", "twins judge"], AUDIT: ["audit"]}
+NIGHT_TASKS = {TIDY: ["gatekeeper", "twins judge"]}
 #: The catalogue's keywords and its Polish texts, each a task of its own
 #: since Mateusz 2026-11-17 ("czy to nie dwa, odrębne procesy?"); the use
 #: they were one of before, whose settings and place both take on.
@@ -164,10 +160,6 @@ LABELS = {
         "Polski tytuł i opis dzieł katalogu, które ich jeszcze nie mają, "
         "najpierw Ulubione i playlisty; potem starsze teksty pisane od nowa.",
     ),
-    AUDIT: (
-        "Przegląd dzieł",
-        "Losowe dzieła: tytuł, data, opis i obraz; co nie pasuje, trafia do „Do sprawdzenia”.",
-    ),
     TIDY: (
         "Porządki katalogu",
         "Strażnik odkłada znaczki, strony z tekstem i zdjęcia sal, które przyszły jako dzieła; "
@@ -181,7 +173,6 @@ SHORT = {
     STUDIES: "nowe studia",
     KEYWORDS: "słowa kluczowe katalogu",
     POLISH: "polskie opisy katalogu",
-    AUDIT: "nocny przegląd",
 }
 #: What the other uses are counted under in the spending, left out of what
 #: the studies are measured to cost.
@@ -193,10 +184,7 @@ OTHER_KINDS = (
     *DESCRIPTIONS,
 )
 #: How long the count of the catalogue's texts waiting is kept (s).
-TEXTS_FRESH = 600.0
-#: The audit: Haiku and its critic about a work (a fifth of a cent).
-AUDIT_USD = 0.002
-AUDITS_A_NIGHT = 270
+TEXTS_FRESH = 3600.0
 #: What the owner may choose as the catalogue's texts a night
 #: (``AiConfig.leftover_texts_a_night``, Mateusz 2026-11-15).
 TEXTS_A_NIGHT_OPTIONS = (250, 500, 1000, 2000, 5000, 10000)
@@ -212,7 +200,6 @@ A_NIGHT_CHOICES: dict[str, tuple[int, ...]] = {
     KEYWORDS: TEXTS_A_NIGHT_OPTIONS,
     POLISH: TEXTS_A_NIGHT_OPTIONS,
     STUDIES: (5, 10, 25, 50),
-    AUDIT: (100, 270, 500, 1000),
 }
 #: What a night and a period may spend on a use, as the app offers it (USD).
 NIGHT_USD_CHOICES = (1.0, 2.0, 5.0, 10.0, 20.0, 50.0)
@@ -223,13 +210,10 @@ NORMAL = TEXTS
 
 def task(config: AiConfig, key: str) -> TaskSettings:
     """``key``'s settings, its ``when`` filled in: off when the owner's
-    older list has it off, else the period's last days. A task with the
-    night's own portion is every night while its switch is on
-    (:data:`BASE`); the catalogue's tidying as its switches."""
+    older list has it off, else the period's last days; the catalogue's
+    tidying as its switches."""
     if key == TIDY:
         return _tidy(config)
-    if key in BASE:
-        return _with_base(config, key)
     return _kept(config, key)
 
 
@@ -258,32 +242,9 @@ def _tidy(config: AiConfig) -> TaskSettings:
     return TaskSettings(when=EVERY_NIGHT)
 
 
-def _with_base(config: AiConfig, key: str) -> TaskSettings:
-    """A task with the night's own portion as one: its switch (off or not),
-    when its portion runs, and its use of the rest (``more_at_end``).
-    Settings kept before they were one are read so: the switch on is every
-    night, more at the end when the rest's use was on."""
-    kept = _kept(config, key)
-    base = bool(getattr(config, BASE[key]))
-    if kept.more_at_end is None:  # the switch and the rest's use apart
-        more = kept.when in (IN_REST, EVERY_NIGHT)
-        return kept.model_copy(update={"when": EVERY_NIGHT if base else NEVER, "more_at_end": more})
-    if not base and kept.when != NEVER:  # switched off elsewhere
-        return kept.model_copy(update={"when": NEVER})
-    if base and kept.when == NEVER:  # switched on elsewhere
-        return kept.model_copy(update={"when": EVERY_NIGHT})
-    return kept
-
-
 def rest_when(config: AiConfig, key: str) -> str:
-    """When the rest may go on ``key``: a task with the night's own portion
-    every night takes from it only in the period's last days, if the owner
-    wants more then."""
-    settings = task(config, key)
-    when = settings.when or IN_REST
-    if key in BASE and when == EVERY_NIGHT:
-        return IN_REST if settings.more_at_end else NEVER
-    return when
+    """When the rest may go on ``key``."""
+    return task(config, key).when or IN_REST
 
 
 def whens(key: str) -> list[str]:
@@ -299,7 +260,7 @@ def whens(key: str) -> list[str]:
 def set_task(store: AiConfigStore, key: str, update: TaskUpdate) -> TaskSettings:
     """The owner's change of ``key``; raises ValueError for what it cannot
     be. The older list of those off is kept in step (``leftover_off``), and
-    the switches of what is one with its task (``BASE``, ``TIDY``)."""
+    the switches of what is one with its task (``TIDY``)."""
     if key not in TASKS:
         raise ValueError("Nie ma takiego zadania.")
     config = store.config
@@ -319,8 +280,6 @@ def set_task(store: AiConfigStore, key: str, update: TaskUpdate) -> TaskSettings
             switches = dict.fromkeys(TIDY_SWITCHES, True)
         store.set_tasks(tasks, **switches)
         return task(store.config, key)
-    if "more_at_end" in changes and key not in BASE:
-        raise ValueError("To zadanie nie ma nocnej porcji.")
     for name in ("a_night", "night_usd", "period_usd"):
         if name in changes and not changes[name]:
             changes[name] = None  # 0: no limit of its own
@@ -341,12 +300,6 @@ def set_task(store: AiConfigStore, key: str, update: TaskUpdate) -> TaskSettings
             at = order.index(OLD_TEXTS)
             order[at : at + 1] = [k for k in TEXTS if k not in order]
         also["leftover_order"] = order
-    if key in BASE:
-        # one with its switch: on unless off; when its portion runs is the
-        # night's job's to ask (``AiConfigStore.task_when``)
-        if settings.more_at_end is None:
-            settings = settings.model_copy(update={"more_at_end": True})
-        also[BASE[key]] = settings.when != NEVER
     tasks[key] = settings
     store.set_tasks(tasks, **also)
     config = store.config
@@ -415,7 +368,6 @@ class Leftover:
         now: Callable[[], datetime] | None = None,
         refresh: StudyRefresh | None = None,
         review: TextReview | None = None,
-        audit: Audit | None = None,
     ) -> None:
         self.library = library
         self.config = config
@@ -429,7 +381,6 @@ class Leftover:
         self.now = now or (lambda: datetime.now(UTC))
         self.refresh = refresh
         self.review = review
-        self.audit = audit
         self._lock = threading.Lock()
         #: The catalogue's texts waiting, as last worked out (when, count, USD).
         self._texts_kept: tuple[float, dict[str, tuple[int, float]]] | None = None
@@ -718,7 +669,7 @@ class Leftover:
     def _made_uses(self) -> list[Use]:
         config = self.config
         found: list[Use] = []
-        refresh, review, audit = self.refresh, self.review, self.audit
+        refresh, review = self.refresh, self.review
         if refresh is not None:
 
             def refresh_run(usd: float) -> tuple[int, float, bool]:
@@ -763,23 +714,6 @@ class Leftover:
                     run,
                     cap=self._cap(text, config.config.leftover_texts_a_night),
                     caps=TEXTS_A_NIGHT_OPTIONS,
-                )
-            )
-        if audit is not None:
-
-            def audit_run(usd: float) -> tuple[int, float, bool]:
-                n = min(self._cap(AUDIT, AUDITS_A_NIGHT), math.floor(usd / AUDIT_USD))
-                audit.give_extra(n, 0, self._period_end())
-                return n, n * AUDIT_USD, True
-
-            found.append(
-                Use(
-                    AUDIT,
-                    AUDIT_USD,
-                    lambda: None,
-                    lambda: config.enabled("audit"),
-                    audit_run,
-                    cap=self._cap(AUDIT, AUDITS_A_NIGHT),
                 )
             )
         return found
@@ -893,7 +827,7 @@ class Leftover:
             for kind in TEXTS:
                 if kind not in self.ai.jobs or not self.config.enabled(kind):
                     continue
-                ids, cost = self.ai.library_waiting(kind)
+                ids, cost = self.ai.library_waiting(kind, breath=True)
                 found[kind] = (len(ids), cost)
             self._texts_kept = (time.monotonic(), found)
             return found
@@ -1088,7 +1022,6 @@ class Leftover:
                     "modes": ["batch", "normal"] if use.key in NORMAL else ["batch"],
                     "period_spent_usd": round(self.period_spent(use.key), 2),
                     "whens": whens(use.key),
-                    "more_at_end": settings.more_at_end if use.key in BASE else None,
                     "night_tasks": NIGHT_TASKS.get(use.key),
                 }
             )

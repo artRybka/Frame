@@ -80,10 +80,6 @@ struct TasksSection: View {
                         switches(daily)
                         taskRows(shown, divided: !daily.isEmpty)
                         serverRows(server, divided: !daily.isEmpty || !shown.isEmpty)
-                        if group.title == "Katalog", night != nil {
-                            Divider()
-                            changesLink
-                        }
                     }
                 }
             }
@@ -109,7 +105,7 @@ struct TasksSection: View {
     /// The tasks by what they do, in this order: Claude's and Gemini's
     /// (`keys`, the uses), then the server's own night work.
     static let groups: [TaskGroup] = [
-        TaskGroup(title: "Katalog", keys: ["tidy", "audit"], server: [
+        TaskGroup(title: "Katalog", keys: ["tidy"], server: [
             ServerWork(names: ["catalogue"]),
             ServerWork(names: ["twins"]),
             ServerWork(names: ["grouping"]),
@@ -222,22 +218,6 @@ struct TasksSection: View {
                 ServerTaskRow(row: row, running: night.running)
             }
         }
-    }
-
-    private var changesLink: some View {
-        NavigationLink {
-            TidyChangesView()
-        } label: {
-            HStack {
-                Text(bound: "Co zmieniła noc").foregroundStyle(Theme.ink)
-                Spacer(minLength: 8)
-                Image(systemName: "chevron.right")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(Theme.inkSoft)
-            }
-            .contentShape(.rect)
-        }
-        .buttonStyle(.plain)
     }
 
     private func allNightButton(_ night: NightTasks) -> some View {
@@ -372,14 +352,13 @@ struct TasksSection: View {
         }
     }
 
-    /// When and how a task runs, as chips: "Co noc", "Batch ½",
-    /// "+ koniec okresu"; the first is the when.
+    /// When and how a task runs, as chips: "Co noc", "Batch ½"; the first
+    /// is the when.
     static func chips(_ use: LeftoverUse) -> [String] {
         let when = use.when ?? (use.on ? .rest : .off)
         var chips = [whenChip(when)]
         guard when != .off else { return chips }
         chips.append(use.mode == .normal ? "Zwykły" : "Batch ½")
-        if when == .night, use.moreAtEnd == true { chips.append("+ koniec okresu") }
         return chips
     }
 
@@ -389,7 +368,6 @@ struct TasksSection: View {
         "pl_text": ["pl_text"],
         "keywords": ["keywords", "varnish_blue", "search_words"],
         "tidy": ["gatekeeper", "twins_judge"],
-        "audit": ["audit"],
     ]
 
     /// What a task cost in the last days, from "Koszty" ("7 dni: 0,43 USD");
@@ -649,13 +627,17 @@ struct ServerTaskRow: View {
         } else if runs.allSatisfy(\.nothing) {
             parts.append("nic do zrobienia")
         }
-        if latest.asked { parts.append("na żądanie") }
+        if latest.idle == true {
+            parts.append("w tle")
+        } else if latest.asked {
+            parts.append("na żądanie")
+        }
         return (parts.filter { !$0.isEmpty }.joined(separator: " · "), false)
     }
 }
 
 /// "Uruchom teraz" of a task the night's runner does (the catalogue's
-/// tidying, the audit): its night's tasks started now.
+/// tidying): its night's tasks started now.
 private struct NightRunButton: View {
     @Environment(AppModel.self) private var model
     @State private var confirm = false
@@ -813,9 +795,6 @@ struct TaskPage: View {
     @ViewBuilder
     private func content(_ settings: AiSettings, _ use: LeftoverUse) -> some View {
         let when = use.when ?? (use.on ? .rest : .off)
-        // a portion every night and more at the period's end: the amounts
-        // are the end's
-        let more = when == .night && use.moreAtEnd != nil
         let showsAmounts = !use.isCheck && (when == .rest || when == .night)
         Card {
             Text(bound: use.about)
@@ -870,21 +849,6 @@ struct TaskPage: View {
             }
         }
         .id("when")
-        if more {
-            VStack(alignment: .leading, spacing: 10) {
-                SectionHeader(title: "Na koniec okresu")
-                Card {
-                    Toggle(isOn: Binding(
-                        get: { use.moreAtEnd ?? true },
-                        set: { new in save(TaskUpdate(moreAtEnd: new)) }
-                    )) {
-                        Text(bound: "Więcej z resztki okresu")
-                    }
-                    .tint(Theme.ink)
-                }
-            }
-            .id("more")
-        }
         if showsAmounts {
             VStack(alignment: .leading, spacing: 10) {
                 SectionHeader(

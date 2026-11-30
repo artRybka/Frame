@@ -215,7 +215,6 @@ def test_the_uses_keep_the_owners_order_and_take_in_new_ones(tmp_path: Path) -> 
     config = svc.ai_config.config
     keys = [k for k, _ in leftover_module.uses(config)]
     assert keys == list(leftover_module.USES)
-    assert dict(leftover_module.uses(config))["audit"] is False  # off until he says
     # An older list without some uses: they come in after their neighbour.
     svc.ai_config.update(
         AiConfigUpdate(leftover_order=["studies", "refresh", "nonsense"], leftover_off=["studies"])
@@ -225,10 +224,15 @@ def test_the_uses_keep_the_owners_order_and_take_in_new_ones(tmp_path: Path) -> 
         "studies",
         "keywords",
         "pl_text",
-        "audit",
         "refresh",
     ]
-    assert dict(found)["studies"] is False and dict(found)["audit"] is True
+    assert dict(found)["studies"] is False and dict(found)["pl_text"] is True
+    # The night audit is gone (Mateusz 2026-11-30): what settings kept of
+    # it is passed over.
+    svc.ai_config.update(
+        AiConfigUpdate(leftover_order=["audit", "studies"], leftover_off=["audit"])
+    )
+    assert "audit" not in dict(leftover_module.uses(svc.ai_config.config))
 
 
 def _fake_uses(svc: FrameService, made: list[Any]) -> list[tuple[str, float]]:
@@ -275,19 +279,10 @@ def test_the_rest_is_spent_from_the_top_keeping_the_coming_nights(tmp_path: Path
     assert calls[0] == ("keywords", 40.0)
     assert calls[1] == ("refresh", 30.0)
     # A use switched off is not asked.
-    svc.ai_config.update(AiConfigUpdate(leftover_off=["keywords", "audit"]))
+    svc.ai_config.update(AiConfigUpdate(leftover_off=["keywords"]))
     calls.clear()
     svc.leftover.at_night()
     assert "keywords" not in [c[0] for c in calls]
-
-
-def test_the_audit_takes_more_a_night_until_the_period_ends(
-    tmp_path: Path,
-) -> None:
-    _, svc, _ = _claude(tmp_path)
-    svc.audit.give_extra(70, 0, date(2026, 12, 1))
-    svc.audit.cared = dict
-    assert svc.audit.limit(False) == svc.audit.per_night + svc.audit.extra(False)
 
 
 def test_the_app_orders_the_uses(tmp_path: Path) -> None:
@@ -303,7 +298,7 @@ def test_the_app_orders_the_uses(tmp_path: Path) -> None:
         assert keys[1:] == [k for k in leftover_module.USES if k in keys]
         assert set(leftover_module.USES) - set(keys) <= {"refresh"}
         assert all(u["label"] and u["about"] for u in uses)
-        assert next(u for u in uses if u["key"] == "audit")["on"] is False
+        assert "audit" not in keys and "audit" not in got  # gone, 2026-11-30
         got = client.put(
             "/api/ai",
             json={
@@ -315,7 +310,7 @@ def test_the_app_orders_the_uses(tmp_path: Path) -> None:
         uses = got["leftover_state"]["uses"]
         assert uses[1]["key"] == "studies"
         on = {u["key"]: u["on"] for u in uses}
-        assert on["keywords"] is False and on["audit"] is True
+        assert on["keywords"] is False and on["pl_text"] is True
 
 
 def test_the_catalogues_texts_count_every_work_without_them(tmp_path: Path) -> None:

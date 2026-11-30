@@ -53,16 +53,13 @@ def test_discovers_works_count_as_shown(service: FrameService, monkeypatch) -> N
     assert service.cared.rank("europeana:2") == KEPT  # the better rank stays
 
 
-def test_the_gatekeeper_and_the_audit_ask_about_cared_works_first(
+def test_the_gatekeeper_asks_about_cared_works_first(
     service: FrameService,
     fake: FakeAnthropic,  # noqa: F811
 ) -> None:
     _cared(service)
     asked = [i.id for i in service.gatekeeper.candidates({})]
     assert asked[:3] == ["europeana:2", "europeana:4", "europeana:9"]
-    service.audit.per_night = 3
-    picked = [i.id for i in service.audit.candidates({})]
-    assert set(picked) == {"europeana:2", "europeana:4", "europeana:9"}
 
 
 def test_the_judge_asks_about_pairs_of_cared_works_first(
@@ -94,7 +91,8 @@ def test_the_night_goes_by_a_works_way(service: FrameService) -> None:
     assert order("classics", "catalogue", "twins", "work ids", "gatekeeper", "twins judge")
     assert order("twins judge", "sharper", "printed", "crops", "media", "language model")
     assert order("language model", "grouping", "playlists", "themes", "suggestions", "frame line")
-    assert order("frame line", "audit", "nga", "tile sets", "rijks")
+    assert order("frame line", "nga", "tile sets", "rijks")
+    assert "audit" not in names  # gone, Mateusz 2026-11-30
     # The pictures' look keeps details out of the works Wikidata joins, and
     # what the gatekeeper sets aside the judge is not asked about.
     assert order("twins", "work ids", "twins judge") and order("gatekeeper", "twins judge")
@@ -119,7 +117,6 @@ def test_every_task_has_a_package(service: FrameService) -> None:
         "gatekeeper",
         "twins judge",
         "crops",
-        "audit",
     ]
 
 

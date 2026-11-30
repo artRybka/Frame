@@ -686,6 +686,9 @@ class PlTextJob(NoteJob):
             return not item.excluded
         return item.kind == ItemKind.ARTWORK and item.look is None and not item.excluded
 
+    def minds(self) -> object:
+        return None  # which works, and whether a text is fresh: no setting's
+
     def wanted(self, item: Item) -> bool:
         """The owner's works; works the server pooled once shown."""
         return self.applies(item) and (not item.pooled or item.favorite or item.show_count > 0)

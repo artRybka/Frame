@@ -48,10 +48,6 @@ class TaskSettings(BaseModel):
     night_usd: float | None = Field(None, gt=0, le=1000)
     period_usd: float | None = Field(None, gt=0, le=1000)
     mode: Mode = "batch"
-    #: A task with a portion of its own every night (the crops, the audit):
-    #: more from the month's rest in its last days too. None: settings from
-    #: before 2026-11-17, its switch and the rest's use apart.
-    more_at_end: bool | None = None
 
 
 class TaskUpdate(BaseModel):
@@ -62,7 +58,6 @@ class TaskUpdate(BaseModel):
     night_usd: float | None = Field(None, ge=0, le=1000)
     period_usd: float | None = Field(None, ge=0, le=1000)
     mode: Mode | None = None
-    more_at_end: bool | None = None
 
 
 #: What a study is made of beyond its text: facts from the web, how the work
@@ -71,9 +66,6 @@ class TaskUpdate(BaseModel):
 #: ściśle powiązane i nie da się ich wyłączyć"); the fields below are kept
 #: for older apps and settings, and are not asked.
 STUDY_PARTS = ("journey", "web_facts", "stages")
-#: Tasks with a portion of their own every night, their switch here
-#: (``leftover.BASE``).
-PORTION_TASKS = ("audit",)
 
 
 class AiConfig(BaseModel):
@@ -95,8 +87,6 @@ class AiConfig(BaseModel):
     #: The catalogue's gatekeeper: pictures from Commons, Europeana, Openverse
     #: and WikiArt that are no artwork for the frame (Haiku and its critic, at night).
     gatekeeper: bool = True
-    #: The night audit: 30 works a night looked over, "Do sprawdzenia" (Haiku, at night).
-    audit: bool = True
     #: The study's "Droga dzieła": the museum's provenance retold as stops (Haiku).
     journey: bool = True
     #: Facts about a work from the web for its study (Sonnet with the web
@@ -131,7 +121,7 @@ class AiConfig(BaseModel):
     #: "Lista z kolejnością"; ``leftover.USES``), and which of them not.
     #: Kept as set; ``leftover.uses`` puts in what an older list lacks.
     leftover_order: list[str] = Field(default_factory=list, max_length=20)
-    leftover_off: list[str] = Field(default_factory=lambda: ["audit"], max_length=20)
+    leftover_off: list[str] = Field(default_factory=list, max_length=20)
     #: The catalogue's keywords and Polish texts the rest pays for a night at
     #: most, works (Mateusz 2026-11-15, seeing "czeka 125323 · ok. 824,84
     #: USD": "Jak to zlimitować?"). Without it the night gave them all the
@@ -152,7 +142,6 @@ class AiConfigUpdate(BaseModel):
     curator: bool | None = None
     twins_judge: bool | None = None
     gatekeeper: bool | None = None
-    audit: bool | None = None
     journey: bool | None = None
     web_facts: bool | None = None
     varnish_blue: bool | None = None
@@ -256,11 +245,7 @@ class AiConfigStore:
             return config.twins_judge
         if kind in STUDY_PARTS:  # the study's own, no switch of their own
             return True
-        if kind in (
-            "gatekeeper",
-            "audit",
-            "varnish_blue",
-        ):
+        if kind in ("gatekeeper", "varnish_blue"):
             return bool(getattr(config, kind))
         return True
 
@@ -285,8 +270,6 @@ class AiConfigStore:
         kept = self.config.tasks.get(key)
         if kept is None or kept.when is None:
             return None
-        if key in PORTION_TASKS and kept.more_at_end is None:
-            return None  # set before the portion and the rest were one
         return kept.when
 
     def set_tasks(self, tasks: dict[str, TaskSettings], **also: object) -> AiConfig:

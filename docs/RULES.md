@@ -93,7 +93,7 @@ same, tylko nazywają miejsce:
 | `PROPOSED` | to, co serwer proponuje sam: Studium dnia, karty i strony Odkrywaj z katalogu, Propozycje dnia, inne dzieła autora (od 1.145.19; wcześniej `STUDIED`, tylko pula Studium dnia, a zachowane: „Sztuki inne” i czarno-białe kopie) | wszystkie powody | wszystkie powody |
 | `MUSEUM` | odpowiedź muzeum przy czytaniu | kopie | kopie |
 | `SOUGHT` | Szukaj w muzeach, karty Odkrywaj z muzeów, dobieranie | wszystkie powody | wszystkie powody |
-| `TIDIED` | Strażnik, Nocny przegląd | wszystkie powody | wszystkie powody |
+| `TIDIED` | Strażnik (Nocny przegląd usunięty 2026-11-30) | wszystkie powody | wszystkie powody |
 | `COMPARED` | powtórki, Sędzia, ostrzejsze kopie | kopie | kopie |
 | `STUDIED` | „Studium dzieła” na karcie i pula Studium dnia (od 1.145.89) | wszystkie powody i powody tylko dla studium (`STUDY_ONLY`: kartka szkiców, projekt, własne zdjęcie) | to samo |
 
@@ -204,7 +204,7 @@ już tylko wstępnym sitem i nigdzie nie rozstrzyga.
 
 Etap 6a w skrócie: nocna pętla „zamów w Batch API, poczekaj, wstaw
 odpowiedzi” jest w `ai/night_order.py` (`NightOrder`, `CheckedNight`);
-Sędzia kopii, Strażnik, Nocny przegląd i Kurator ją dziedziczą. Notatki
+Sędzia kopii, Strażnik i Kurator ją dziedziczą. Notatki
 zamawiane nocą (`AiJobs.order_night`) odbiera pętla tła i zostają osobno.
 
 Etap 6b w skrócie: każde wyszukiwanie w muzeum, także dla katalogu
@@ -263,8 +263,9 @@ fotografia, rękopis i tak dalej), raz jako dobrane przez serwer i raz jako
 zachowane przez właściciela, i pyta o nie dziesięć miejsc: katalog, katalog
 szukany słowem, pulę Studium dnia, kartę Odkrywaj z katalogu, odczyt
 odpowiedzi muzeum, Szukaj w
-muzeach, kartę Odkrywaj z muzeów, Strażnika, Nocny przegląd, powtórki i
-„Studium dzieła” na karcie (od 1.145.89).
+muzeach, kartę Odkrywaj z muzeów, Strażnika, powtórki i
+„Studium dzieła” na karcie (od 1.145.89; Nocny przegląd wyszedł z tabeli
+razem z funkcją, Mateusz 2026-11-30).
 Tabela `EXPECTED` to dzisiejsze zachowanie. Zmiana reguły, która przesuwa
 choć jeden znak, wychodzi w teście z nazwą rodzaju i miejsca.
 

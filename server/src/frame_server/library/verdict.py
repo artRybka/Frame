@@ -233,7 +233,7 @@ class Place(StrEnum):
     #: What a search in the museums, or a card of Discover filled from
     #: them, takes on.
     SOUGHT = "sought"
-    #: What the night looks over: the gatekeeper, the audit.
+    #: What the night looks over: the gatekeeper.
     TIDIED = "tidied"
     #: What may be a copy or a detail of another work: the twins, their
     #: judge, the sharper copies.

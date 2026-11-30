@@ -1815,6 +1815,8 @@ struct NightTasks: Codable, Hashable, Sendable {
         var nothing: Bool
         /// Started from the app, not at night.
         var asked: Bool
+        /// Done by day in the background, while nobody used the app.
+        var idle: Bool?
         /// What it did, in words ("41 kopii, 14 detali"); nil when the task
         /// only counts.
         var summary: String?
@@ -1851,6 +1853,10 @@ struct NightTasks: Codable, Hashable, Sendable {
         var about: String
         /// Its tasks' names, in the night's order.
         var tasks: [String]
+        /// Tasks that are no step of a work's way, listed with this one
+        /// (the museums' indexes with the new works…); nil from a server
+        /// that lists them apart.
+        var beside: [String]?
         /// Works waiting for the step; nil while the server counts.
         var waiting: Int?
         var parts: [Part]?
@@ -1888,6 +1894,9 @@ struct NightTasks: Codable, Hashable, Sendable {
     var stages: [Stage]?
     /// The tasks the last night did not get to.
     var left: [String]?
+    /// The tasks that go on by day while nobody uses the app; nil from an
+    /// older server (it works at night only).
+    var background: [String]?
     var running: Running?
     /// "01:30", in the frame's time zone.
     var nightStart: String
@@ -1905,47 +1914,15 @@ struct NightTasks: Codable, Hashable, Sendable {
         stage.tasks.compactMap { name in tasks.first { $0.name == name } }
     }
 
+    /// What is listed with `stage` and is no step of a work's way.
+    func beside(of stage: Stage) -> [Entry] {
+        (stage.beside ?? []).compactMap { name in tasks.first { $0.name == name } }
+    }
+
     /// `group`'s tasks, in order.
     func entries(of group: Group) -> [Entry] {
         group.tasks.compactMap { name in tasks.first { $0.name == name } }
     }
-}
-
-/// What the tidying of copies changed (`GET /api/night/changes`, Mateusz
-/// 2026-11-11: "podsumowania wykonanych prac, szczególnie przy usuniętych
-/// duplikatach"): a picture made a copy, a detail or a photograph on a wall
-/// of another work. Nothing is deleted: the best copy is shown.
-struct TidyChanges: Codable, Hashable, Sendable {
-    struct Change: Codable, Hashable, Sendable, Identifiable {
-        var at: String
-        /// The copy, the detail or the photograph …
-        var a: ItemSummary
-        /// … and the work it belongs to.
-        var b: ItemSummary
-        /// "copy", "detail" or "scene", and its Polish name.
-        var relation: String
-        var relationName: String
-        /// "pictures", "hash" or "judge" (the doubtful ones).
-        var by: String
-        /// What the judge and its critic said (the judge's only, in English).
-        var why: String = ""
-        var critic: String = ""
-
-        var id: String { a.id + "|" + b.id }
-    }
-
-    /// Settled by the judge: the pictures could not tell.
-    var doubtful: [Change]
-    /// Settled by the pictures.
-    var sure: [Change]
-
-    var isEmpty: Bool { doubtful.isEmpty && sure.isEmpty }
-}
-
-/// Two pictures kept apart for good ("To nie to samo").
-struct TidyApart: Encodable, Sendable {
-    var a: String
-    var b: String
 }
 
 /// The night's tasks to start now; nil for all of them.
@@ -2125,8 +2102,6 @@ struct AiSettings: Codable, Hashable, Sendable {
     /// and WikiArt that are no artwork (Haiku and its critic, at night); nil
     /// from older servers.
     var gatekeeper: Bool? = nil
-    /// The night audit of 30 works ("Do sprawdzenia"); nil from older servers.
-    var audit: Bool? = nil
     /// Szukaj wyglądem (SigLIP on the server): how many works have their
     /// numbers (Konfiguracja → Diagnostyka). Nil from older servers.
     var looksDone: Int? = nil
@@ -2294,10 +2269,6 @@ struct LeftoverUse: Codable, Hashable, Sendable, Identifiable {
     /// checks only every night or off (Mateusz 2026-11-17, the audit of
     /// Zadania).
     var whens: [TaskWhen]? = nil
-    /// A task that is also the night's own portion (crops, the night audit):
-    /// whether the period's last days add more from the rest (nil: no such
-    /// portion).
-    var moreAtEnd: Bool? = nil
     /// The night's tasks its "Uruchom teraz" starts when it has no run of
     /// its own on demand: through the Batch API, as at night.
     var nightTasks: [String]? = nil
@@ -2327,7 +2298,6 @@ enum TaskMode: String, Codable, Hashable, Sendable {
 /// One task's change; 0 is "no limit of its own".
 struct TaskUpdate: Encodable, Sendable {
     var when: TaskWhen? = nil
-    var moreAtEnd: Bool? = nil
     var aNight: Int? = nil
     var nightUsd: Double? = nil
     var periodUsd: Double? = nil
@@ -2384,7 +2354,6 @@ struct AiSettingsUpdate: Encodable, Sendable {
     var curator: Bool?
     var twinsJudge: Bool?
     var gatekeeper: Bool?
-    var audit: Bool?
     var journey: Bool?
     var webFacts: Bool?
     var stages: Bool?

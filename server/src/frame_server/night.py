@@ -145,6 +145,25 @@ STAGES: list[tuple[int, str, str, str]] = [
 #: had no new Propozycje dnia and no new cards in Odkrywaj.
 KEPT_FOR = 30 * 60.0
 
+#: By day too, while nobody uses the app (Mateusz 2026-11-30: „gdy nikt nie
+#: korzysta z aplikacji, to serwer kadruje w tle? co jeszcze mógłby tak
+#: robić?”): the steps that cost nothing and have many works waiting
+#: (:attr:`NightTask.idle`) go on in the background once the app has asked
+#: nothing for this long (s), and stop at the app's first question.
+IDLE_AFTER = 600.0
+#: How often it is looked whether the background may work (s).
+IDLE_LOOK = 60.0
+#: One task's turn of a go in the background, at most (s).
+IDLE_SLICE = 15 * 60.0
+#: The rest after a go, and after one that found nothing to do (s).
+IDLE_REST, IDLE_REST_EMPTY = 300.0, 3600.0
+#: No go begins this near the night (s): the night's own run is not kept
+#: waiting.
+IDLE_BEFORE_NIGHT = 20 * 60.0
+#: A run the owner asked for waits this long for the background's go to
+#: stop (s; it stops after the work it is at).
+IDLE_GIVES_WAY = 180.0
+
 #: When the app last asked the server something (time.monotonic()).
 _last_used = float("-inf")
 
@@ -194,20 +213,28 @@ class Night:
     #: Something else that must not be slowed down (a picture going to the frame).
     busy: Callable[[], bool] = lambda: False
     took: dict[str, float] = field(default_factory=dict)
+    #: What each task done answered, in their order.
+    did: list[object] = field(default_factory=list)
     #: Started by the owner by day: the app in use does not hold it up.
     asked: bool = False
     #: How many new works he asked for (a run started by day, "Nowe
     #: dzieła"); None: as many as the night takes.
     works: int | None = None
+    #: A go in the background by day (:data:`IDLE_AFTER`): it does not wait
+    #: for the app to be left alone, it ends when the app is used.
+    idle: bool = False
 
     def open(self) -> bool:
         """Whether there is time left for more work."""
+        if self.idle and (idle_for() < QUIET_FOR or self.busy()):
+            self.stop.set()  # the app is in use again: the go is over
         return not self.stop.is_set() and time.monotonic() < self.deadline
 
     def quiet(self) -> bool:
         """Waits until nobody uses the app (but for a run the owner asked
         for) and nothing goes to the frame; False when the night ended
-        meanwhile."""
+        meanwhile. A go in the background does not wait: False as soon as
+        the app is used."""
         while self.open():
             if (self.asked or idle_for() >= QUIET_FOR) and not self.busy():
                 return True
@@ -249,6 +276,15 @@ class NightTask:
     #: The step of a work's way it is (:data:`STAGES`); :data:`BEFORE` and
     #: :data:`BESIDE` for what is no step of it.
     stage: int = BESIDE
+    #: The step Zadania lists it under when it is no step of a work's way
+    #: (Mateusz 2026-11-30: „czy sekcje „obok ciągu” da się może wpleść w
+    #: nasze 7 kroków?”): shown there beside the step's own tasks, run at
+    #: night in its own place and not by the step's "Uruchom teraz".
+    shown: int | None = None
+    #: Goes on by day in the background while nobody uses the app
+    #: (:data:`IDLE_AFTER`): asks nobody who is paid, and stops between two
+    #: works (``night.quiet()``).
+    idle: bool = False
 
 
 #: The tasks' packages in Konfiguracja → Zadania nocne, each started at once
@@ -263,7 +299,7 @@ GROUPS: list[tuple[str, str, str]] = [
     (
         "duplicates",
         "Powtórki i jakość",
-        "Powtórki i detale, sędzia powtórek, strażnik katalogu, nocny przegląd "
+        "Powtórki i detale, sędzia powtórek, strażnik katalogu "
         "i kadrowanie zdjęć dzieł. "
         "Najpierw Ulubione, playlisty i Odkrywaj.",
     ),
@@ -302,6 +338,8 @@ class Run:
     done: list[str] = field(default_factory=list)
     #: New works he asked for (:attr:`Night.works`).
     works: int | None = None
+    #: A go in the background by day (:attr:`Night.idle`).
+    idle: bool = False
 
 
 @dataclass
@@ -348,9 +386,12 @@ class NightQueue:
         self.tasks = tasks
         self._now = now or (lambda: datetime.now(self.tz()))
         self._stop = threading.Event()
-        #: One run at a time: the night's, or one the owner asked for.
+        #: One run at a time: the night's, one the owner asked for, or a
+        #: go in the background.
         self._running = threading.Lock()
         self.current: Run | None = None
+        #: When the background may next work (time.monotonic()).
+        self._idle_from = 0.0
 
     def tz(self) -> ZoneInfo:
         return self.service.player.settings.tz()
@@ -388,6 +429,7 @@ class NightQueue:
         every night."""
         if self._stop.wait(CATCH_UP_AFTER):
             return
+        threading.Thread(target=self.background, name="night-idle", daemon=True).start()
         now = self._now()
         if self.missed(now):
             seconds = self.left(now) or CATCH_UP_FOR.total_seconds()
@@ -407,6 +449,47 @@ class NightQueue:
             if not self._stop.is_set():
                 self.service.library.set_state(DONE_KEY, night_of.isoformat())
         return night
+
+    # -- by day, in the background -------------------------------------------------
+
+    def background(self) -> None:
+        """By day, while nobody uses the app: a go of the free steps every
+        so often (:data:`IDLE_AFTER`)."""
+        while not self._stop.wait(IDLE_LOOK):
+            if self.idle_due(self._now()):
+                self.work_idle()
+
+    def idle_due(self, now: datetime) -> bool:
+        """Whether a go in the background may begin: the app left alone
+        long enough, nothing going to the frame, no run under way, the
+        night neither on nor about to begin, and the last go rested."""
+        return (
+            idle_for() >= IDLE_AFTER
+            and time.monotonic() >= self._idle_from
+            and self.current is None
+            and not self.service.player.busy
+            and not self.left(now)
+            and self.until_next(now) > IDLE_BEFORE_NIGHT
+        )
+
+    def work_idle(self) -> Night | None:
+        """One go in the background: each free task its turn
+        (:data:`IDLE_SLICE` at most), until the app is used; None when
+        another run goes on."""
+        tasks = [t for t in self.tasks if t.idle]
+        if not tasks or not self._running.acquire(blocking=False):
+            return None
+        try:
+            seconds = min(
+                len(tasks) * IDLE_SLICE, self.until_next(self._now()) - IDLE_BEFORE_NIGHT / 2
+            )
+            run = Run([t.name for t in tasks], asked=False, started_at=_utc_now(), idle=True)
+            night = self._go(run, tasks, time.monotonic() + seconds)
+            did = sum(_outcome(result).get("count") or 0 for result in night.did)
+            self._idle_from = time.monotonic() + (IDLE_REST if did else IDLE_REST_EMPTY)
+            return night
+        finally:
+            self._running.release()
 
     def in_turn(self) -> list[NightTask]:
         """The night's tasks in tonight's order: the tidying's tasks the
@@ -442,7 +525,13 @@ class NightQueue:
         else:
             wanted = set(names)
             chosen = [t for t in self.tasks if t.name in wanted]
-        if not self._running.acquire(blocking=False):
+        # A go in the background gives way: it stops after the work it is
+        # at, and this run begins then.
+        under_way = self.current
+        waits = under_way is not None and under_way.idle
+        if under_way is not None and waits:
+            under_way.stop.set()
+        elif not self._running.acquire(blocking=False):
             return None
         run = Run([t.name for t in chosen], asked=True, started_at=_utc_now(), works=works)
         self.current = run
@@ -450,6 +539,12 @@ class NightQueue:
         def go() -> None:
             from .library.hosts import ASKED_NOW, asking_for
 
+            if waits and not self._running.acquire(timeout=IDLE_GIVES_WAY):
+                log.warning("night: the background's work did not stop, %s not run", run.tasks)
+                if self.current is run:
+                    self.current = None
+                return
+            self.current = run
             try:
                 # Asked for now: the museums are not held back for the app.
                 with asking_for(ASKED_NOW):
@@ -481,18 +576,23 @@ class NightQueue:
             busy=lambda: self.service.player.busy,
             asked=run.asked,
             works=run.works,
+            idle=run.idle,
         )
         started = time.monotonic()
-        ordered = run.asked  # by day each task orders its own
+        own = not run.asked and not run.idle  # the night's own run
+        ordered = not own  # by day each task orders its own
         left: list[str] = []
         try:
             # The night's own run keeps its last part for what is worked
             # out from the catalogue, when any of that is to come.
-            keeps = not run.asked and any(t.stage == DISCOVER for t in tasks)
+            keeps = own and any(t.stage == DISCOVER for t in tasks)
             early = night.before(KEPT_FOR) if keeps else night
             for at, task in enumerate(tasks):
                 if not night.quiet():
-                    log.info("night: %s and the rest left for the next night", task.name)
+                    if run.idle:
+                        log.info("night: the background's work stops before %s", task.name)
+                    else:
+                        log.info("night: %s and the rest left for the next night", task.name)
                     left += [t.name for t in tasks[at:]]
                     break
                 if task.stage < DISCOVER and not early.open():
@@ -509,7 +609,10 @@ class NightQueue:
                 result: object = None
                 try:
                     mine = early if task.stage < DISCOVER else night
-                    result = task.run(mine.within(task.budget))
+                    budget = task.budget
+                    if run.idle:  # each its turn of the go
+                        budget = min(budget or IDLE_SLICE, IDLE_SLICE)
+                    result = task.run(mine.within(budget))
                 except Exception:
                     failed = True
                     log.exception("night: %s failed", task.name)
@@ -517,14 +620,18 @@ class NightQueue:
                 again = _regrouped(self.service, grouped)
                 log.info("night: %s in %.1f s%s", task.name, took, again)
                 run.done.append(task.name)
-                self._remember(task.name, took, failed, result, run.asked)
-            if not run.asked:
+                night.did.append(result)
+                if run.idle and not _outcome(result).get("count"):
+                    continue  # nothing done in the background: nothing to tell
+                self._remember(task.name, took, failed, result, run.asked, run.idle)
+            if own:
                 self.service.library.set_state(LEFT_KEY, left)
             if not stop.is_set():
                 log.info("night: done in %.0f s", time.monotonic() - started)
         finally:
             run.current = None
-            self.current = None
+            if self.current is run:
+                self.current = None
         return night
 
     @staticmethod
@@ -539,7 +646,9 @@ class NightQueue:
             except Exception:
                 log.exception("night: %s could not order ahead", task.name)
 
-    def _remember(self, name: str, took: float, failed: bool, result: object, asked: bool) -> None:
+    def _remember(
+        self, name: str, took: float, failed: bool, result: object, asked: bool, idle: bool = False
+    ) -> None:
         library = self.service.library
         runs = dict(library.get_state(RUNS_KEY, {}) or {})
         runs[name] = {
@@ -547,7 +656,10 @@ class NightQueue:
             "took": round(took, 1),
             "failed": failed,
             **_outcome(result),
-            "asked": asked,
+            # A go in the background is no night's run either: "asked" for
+            # the apps that tell only the two apart.
+            "asked": asked or idle,
+            "idle": idle,
         }
         library.set_state(RUNS_KEY, runs)
 
@@ -556,6 +668,9 @@ class NightQueue:
         and when the night is."""
         runs = self.service.library.get_state(RUNS_KEY, {}) or {}
         run = self.current
+        if run is not None and run.idle:
+            # Over by the time the app shows it: the app's question ends it.
+            run = None
         way = getattr(self.service, "way", None)
         waiting = {s["key"]: s for s in way.view()} if way is not None else {}
         return {
@@ -576,6 +691,8 @@ class NightQueue:
                     "label": label,
                     "about": about,
                     "tasks": [t.name for t in self.tasks if t.stage == stage],
+                    # No steps of a work's way, listed with this one.
+                    "beside": [t.name for t in self.tasks if t.shown == stage],
                     # What waits for the step, and for its parts (way.py);
                     # None while not counted yet.
                     "waiting": waiting.get(key, {}).get("waiting"),
@@ -605,6 +722,8 @@ class NightQueue:
                 "done": run.done,
                 "stopping": run.stop.is_set(),
             },
+            # The free steps go on by day while nobody uses the app.
+            "background": [t.name for t in self.tasks if t.idle],
             "night_start": NIGHT_START.strftime("%H:%M"),
             "night_end": NIGHT_END.strftime("%H:%M"),
             "last_night": self.service.library.get_state(DONE_KEY, None),
@@ -881,7 +1000,9 @@ def tasks(service: FrameService) -> list[NightTask]:
     # once in whatever time is left. Within a step the works someone cares
     # about go first (cared.py, Mateusz 2026-11-11).
     return [
-        NightTask("tidy", tidy, "Porządki w plikach", group=cat, stage=BEFORE),
+        # The pictures' files within the disk's limits, and the disk
+        # measured: before anything is brought in; listed with the picture.
+        NightTask("tidy", tidy, "Porządki w plikach", group=cat, stage=BEFORE, shown=PICTURE),
         # 1. The classics first (classics.py, Mateusz 2026-11-29), then the
         # draws, two hours at most; nothing is drawn by day (2026-11-30).
         NightTask(
@@ -905,7 +1026,7 @@ def tasks(service: FrameService) -> list[NightTask]:
         # begins (``ahead``) and collect them when their turn comes; those
         # the last night did not get to go first (``NightQueue.in_turn``).
         # Copies under other titles and details, by their pictures.
-        NightTask("twins", twins, "Powtórki i detale", group=dup, stage=COPIES),
+        NightTask("twins", twins, "Powtórki i detale", group=dup, stage=COPIES, idle=True),
         # Copies by the work their Commons pages name, however unlike their
         # pictures (Mateusz 2026-11-23): after the pictures' look, which
         # keeps details and photographs on a wall out of it.
@@ -952,6 +1073,7 @@ def tasks(service: FrameService) -> list[NightTask]:
             group=dup,
             budget=CROPS_FOR,
             stage=PICTURE,
+            idle=True,
         ),
         # Downloads, gently, a limited number a night.
         NightTask(
@@ -962,14 +1084,15 @@ def tasks(service: FrameService) -> list[NightTask]:
             stage=PICTURE,
         ),
         # 5. What is known of the work, asked of nobody who is paid.
-        NightTask("media", media, "Technika dzieł", group=text, stage=FACTS),
-        NightTask("museums", museums, "Gdzie wiszą dzieła", group=text, stage=FACTS),
+        NightTask("media", media, "Technika dzieł", group=text, stage=FACTS, idle=True),
+        NightTask("museums", museums, "Gdzie wiszą dzieła", group=text, stage=FACTS, idle=True),
         NightTask(
             "museum places",
             lambda night: service.museum_places.at_night(night.quiet),
             "Miasta muzeów",
             group=text,
             stage=FACTS,
+            idle=True,
         ),
         NightTask(
             "artist people",
@@ -977,12 +1100,14 @@ def tasks(service: FrameService) -> list[NightTask]:
             "Kim są artyści",
             group=text,
             stage=FACTS,
+            idle=True,
         ),
         NightTask(
             "read again", read_again, "Rodzaj i autor czytane ponownie", group=text, stage=FACTS
         ),
-        # His photographs' towns: no step of a work's way, beside it.
-        NightTask("places", places, "Miejsca zdjęć", group=text, stage=BESIDE),
+        # His photographs' towns: no step of a work's way, listed with its
+        # facts.
+        NightTask("places", places, "Miejsca zdjęć", group=text, stage=BESIDE, shown=FACTS),
         # 6. Keywords, Polish texts and the sheets' pen sketches drawn anew
         # (``ai.redraw``) nobody waits for, through the Batch API at half
         # the price (their answers come in by day): after the sieves, so
@@ -997,9 +1122,18 @@ def tasks(service: FrameService) -> list[NightTask]:
         ),
         # In the period's last days, what Claude's limit leaves goes on more
         # studies (leftover.py), through the Batch API.
-        # No step of a work's way (beside it in Zadania), but ordered here,
-        # with the texts, while the Batch has the day to answer.
-        NightTask("leftover", leftover, "Studia z zapasu", paid=True, group=disc, stage=BESIDE),
+        # No step of a work's way (listed with Studium dnia in Zadania),
+        # but ordered here, with the texts, while the Batch has the day to
+        # answer.
+        NightTask(
+            "leftover",
+            leftover,
+            "Studia z zapasu",
+            paid=True,
+            group=disc,
+            stage=BESIDE,
+            shown=DISCOVER,
+        ),
         # 7. What is worked out from the catalogue, once, as the night left
         # it (:data:`KEPT_FOR` of the night is kept for these): the groups
         # of copies and Szukaj's hints first, the rest goes by them.
@@ -1032,47 +1166,49 @@ def tasks(service: FrameService) -> list[NightTask]:
         NightTask("themes", themes, "Karty Odkrywaj", group=disc, stage=DISCOVER),
         NightTask("suggestions", suggestions, "Propozycje dnia", group=disc, stage=DISCOVER),
         NightTask("frame line", frame_line, "Kolejka ramki", group=disc, stage=DISCOVER),
-        # Beside the way, in the time that is left: the night audit with
-        # its critic (ai/audit.py), the museums' indexes, what is done once
-        # a month, and last the Rijksmuseum's index (2.5 hours at most,
-        # NIGHT_SECONDS) until it is whole.
-        NightTask(
-            "audit",
-            critic_night(service.audit, ("do sprawdzenia", "do sprawdzenia", "do sprawdzenia")),
-            "Nocny przegląd dzieł",
-            paid=True,
-            group=dup,
-            ahead=service.audit.ahead,
-        ),
+        # Beside the way, in the time that is left: the museums' indexes
+        # (what new works are drawn and searched from: listed with them),
+        # what is done once a month, and last the Rijksmuseum's index (2.5
+        # hours at most, NIGHT_SECONDS) until it is whole.
         NightTask(
             "nga",
             lambda night: nga.refresh_at_night(service.settings.data_dir),
             "Spis National Gallery of Art",
             group=idx,
+            shown=INTAKE,
         ),
         NightTask(
             "courtauld",
             lambda night: courtauld.refresh_at_night(service.settings.data_dir),
             "Spis Courtauld Gallery",
             group=idx,
+            shown=INTAKE,
         ),
         NightTask(
             "louvre",
             lambda night: louvre.refresh_at_night(service.settings.data_dir),
             "Spis Luwru",
             group=idx,
+            shown=INTAKE,
         ),
         NightTask(
             "met",
             lambda night: met_index.refresh_at_night(service.settings.data_dir),
             "Spis Metropolitan Museum",
             group=idx,
+            shown=INTAKE,
         ),
         *(
-            NightTask(f"{key} dump", dump(key), dump_labels.get(key, ""), group=idx)
+            NightTask(f"{key} dump", dump(key), dump_labels.get(key, ""), group=idx, shown=INTAKE)
             for key in dumps.DUMPS
         ),
         # Once a month: Commons' files with a tile set ("Pod lupą").
-        NightTask("tile sets", service.player.tile_sets_at_night, "Kafle „Pod lupą”", group=cat),
-        NightTask("rijks", rijks, "Spis Rijksmuseum", group=idx),
+        NightTask(
+            "tile sets",
+            service.player.tile_sets_at_night,
+            "Kafle „Pod lupą”",
+            group=cat,
+            shown=PICTURE,
+        ),
+        NightTask("rijks", rijks, "Spis Rijksmuseum", group=idx, shown=INTAKE),
     ]
