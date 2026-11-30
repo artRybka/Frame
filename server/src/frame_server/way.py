@@ -260,7 +260,8 @@ class Way:
             # A part that runs only when he asks is told, not counted as
             # what the night has before it.
             own = sum(n for part, n in counted.items() if marks.texts.get(part, True))
-            steps[key] = {"waiting": own, "parts": counted}
+            asked = [part for part in counted if not marks.texts.get(part, True)]
+            steps[key] = {"waiting": own, "parts": counted, "asked": asked}
         log.info("way: %d works counted in %.1f s", works, self.clock() - began)
         return {"works": works, "left_out": left, "steps": steps}
 
@@ -311,7 +312,14 @@ class Way:
                     "about": about,
                     "waiting": mine["waiting"] if mine else None,
                     "parts": [
-                        {"key": part, "label": names.get(part, label), "waiting": n}
+                        {
+                            "key": part,
+                            # Not what the night has before it: told apart
+                            # (the Polish texts written when a card opens).
+                            "label": names.get(part, label)
+                            + (" (na żądanie)" if part in mine.get("asked", ()) else ""),
+                            "waiting": n,
+                        }
                         for part, n in (mine["parts"] if mine else {}).items()
                         if part in names
                     ],
