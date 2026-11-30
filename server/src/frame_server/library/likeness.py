@@ -157,13 +157,18 @@ AROUND = 0.3
 BUSY_AROUND = 0.25
 
 
-def whole_work(fit: Fit) -> bool:
-    """The second picture of ``fit`` is the whole work of which the first is
-    a detail: the first lies within it, and the rest of it is as busy as a
-    picture (a margin or a mat around a picture is plain). A head of "The
-    Night Watch" under its whole painting (Mateusz 2026-11-09)."""
-    if fit.whole or fit.inside >= 1:
-        return False
+#: A copy around a picture is the same work with a little more of it (the
+#: picture shown cut close, the copy whole with a strip of its frame) when
+#: it reaches no further past it than this share of the copy: Commons'
+#: photograph of van Gogh's "Pont du Carrousel" in Copenhagen reached 15 %
+#: past a book's scan cut close (Mateusz 2026-11-30: „To kopia zdecydowanie
+#: lepszej jakości, dlaczego jest odrzucana?”); an album's page reaches 60 %.
+EDGE = 0.2
+
+
+def _laid(fit: Fit) -> tuple[float, float, float, float] | None:
+    """Where the first picture of ``fit`` lies on the second (left, top,
+    right, bottom), None when it reaches out of it."""
     width, height = fit.a.size
     corners = np.array([[0, 0, 1], [width, 0, 1], [width, height, 1], [0, height, 1]], float)
     laid = corners @ np.asarray(fit.mapping, float).T
@@ -172,9 +177,42 @@ def whole_work(fit: Fit) -> bool:
     right, bottom = laid.max(axis=0)
     slack = 0.04
     if left < -slack * bw or top < -slack * bh or right > (1 + slack) * bw:
-        return False
+        return None
     if bottom > (1 + slack) * bh:
+        return None
+    return float(left), float(top), float(right), float(bottom)
+
+
+def little_more(fit: Fit) -> bool:
+    """The second picture of ``fit`` is the first's work with a little more
+    round it (:data:`EDGE`): one picture by many matches, not turned, the
+    first well inside it. A copy to put in its place; the strip of a frame
+    on it is cut off as any frame is."""
+    if fit.whole or fit.inside >= 1:
         return False
+    if fit.matches < WHOLE_MATCHES or fit.turn > WHOLE_TURN:
+        return False
+    laid = _laid(fit)
+    if laid is None:
+        return False
+    left, top, right, bottom = laid
+    bw, bh = fit.b.size
+    outside_area = 1 - max(0.0, (right - left) * (bottom - top)) / (bw * bh)
+    return outside_area <= EDGE
+
+
+def whole_work(fit: Fit) -> bool:
+    """The second picture of ``fit`` is the whole work of which the first is
+    a detail: the first lies within it, and the rest of it is as busy as a
+    picture (a margin or a mat around a picture is plain). A head of "The
+    Night Watch" under its whole painting (Mateusz 2026-11-09)."""
+    if fit.whole or fit.inside >= 1:
+        return False
+    laid = _laid(fit)
+    if laid is None:
+        return False
+    left, top, right, bottom = laid
+    bw, bh = fit.b.size
     outside_area = 1 - max(0.0, (right - left) * (bottom - top)) / (bw * bh)
     if outside_area < AROUND or not len(fit.b.points):
         return False

@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.145.453
+
+- „Kopie dzieła”: kopia, która pokazuje trochę więcej dzieła niż obecne
+  zdjęcie (obecne jest ciasno przycięte, a kopia ma cały obraz i wąski pas
+  ramy), nie trafia już do „Nie pasują” jako „Z marginesem”. Jest zwykłą
+  kopią z notą „Więcej obrazu na brzegach” i może być lepsza. Ramę
+  przycina zwykłe kadrowanie (van Gogh, „Pont du Carrousel i Luwr”).
+  „Z marginesem” zostaje dla stron albumów i passe-partout.
+
 ## 1.145.452
 
 - Każdy wybór kopii w „Kopie dzieła” (także tej samej jeszcze raz) i powrót
