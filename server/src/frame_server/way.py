@@ -78,10 +78,20 @@ WHY = {
 }
 #: The parts of the steps that have several, as the app names them.
 PARTS: dict[str, tuple[tuple[str, str], ...]] = {
+    "picture": (("picture", "Kadr"),),
     "facts": (("medium", "Technika"), ("holder", "Muzeum")),
     "texts": (("keywords", "Słowa kluczowe"), ("pl_text", "Polski opis")),
 }
+#: Parts no task of the server's works off: told apart, not counted as
+#: what the night has before it, with whose they are. The cut is the
+#: phone's, of the works it shows (Mateusz 2026-12-01: „Zrezygnujemy z
+#: kadrowania przez serwer”); the server cuts a new work with its group.
+ELSEWHERE = {"picture": " (na telefonie)"}
 _KEYS = {stage: key for stage, key, _, _ in STAGES}
+#: The texts' night task, and the note ordered for the new works with
+#: their group (:meth:`Way.asked_along`).
+TEXTS_TASK = "language model"
+KEYWORDS = "keywords"
 
 
 @dataclass
@@ -277,8 +287,10 @@ class Way:
                 continue
             # A part that runs only when he asks is told, not counted as
             # what the night has before it.
-            own = sum(n for part, n in counted.items() if marks.texts.get(part, True))
-            asked = [part for part in counted if not marks.texts.get(part, True)]
+            asked = [
+                part for part in counted if part in ELSEWHERE or not marks.texts.get(part, True)
+            ]
+            own = sum(n for part, n in counted.items() if part not in asked)
             steps[key] = {"waiting": own, "parts": counted, "asked": asked}
         log.info("way: %d works counted in %.1f s", works, self.clock() - began)
         return {"works": works, "left_out": left, "steps": steps}
@@ -335,7 +347,11 @@ class Way:
                             # Not what the night has before it: told apart
                             # (the Polish texts written when a card opens).
                             "label": names.get(part, label)
-                            + (" (na żądanie)" if part in mine.get("asked", ()) else ""),
+                            + (
+                                ELSEWHERE.get(part, " (na żądanie)")
+                                if part in mine.get("asked", ())
+                                else ""
+                            ),
                             "waiting": n,
                         }
                         for part, n in (mine["parts"] if mine else {}).items()
@@ -485,8 +501,11 @@ class Way:
         gatekeeper before the judge of copies as at night. An answer takes
         minutes: none is waited for. What ended meanwhile is put in, and
         the next order has every work that came since the last (one batch
-        each at a time). Only in a run that has the task itself, which
-        asks what is left when its turn comes; a new work's texts are
+        each at a time). Then their keywords („Słowa kluczowe róbmy w
+        ramach pytań wysyłanych co 10”), once neither has a question about
+        the work open, so that none is paid for what one of them sets
+        aside. Each only in a run that has the task itself, which asks
+        what is left when its turn comes; a new work's Polish text is
         ordered once somebody keeps or sees it, as ever."""
         if night.idle:
             return
@@ -503,3 +522,35 @@ class Way:
                     waits.clear()
             except Exception:
                 log.exception("way: %s asked along the way", name)
+        if TEXTS_TASK in night.names:
+            self._along.setdefault(KEYWORDS, []).extend(ids)
+            self.texts_left()
+
+    def texts_left(self) -> int:
+        """The keywords of the run's new works that wait for them, but for
+        those the gatekeeper or the judge of copies still has a question
+        about (they wait on); how many were ordered. After each group, and
+        once more when the texts' own turn comes."""
+        waits = self._along.get(KEYWORDS)
+        if not waits:
+            return 0
+        svc = self.service
+        held: set[str] = set()
+        for name, job in (("gatekeeper", svc.gatekeeper), ("twins judge", svc.twins_judge)):
+            held.update(self._along.get(name, ()))
+            try:
+                held |= job.open_for()
+            except Exception:
+                log.exception("way: what %s has open", name)
+        ready = [i for i in waits if i not in held]
+        if not ready:
+            return 0
+        waits[:] = [i for i in waits if i in held]
+        try:
+            sent = svc.leftover.texts_along(KEYWORDS, ready)
+        except Exception:
+            log.exception("way: the keywords of a group")
+            return 0
+        if sent:
+            log.info("way: the keywords of %d new works ordered", sent)
+        return sent

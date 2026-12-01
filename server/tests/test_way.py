@@ -58,14 +58,20 @@ def test_each_step_is_told_what_waits_for_it(service: FrameService) -> None:
     assert counted["works"] == 3 and counted["left_out"] == {"copy": 1}
     steps = counted["steps"]
     assert steps["copies"]["waiting"] == 3
-    assert steps["picture"]["waiting"] == 2  # not the needless copy
+    # The cut is the phone's (Mateusz 2026-12-01: „Zrezygnujemy z
+    # kadrowania przez serwer”): told apart, nothing the night has before it.
+    assert steps["picture"]["waiting"] == 0 and steps["picture"]["asked"] == ["picture"]
+    assert steps["picture"]["parts"] == {"picture": 2}  # not the needless copy
     assert steps["facts"]["parts"] == {"medium": 1, "holder": 1}  # Commons names neither
     assert steps["selection"]["waiting"] == 1
     # The app gets them with the night's tasks, once counted.
     queue = NightQueue(service, night.tasks(service))
     service.way.recount()
     by_key = {s["key"]: s for s in queue.view()["stages"]}
-    assert by_key["picture"]["waiting"] == 2
+    assert by_key["picture"]["waiting"] == 0
+    assert by_key["picture"]["parts"] == [
+        {"key": "picture", "label": "Kadr (na telefonie)", "waiting": 2}
+    ]
     assert {p["key"] for p in by_key["facts"]["parts"]} == {"medium", "holder"}
     assert by_key["intake"]["waiting"] is None
 
@@ -142,7 +148,7 @@ def test_a_step_is_started_by_its_key_and_new_works_by_their_number(
     service: FrameService, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     queue = NightQueue(service, night.tasks(service))
-    assert queue.stage_tasks("picture") == ["sharper", "printed", "crops", "kept originals"]
+    assert queue.stage_tasks("picture") == ["sharper", "printed", "kept originals"]
     with pytest.raises(ValueError):
         queue.stage_tasks("nothing")
     asked: list[tuple[bool, int]] = []
@@ -219,3 +225,48 @@ def test_what_is_paid_for_is_asked_along_only_in_a_run_with_its_task(
     asked.clear()
     service.way.asked_along(["mnw:1"], run("catalogue", "gatekeeper", idle=True))
     assert not asked
+
+
+def test_new_works_keywords_wait_for_the_gatekeepers_answer(
+    service: FrameService,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Mateusz 2026-12-01: „Słowa kluczowe róbmy w ramach pytań wysyłanych co 10”.
+    import threading
+
+    from frame_server.night import Night
+
+    sent: list[tuple[str, list[str]]] = []
+    behind = [False]
+    still_open: set[str] = set()
+    monkeypatch.setattr(
+        service.leftover,
+        "texts_along",
+        lambda kind, ids: sent.append((kind, list(ids))) or len(ids),
+    )
+    monkeypatch.setattr(service.gatekeeper, "along", lambda only, night: behind[0])
+    monkeypatch.setattr(service.gatekeeper, "open_for", lambda: set(still_open))
+    monkeypatch.setattr(service.twins_judge, "open_for", set)
+
+    def run(*names: str) -> Night:
+        return Night(threading.Event(), time.monotonic() + 60, names=frozenset(names))
+
+    whole = run("catalogue", "gatekeeper", "language model")
+    # The gatekeeper's batch is under way: the group waits its turn there,
+    # and no keywords are paid for what it may set aside.
+    service.way.asked_along(["a", "b"], whole)
+    assert not sent
+    # Asked about them now: its question about "a" is on its way, the
+    # others are none of its works.
+    behind[0] = True
+    still_open.add("a")
+    service.way.asked_along(["c"], whole)
+    assert sent == [("keywords", ["b", "c"])]
+    # The texts' own turn, after the gatekeeper's answer: the last ones.
+    still_open.clear()
+    assert service.way.texts_left() == 1 and sent[-1] == ("keywords", ["a"])
+    assert service.way.texts_left() == 0
+    # A run without the texts' task orders none.
+    sent.clear()
+    service.way.asked_along(["d"], run("catalogue", "gatekeeper"))
+    assert not sent and service.way.texts_left() == 0

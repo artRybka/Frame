@@ -377,6 +377,38 @@ def test_the_catalogues_texts_take_the_owners_number_a_night(tmp_path: Path) -> 
     assert tally["keywords"][0] == 3 and tally["pl_text"][0] == 3
 
 
+def test_new_works_keywords_go_with_their_group(tmp_path: Path) -> None:
+    """Mateusz 2026-12-01: „Słowa kluczowe róbmy w ramach pytań wysyłanych
+    co 10”. The night's new works are asked about with their ten, whether
+    somebody kept or saw them or not, within the task's own settings."""
+    _, svc, fake = _claude(tmp_path)
+    svc.ai_config.update(AiConfigUpdate(keywords_artworks=True))
+    for n in range(1, 5):
+        _add(svc, f"met:{n}", title=f"Work {n}", artist=f"Painter {n}", pooled=True)
+    # Nothing above the reserve: none (as the catalogue's keywords).
+    assert svc.leftover.free_usd() < 0
+    assert svc.leftover.texts_along("keywords", ["met:1"]) == 0
+    svc.ai_config.update(AiConfigUpdate(monthly_limit_usd=100.0))
+    assert svc.leftover.texts_along("keywords", ["met:1", "met:2", "gone:9"]) == 2
+    (record,) = svc.ai._batches()
+    assert record["kind"] == "keywords" and set(record["ids"].values()) == {"met:1", "met:2"}
+    assert len(fake.batches) == 1
+    # Counted with what the task spent this period.
+    count, usd = svc.leftover._state()["tally"]["keywords"]
+    assert count == 2 and usd > 0
+    # None is asked about twice while its answer is on its way.
+    assert svc.leftover.texts_along("keywords", ["met:1", "met:3"]) == 1
+    # The task's amount for the period is used up: no more.
+    from frame_server.ai.config import TaskUpdate
+
+    leftover_module.set_task(svc.ai_config, "keywords", TaskUpdate(when="night", period_usd=usd))
+    assert svc.leftover.texts_along("keywords", ["met:4"]) == 0
+    # Switched off by him: none.
+    leftover_module.set_task(svc.ai_config, "keywords", TaskUpdate(when="off", period_usd=0))
+    assert svc.leftover.texts_along("keywords", ["met:4"]) == 0
+    assert len(fake.batches) == 2
+
+
 def test_the_app_sets_the_texts_a_night(tmp_path: Path) -> None:
     app, svc, _ = _claude(tmp_path)
     token = svc.settings.api_token

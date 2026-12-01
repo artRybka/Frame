@@ -211,6 +211,11 @@ class CriticNight(CheckedNight):
     def critics_turn(self) -> bool:
         return bool((self.state().get("order") or {}).get("critic"))
 
+    def open_for(self) -> set[str]:
+        state = self.state()
+        ordered = (state.get("order") or {}).get("ids") or {}
+        return {*ordered.values(), *(state.get("claims") or {})}
+
     def order(self, only: Collection[str] | None = None) -> bool:
         """The next round (the critic's claims first) asked of the Batch API,
         unless one is under way or nothing waits. Whether one was sent.

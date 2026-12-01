@@ -96,11 +96,6 @@ HOLDER_WAIT = 60.0
 MEDIA_A_NIGHT = 600
 #: ... each taking this long at most (seconds).
 MEDIUM_WAIT = 60.0
-#: Museum photographs cut by the phone's model here at night
-#: (``phone_crops.at_night``, Mateusz 2026-11-24 10:53 UTC „Na serwerze w
-#: nocy”): this many a night at most, in this much of it.
-CROPS_A_NIGHT = 1500
-CROPS_FOR = 40 * 60.0
 
 #: The steps every work goes through, in this order (Mateusz 2026-11-30:
 #: "ciąg logiczny prac … logika procesowania każdego dzieła krok po kroku
@@ -130,7 +125,13 @@ STAGES: list[tuple[int, str, str, str]] = [
         "Selekcja",
         "Znaczki, strony tekstu i zdjęcia sal odkładane na bok.",
     ),
-    (PICTURE, "picture", "Obraz", "Lepsza kopia, raster druku, kadr, odcisk wyglądu, barwy."),
+    (
+        PICTURE,
+        "picture",
+        "Obraz",
+        "Lepsza kopia, raster druku, oryginały Twoich dzieł. Kadr robi telefon, "
+        "a nowym dziełom serwer w ich dziesiątce.",
+    ),
     (FACTS, "facts", "Fakty", "Technika, muzeum i miasto, kim jest artysta."),
     (TEXTS, "texts", "Opisy", "Słowa kluczowe i polskie opisy."),
     (
@@ -373,8 +374,7 @@ GROUPS: list[tuple[str, str, str]] = [
     (
         "duplicates",
         "Powtórki i jakość",
-        "Powtórki i detale, sędzia powtórek, strażnik katalogu "
-        "i kadrowanie zdjęć dzieł. "
+        "Powtórki i detale, sędzia powtórek i strażnik katalogu. "
         "Najpierw Ulubione, playlisty i Odkrywaj.",
     ),
     (
@@ -977,18 +977,6 @@ def tasks(service: FrameService) -> list[NightTask]:
             looked += 1
         return looked
 
-    def crops(night: Night) -> Done:
-        """Museum photographs cut as the phone cuts them, with the same
-        model, those cared about first; the phone passes over them."""
-        done = service.phone_crops.at_night(night.quiet, CROPS_A_NIGHT)
-        parts: list[object] = [
-            done["cut"] and plural(done["cut"], "przycięte", "przycięte", "przyciętych"),
-            done["whole"] and plural(done["whole"], "bez kadru", "bez kadru", "bez kadru"),
-            done["unsure"]
-            and plural(done["unsure"], "do sprawdzenia", "do sprawdzenia", "do sprawdzenia"),
-        ]
-        return Done(sum(done.values()), _listed(parts, "nic do kadrowania"))
-
     def read_again(night: Night) -> int:
         """Works kept with a type or maker an older reading of their
         museum's record got wrong, read again (``Importer.read_again``)."""
@@ -1181,9 +1169,12 @@ def tasks(service: FrameService) -> list[NightTask]:
             ahead=service.twins_judge.ahead,
             stage=COPIES,
         ),
-        # 4. The picture, in this order, so that the cut and the colours
-        # are made once, of the picture that stays: a sharper copy, the
-        # printed screen off, the cut (the phone's own model, no Claude).
+        # 4. The picture: a sharper copy, the printed screen off. The cut
+        # is no night's task any more (Mateusz 2026-12-01: „Zrezygnujemy z
+        # kadrowania przez serwer. Zostawmy je jedynie dla telefonu i
+        # nowoprzychodzących dzieł w ramach cyklu »10«”): the phone cuts
+        # what it shows, the server a new work with its group
+        # (``Way.through``) and one somebody just kept (``Way.now``).
         NightTask("sharper", sharper, "Ostrzejsze kopie", group=cat, stage=PICTURE),
         NightTask(
             "printed",
@@ -1192,15 +1183,6 @@ def tasks(service: FrameService) -> list[NightTask]:
             group=cat,
             budget=PRINTED_FOR,
             stage=PICTURE,
-        ),
-        NightTask(
-            "crops",
-            crops,
-            "Kadrowanie zdjęć dzieł",
-            group=dup,
-            budget=CROPS_FOR,
-            stage=PICTURE,
-            idle=True,
         ),
         # Downloads, gently, a limited number a night.
         NightTask(
@@ -1241,7 +1223,9 @@ def tasks(service: FrameService) -> list[NightTask]:
         # that none is ordered for what tonight made a copy or set aside.
         NightTask(
             "language model",
-            lambda night: service.ai.order_night(),
+            # with the keywords of the run's new works that waited for the
+            # gatekeeper's or the judge's answer (``Way.asked_along``)
+            lambda night: service.ai.order_night() + service.way.texts_left(),
             "Słowa kluczowe i polskie teksty",
             paid=True,
             group=text,

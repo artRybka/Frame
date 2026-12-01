@@ -395,6 +395,12 @@ class NightJudge(CheckedNight):
     def critics_turn(self) -> bool:
         return bool((self.state().get("order") or {}).get("critic"))
 
+    def open_for(self) -> set[str]:
+        state = self.state()
+        ordered = (state.get("order") or {}).get("pairs") or {}
+        pairs = {*ordered.values(), *(state.get("claims") or {})}
+        return {item_id for key in pairs for item_id in key.split("|")}
+
     def order(self, only: Collection[str] | None = None) -> bool:
         """The next pairs (the critic's first) asked of the Batch API, unless
         a batch is under way or nothing is waiting. Whether one was sent.

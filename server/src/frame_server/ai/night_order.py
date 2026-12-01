@@ -140,6 +140,11 @@ class CheckedNight(NightOrder):
     def critics_turn(self) -> bool:
         """Whether the batch under way is the critic's."""
 
+    @abstractmethod
+    def open_for(self) -> set[str]:
+        """The works with a question on its way or a claim waiting for the
+        critic: what comes of it may set them aside yet."""
+
     def rounds(self, ahead: bool) -> int:
         """Rounds ordered in one night at most (``ahead``: one was ordered
         before the night's long work)."""

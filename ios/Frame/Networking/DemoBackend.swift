@@ -2248,7 +2248,7 @@ actor DemoBackend: FrameBackend {
         ]
         let packages: [(String, String, String)] = [
             ("catalogue", "Utrzymanie katalogu", "Nowe dzieła, porządki w plikach, kopie razem, ostrzejsze kopie i oryginały Twoich dzieł."),
-            ("duplicates", "Powtórki i jakość", "Powtórki i detale, sędzia powtórek, strażnik katalogu i kadrowanie zdjęć dzieł. Najpierw Ulubione, playlisty i Odkrywaj."),
+            ("duplicates", "Powtórki i jakość", "Powtórki i detale, sędzia powtórek i strażnik katalogu. Najpierw Ulubione, playlisty i Odkrywaj."),
             ("descriptions", "Opisy i fakty", "Polskie teksty i słowa kluczowe, kim są artyści, gdzie wiszą dzieła, miasta i miejsca."),
             ("discover", "Odkrywaj i ramka", "Studium dnia, Dziś dla Ciebie, karty Odkrywaj, Propozycje dnia, playlisty, kolejka ramki i urodziny artystów."),
             ("indexes", "Spisy muzeów", "Lokalne spisy kolekcji (Met, NGA, Luwr, Rijksmuseum i inne), odświeżane, gdy przyjdzie pora."),
@@ -2279,8 +2279,8 @@ actor DemoBackend: FrameBackend {
              ["twins", "twins judge"], 0, []),
             ("selection", "Selekcja", "Znaczki, strony tekstu i zdjęcia sal odkładane na bok.",
              ["gatekeeper"], 12, []),
-            ("picture", "Obraz", "Lepsza kopia, raster druku, kadr, odcisk wyglądu, barwy.",
-             ["sharper", "kept originals"], 2_140, []),
+            ("picture", "Obraz", "Lepsza kopia, raster druku, oryginały Twoich dzieł. Kadr robi telefon, a nowym dziełom serwer w ich dziesiątce.",
+             ["sharper", "kept originals"], 0, [("picture", "Kadr (na telefonie)", 2_140)]),
             ("facts", "Fakty", "Technika, muzeum i miasto, kim jest artysta.",
              ["media", "museums", "museum places", "artist people", "read again"], 610,
              [("medium", "Technika", 410), ("holder", "Muzeum", 240)]),

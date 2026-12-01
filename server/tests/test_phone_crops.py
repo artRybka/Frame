@@ -7,8 +7,6 @@ prostokątów prawie na wprost”): what the model's answer comes to
 
 from __future__ import annotations
 
-import threading
-import time
 from typing import Any
 
 import cv2
@@ -422,12 +420,12 @@ def test_a_print_cut_to_one_figure_of_its_drawing_goes_back_to_its_sheet(
     assert cut is not None and _near(cut.work or [], sheet, 0.002) and cut.plate is None
 
 
-def test_a_museum_turning_us_away_at_night_stops_only_its_work(
+def test_a_museum_turning_us_away_stops_only_its_work(
     service: FrameService,
     fake: FakeAnthropic,  # noqa: F811
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # 2026-11-28 and 29: SMK's image host turned us away and the night's
+    # 2026-11-28 and 29: SMK's image host turned us away and the server's
     # cutting stopped at its first work whose original was not kept yet.
     from frame_server.library.hosts import Resting
 
@@ -442,19 +440,22 @@ def test_a_museum_turning_us_away_at_night_stops_only_its_work(
         return photo_of(item)
 
     monkeypatch.setattr(phone, "_photo", resting)
-    done = phone.at_night(lambda: True, 10)
-    assert sum(done.values()) == 1
+    done = [phone.look_here(service.library.get(i)) for i in ("mnw:1", "mnw:2")]  # type: ignore[arg-type]
+    assert done[0] is None and done[1] is not None
     assert set(phone._state()["looked"]) == {"mnw:2"}
     assert phone.wants(service.library.get("mnw:1"))  # type: ignore[arg-type]
 
 
-def test_the_server_looks_at_night_as_the_phone_would(
+def test_the_server_looks_at_new_works_as_the_phone_would(
     service: FrameService,
     fake: FakeAnthropic,  # noqa: F811
 ) -> None:
     # Mateusz 2026-11-24 10:53 UTC, „Na serwerze w nocy”: the same models,
-    # what was found kept as the phone's is; the phone passes over it.
-    from frame_server.night import Night, tasks
+    # what was found kept as the phone's is; the phone passes over it. Since
+    # 2026-12-01 („Zrezygnujemy z kadrowania przez serwer. Zostawmy je
+    # jedynie dla telefonu i nowoprzychodzących dzieł w ramach cyklu »10«”)
+    # no task of the night's: the server looks at a new work with its group.
+    from frame_server.night import tasks
 
     _work(service, "mnw:1", pooled=True, medium="olej, płótno")
     _print(service, "mnw:2", (250, 200, 650, 500))
@@ -462,11 +463,9 @@ def test_the_server_looks_at_night_as_the_phone_would(
     rgb = np.asarray(photo())
     logits, sure = service.phone_crops.looker.ask(rgb, 0)
     assert logits.shape == (2, cm.SIDE, cm.SIDE) and 0 <= sure <= 1
-    (task,) = [t for t in tasks(service) if t.name == "crops"]
-    assert not task.paid and task.group == "duplicates"
-    night = Night(stop=threading.Event(), deadline=time.monotonic() + 600, asked=True)
-    done = task.run(night)
-    assert done.count == 2  # type: ignore[attr-defined]
+    assert "crops" not in [t.name for t in tasks(service)]
+    went = service.way.through(["mnw:1", "mnw:2", "upload:9"])
+    assert went.get("picture") == 2
     looked = service.phone_crops._state()["looked"]
     assert set(looked) == {"mnw:1", "mnw:2"}
     assert looked["mnw:1"]["m"] == cm.PAINTING_MODEL and looked["mnw:1"]["night"]

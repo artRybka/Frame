@@ -12,8 +12,22 @@
 - Zaległe dzieła, drugie opinie sędziego (droższy model) i to, o co nie
   zdążono zapytać po drodze, idą jak dotąd w swoich krokach po
   losowaniach.
-- Opisy bez zmian: słowa kluczowe i polskie teksty serwer zamawia dla
-  dzieł, które zachowasz albo zobaczysz, nie dla każdego wylosowanego.
+- Słowa kluczowe nowych dzieł idą w tych samych dziesiątkach: gdy strażnik
+  i sędzia nie mają już o dzieło pytania, serwer zamawia jego słowa
+  kluczowe (około 0,014 centa za dzieło), w ramach zadania „Słowa
+  kluczowe” z Zadań: nie wtedy, gdy jest wyłączone, i do jego kwoty na
+  okres. Polskie opisy bez zmian: dla dzieł, które zachowasz albo
+  zobaczysz.
+- Serwer nie kadruje już zaległego katalogu: zadanie nocne „Kadrowanie
+  zdjęć dzieł” (do 1500 dzieł i 40 minut na noc) i jego praca w tle w
+  dzień znikają. Kadruje telefon, gdy pokazuje dzieło, a serwer tylko nowe
+  dzieła w ich dziesiątce i dzieło, które właśnie zachowałeś. W Zadaniach
+  krok „Obraz” nie liczy już tych dzieł jako czekających; pokazuje je
+  osobno jako „Kadr (na telefonie)”.
+- Lepsza kopia, która zajęła miejsce dzieła z tej samej partii, też
+  przechodzi swoją ścieżkę (dotąd mogła ją ominąć).
+- Zadania: strona kroku i strona zadania otwierają się także wtedy, gdy
+  lista jeszcze się wczytuje (poprawka dla zrzutów ekranu).
 
 ## 1.145.486
 

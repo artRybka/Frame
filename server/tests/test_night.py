@@ -526,13 +526,17 @@ def test_a_job_hands_its_works_over_in_groups(museums) -> None:  # noqa: F811
     job.hand(whole=True)
     job.hand(whole=True)
     assert got[2:] == [["6"]]
+    # A better copy that took the place of one handed over goes its own way.
+    job.item_ids[1] = "1b"
+    job.hand(whole=True)
+    assert got[3:] == [["1b"]]
     assert "each" not in asdict(job) and "over" not in asdict(job)  # the app is sent its fields
     # The night's draws: every work taken in is handed over, the last few too.
     service = museums
     got.clear()
     done = service.player.grow_catalogue(night=True, each=got.append)
     _wait(done)
-    assert done.item_ids and sorted(w for group in got for w in group) == sorted(done.item_ids)
+    assert done.item_ids and set(done.item_ids) <= {w for group in got for w in group}
     assert all(len(group) <= max(10, len(done.item_ids) % 10 + 20) for group in got)
 
 
@@ -665,7 +669,7 @@ def test_the_app_is_told_the_steps_of_a_works_way(service) -> None:
     ]
     assert all(s["tasks"] for s in view["stages"])
     by_name = {t["name"]: t for t in view["tasks"]}
-    assert by_name["crops"]["stage"] == "picture"
+    assert by_name["sharper"]["stage"] == "picture" and "crops" not in by_name
     assert by_name["rijks"]["stage"] is None
 
 
