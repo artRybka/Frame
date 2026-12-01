@@ -38,6 +38,10 @@ log = logging.getLogger(__name__)
 NONE = "-"
 #: Pictures read in one night at most (a request a :data:`BATCH`).
 A_NIGHT = 10_000
+#: The works taken through Wikidata (``wikidata_places``) whose type was
+#: looked at again (:meth:`WorkIds.retype`); raised when ``kind_of`` changes.
+RETYPED_KEY = "work-ids-retyped"
+RETYPED = 1
 
 
 def applies(item: Item) -> bool:
@@ -70,7 +74,56 @@ class WorkIds:
         """The items of pictures not read yet, then the works joined: (how
         many pictures were read, how many joined a work)."""
         read = self.read(quiet, first)
+        if quiet():
+            self.retype()
         return read, self.join()
+
+    def retype(self) -> int:
+        """The works a museum's place brought through Wikidata as paintings
+        with no medium, typed again by what their item is (``kind_of``):
+        YCBA's watercolours came as paintings, 423 of the 635 of the night
+        of 2026-12-01. Each such work once (for each :data:`RETYPED`), as
+        soon as its item is known; how many changed."""
+        from .library.places import QID
+        from .library.wikidata_places import claim_ids, kind_of
+
+        kept = self.library.get_state(RETYPED_KEY, {})
+        if not isinstance(kept, dict) or kept.get("version") != RETYPED:
+            kept = {"version": RETYPED, "done": []}
+        done = set(kept["done"])
+        due = {
+            i.work_qid: i.id
+            for i in self.library.all_items()
+            if i.id not in done
+            and i.source == "wmc"
+            and QID.match(i.place or "")
+            and i.classification == "Painting"
+            and not i.medium.strip()
+            and QID.match(i.work_qid)
+        }
+        if not due:
+            return 0
+        try:
+            with self.http() as http:
+                entities = Wikidata._many(http, list(due), "claims")
+        except (httpx.HTTPError, ValueError, KeyError) as err:
+            log.info("work ids: types not read (%s)", err)
+            return 0
+        changed = 0
+        with self.library.batch():
+            for qid, item_id in due.items():
+                entity = entities.get(qid)
+                if not entity:
+                    continue
+                done.add(item_id)
+                classification, medium = kind_of(claim_ids(entity, "P31"))
+                if classification == "Painting":
+                    continue
+                self.library.update(item_id, classification=classification, medium=medium)
+                changed += 1
+        self.library.set_state(RETYPED_KEY, {"version": RETYPED, "done": sorted(done)})
+        log.info("work ids: %d of %d works from Wikidata typed again", changed, len(due))
+        return changed
 
     # -- reading -------------------------------------------------------------------
 

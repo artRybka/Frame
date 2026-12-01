@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.145.475
+
+- Akwarele z Yale (i innych muzeów branych przez Wikidatę) nie są już
+  liczone jako malarstwo: Wikidata nazywa je „watercolor painting”, więc
+  w nocy 1 grudnia 423 z 635 „obrazów” było akwarelami i rysunkami z YCBA.
+  Teraz wchodzą jako rysunek w akwareli, a dzieło, które jest też grafiką
+  lub rysunkiem, jest grafiką lub rysunkiem. Już przyjęte dzieła z
+  Wikidaty dostają poprawną technikę w kolejnych nocach (zadanie „Kopie
+  według Wikidaty”).
+
 ## 1.145.474
 
 - Noc: krok 6 (słowa kluczowe i polskie opisy) zamawia teksty także wtedy,

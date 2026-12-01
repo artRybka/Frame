@@ -26,17 +26,32 @@ log = logging.getLogger(__name__)
 #: drawings and prints; sculpture and the rest stay with the museums' own.
 KINDS: dict[str, tuple[str, ...]] = {
     "any": ("Q3305213", "Q18761202", "Q93184", "Q11060274"),
-    "painting": ("Q3305213", "Q18761202"),
-    "drawing": ("Q93184",),
+    "painting": ("Q3305213",),
+    "drawing": ("Q93184", "Q18761202"),  # watercolours with drawings, as kind_of
     "print": ("Q11060274",),
 }
-#: How a kind of work is classified on the item.
+#: How a kind of work is classified on the item, the most telling first: a
+#: watercolour is a drawing in watercolour, not a painting (YCBA's 5 000
+#: "watercolor painting"s took 423 of the night's 635 paintings, 2026-12-01),
+#: and a work that is a print or a drawing too is that.
 CLASSIFICATION = {
-    "Q3305213": "Painting",
-    "Q18761202": "Painting",
-    "Q93184": "Drawing",
+    "Q18761202": "Drawing",
     "Q11060274": "Print",
+    "Q93184": "Drawing",
+    "Q3305213": "Painting",
 }
+#: The medium a kind of work names, when Commons gives none.
+MEDIUM = {"Q18761202": "Watercolor"}
+
+
+def kind_of(types: list[str]) -> tuple[str, str]:
+    """(classification, medium) of a work that is ``types`` (P31)."""
+    for qid, classification in CLASSIFICATION.items():
+        if qid in types:
+            return classification, MEDIUM.get(qid, "")
+    return "Painting", ""
+
+
 #: Wikidata items asked about at once (the API's limit).
 BATCH = 50
 
@@ -127,21 +142,19 @@ class WikidataPlaces(Museum):
         entities: dict[str, Any] = {}
         for start in range(0, len(qids), BATCH):
             entities.update(Wikidata._entities(self.http, qids[start : start + BATCH], "claims"))
-        files: dict[str, tuple[str, str, str]] = {}  # qid → (file, place, classification)
+        # qid → (file, place, classification, medium)
+        files: dict[str, tuple[str, str, str, str]] = {}
         for qid in qids:
             entity = entities.get(qid) or {}
             pictures = claim_ids(entity, "P18")
             here = [p for p in claim_ids(entity, "P195") if p in self.places]
             if not pictures or not here:
                 continue
-            kind = next(
-                (CLASSIFICATION[k] for k in claim_ids(entity, "P31") if k in CLASSIFICATION),
-                "Painting",
-            )
-            files[qid] = (pictures[0], here[0], kind)
+            kind, medium = kind_of(claim_ids(entity, "P31"))
+            files[qid] = (pictures[0], here[0], kind, medium)
         commons = WikimediaCommons(self.http, access=self.access)
         pages: dict[str, dict[str, Any]] = {}
-        names = [f"File:{f}" for f, _, _ in files.values()]
+        names = [f"File:{f}" for f, _, _, _ in files.values()]
         for start in range(0, len(names), BATCH):
             resp = self.http.get(
                 commons.api, params=commons._params(titles="|".join(names[start : start + BATCH]))
@@ -154,7 +167,7 @@ class WikidataPlaces(Museum):
                 pages[renamed.get(title, title)] = page
         places = known_places()
         items: list[Item] = []
-        for name, place, kind in files.values():
+        for qid, (name, place, kind, medium) in files.items():
             page = pages.get(f"File:{name}")
             if page is None or "pageid" not in page:
                 continue
@@ -162,5 +175,8 @@ class WikidataPlaces(Museum):
             if item is None:
                 continue
             holder = places.name(place)
-            items.append(item.model_copy(update={"place": place, "holder": holder or item.holder}))
+            update = {"place": place, "holder": holder or item.holder, "work_qid": qid}
+            if medium and not item.medium.strip():
+                update["medium"] = medium
+            items.append(item.model_copy(update=update))
         return items
