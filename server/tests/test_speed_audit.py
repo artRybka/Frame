@@ -8,8 +8,11 @@ from __future__ import annotations
 import asyncio
 import gc
 import io
+import random
 import threading
 import time
+import unicodedata
+from collections import Counter
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -20,18 +23,21 @@ from fastapi.testclient import TestClient
 from PIL import Image
 
 from frame_server import memory, night
-from frame_server.ai import AiConfigUpdate
+from frame_server.ai import AiConfigUpdate, search_words
 from frame_server.ai.config import STATE_KEY
-from frame_server.ai.keywords import KIND
+from frame_server.ai.keywords import KIND, MAX_TAGS
+from frame_server.ai.keywords import _clean as keywords_clean
 from frame_server.config import Settings
 from frame_server.library import Item, ItemKind, Library, Look, Playlist, PlaylistRules, zoom
 from frame_server.library import repo as repo_module
 from frame_server.library.memo import PerItem
 from frame_server.library.models import SWATCH, ColorSwatch, Note, SharperCopy
+from frame_server.library.phrases import fold as phrase_fold
 from frame_server.library.repo import Abandoned, asked_by
 from frame_server.library.search_index import folded_fields, folded_text
 from frame_server.library.term_index import TermIndex
 from frame_server.library.verdict import Why, whys
+from frame_server.library.vocabulary import fold as vocabulary_fold
 from frame_server.player import TILE_WORKS_KEY
 from frame_server.service import FrameService
 from frame_server.storage import USAGE_KEY, StorageUsage
@@ -1086,20 +1092,151 @@ def test_the_starts_work_goes_piece_after_piece_and_past_one_that_fails(
     monkeypatch.setattr(service.player, "top_up", lambda: done.append("suggestions"))
     monkeypatch.setattr(service.library, "search_index", lambda: done.append("index"))
     monkeypatch.setattr(service.library, "term_index", failing)
+    monkeypatch.setattr(app_module, "warm_search", lambda _: done.append("words"))
     monkeypatch.setattr(discover_api, "suggestion_rows", lambda _: done.append("rows"))
     monkeypatch.setattr(discover_api, "cards_after_start", lambda _: done.append("cards"))
     monkeypatch.setattr(service.library, "recount", lambda: done.append("counts"))
     with caplog.at_level("INFO", logger="frame_server.web.app"):
         app_module.after_start(service)
     # (The fixture's server does not ask the museums: no topping up.)
-    assert done == ["works", "index", "rows", "cards", "counts"]
+    assert done == ["works", "index", "words", "rows", "cards", "counts"]
     monkeypatch.setattr(service.settings, "seed_library", True)
     monkeypatch.setattr(service.library, "term_index", lambda: done.append("terms"))
     del done[:]
     app_module.after_start(service)
-    assert done == ["works", "index", "terms", "rows", "cards", "counts", "suggestions"]
+    assert done == ["works", "index", "terms", "words", "rows", "cards", "counts", "suggestions"]
     assert "start: the suggestions' index failed" in caplog.text
     assert "start: the search index in " in caplog.text
+
+
+def test_the_start_makes_what_a_first_search_waits_for(service: FrameService) -> None:
+    """The library's own words and the titles by their words were made by
+    the first search by a word and the first suggestion after a start
+    (15.7 s and 18.2 s on the NAS, 2026-12-01): by the start now."""
+    item = service.library.upsert(
+        Item(id="wmc:1", source="wmc", source_id="1", title="Twelve Sunflowers in a Vase")
+    )
+    service.library.save_note(
+        Note(
+            item_id=item.id,
+            kind="keywords",
+            model="m",
+            prompt_version="1",
+            data={"tags_en": ["sunflowers"], "tags_pl": ["słoneczniki"]},
+        )
+    )
+    words = service.search_words
+    assert words._local_at < 0  # not gathered yet
+    app_module.warm_search(service)
+    assert words._local["sloneczniki"] == "sunflowers"
+    index = service.library.term_index()
+    assert index._title_words is not None
+    # ... and the search that follows gathers nothing.
+    gathered = words._local
+    assert words.known("słoneczniki") == ("sunflowers",)
+    assert words._local is gathered
+    assert [t.title for t in index.titles(["sunflowers"])] == ["Twelve Sunflowers in a Vase"]
+
+
+def _pairs_as_before(notes: dict[str, Note]) -> dict[str, str]:
+    """``search_words._keyword_pairs`` as it was until 1.145.490."""
+    votes: dict[str, Counter[str]] = {}
+    for note in notes.values():
+        pl = keywords_clean(note.data.get("tags_pl"), MAX_TAGS)
+        en = keywords_clean(note.data.get("tags_en"), MAX_TAGS)
+        if len(pl) != len(en):
+            continue
+        for polish, english in zip(pl, en, strict=True):
+            if _fold_as_before(polish) != _fold_as_before(english):
+                votes.setdefault(_fold_as_before(polish), Counter())[english] += 1
+    return {word: counts.most_common(1)[0][0] for word, counts in votes.items()}
+
+
+def _fold_as_before(text: str) -> str:
+    """``vocabulary.fold`` and ``phrases.fold`` as they were: the whole
+    text taken apart, its marks left out letter by letter."""
+    decomposed = unicodedata.normalize("NFKD", text.replace("ł", "l").replace("Ł", "L"))
+    return "".join(c for c in decomposed if not unicodedata.combining(c)).casefold()
+
+
+def test_the_librarys_words_are_gathered_as_before_each_pair_folded_once() -> None:
+    rng = random.Random(7)
+    polish = ["pejzaż", "Pejzaz", "łąka", "laka", "portret", "światło", "żółć", "zolc", "koń"]
+    english = ["landscape", "scenery", "meadow", "portrait", "light", "bile", "horse", "pejzaz"]
+    notes: dict[str, Note] = {}
+    for n in range(600):
+        size = rng.randrange(1, 9)
+        pl = [rng.choice(polish) for _ in range(size)]
+        en = [rng.choice(english) for _ in range(size if rng.random() < 0.9 else size + 1)]
+        notes[str(n)] = Note(
+            item_id=str(n),
+            kind="keywords",
+            model="m",
+            prompt_version="1",
+            data={"tags_pl": pl, "tags_en": en},
+        )
+    rested: list[int] = []
+    found = search_words._keyword_pairs(notes, lambda: rested.append(1))
+    assert found == _pairs_as_before(notes)
+    assert found  # the made-up notes do pair words
+    assert "pejzaz" in found and "laka" in found  # with and without accents: one word
+    assert len(rested) == 1  # 600 notes: one look at whether to rest
+    assert search_words._keyword_pairs(notes) == found
+
+
+def test_a_gathering_behind_a_search_stands_back(
+    service: FrameService, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The library's words gathered again are asked for by a search and
+    went on beside it and the next ones (half a minute on the NAS): the
+    gathering rests for the app's questions, the first one (somebody waits
+    for its words) does not."""
+    rested: list[str] = []
+    monkeypatch.setattr(search_words, "give_way", lambda: rested.append("rested"))
+    words = service.search_words
+    item = service.library.upsert(Item(id="wmc:1", source="wmc", source_id="1", title="Boats"))
+    note = Note(
+        item_id=item.id,
+        kind="keywords",
+        model="m",
+        prompt_version="1",
+        data={"tags_en": ["boats"], "tags_pl": ["łodzie"]},
+    )
+    service.library.save_note(note)
+    assert words.known("łodzie") == ("boats",)
+    assert rested == []
+    # The notes changed and the words are old: gathered again behind.
+    service.library.save_note(
+        note.model_copy(update={"data": {"tags_en": ["sails"], "tags_pl": ["żagle"]}})
+    )
+    # (Not by a time long ago: a machine up for less than that has none.)
+    monkeypatch.setattr(search_words, "LOCAL_EVERY", 0.0)
+    assert words.known("żagle") == ()  # not waited for
+    assert words._regather is not None
+    words._regather.result(timeout=10)
+    assert rested == ["rested"]
+    assert words.known("żagle") == ("sails",)
+
+
+def test_folding_word_by_word_is_folding_the_whole_text() -> None:
+    """A text is folded word by word, each word with an accent once
+    (``phrases.fold``): what comes of it is what came of the whole text
+    taken apart, whatever stands by a space."""
+    assert vocabulary_fold is phrase_fold
+    assert phrase_fold("Żółć  i Łąka") == "zolc  i laka"
+    assert phrase_fold("ŁÓDŹ") == "lodz"
+    # Marks alone, a mark after a space, a letter that falls apart into a
+    # space and a mark ("¨", "´"), ligatures, a no-break space, other scripts.
+    parts = [
+        "a", "Z", " ", "  ", "ł", "Ł", "é", "e\u0301", "\u0301", "\u0308\u0301", "\u00a8",
+        "\u00b4", "ﬁ", "\u00a0", "Ω", "ά", "й", "한", "ấ", "\u0323\u0302", "ß", "İ", "\n", "-",
+    ]  # fmt: skip
+    rng = random.Random(3)
+    for _ in range(4000):
+        text = "".join(rng.choice(parts) for _ in range(rng.randrange(1, 12)))
+        assert phrase_fold(text) == _fold_as_before(text), repr(text)
+    for point in range(0x80, 0x3000):  # every letter with a mark by itself
+        assert phrase_fold(f"a{chr(point)} b") == _fold_as_before(f"a{chr(point)} b"), hex(point)
 
 
 def test_the_starts_work_rests_while_the_app_is_answered(monkeypatch: pytest.MonkeyPatch) -> None:

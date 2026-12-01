@@ -12,6 +12,7 @@ for vermeer showed 114 works). Who is who among the artists
 from __future__ import annotations
 
 import threading
+import time
 from array import array
 from collections.abc import Callable, Iterable, Mapping, Sequence, Set
 from dataclasses import dataclass
@@ -58,6 +59,14 @@ def _folded_name(name: str) -> str:
 #: Counts of the whole catalogue going on at once, for every index.
 COUNTING = 2
 _counting = threading.BoundedSemaphore(COUNTING)
+#: Counts asked of an index this lately (seconds) are counted again for the
+#: one made in its place, before it takes over (:meth:`TermIndex.warm`)...
+COUNTS_AHEAD_FOR = 600.0
+#: ... the latest asked first, so many at most...
+COUNTS_AHEAD = 30
+#: ... and those asked while they were being counted after them, so many
+#: times over.
+COUNTS_AHEAD_ROUNDS = 3
 
 
 @dataclass(frozen=True)
@@ -111,6 +120,8 @@ class TermIndex:
             key=lambda a: (-a[3], a[1]),
         )
         self._counts: dict[tuple[str, str], int] = {}
+        #: When each count was last asked for (``time.monotonic()``).
+        self._asked: dict[tuple[str, str], float] = {}
         #: Counts under way, set when done (or failed: asked again).
         self._running: dict[tuple[str, str], threading.Event] = {}
         self._lock = threading.Lock()
@@ -126,7 +137,17 @@ class TermIndex:
     def __len__(self) -> int:
         return len(self._index)
 
-    def _count(self, kind: str, key: str, rules: PlaylistRules) -> int:
+    @staticmethod
+    def _rules(kind: str, key: str) -> PlaylistRules:
+        """What a count of ``kind`` counts: the works its suggestion, picked,
+        shows."""
+        if kind == "artist":
+            return PlaylistRules(artists=[key])
+        if kind == "term":
+            return PlaylistRules(terms=[key])
+        return PlaylistRules(query=quote([key]))  # a phrase when several words
+
+    def _count(self, kind: str, key: str) -> int:
         """One count once: an asker of a count under way waits for it, and
         at most :data:`COUNTING` counts go through the catalogue at a time
         (22-40 threads counted the whole catalogue at once while words were
@@ -136,6 +157,7 @@ class TermIndex:
             with self._lock:
                 known = self._counts.get((kind, key))
                 if known is not None:
+                    self._asked[(kind, key)] = time.monotonic()
                     return known
                 running = self._running.get((kind, key))
                 if running is None:
@@ -144,14 +166,47 @@ class TermIndex:
             running.wait()
         try:
             with _counting:
-                count = self._query(rules)
+                count = self._query(self._rules(kind, key))
             with self._lock:
                 self._counts[(kind, key)] = count
+                self._asked[(kind, key)] = time.monotonic()
             return count
         finally:
             with self._lock:
                 self._running.pop((kind, key), None)
             running.set()
+
+    def _count_ahead(self, before: TermIndex) -> None:
+        """The counts asked of ``before`` lately, counted for this index
+        before anybody asks it (it has not taken ``before``'s place yet: no
+        asker to wait for one of these, no turn to take among the counts).
+
+        A new index started with no count: the suggestions typed a minute
+        before were all counted again, by the one typing (the same "mon"
+        18.2 s, then 6.6 s of the index made meanwhile, then 0.06 s; the NAS
+        2026-12-01, while keywords were being written). A count stays as
+        lately asked as it was: one nobody asks again is let go."""
+        # Once more for what was asked of ``before`` meanwhile: whoever's
+        # typing had this index made is typing on.
+        for _ in range(COUNTS_AHEAD_ROUNDS):
+            now = time.monotonic()
+            with before._lock:
+                lately = sorted(
+                    (
+                        (asked, key)
+                        for key, asked in before._asked.items()
+                        if now - asked < COUNTS_AHEAD_FOR
+                    ),
+                    reverse=True,
+                )[:COUNTS_AHEAD]
+            new = [(asked, key) for asked, key in lately if key not in self._counts]
+            if not new:
+                return
+            for asked, (kind, key) in new:
+                count = self._query(self._rules(kind, key))
+                with self._lock:
+                    self._counts[(kind, key)] = count
+                    self._asked[(kind, key)] = asked
 
     def artists(self, text: str, limit: int = 5) -> list[tuple[str, int]]:
         """Artists whose name has ``text`` in it, most works first; one
@@ -179,7 +234,7 @@ class TermIndex:
 
     def artist_count(self, name: str) -> int:
         """How many works the artist's chip finds."""
-        return self._count("artist", name, PlaylistRules(artists=[name]))
+        return self._count("artist", name)
 
     def phrases(self, text: str, limit: int = 4) -> list[str]:
         """Keywords and subjects of the works ("wielka fala", "Mount Fuji")
@@ -189,12 +244,12 @@ class TermIndex:
 
     def term_count(self, key: str) -> int:
         """How many works ``query(PlaylistRules(terms=[key]))`` finds."""
-        return self._count("term", key, PlaylistRules(terms=[key]))
+        return self._count("term", key)
 
     def word_count(self, words: str) -> int:
         """How many works ``words`` as one chip finds: a phrase when there
         are several (:mod:`.phrases`)."""
-        return self._count("words", words, PlaylistRules(query=quote([words])))
+        return self._count("words", words)
 
     def titles(self, forms: Sequence[str], limit: int = 3) -> list[TitleHit]:
         """Works whose title has the words typed in one of ``forms`` (as
@@ -275,11 +330,15 @@ class TermIndex:
 
     def warm(self, before: TermIndex | None = None) -> None:
         """What the first question would wait for, made now (by the thread
-        that makes the index anew in the background); taken from the
-        index ``before`` when the titles are the same (a work shown or
-        described changes the catalogue, not its titles)."""
+        that makes the index anew in the background, by the server's
+        start); taken from the index ``before`` when the titles are the
+        same (a work shown or described changes the catalogue, not its
+        titles), and the counts asked of ``before`` lately counted anew
+        (:meth:`_count_ahead`)."""
         if before is not None and before._titles == self._titles:
             with before._lock:
                 self._titled = dict(before._titled)
             self._title_words = before._title_words
         self._titled_with(("warm",))
+        if before is not None:
+            self._count_ahead(before)

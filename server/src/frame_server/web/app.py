@@ -150,10 +150,23 @@ def tidy_catalogue(service: FrameService) -> None:
         service.player.top_up()
 
 
+def warm_search(service: FrameService) -> None:
+    """What the first search by a word and the first suggestion after a
+    start waited for, made by the start instead: the library's own words
+    (each Polish keyword with its English, ``SearchWords.gather``) and the
+    titles by their words' first letters (``TermIndex.warm``). They were
+    made when first asked for, beside the search that asked: on the NAS the
+    first "pejzaż" after a start took 15.7 s and the first suggestion
+    18.2 s, the next ones 0.05 s (2026-12-01)."""
+    service.search_words.gather()
+    service.library.term_index().warm()
+
+
 def after_start(service: FrameService) -> None:
     """The start's heavy work, one piece after another and in the order
     the app needs it: the works grouped (every list waits for that), the
-    search index, the suggestions while typing, what Discover opens with
+    search index, the suggestions while typing and what a first search
+    waits for besides (:func:`warm_search`), what Discover opens with
     (its round of cards gives way to the app's questions when cards from
     before the restart stand, ``discover_api.cards_after_start``), the
     playlists counted afresh, Suggestions filled when they ran low.
@@ -171,6 +184,7 @@ def after_start(service: FrameService) -> None:
         ("the works grouped, spare copies dropped", service.player.drop_spare_copies),
         ("the search index", service.library.search_index),
         ("the suggestions' index", service.library.term_index),
+        ("what a first search waits for", lambda: warm_search(service)),
         ("Discover's rows", lambda: discover_api.suggestion_rows(service)),
         ("Discover's cards", lambda: discover_api.cards_after_start(service)),
         ("the playlists' counts", service.library.recount),
