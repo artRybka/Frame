@@ -189,6 +189,13 @@ struct ConnectionSettingsView: View {
             .navigationDestination(for: SettingsPage.self) { page in
                 SettingsPageView(page: page)
             }
+            // A task's and a step's page of Zadania: named here, at the
+            // stack's root, not on the list that leads to them. That list
+            // is there only once the AI's settings came, and a page opened
+            // before (`launchPath`, the screenshots) was a warning sign on
+            // an empty page since Konfiguracja opens without them.
+            .navigationDestination(for: TaskLink.self) { link in TaskPage(key: link.key) }
+            .navigationDestination(for: StageLink.self) { link in StagePage(key: link.key) }
             .navigationDestination(isPresented: $reviewing) { AiReviewView() }
     }
 
