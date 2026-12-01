@@ -243,6 +243,17 @@ struct MuseumSearchView: View {
             if LaunchRoute.screen == "search-picker", rules.terms.isEmpty {
                 rules.terms = ["period:17c", "period:18c"]
             }
+            // Film of the mist: a period, then another and back, the
+            // demo answering late (`DemoBackend.items`).
+            if LaunchRoute.screen == "search-mist", rules.terms.isEmpty {
+                rules.terms = ["period:17c"]
+                Task {
+                    for terms in [["period:18c"], ["period:17c"], ["period:18c"]] {
+                        try? await Task.sleep(for: .seconds(5))
+                        rules.terms = terms
+                    }
+                }
+            }
             // CI screenshots: the Technika sheet with two picked.
             if LaunchRoute.screen == "search-techniques", rules.terms.isEmpty {
                 rules.terms = ["technique:painting", "technique:drawing"]
