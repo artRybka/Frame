@@ -92,6 +92,52 @@ def test_a_work_just_kept_goes_through_its_steps_at_once(
     assert done == ["mnw:1"]
 
 
+def test_a_group_of_new_works_goes_through_its_way(
+    service: FrameService,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Mateusz 2026-12-01: „czy kroki nie powinny iść dzieło po dziele?… po 10”.
+    from concurrent.futures import Future
+
+    _work(service, "mnw:1", pooled=True, **SAME)
+    _work(service, "mnw:2", pooled=True, **{**SAME, "title": "Orka", "medium": ""})
+    _work(service, "mnw:3", pooled=True, **{**SAME, "title": "Babie lato"}, detail_of="mnw:1")
+    took: list[tuple[str, Any]] = []
+
+    def look(keys: set[str], budget: float, quiet: Any, downloads: int) -> int:
+        took.append(("copies", (len(keys), downloads)))
+        return 0
+
+    def fact(part: str) -> Any:
+        def soon(item: Any) -> Future[str]:
+            took.append((part, item.id))
+            done: Future[str] = Future()
+            done.set_result("")
+            return done
+
+        return soon
+
+    monkeypatch.setattr(service.twins, "look", look)
+    monkeypatch.setattr(
+        service.phone_crops, "look_here", lambda item: took.append(("picture", item.id)) or "whole"
+    )
+    monkeypatch.setattr(service.media, "soon", fact("medium"))
+    monkeypatch.setattr(service.holders, "soon", fact("holder"))
+    # The copies of their artist looked for once for the group, then each
+    # work's picture and facts; a detail goes no further, a work gone none.
+    went = service.way.through(["mnw:1", "mnw:2", "mnw:3", "gone:9"])
+    assert went == {"copies": 2, "picture": 2, "medium": 1}
+    assert took == [
+        ("copies", (1, 2)),
+        ("picture", "mnw:1"),
+        ("picture", "mnw:2"),
+        ("medium", "mnw:2"),
+    ]
+    # Its time over: nothing is begun.
+    took.clear()
+    assert service.way.through(["mnw:1", "mnw:2"], lambda: False) == {} and not took
+
+
 def test_a_step_is_started_by_its_key_and_new_works_by_their_number(
     service: FrameService, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -99,13 +145,20 @@ def test_a_step_is_started_by_its_key_and_new_works_by_their_number(
     assert queue.stage_tasks("picture") == ["sharper", "printed", "crops", "kept originals"]
     with pytest.raises(ValueError):
         queue.stage_tasks("nothing")
-    asked: list[bool] = []
+    asked: list[tuple[bool, int]] = []
     monkeypatch.setattr(
-        service.player, "grow_catalogue", lambda night=False: asked.append(night) or None
+        service.player,
+        "grow_catalogue",
+        lambda night=False, each=None, count=0: asked.append((night, count)) or None,
     )
-    # About 700 works: three batches of 300 at most (none comes here: full).
+    # About 700 works: batches of 300 at most (none comes here: full); about
+    # 100: one batch of 100, and never fewer than a batch's shares need.
     few = night.Night(queue._stop, time.monotonic() + 60, asked=True, works=700)
-    assert service.player.grow_at_night(few) == 0 and asked == [True]
+    assert service.player.grow_at_night(few) == 0 and asked == [(True, 300)]
+    for works, count in ((100, 100), (20, 50)):
+        asked.clear()
+        some = night.Night(queue._stop, time.monotonic() + 60, asked=True, works=works)
+        assert service.player.grow_at_night(some) == 0 and asked == [(True, count)]
 
 
 def test_the_owner_sees_a_works_way_on_its_card(tmp_path) -> None:
