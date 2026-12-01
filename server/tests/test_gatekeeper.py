@@ -449,3 +449,64 @@ def test_a_museums_work_is_never_set_aside_as_a_plan(service: FrameService) -> N
     item = _work(service, "rijks:1", title="Map of Amsterdam", classification="map", pooled=True)
     assert not service.gatekeeper.write(item, {"seen_as": "diagram"})
     assert "diagram" not in service.gatekeeper.question(item)["system"][0]["text"]
+
+
+# -- the back of a painting (Mateusz 2026-12-01) ----------------------------------------
+
+BACK = {"why": "The bare back of a wooden panel with two butterfly keys", "back": True}
+
+
+def test_the_back_of_a_painting_is_asked_only_of_works_that_may_be_one(
+    service: FrameService,
+    fake: FakeAnthropic,  # noqa: F811
+) -> None:
+    lucan = (
+        "https://commons.wikimedia.org/wiki/File:Leonardo_da_Vinci_LUCAN_self-portrait_REVERSE.jpg"
+    )
+    _work(service, "wmc:1", title="Lucan portrait of Leonardo da Vinci", url=lucan, pooled=True)
+    _work(service, "wmc:2", title="Pejzaż", pooled=True)
+    _work(
+        service, "louvre:3", title="Femme tenant une coupe", classification="Painting", pooled=True
+    )
+    _work(service, "mnw:4", title="Ikona", classification="Painting", pooled=True)
+    keeper = service.gatekeeper
+    state = keeper.state()
+    # asked by version 2: nothing new to ask but the back, and only of a
+    # work whose words or look say it may be one
+    state["asked"] = {k: {"v": 2, "at": "2026-11-30"} for k in ("wmc:1", "wmc:2")}
+    keeper._save(state)
+    assert [i.id for i in keeper.candidates(keeper.asked())] == ["wmc:1"]
+    looked: list[tuple[str, int]] = []
+
+    def described(text: str, limit: int) -> list[str]:
+        looked.append((text, limit))
+        return ["louvre:3", "wmc:2"]
+
+    keeper.described = described
+    found = [i.id for i in keeper.candidates(keeper.asked())]
+    assert found[:2] in (["louvre:3", "wmc:2"], ["wmc:2", "louvre:3"]) and "wmc:1" in found
+    assert "mnw:4" not in found  # a museum's painting nothing points to
+    assert {t for t, _ in looked} == set(keeper.BACK_WORDS)
+    assert keeper.order()
+    texts = {
+        str(r["params"]["messages"]): r["params"]["system"][0]["text"]
+        for r in fake.batches["batch_1"]
+    }
+    pejzaz = next(t for m, t in texts.items() if "Pejzaż" in m)
+    assert '"back"' in pejzaz and '"postal"' not in pejzaz
+    louvre = next(t for m, t in texts.items() if "Femme" in m)
+    assert '"back"' in louvre and '"postal"' not in louvre
+
+    fake.ended = True
+    _answer(fake, BACK)
+    assert keeper.collect()
+    assert set(keeper.state()["claims"]) == {"louvre:3", "wmc:1", "wmc:2"}
+    _answer(fake, {"why": "Bare wood, no picture", "verdict": "confirm", "confidence": 0.9})
+    assert keeper.order() and keeper.collect()
+    item = service.library.get("louvre:3")
+    assert item is not None and item.seen_as == "back"  # a museum's too
+    assert against(item, Place.LISTED)
+
+
+def test_the_gatekeeper_asks_siglip_for_backs(service: FrameService) -> None:
+    assert service.gatekeeper.described == service.looks.described_ids

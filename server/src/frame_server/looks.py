@@ -932,6 +932,16 @@ class Looks:
         raw = seen_floors().raw
         return [i for i, score in near if i != item_id and score >= raw][:limit]
 
+    def described_ids(self, text: str, limit: int) -> list[str]:
+        """The ids of the works whose numbers lie nearest ``text``'s (in
+        English, never translated), whatever they are and wherever they are
+        hidden: the gatekeeper's works that may be the back of a work. None
+        without numbers."""
+        if not self.enabled():
+            return []
+        vector = self.seen.model.words([text])[0]
+        return [i for i, _ in self.seen.index.nearest(vector, limit)]
+
     def neighbours(self, item_id: str, limit: int = 12) -> list[str]:
         """The ids of works that look most like ``item_id`` (the study's
         candidates of works like it, proposed by the server); none without
