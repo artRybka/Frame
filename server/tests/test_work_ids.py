@@ -113,8 +113,11 @@ def test_a_museums_record_named_by_the_work_joins_it(service: FrameService) -> N
     assert pair_key("wmc:1", "met:436524") not in service.twins.apart()
 
 
-def _claims(*types: str) -> dict[str, Any]:
-    return {"claims": {"P31": [{"mainsnak": {"datavalue": {"value": {"id": t}}}} for t in types]}}
+def _claims(*types: str, made: tuple[str, ...] = ()) -> dict[str, Any]:
+    def values(ids: tuple[str, ...]) -> list[dict[str, Any]]:
+        return [{"mainsnak": {"datavalue": {"value": {"id": t}}}} for t in ids]
+
+    return {"claims": {"P31": values(types), "P186": values(made)}}
 
 
 def test_works_from_wikidata_are_typed_again(service: FrameService) -> None:
@@ -123,7 +126,7 @@ def test_works_from_wikidata_are_typed_again(service: FrameService) -> None:
     from frame_server.library import Item, ItemKind
     from frame_server.work_ids import RETYPED_KEY
 
-    for n, qid in ((1, "Q101"), (2, "Q102"), (3, "Q103")):
+    for n, qid in ((1, "Q101"), (2, "Q102"), (3, "Q103"), (4, "Q104"), (5, "Q105")):
         service.library.upsert(
             Item(
                 id=f"wmc:{n}",
@@ -140,13 +143,21 @@ def test_works_from_wikidata_are_typed_again(service: FrameService) -> None:
         "Q101": _claims("Q18761202"),  # watercolor painting
         "Q102": _claims("Q3305213"),  # a painting
         "Q103": _claims("Q3305213", "Q11060274"),  # a print too
+        # A "painting" in watercolour (YCBA's 160), and one in oil on canvas.
+        "Q104": _claims("Q3305213", made=("Q3374389", "Q11472")),
+        "Q105": _claims("Q3305213", made=("Q296955", "Q12321255")),
     }
     works = WorkIds(service.library, service.twins, _commons({}, entities))
-    assert works.retype() == 2
+    assert works.retype() == 4
+    in_watercolour, in_oil = (service.library.get(f"wmc:{n}") for n in (4, 5))
+    assert in_watercolour is not None and in_watercolour.classification == "Drawing"
+    assert in_watercolour.medium == "watercolor, paper"
+    assert in_oil is not None and in_oil.classification == "Painting"
+    assert in_oil.medium == "oil, canvas"
     watercolour, painting, print_ = (service.library.get(f"wmc:{n}") for n in (1, 2, 3))
     assert watercolour is not None and watercolour.classification == "Drawing"
     assert watercolour.medium == "Watercolor"
     assert painting is not None and painting.classification == "Painting"
     assert print_ is not None and print_.classification == "Print"
-    assert service.library.get_state(RETYPED_KEY)["version"] == 1
+    assert service.library.get_state(RETYPED_KEY)["version"] == 2
     assert works.retype() == 0  # once

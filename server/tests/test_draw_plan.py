@@ -21,6 +21,7 @@ from frame_server.library.draw_plan import (
     Share,
     Shared,
     Yields,
+    painted,
     period_of,
     shares,
 )
@@ -100,6 +101,36 @@ def test_shared_streams_stop_when_their_share_is_full() -> None:
         shared.took(a, _painting(1, 1800))
     assert not shared.open(a) and shared.open(b) and shared.open(other)
     assert shared.tally() == {"painting@met": (3, 3)}
+
+
+def test_a_share_ahead_of_the_batch_waits_for_those_behind() -> None:
+    """The 1800s filled a batch before the 1500s brought a work (2026-12-01)."""
+    shared = Shared(20, random.Random(0))
+    fast, slow, theme = iter([]), iter([]), iter([])
+    shared.add(fast, Share("painting", 0.5, 1800, 1899), "met")
+    shared.add(slow, Share("painting", 0.5, 1400, 1599), "aic")
+    assert not shared.ahead(fast) and shared.behind(slow) and not shared.behind(theme)
+    for n in range(4):
+        shared.took(fast, _painting(n, 1850))
+    assert shared.ahead(fast) and not shared.ahead(slow) and not shared.ahead(theme)
+    shared.took(slow, _painting(9, 1500))
+    shared.took(slow, _painting(10, 1510))
+    assert not shared.ahead(fast)
+
+
+def test_a_share_of_paintings_takes_what_malarstwo_calls_one() -> None:
+    oil = _painting(1, 1880).model_copy(
+        update={"source": "paris", "classification": "Peinture", "medium": "Huile sur toile"}
+    )
+    washed = _painting(2, 1880).model_copy(
+        update={"classification": "Drawings", "medium": "Pen and ink, wash, white gouache"}
+    )
+    jug = _painting(3, 1880).model_copy(update={"classification": "Ceramics", "medium": ""})
+    assert painted(oil) and not painted(washed) and not painted(jug)
+    shared = Shared(10, random.Random(0))
+    stream = iter([])
+    shared.add(stream, Share("painting", 1.0), "europeana")
+    assert shared.keeps(stream, oil) and not shared.keeps(stream, jug)
 
 
 def _dated_fake(key: str) -> type[Museum]:

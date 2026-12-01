@@ -1313,7 +1313,7 @@ class Importer:
         technique are taken."""
         rng = rng or random.Random()
         kind = TECHNIQUE_KINDS[category]
-        offered = [s for s in self.asked_sources(kind) if MUSEUMS[s].draws]
+        offered = [s for s in self.asked_sources(kind) if MUSEUMS[s].draws and not walled_off(s)]
         with self.http() as http:
 
             def source(key: str) -> Museum:
@@ -1447,6 +1447,9 @@ class Importer:
             asked = [s for s in streams if shared is None or shared.open(s)]
             if not asked:
                 break  # every share has its works; the rest have none
+            # Shares ahead of the batch wait for those behind it.
+            if shared is not None and any(shared.behind(s) for s in asked):
+                asked = [s for s in asked if not shared.ahead(s)]
             for stream in asked:
                 if job.done >= count:
                     break
