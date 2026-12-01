@@ -78,11 +78,15 @@ float ease(float x) {
     half4 sum = layer.sample(at);
     float weight = 1.0;
     if (radius > 0.5) {
-        const int rings = 2;
-        const int perRing = 8;
+        // Three rings of twelve, turned and spread anew at every point: a
+        // few fixed taps drew the tile as copies, in steps at the edges.
+        const int rings = 3;
+        const int perRing = 12;
+        float turn = 6.2831853 * hash(floor(position), seed + 5.0);
+        float spread = hash(floor(position) + 17.0, seed + 6.0);
         for (int r = 1; r <= rings; r++) {
-            float rr = radius * float(r) / float(rings);
-            float spin = float(r) * 0.39;
+            float rr = radius * (float(r) - spread) / float(rings);
+            float spin = turn + float(r) * 0.39;
             for (int k = 0; k < perRing; k++) {
                 float angle = spin + 6.2831853 * float(k) / float(perRing);
                 float wt = 1.0 / float(r);
