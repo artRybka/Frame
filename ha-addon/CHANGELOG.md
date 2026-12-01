@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.145.481
+## 1.145.482
 
 - Strażnik odsiewa zdjęcia tyłu obrazu (gołej deski, blejtramu z
   etykietami) z każdego źródła, także z muzeów. Pyta tylko o dzieła, które
