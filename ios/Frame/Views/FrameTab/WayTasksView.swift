@@ -246,15 +246,16 @@ struct LastNightCard: View {
         timed(night) ? "Na jak długo uruchomić cały ciąg?" : "Uruchomić cały ciąg?"
     }
 
-    /// "1 godzina · około 300 nowych dzieł": the time is kept to, the works
-    /// are what the server expects at the pace of its last draws.
+    /// "1 godzina · około 240 nowych dzieł": the time is kept to, the works
+    /// are what the server expects to take in and through their way at the
+    /// pace it last measured.
     static func choice(_ length: NightTasks.Length) -> String {
         "\(NightDuration.words(length.seconds)) · około \(length.works.grouped) nowych dzieł"
     }
 
     static func asksMore(_ night: NightTasks) -> String {
         timed(night)
-            ? "Serwer trzyma się tego czasu: dzieli go między kroki po kolei i bierze tyle nowych dzieł, ile przyjdzie w części kroku 1. Kroki z iskierką pytają AI: koszt z Twojego klucza."
+            ? "Serwer trzyma się tego czasu. Nowe dzieła przechodzą kopie, obraz i fakty grupami po 10, na koniec idą płatne kroki i Odkrywaj. Kroki z iskierką pytają AI: koszt z Twojego klucza."
             : "Kroki pójdą po kolei, tak jak w nocy, najwyżej przez 2 godziny. Te z iskierką pytają AI: koszt z Twojego klucza."
     }
 
@@ -362,9 +363,10 @@ struct StageRunButton: View {
     /// The round button's side; nil for the wide "Uruchom teraz".
     var size: CGFloat? = nil
 
-    /// About how many new works a run by day takes in: the server draws
-    /// them in batches of 300 (about a quarter of an hour each).
-    static let works = [300, 600, 1200, 2000]
+    /// About how many new works a run by day takes in: the server takes
+    /// them ten at a time, each ten through its copies, picture and facts
+    /// before the next (some eleven seconds a work).
+    static let works = [50, 100, 300, 600]
 
     private var isCurrent: Bool { night.running?.current.map { stage.tasks.contains($0) } == true }
     private var isWaiting: Bool {
@@ -434,7 +436,7 @@ struct StageRunButton: View {
 
     private var message: String {
         if stage.key == "intake" {
-            return "Ile nowych dzieł ma dojść teraz? Serwer bierze je paczkami po 300, każda to około kwadransa. Kolejne kroki przejdą nocą albo po uruchomieniu całego ciągu."
+            return "Ile nowych dzieł ma dojść teraz? Serwer bierze je po 10 i każdą dziesiątkę od razu przeprowadza przez kopie, obraz i fakty: 100 dzieł to około 20 minut, 300 około godziny. Płatne kroki przejdą nocą albo po uruchomieniu całego ciągu."
         }
         return paid
             ? "Zadania kroku pójdą po kolei, tak jak w nocy. Część pyta AI: koszt z Twojego klucza, w granicach limitów."
@@ -570,7 +572,7 @@ struct StagePage: View {
     /// What a step is for and why it stands where it does, in a sentence
     /// or two.
     static let about: [String: String] = [
-        "intake": "Skąd przychodzą dzieła: klasyka malarstwa, losowania z muzeów, to, co pokazał Szukaj i co dobrały playlisty. Losowania idą tylko nocą, najwyżej dwie godziny; w dzień uruchomisz je tutaj.",
+        "intake": "Skąd przychodzą dzieła: klasyka malarstwa, losowania z muzeów, to, co pokazał Szukaj i co dobrały playlisty. Losowania idą tylko nocą, najwyżej dwie godziny; w dzień uruchomisz je tutaj. Wylosowane dzieła od razu przechodzą kopie, obraz i fakty, po 10.",
         "copies": "Najpierw serwer sprawdza, czy nowe dzieło nie jest kopią albo fragmentem tego, co już jest. Kopie i detale nie idą dalej, więc nic się za nie nie płaci.",
         "selection": "Strażnik katalogu odkłada na bok znaczki, strony tekstu i zdjęcia sal. Dzieła, które masz w Ulubionych albo na playliście, nie odkłada nigdy.",
         "picture": "Dzieło, które przeszło kopie i selekcję, dostaje najlepsze zdjęcie. Kroki idą zawsze w tej kolejności, więc kadr i barwy liczone są raz, z ostatecznego obrazu.",

@@ -61,6 +61,10 @@ BREATH_EVERY, BREATH = 200, 0.004
 SOON_QUEUE = 400
 #: One look of a step for one work takes this long at most (seconds).
 STEP_WAIT = 120.0
+#: A group of new works (:meth:`Way.through`): its copies are looked for
+#: this long at most, a fact of one work waited for this long, seconds.
+GROUP_COPIES_FOR = 90.0
+GROUP_FACT_WAIT = 30.0
 
 #: What a step did with a work.
 DONE, WAITS, LEFT_OUT, NOT_ITS = "done", "waits", "left_out", "none"
@@ -362,6 +366,70 @@ class Way:
                 self.now(item_id)
             except Exception:
                 log.exception("way: %s through its steps", item_id)
+
+    # -- the works just taken in, a group at a time -----------------------------------
+
+    def through(
+        self, item_ids: Iterable[str], quiet: Callable[[], bool] = lambda: True
+    ) -> dict[str, int]:
+        """A group of works just taken in through the steps that cost
+        nothing, before more are drawn (Mateusz 2026-12-01: „czy kroki nie
+        powinny iść dzieło po dziele?… po 10”): the copies of their artists
+        looked for together, then each work's picture and its facts. What a
+        step set aside (a copy, a detail) goes no further. The gatekeeper
+        and the texts are ordered for all of them at once (Batch), not
+        here. How many works each step took; it ends between two works
+        when ``quiet()`` says the time is over."""
+        svc = self.service
+        ids = list(item_ids)
+        took: dict[str, int] = {}
+
+        def here() -> list[Item]:
+            found = (svc.library.get(item_id) for item_id in ids)
+            return [i for i in found if i is not None and self.applies(i)]
+
+        items = here()
+        waits = [
+            i
+            for i in items
+            if candidate(i) and artist_key(i.artist) and i.twins_seen < TWINS_VERSION
+        ]
+        if waits and quiet():
+            try:
+                svc.twins.look(
+                    {artist_key(i.artist) for i in waits},
+                    budget=GROUP_COPIES_FOR,
+                    quiet=quiet,
+                    downloads=len(waits),
+                )
+                took["copies"] = len(waits)
+            except Exception:
+                log.exception("way: a group's copies")
+            items = here()
+        facts = (
+            ("medium", svc.media.known, svc.media.soon),
+            ("holder", svc.holders.known, svc.holders.soon),
+        )
+        for item in items:
+            if not quiet():
+                break
+            if item.detail_of or item.seen_as:
+                continue  # a copy or a detail: its way ends here
+            try:
+                if svc.phone_crops.look_here(item) is not None:
+                    took["picture"] = took.get("picture", 0) + 1
+                    item = svc.library.get(item.id) or item
+            except Exception as err:
+                log.info("way: the picture of %s: %s", item.id, err)
+            for part, known, look in facts:
+                if known(item) is not None:
+                    continue
+                try:
+                    look(item).result(GROUP_FACT_WAIT)
+                    took[part] = took.get(part, 0) + 1
+                except Exception as err:
+                    log.info("way: %s of %s: %s", part, item.id, err)
+        return took
 
     def now(self, item_id: str) -> list[str]:
         """One work through the steps it waits for, in their order, now;
