@@ -386,7 +386,7 @@ def test_the_night_api(tmp_path, monkeypatch) -> None:
         assert client.get("/api/night").json()["tasks"][0]["last"]["asked"] is True
         # For as long as he chose ("Uruchom cały ciąg teraz"), ten minutes
         # at least.
-        assert view["lengths"][1] == {"seconds": 3600, "works": 300}
+        assert view["lengths"][1] == {"seconds": 3600, "works": 240}
         assert client.post("/api/night/run", json={"seconds": 60}).status_code == 422
         _until(lambda: not service.night._running.locked())
         ran = client.post("/api/night/run", json={"seconds": 1800})
@@ -444,47 +444,92 @@ def test_the_catalogue_takes_new_works_in_for_two_hours(service) -> None:
     assert service.player.grow_at_night(over) == 0
 
 
-def test_a_batch_of_the_draws_ends_when_its_time_is_over(service, monkeypatch) -> None:
-    # 2026-12-01, a run of an hour by day: the second batch began two
-    # minutes before the draws' part ended and went on for forty; nothing
-    # after it had its turn.
+def test_new_works_go_through_their_way_ten_at_a_time(service, monkeypatch) -> None:
+    # Mateusz 2026-12-01: „czy kroki nie powinny iść dzieło po dziele?… po
+    # 10”. And a run of an hour by day (14:38 UTC): its second batch began
+    # two minutes before the draws' part ended and went on for forty;
+    # nothing after it had its turn.
+    from frame_server import player as player_module
     from frame_server.library.importer import Job
 
     player = service.player
+    monkeypatch.setattr(player_module, "GROUP_SPARE", 0.0)
+    monkeypatch.setattr(Night, "sleep", lambda self, seconds: not self.stop.wait(0.02))
+    player._way_pace = 0.0
+    went: list[list[str]] = []
+    monkeypatch.setattr(
+        service.way, "through", lambda ids, quiet: went.append(list(ids)) or {"picture": len(ids)}
+    )
     jobs: list[Job] = []
+    comes = [45]
 
-    def grow(night: bool = False) -> Job:
+    def grow(night: bool = False, each=None, count: int = 0) -> Job:
         job = Job(id="j", description="catalogue")
+        job.each, job.group = each, player_module.GROUP
         jobs.append(job)
 
         def work() -> None:
-            job.over.wait(20)
-            job.item_ids += [f"w{n}" for n in range(30)]
+            while not job.over.is_set() and len(job.item_ids) < comes[0]:
+                job.item_ids.append(f"w{len(job.item_ids)}")
+                job.hand()
+                time.sleep(0.002)
+            job.hand(whole=True)
             job.finished = True
 
         threading.Thread(target=work, daemon=True).start()
         return job
 
     monkeypatch.setattr(player, "grow_catalogue", grow)
-    short = Night(threading.Event(), time.monotonic() + 0.2, asked=True)
-    monkeypatch.setattr(Night, "sleep", lambda self, seconds: not self.stop.wait(0.05))
+    whole = Night(threading.Event(), time.monotonic() + 60, asked=True, works=45)
+    assert player.grow_at_night(whole) == 1
+    # Ten are taken in and go through their way before the next ten.
+    assert [len(group) for group in went] == [10, 10, 10, 10, 5]
+    assert [w for group in went for w in group] == jobs[0].item_ids
+    assert player.night_took == 45
+    assert night.pace(service.library) < night.WORK_FOR  # the pace is measured
+    service.library.set_state(night.PACE_KEY, None)
+    # Its time over: no more are drawn, and what came in has its way
+    # behind it; no other batch is begun.
+    went.clear()
+    comes[0] = 5000
+    short = Night(threading.Event(), time.monotonic() + 0.3, asked=True)
     began = time.monotonic()
     assert player.grow_at_night(short) == 1
-    assert time.monotonic() - began < 5 and jobs[0].over.is_set()
-    assert player.night_took == 30 and len(jobs) == 1  # what it had, no other begun
-    assert night.pace(service.library) == night.WORK_FOR  # a batch cut short tells little
+    assert time.monotonic() - began < 5 and jobs[1].over.is_set()
+    assert 0 < player.night_took < 5000
+    assert [w for group in went for w in group] == jobs[1].item_ids
+    assert len(jobs) == 2
     # Stopped by him ("Zatrzymaj"): the batch is told too, and not waited for.
     stop = threading.Event()
     threading.Timer(0.2, stop.set).start()
     began = time.monotonic()
     assert player.grow_at_night(Night(stop, time.monotonic() + 60, asked=True)) == 1
-    assert time.monotonic() - began < 5 and jobs[1].over.is_set()
-    # A whole batch tells the pace of the draws.
-    monkeypatch.setattr(player, "grow_catalogue", lambda night=False: None if jobs[2:] else grow())
-    whole = Night(threading.Event(), time.monotonic() + 60, asked=True)
-    threading.Timer(0.3, lambda: jobs[2].over.set()).start()
-    assert player.grow_at_night(whole) == 1
-    assert night.pace(service.library) < night.WORK_FOR
+    assert time.monotonic() - began < 5 and jobs[2].over.is_set()
+
+
+def test_a_job_hands_its_works_over_in_groups(museums) -> None:  # noqa: F811
+    from dataclasses import asdict
+
+    from frame_server.library.importer import Job
+
+    job = Job(id="j", description="catalogue")
+    got: list[list[str]] = []
+    job.each, job.group = got.append, 3
+    for n in range(7):
+        job.item_ids.append(str(n))
+        job.hand()
+    assert got == [["0", "1", "2"], ["3", "4", "5"]]
+    job.hand(whole=True)
+    job.hand(whole=True)
+    assert got[2:] == [["6"]]
+    assert "each" not in asdict(job) and "over" not in asdict(job)  # the app is sent its fields
+    # The night's draws: every work taken in is handed over, the last few too.
+    service = museums
+    got.clear()
+    done = service.player.grow_catalogue(night=True, each=got.append)
+    _wait(done)
+    assert done.item_ids and sorted(w for group in got for w in group) == sorted(done.item_ids)
+    assert all(len(group) <= max(10, len(done.item_ids) % 10 + 20) for group in got)
 
 
 def test_what_is_worked_out_from_the_catalogue_has_its_time_kept(service, monkeypatch) -> None:
@@ -538,14 +583,14 @@ def test_the_whole_way_run_by_day_gives_each_step_its_part_of_the_time(service) 
     # Mateusz 2026-12-01: „wskazując czas na jaki chcę puścić kolejkę prac
     # i na tej podstawie dobrać ilość dzieł”. Until then the draws, which
     # may take two hours, took the whole of such a run.
-    assert [night.works_in(s) for s in night.LENGTHS] == [150, 300, 600, 1250]
+    assert [night.works_in(s) for s in night.LENGTHS] == [110, 240, 490, 980]
     # At the pace the server measured in its last batches (2026-12-01: a
     # batch by day went on for forty minutes, not fourteen).
-    night.paced(service.library, 2550.0, 300)
-    assert night.pace(service.library) == 7.0
-    assert night.works_in(3600, night.pace(service.library)) == 250
+    night.paced(service.library, 4500.0, 300)
+    assert night.pace(service.library) == 13.0
+    assert night.works_in(3600, night.pace(service.library)) == 200
     night.paced(service.library, 900.0, 4)  # too few works to tell
-    assert night.pace(service.library) == 7.0
+    assert night.pace(service.library) == 13.0
     service.library.set_state(night.PACE_KEY, None)
     for seconds in night.LENGTHS:
         ends = night.ends_in(seconds)
@@ -567,7 +612,7 @@ def test_the_whole_way_run_by_day_gives_each_step_its_part_of_the_time(service) 
         NightTask("cards", look("cards"), stage=night.DISCOVER),
     ]
     queue = _queue(service, listed)
-    assert queue.view()["lengths"][0] == {"seconds": 1800, "works": 150}
+    assert queue.view()["lengths"][0] == {"seconds": 1800, "works": 110}
     assert queue.start(seconds=3600) is not None
     _until(lambda: queue.current is None and not queue._running.locked())
     ends = night.ends_in(3600)

@@ -1,5 +1,26 @@
 # Changelog
 
+## 1.145.486
+
+- Nowe dzieła przechodzą swoją ścieżkę grupami po 10: serwer bierze
+  dziesięć dzieł, od razu szuka ich kopii, kadruje i ustala technikę oraz
+  muzeum, i dopiero wtedy losuje następne dziesięć. Tak jest w nocy i przy
+  „Uruchom cały ciąg teraz”. Cokolwiek weszło, ma bezpłatne kroki za sobą,
+  a muzea odpoczywają między grupami. Strażnik i opisy (Batch) zamawiane
+  są jak dotąd raz, dla wszystkich; Odkrywaj na koniec.
+- Przebieg na wybrany czas kończy losowanie tak, żeby ostatnia grupa
+  zdążyła przejść ścieżkę. Liczba dzieł przy długościach to dzieła po
+  całej ścieżce, z tempa mierzonego przez serwer (na start ok. 11 s na
+  dzieło: 110, 240, 490 i 980). Nowe dzieła mają trzy czwarte czasu,
+  resztę kroki dla dzieł czekających wcześniej, opisy i Odkrywaj.
+- Losowania uruchomione przez Ciebie w dzień nie czekają już, gdy używasz
+  aplikacji: szły w osobnym wątku jak praca w tle, wstrzymywane przy każdym
+  użyciu aplikacji i o połowę wolniej. Dlatego 1 grudnia partia, która
+  w nocy trwa kwadrans, w dzień trwała 22 i ponad 40 minut.
+- W nocy losowania mają jak dotąd najwyżej 2 godziny, ale w tym czasie
+  dzieła od razu przechodzą ścieżkę, więc nowych dzieł na noc będzie mniej
+  (kilkaset zamiast około 1800), za to kompletnych.
+
 ## 1.145.485
 
 - Galeria otwiera się od razu także na NAS. Przy każdym otwarciu serwer

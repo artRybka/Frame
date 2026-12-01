@@ -2280,7 +2280,7 @@ actor DemoBackend: FrameBackend {
         ]
         // The steps of a work's way, as the server names them (night.STAGES).
         let steps: [(String, String, String, [String], Int, [(String, String, Int)])] = [
-            ("intake", "Nowe dzieła", "Klasyka, losowania z muzeów, to, co pokazał Szukaj i co dobrały playlisty.",
+            ("intake", "Nowe dzieła", "Klasyka, losowania z muzeów, to, co pokazał Szukaj i co dobrały playlisty. Wylosowane dzieła od razu przechodzą kopie, obraz i fakty, po 10.",
              ["catalogue"], 0, []),
             ("copies", "Kopie i detale", "Czy to nowe dzieło, czy kopia albo fragment tego, co już jest.",
              ["twins", "twins judge"], 0, []),
@@ -2343,7 +2343,7 @@ actor DemoBackend: FrameBackend {
             background: ["twins", "media", "museums", "museum places", "artist people"], running: running,
             nightStart: "01:30", nightEnd: "06:00",
             lastNight: iso.string(from: .now).prefix(10).description,
-            lengths: [(1800, 150), (3600, 300), (7200, 600), (14400, 1250)]
+            lengths: [(1800, 110), (3600, 240), (7200, 490), (14400, 980)]
                 .map { NightTasks.Length(seconds: $0.0, works: $0.1) }
         )
     }
