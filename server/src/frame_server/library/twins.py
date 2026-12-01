@@ -197,6 +197,21 @@ SHOWN_PAIRS = 24
 SHOWN_KEPT = 4000
 #: The held works by artist are made again no more often (seconds).
 SHOWN_INDEX_AGE = 120.0
+#: A new picture is laid first over the works nearest it by their look
+#: (SigLIP's numbers, :mod:`frame_server.seen`), of any artist: at most
+#: this many. Every one of the 37 pairs of copies among van Gogh's 981
+#: works lay within each other's nearest twelve (the farthest 0.863), so a
+#: copy is found in under a second, not after the artist's other works
+#: (Mateusz 2026-12-01, card "A+B: naprawa i sito odcisku").
+NEAREST = 12
+#: ... new pictures laid over them in one round at most.
+NEAREST_A_ROUND = 300
+#: Two pictures this near by their look that their thumbnails did not make
+#: one work go to the judge at once, not at night. Never written by the
+#: look alone: versions of one painting are as near (van Gogh's three
+#: "Bedrooms" 0.97-0.999, the Sunflowers of twelve and fifteen 0.98),
+#: copies from small scans as far as 0.86.
+QUICK_NEAR = 0.95
 #: Title words too common to tell one work from another.
 COMMON_WORDS = STOPWORDS | {
     "portrait",
@@ -403,6 +418,12 @@ class Twins:
         self._points: OrderedDict[str, Keypoints | None] = OrderedDict()
         self._hashed: OrderedDict[str, str] = OrderedDict()
         self._kept_lock = threading.Lock()
+        #: The works nearest a work by their look, nearest first, with their
+        #: nearness (``Seen.like``); none without SigLIP.
+        self.near: Callable[[Item, int], list[tuple[str, float]]] = lambda item, count: []
+        #: Pairs very near by their look the pictures left open, judged now
+        #: (``ai.twins_judge.NightJudge.now``); called outside the lock.
+        self.judge_now: Callable[[list[str]], Any] = lambda keys: None
 
     # -- when ------------------------------------------------------------------
 
@@ -637,6 +658,24 @@ class Twins:
         """Looks at the pictures not looked at yet of the artists ``keys``
         (None: all, the fewest new pictures first) for ``budget`` seconds;
         returns how many pictures were looked at."""
+        quick: list[str] = []
+        try:
+            return self._look(keys, budget, quiet, downloads, quick)
+        finally:
+            if quick:
+                try:
+                    self.judge_now(quick)
+                except Exception:
+                    log.exception("twins: the pairs near by look, judged now")
+
+    def _look(
+        self,
+        keys: set[str] | None,
+        budget: float,
+        quiet: Callable[[], bool],
+        downloads: int,
+        quick: list[str],
+    ) -> int:
         with self._lock:
             started = self.clock()
             self._round = _Round(downloads, THUMBS_A_ROUND)
@@ -644,10 +683,17 @@ class Twins:
             cared: Mapping[str, int] = self.cared() if keys is None else {}
             with self._round.timed("candidates"):
                 everyone, by_artist = self._candidates(keys)
-            # Hashes first, a quarter of the time at most: across artists.
             mine = None if keys is None else {i.id for w in by_artist.values() for i in w}
-            hashed, joined = self._hashes(everyone, mine, started + budget / 4, quiet, cared)
-            if joined:  # copies named anew: the works as they are now
+            # The works nearest each new picture by look first, then hashes,
+            # a quarter of the time at most: across artists.
+            joined, close = self._nearest(everyone, mine, started + budget / 4, quiet, cared)
+            quick.extend(close)
+            if joined:
+                with self._round.timed("candidates"):
+                    everyone, by_artist = self._candidates(keys)
+            hashed, by_hash = self._hashes(everyone, mine, started + budget / 4, quiet, cared)
+            joined += by_hash
+            if by_hash:  # copies named anew: the works as they are now
                 with self._round.timed("candidates"):
                     everyone, by_artist = self._candidates(keys)
             due = [
@@ -812,11 +858,24 @@ class Twins:
         # Then those whose thumbnails are fetched first, and the large pictures.
         first = {i.id for i in looked}
         later_fits, later = lay([i for i in new if i.id not in first], fetch=True)
+        more = more_details = 0
+        if later:
+            # Written before any large picture is downloaded: those wait
+            # while the app is in use (``hosts.wait_calm``), and six copies
+            # of van Gogh's flowers fetched for a search stayed six works
+            # of his playlist while a round waited for them (2026-12-01).
+            with self._round.timed("writes"):
+                more, more_details = self._write(works, later, later_fits)
+            works = [self.library.get(i.id) or i for i in works]
+            with self._round.timed("grouping"):
+                grouped = self.library.works()
         fits.update(later_fits)
         looked += later
         large, scenes, large_done = self._large_details(works, looked, fits, grouped, until, of)
-        with self._round.timed("writes"):
-            more, more_details = self._write(works, later, later_fits, large, scenes, large_done)
+        if large or scenes or large_done:
+            with self._round.timed("writes"):
+                _, found = self._write(works, [], {}, large, scenes, large_done)
+            more_details += found
         return len(looked), copies + more, details + more_details
 
     def _large_details(
@@ -1116,6 +1175,93 @@ class Twins:
         self.log.add(entries)
 
     # -- across artists ----------------------------------------------------------
+
+    def _nearest(
+        self,
+        everyone: list[Item],
+        mine: set[str] | None,
+        until: float,
+        quiet: Callable[[], bool],
+        cared: Mapping[str, int] | None = None,
+    ) -> tuple[int, list[str]]:
+        """Each new picture (of ``mine``, None: all) laid over the works
+        nearest it by look (:attr:`near`, :data:`NEAREST`), whoever the
+        sources say made them: what lies over it is written as the pictures
+        tell (two of one artist as :meth:`_artist` would, of two as
+        :meth:`_hashes`: one picture whole). The pictures are not marked
+        looked at: their artist's works and the large pictures still come.
+        How many copies were found, and the pairs :data:`QUICK_NEAR` by
+        look the pictures left open (for :attr:`judge_now`)."""
+        new = [i for i in everyone if i.twins_seen < VERSION and (mine is None or i.id in mine)]
+        if not new:
+            return 0, []
+        if cared:
+            new.sort(key=lambda i: cared.get(i.id, REST))
+        by_id = {i.id: i for i in everyone}
+        kept_apart = self.apart()
+        with self._round.timed("grouping"):
+            grouped = self.library.works()
+        fits: dict[tuple[str, str], Fit] = {}
+        close: list[tuple[str, str]] = []
+        for item in new[:NEAREST_A_ROUND]:
+            if self.clock() > until or not quiet():
+                break
+            if not self.images.thumb_path(item).is_file():
+                continue  # a thumbnail to fetch may wait: its artist's round
+            with self._round.timed("keypoints"):
+                mine_points = self._points_of(item)
+            try:
+                with self._round.timed("look"):
+                    near = self.near(item, NEAREST)
+            except Exception as err:  # no numbers to be had now: the old way
+                log.info("twins: works near %s by look: %s", item.id, err)
+                continue
+            at = grouped.group_index(item.id)
+            for other_id, score in near[:NEAREST]:
+                other = by_id.get(other_id)
+                if other is None or other_id == item.id:
+                    continue
+                if at is not None and at == grouped.group_index(other_id):
+                    continue  # one work already
+                if pair_key(item.id, other_id) in kept_apart or _apart(item, other):
+                    continue
+                with self._round.timed("keypoints"):
+                    theirs = self._points_of(other)
+                fit = None
+                if mine_points is not None and theirs is not None:
+                    with self._round.timed("pairs"):
+                        fit = _fit(mine_points, theirs)
+                one_artist = artist_key(item.artist) == artist_key(other.artist) != ""
+                if fit is not None and (one_artist or fit.same):
+                    fits[(item.id, other_id)] = fit
+                if score >= QUICK_NEAR:
+                    close.append((item.id, other_id))  # unless one work by now
+        joined = 0
+        for (a, b), fit in fits.items():
+            ia, ib = self.library.get(a) or by_id[a], self.library.get(b) or by_id[b]
+            family = {i.id: i for i in self._copies(ia, grouped) + self._copies(ib, grouped)}
+            if sum(i.source in COLLECTIONS for i in family.values()) > 1:
+                continue  # two museums' own works are never one
+            with self._round.timed("writes"):
+                found, details = self._write(list(family.values()), [], {(a, b): fit}, by="look")
+            if found or details:
+                log.info("twins: %s and %s are one work (look)", a, b)
+            joined += found
+            with self._round.timed("grouping"):
+                grouped = self.library.works()
+        quick: list[tuple[str, str]] = []
+        for a, b in close:
+            at = grouped.group_index(a)
+            if at is not None and at == grouped.group_index(b):
+                continue
+            now_a, now_b = self.library.get(a), self.library.get(b)
+            if now_a is None or now_b is None:
+                continue
+            if now_a.detail_of or now_b.detail_of or now_a.scene_of or now_b.scene_of:
+                continue
+            quick.append((a, b))
+        self._suspect(quick, "look")
+        return joined, [pair_key(a, b) for a, b in quick]
 
     def _hashes(
         self,
