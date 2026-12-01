@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.145.476
+
+- Kopie dzieła łączą się szybciej. Porównanie po wyszukiwaniu zapisuje
+  to, co pokazały miniatury, zanim zacznie pobierać duże obrazy. Te
+  pobrania czekają, gdy używasz aplikacji, i rano 1 grudnia sześć kopii
+  kwiatów van Gogha zostało przez to sześcioma dziełami jego playlisty.
+- Nowe dzieło jest najpierw porównywane z 12 dziełami najbliższymi mu
+  wyglądem (odcisk SigLIP), także innych autorów, a dopiero potem z
+  resztą dzieł swojego artysty. Wszystkie 37 znanych par kopii van Gogha
+  leży w takich dwunastkach, więc kopia znajduje się w sekundę. O tym,
+  czy to jedno dzieło, dalej decyduje sam obraz: odcisk tylko wskazuje,
+  z czym porównać, bo różne wersje jednego obrazu („Sypialnie”,
+  „Słoneczniki”) są do siebie podobne jak kopie.
+- Para bardzo podobna wyglądem (od 0,95), której obraz nie rozstrzygnął,
+  idzie do sędziego od razu, a nie w nocy: Haiku i krytyk, jak w nocy,
+  najwyżej 40 par dziennie. Gdy sędzia uzna je za dwa dzieła albo nie
+  jest pewny, para czeka na noc jak dotąd (z drugą opinią Sonneta).
+
 ## 1.145.475
 
 - Akwarele z Yale (i innych muzeów branych przez Wikidatę) nie są już

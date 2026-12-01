@@ -234,3 +234,79 @@ def test_pairs_kept_apart_before_are_asked_again_once(
 def _groups(service: FrameService) -> set[int | None]:
     grouped = service.library.works()
     return {grouped.group_index(i) for i in ("wmc:1", "wmc:2")}
+
+
+def _near_by_look(service: FrameService) -> str:
+    """Two paintings by one artist the pictures tell apart, very near by
+    look: the pair goes to the judge at once (Mateusz 2026-12-01)."""
+    _work(service, "wmc:1", _print(41, (600, 700)), title="Vase with Cornflowers")
+    _work(service, "wikiart:2", _print(42, (600, 700)), title="Still Life with Poppies")
+    service.twins.near = lambda item, count: [
+        ({"wmc:1": "wikiart:2", "wikiart:2": "wmc:1"}[item.id], 0.97)
+    ]
+    return pair_key("wmc:1", "wikiart:2")
+
+
+def _answers(fake: FakeAnthropic, *data: dict[str, Any]) -> list[str]:  # noqa: F811
+    """Questions asked now answered with ``data`` in turn; their models."""
+    left = list(data)
+    models: list[str] = []
+
+    def create(**params: Any) -> Any:
+        models.append(params["model"])
+        return _message(left.pop(0))
+
+    fake.messages.create = create
+    return models
+
+
+def test_pairs_near_by_look_are_judged_at_once(
+    service: FrameService,
+    fake: FakeAnthropic,  # noqa: F811
+) -> None:
+    key = _near_by_look(service)
+    models = _answers(
+        fake,
+        {"why": "one painting", "kind": "same", "whole": "none", "confidence": 0.9},
+        {"why": "same brushwork", "verdict": "confirm", "confidence": 0.9},
+    )
+    service.twins.look()
+    assert models == [HAIKU, HAIKU]  # the judge and its critic, not a batch
+    joined = {service.library.get(i).copy_of for i in ("wmc:1", "wikiart:2")}  # type: ignore[union-attr]
+    assert joined != {""}
+    said = service.twins_judge.state()["judged"][key]
+    assert said["written"] is True and said["now"] is True
+    assert key not in service.twins.suspects()
+    assert not fake.batches  # nothing left for the night
+
+
+def test_a_pair_kept_apart_now_waits_for_the_night(
+    service: FrameService,
+    fake: FakeAnthropic,  # noqa: F811
+) -> None:
+    key = _near_by_look(service)
+    models = _answers(
+        fake, {"why": "two versions", "kind": "different", "whole": "none", "confidence": 0.8}
+    )
+    service.twins.look()
+    assert models == [HAIKU]
+    for item_id in ("wmc:1", "wikiart:2"):
+        item = service.library.get(item_id)
+        assert item is not None and not item.copy_of
+    # Asked again at night, with the second opinion when hashed near.
+    assert key in service.twins.suspects()
+    assert key not in (service.twins_judge.state().get("judged") or {})
+
+
+def test_pairs_judged_now_have_a_daily_limit(
+    service: FrameService,
+    fake: FakeAnthropic,  # noqa: F811
+    monkeypatch: Any,
+) -> None:
+    from frame_server.ai import twins_judge
+
+    monkeypatch.setattr(twins_judge, "QUICK_A_DAY", 0)
+    _near_by_look(service)
+    models = _answers(fake)
+    service.twins.look()
+    assert models == []

@@ -29,7 +29,7 @@ from ..library.picture_hash import NONE as NO_HASH
 from ..library.picture_hash import distance as hash_distance
 from ..library.twins import HASH_NEAR
 from ..library.verdict import Place, against
-from .client import HAIKU, SONNET, image_block, request
+from .client import HAIKU, SONNET, AiUnavailable, image_block, request
 from .daily import _object, _str
 from .night_order import CheckedNight
 
@@ -238,6 +238,13 @@ SECOND_FOR = ("different", "unsure")
 SECOND_AGAIN = 1
 
 
+#: Pairs near by look (``library.twins.QUICK_NEAR``) judged at once in a
+#: day at most, each by Haiku and, for a claim, its critic (some 0.03 cent
+#: a pair asked now; Mateusz 2026-12-01, card "A+B: naprawa i sito
+#: odcisku"). The rest wait for the night, as before.
+QUICK_A_DAY = 40
+
+
 class NightJudge(CheckedNight):
     """The pairs the pictures could not settle, judged at night: Haiku asks
     what they are; what would hide a picture goes to the critic; only what
@@ -429,6 +436,76 @@ class NightJudge(CheckedNight):
             batch,
         )
         return True
+
+    # -- now ---------------------------------------------------------------------
+
+    def now(self, keys: list[str]) -> int:
+        """Pairs very near by look that the pictures left open (fresh from
+        a search, ``Twins.judge_now``) judged at once, not at night: Haiku,
+        and for a claim its critic, as at night. Only what the critic
+        confirms is written; what Haiku keeps apart or is unsure of stays
+        for the night (its second opinion needs the pictures' hashes, which
+        come later). How many were written."""
+        if not keys or not self.config.enabled("twins_judge"):
+            return 0
+        state = self.state()
+        judged = state.get("judged") or {}
+        waiting = set(state.get("claims") or {}) | set(state.get("second") or {})
+        today = datetime.now(UTC).date().isoformat()
+        asked = int(state.get("quick_asked") or 0) if state.get("quick_day") == today else 0
+        grouped = self.library.works()
+        written = 0
+        done: dict[str, dict[str, Any]] = {}
+        for key in dict.fromkeys(keys):
+            if asked >= QUICK_A_DAY:
+                log.info("twins judge: %d pairs asked now today, the rest at night", asked)
+                break
+            if key in judged or key in waiting:
+                continue
+            a_id, _, b_id = key.partition("|")
+            a, b = self.library.get(a_id), self.library.get(b_id)
+            if (
+                a is None
+                or b is None
+                or _settled(a, b, grouped)
+                or against(a, Place.COMPARED)
+                or against(b, Place.COMPARED)
+            ):
+                continue
+            asked += 1
+            try:
+                answer = self.claude.ask(KIND, params(self.images, a, b, JUDGE))
+                found, _, why = read(answer.data)
+                if found not in CLAIMS:
+                    continue  # kept apart or unsure: the night asks again
+                checked = self.claude.ask(
+                    KIND, params(self.images, a, b, CRITIC_MODEL, claim=found)
+                )
+                verdict, _, critic = read(checked.data, found)
+            except AiUnavailable as err:
+                log.info("twins judge: not asked now (%s)", err)
+                break
+            except Exception as err:  # a thumbnail gone, refused: at night
+                log.info("twins judge: %s not asked now (%s)", key, err)
+                continue
+            if verdict not in VERDICTS:
+                continue
+            said = {"why": str(why or "")[:400], "critic": str(critic or "")[:400]}
+            ok = verdict == "confirm" and self.twins.apply(a_id, b_id, found, said)
+            done[key] = {"judge": found, "critic": verdict, "written": ok, "at": today, "now": True}
+            written += ok
+            log.info("twins judge: %s %s asked now: %s", key, found, verdict)
+            if ok:
+                grouped = self.library.works()
+        # The state read again: the night may have written meanwhile.
+        state = self.state()
+        state["judged"] = {**(state.get("judged") or {}), **done}
+        state["quick_day"] = today
+        state["quick_asked"] = asked
+        self._save(state)
+        if done:
+            self.twins.drop_suspects(done)
+        return written
 
     # -- answers -----------------------------------------------------------------
 

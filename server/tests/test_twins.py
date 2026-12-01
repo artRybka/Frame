@@ -541,3 +541,102 @@ def test_works_taken_with_their_thumbnails_are_looked_at_at_once(
     service.twins.search_delay = 30
     service.twins.after_search([here])
     assert asked.wait(5)
+
+
+def test_a_fetched_thumbnails_copy_is_written_before_a_large_download(
+    service: FrameService, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A large picture to download waits while the app is in use: what the
+    thumbnails fetched for a search showed is written before (six copies of
+    van Gogh's flowers stayed six works of his playlist while a round waited
+    for a large picture, Mateusz 2026-12-01)."""
+    painting = _print(31, (600, 760))
+    _work(service, "wmc:1", painting, title="Vase with Cornflowers and Poppies")
+    fetched = _work(
+        service, "wikiart:2", painting.resize((480, 608)), title="Still Life: Vase with Poppies"
+    )
+    service.images.thumb_path(fetched).unlink()
+    # A head of a museum's painting: its large picture is downloaded.
+    whole = _large(32)
+    _work(service, "rijks:3", whole.resize((600, 500)), title="The Night Watch")
+    service.library.update("rijks:3", width=2400, height=2000)
+    _work(
+        service,
+        "wmc:4",
+        whole.crop((900, 700, 1280, 1020)).resize((760, 640)),
+        title="The Nightwatch Jan Brughman",
+    )
+
+    def fetch(item: Item, urgent: bool = False) -> Any:
+        path = service.images.thumb_path(item)
+        painting.resize((480, 608)).save(path, "JPEG", quality=90)
+        return path
+
+    asked, let_go = threading.Event(), threading.Event()
+
+    def sample(url: str, urgent: bool = False) -> Image.Image:
+        asked.set()
+        let_go.wait(10)
+        raise RuntimeError("resting")
+
+    monkeypatch.setattr(service.images, "ensure_thumb", fetch)
+    monkeypatch.setattr(service.images, "sample", sample)
+    looking = threading.Thread(target=service.twins.look)
+    looking.start()
+    try:
+        assert asked.wait(10)
+        copy = service.library.get("wikiart:2")
+        original = service.library.get("wmc:1")
+        assert copy is not None and original is not None
+        assert {copy.copy_of, original.copy_of} - {""} in ({"wmc:1"}, {"wikiart:2"})
+        assert copy.twins_seen == VERSION
+    finally:
+        let_go.set()
+        looking.join(10)
+
+
+def test_a_new_picture_is_laid_first_over_the_works_near_it_by_look(
+    service: FrameService,
+) -> None:
+    """The works nearest by look (SigLIP) first, whoever the sources say
+    made them: one picture under another maker's name is one work at once
+    (Mateusz 2026-12-01, "A+B: naprawa i sito odcisku")."""
+    painting = _print(33, (600, 760))
+    _work(
+        service, "wmc:1", painting, title="Orchard Bordered by Cypresses", artist="Vincent van Gogh"
+    )
+    _work(
+        service,
+        "wmc:2",
+        painting.resize((500, 633)),
+        title="Flowering orchard",
+        artist="Vincent Willem van Gogh (after)",
+    )
+    _work(
+        service,
+        "wmc:3",
+        _print(34, (600, 760)),
+        title="The Pink Orchard",
+        artist="Vincent van Gogh",
+    )
+    asked: list[str] = []
+
+    def near(item: Item, count: int) -> list[tuple[str, float]]:
+        asked.append(item.id)
+        others = {"wmc:1": "wmc:2", "wmc:2": "wmc:1", "wmc:3": "wmc:1"}
+        return [(others[item.id], 0.99)][:count]
+
+    service.twins.near = near
+    judged: list[list[str]] = []
+    service.twins.judge_now = judged.append
+    service.twins.look()
+    assert set(asked) == {"wmc:1", "wmc:2", "wmc:3"}
+    one = {service.library.get(i).copy_of for i in ("wmc:1", "wmc:2")}  # type: ignore[union-attr]
+    assert one in ({"", "wmc:1"}, {"", "wmc:2"}) and one != {""}
+    entries = [e for e in service.twins.log.entries() if e.get("relation") == "copy"]
+    assert [e["by"] for e in entries] == ["look"]
+    # Near by look, another painting by its pictures: for the judge, now.
+    assert judged == [["wmc:1|wmc:3"]]
+    assert "wmc:1|wmc:3" in service.twins.suspects()
+    other = service.library.get("wmc:3")
+    assert other is not None and not other.copy_of

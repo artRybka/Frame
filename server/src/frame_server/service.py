@@ -473,6 +473,11 @@ class FrameService:
         self.restorer.look_of = self._look_of_picture
         self.restorer.look_kept = self.seen.index.vector
         self.looks = Looks(self.library, self.images, self.seen, settings.data_dir / "looks")
+        # A new picture laid first over the works nearest it by look, and
+        # the pairs very near that its thumbnail left open judged at once
+        # (Mateusz 2026-12-01, card "A+B: naprawa i sito odcisku").
+        self.twins.near = self._near_by_look
+        self.twins.judge_now = self.twins_judge.now
         self.looks.english = self._english
         # Szukaj's words for how works look, the groups narrowing them, and
         # a smart playlist made of them (Mateusz 2026-11-13).
@@ -532,6 +537,18 @@ class FrameService:
         self.night: NightQueue | None = None
 
         self._tasks: set[asyncio.Task[object]] = set()
+
+    def _near_by_look(self, item: Item, count: int) -> list[tuple[str, float]]:
+        """The works nearest ``item`` by SigLIP's numbers (``Twins.near``),
+        its own numbered first from its thumbnail when it has none yet (a
+        work just taken in from a search); none without the model."""
+        if not self.seen.model.here():
+            return []
+        found = self.seen.like(item.id, count)
+        if found is None:
+            self.looks._number([item])
+            found = self.seen.like(item.id, count)
+        return found or []
 
     def _look_of_picture(self, picture: Image.Image) -> np.ndarray:
         """How ``picture`` looks to SigLIP 2, which leads our restorer's
