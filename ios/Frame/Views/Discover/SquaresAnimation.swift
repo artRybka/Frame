@@ -310,8 +310,8 @@ struct SearchWaiting: View {
 /// A search asked again (a filter changed) while the last one's works are
 /// still on screen, dimmed: the squares hop in a row beside "Szukam…"
 /// (Mateusz 2026-12-01: "nic nie sugeruje zmiany"). Only the wave, the
-/// one game that stays in its row. Laid over the text (`overlay`), so the
-/// header keeps its height: the row stands on the text's bottom line.
+/// one game that stays in its row. Its box is taller than the row's hops
+/// need above it; the header puts it on the text's line.
 struct SearchWaitingInline: View {
     /// Room above the row for the hops and the flip.
     static let height = 5 * SquareGame.side

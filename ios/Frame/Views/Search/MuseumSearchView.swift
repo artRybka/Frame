@@ -420,19 +420,20 @@ struct MuseumSearchView: View {
                 // The photograph is in "Podobne do" once it is asked.
                 if let photo, rules.like.isEmpty { photoThumb(photo) }
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(bound: summary)
-                        .font(.serif(17, weight: .medium))
-                        .foregroundStyle(Theme.ink)
-                        // Over the text, so the header keeps its height:
-                        // the row stands on its bottom line, beside it.
-                        .overlay(alignment: .bottomTrailing) {
-                            if outdated {
-                                SearchWaitingInline()
-                                    .alignmentGuide(.trailing) { _ in -8 }
-                                    .alignmentGuide(.bottom) { d in d.height - SquareGame.side + 4 }
-                                    .transition(.opacity)
-                            }
+                    HStack(alignment: .firstTextBaseline, spacing: 4) {
+                        Text(bound: summary)
+                            .font(.serif(17, weight: .medium))
+                            .foregroundStyle(Theme.ink)
+                        if outdated {
+                            // A low box (the header keeps its height) whose
+                            // bottom stands on the text's line; the hops
+                            // reach above it.
+                            SearchWaitingInline()
+                                .frame(height: 16, alignment: .bottom)
+                                .offset(y: SquareGame.side)
+                                .transition(.opacity)
                         }
+                    }
                     // "Podobne do" has its own header below.
                     TokenSummary(tokens: tokens.wrappedValue.filter { $0.kind != SearchToken.likeKind })
                 }
@@ -537,17 +538,21 @@ struct MuseumSearchView: View {
             // under them. Where a work comes from isn't shown.
             // The last search's works are gone at once from the grid
             // while the changed one is asked: they blow away over it.
-            worksGrid(
-                outdated ? [] : search.shownCatalogue, outdated ? [] : search.shownFromMuseums,
-                mist: condensing
-            )
-            .overlay(alignment: .top) {
+            // One stack, not an overlay: the grid is empty meanwhile, and an
+            // overlay was laid out at its size (no width), the leaving tiles
+            // squeezed into its corner.
+            ZStack(alignment: .top) {
+                worksGrid(
+                    outdated ? [] : search.shownCatalogue, outdated ? [] : search.shownFromMuseums,
+                    mist: condensing
+                )
                 if let leaving {
                     worksGrid(leaving.known, leaving.remotes, mist: leaving.since, leaving: true)
                         .allowsHitTesting(false)
                         .accessibilityHidden(true)
                 }
             }
+            .frame(maxWidth: .infinity, alignment: .top)
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
                 if frame.width > 0 { gridFrame = frame }
             }
