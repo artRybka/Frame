@@ -23,7 +23,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
-from .. import gallery, local
+from .. import gallery, gallery_looks, local
 from ..library import (
     Item,
     Job,
@@ -715,15 +715,7 @@ async def day_suggestions(svc: Svc) -> DayPicksView:
     return await run_in_threadpool(view)
 
 
-@router.get("/gallery", response_model=list[RemoteItem])
-async def gallery_works(
-    svc: Svc, count: Annotated[int, Query(ge=1, le=40)] = 12
-) -> list[RemoteItem]:
-    """The next works of the asking person's Galeria (the app's first tab):
-    their hearts, works like them and a few new ones, each given once in a
-    while (:mod:`frame_server.gallery`)."""
-    user = viewer_id()
-
+def _gallery(svc: Svc, user: str, count: int, like: str | None = None) -> list[RemoteItem]:
     def neighbours(item_id: str, limit: int) -> list[str]:
         return svc.looks.neighbours(item_id, limit) if svc.looks.enabled() else []
 
@@ -731,19 +723,64 @@ async def gallery_works(
         found = day_picks.kept(svc.library, user)
         return list(found.ids) if found is not None else []
 
-    def view() -> list[RemoteItem]:
-        items = gallery.next_works(
-            svc.library,
-            user,
-            count,
-            neighbours,
-            starters,
-            sizes=svc.images.shown_size,
-            measure=svc.gallery_measure.ask,
-        )
-        return _light(remote_items(svc, items, copies=False))
+    items = gallery.next_works(
+        svc.library,
+        user,
+        count,
+        neighbours,
+        starters,
+        sizes=svc.images.shown_size,
+        measure=svc.gallery_measure.ask,
+        like=like,
+    )
+    return _light(remote_items(svc, items, copies=False))
 
-    return await run_in_threadpool(view)
+
+@router.get("/gallery", response_model=list[RemoteItem])
+async def gallery_works(
+    svc: Svc, count: Annotated[int, Query(ge=1, le=40)] = 12
+) -> list[RemoteItem]:
+    """The next works of the asking person's Galeria (the app's first tab):
+    their hearts, works like them and like those they looked at long, and a
+    few new ones, each given once in a while (:mod:`frame_server.gallery`)."""
+    user = viewer_id()
+    return await run_in_threadpool(_gallery, svc, user, count)
+
+
+@router.get("/gallery/alike", response_model=list[RemoteItem])
+async def gallery_alike(
+    svc: Svc,
+    work: Annotated[str, Query(alias="id", min_length=1)],
+    count: Annotated[int, Query(ge=1, le=6)] = gallery.ALIKE,
+) -> list[RemoteItem]:
+    """Works like one just looked at long (held whole, its card opened),
+    not given out lately: the app puts them a few works further on
+    (Mateusz 2026-12-01, card B)."""
+    user = viewer_id()
+    return await run_in_threadpool(_gallery, svc, user, count, work)
+
+
+@router.post("/gallery/looks", status_code=204)
+async def gallery_looks_seen(looks: list[gallery_looks.Look], svc: Svc) -> None:
+    """How long the asking person looked at each work on Galeria's whole
+    screen, and what they did with it (:mod:`frame_server.gallery_looks`)."""
+    if len(looks) > gallery_looks.SENT_MOST:
+        raise HTTPException(422, f"at most {gallery_looks.SENT_MOST} looks at once")
+    user = viewer_id()
+    await run_in_threadpool(gallery_looks.note, svc.library, user, looks)
+
+
+@router.get(
+    "/gallery/looks/summary",
+    response_model=list[gallery_looks.PoolSummary],
+    dependencies=[Depends(require_owner)],
+)
+def gallery_looks_summary(
+    svc: Svc, days: Annotated[int, Query(ge=1, le=60)] = 7
+) -> list[gallery_looks.PoolSummary]:
+    """The owner's own looks of the last ``days`` by the pool each work came
+    from: whether "Podobne do oglądanych" holds him longer than the rest."""
+    return gallery_looks.summary(svc.library, viewer_id(), days)
 
 
 @router.get("/gallery/joke", response_model=gallery.Joke)
