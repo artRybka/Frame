@@ -32,6 +32,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
+import numba
 import numpy as np
 from PIL import Image
 
@@ -100,13 +101,50 @@ PHOTO_SEARCHES = 3
 #: it: as near (``judge_photo``).
 PHOTO_BELOW = 0.08
 PHOTO_LOWEST = 0.50
-#: Rows of the numbers worked through at once (some 12 MB as floats).
+#: Rows of the numbers worked through at once (some 50 MB as floats). Few
+#: and large on purpose: every array call lets the interpreter's lock go
+#: and waits for it again, up to 5 ms each time while another thread works
+#: in Python. In chunks of 512 rows a pass over 261 000 works took 7 s
+#: beside one such thread and 20 s beside three; 1 s as it is (2026-12-01).
+#: What is asked while someone waits goes through :func:`products`, one call.
 CHUNK = 16_384
 #: Rows no longer used (a work's picture changed, the work gone) as a share
 #: of all, from which the file is written anew.
 DEAD_SHARE = 0.2
 #: What Szukaj's "Podobne do" asks: both, the subject, the form.
 By = Literal["", "subject", "style"]
+
+
+@numba.njit(nogil=True, cache=True, fastmath={"reassoc", "nsz", "contract"})
+def _products(rows: np.ndarray, asked: np.ndarray, out: np.ndarray) -> None:
+    for i in range(rows.shape[0]):
+        row = rows[i]
+        for j in range(asked.shape[0]):
+            ask = asked[j]
+            total = np.float32(0.0)
+            for x in range(row.shape[0]):
+                total += np.float32(row[x]) * ask[x]
+            out[i, j] = total
+
+
+def products(rows: np.ndarray, asked: np.ndarray) -> np.ndarray:
+    """Each of ``rows`` (works' numbers as they are kept, bytes) times each
+    of ``asked`` (rows of floats): ``rows @ asked.T``, in one compiled pass
+    over the bytes as they lie, the interpreter's lock let go once.
+
+    As arrays (a chunk made floats, then its product) a pass over 261 000
+    works took 0.29 s in the cloud and 0.95 s beside one thread working in
+    Python, as there always is one on the NAS: every array call waits for
+    the lock again. So it takes 0.04 s and 0.06 s. Six such passes were
+    all of Galeria's 8-10 s on the NAS (2026-12-01). The sums are added in
+    another order: the same but for rounding."""
+    rows = np.ascontiguousarray(rows, dtype=np.int8)
+    asked = np.ascontiguousarray(asked, dtype=np.float32)
+    if rows.ndim != 2 or asked.ndim != 2 or rows.shape[1] != asked.shape[1]:
+        raise ValueError(f"rows of {rows.shape} asked with {asked.shape}")
+    out = np.empty((len(rows), len(asked)), dtype=np.float32)
+    _products(rows, asked, out)
+    return out
 
 
 def _unit(x: np.ndarray) -> np.ndarray:
@@ -279,13 +317,16 @@ class LookIndex:
         if length == 0:
             return []
         query = query / length
-
-        def cosine(rows: np.ndarray, norms: np.ndarray) -> np.ndarray:
-            with np.errstate(divide="ignore", invalid="ignore"):
-                found = rows.astype(np.float32) @ query
-                return np.where(norms[:, 0] > 0, found / norms[:, 0], -1.0)
-
-        return self.ranked(cosine, count)
+        if count <= 0:
+            return []
+        with self._lock:
+            rows, norms, ids, live = self._rows, self._norms, self._ids, self._row
+        if not len(rows):
+            return []
+        found = products(rows, query[None, :])[:, 0]
+        with np.errstate(divide="ignore", invalid="ignore"):
+            scores = np.where(norms[:, 0] > 0, found / norms[:, 0], -1.0)
+        return self.top(scores.astype(np.float32, copy=False), ids, live, count)
 
     def ranked(
         self, score: Callable[[np.ndarray, np.ndarray], np.ndarray], count: int

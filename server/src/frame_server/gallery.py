@@ -3,25 +3,28 @@
 podobieństwem do polubionych").
 
 Each person's own: their hearts (a guest's too, for their own Galeria), the
-works that look like the hearted ones (``Looks.neighbours``), the hearted
-artists' other works, and a few of the catalogue's good works for
-something new; a hearted work comes as a heart only, never as one of the
-other three. A person with no hearts yet starts from their Propozycje
-dnia and what the household likes. The works given out lately are
-remembered for each person, so the next batch brings others.
+works that look like the hearted ones (``Looks.neighbours``, kept for each
+hearted work: :func:`_look_alikes`), the hearted artists' other works, and
+a few of the catalogue's good works for something new; a hearted work comes
+as a heart only, never as one of the other three. A person with no hearts
+yet starts from their Propozycje dnia and what the household likes. The
+works given out lately are remembered for each person, so the next batch
+brings others.
 """
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import math
+import os
 import queue
 import random
 import threading
 import time
 import weakref
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date
 
 from pydantic import BaseModel, Field
@@ -72,6 +75,22 @@ SCREEN = 1320 / 2868
 #: Works of unknown size whose originals are downloaded to be measured
 #: for one batch at most.
 MEASURE_MOST = 24
+
+#: ``gallery_near``: the look-alikes last found of each hearted work,
+#: ``{work: [when (the clock's seconds), [ids]]}``.
+NEAR_KEY = "gallery_near"
+#: How long a work's look-alikes are given out as kept before they are
+#: looked for again (in the background: Galeria does not wait).
+NEAR_FOR = 3 * 3600.0
+#: The same when none were found: the work's numbers may be on their way.
+NEAR_NONE_FOR = 600.0
+#: Hearted works not asked yet whose look-alikes are looked for behind
+#: each batch, so that the next batches find them kept.
+NEAR_AHEAD = 12
+#: Works whose look-alikes are kept at most (the longest kept go first).
+NEAR_KEPT = 2000
+#: How nice the thread looking for them behind a batch is.
+NICE = 10
 
 #: The owner's joke in Galeria, kept for the whole household.
 JOKE_KEY = "gallery_joke"
@@ -290,6 +309,117 @@ def _work_out(library: Library, user: str, day: date) -> _Good:
     return found
 
 
+@dataclass
+class _Near:
+    """The look-alikes kept of a library's works: each work's with when
+    they were found, and the works being looked for behind a batch now."""
+
+    found: dict[str, tuple[float, list[str]]]
+    asking: set[str] = field(default_factory=set)
+
+
+_near: weakref.WeakKeyDictionary[Library, _Near] = weakref.WeakKeyDictionary()
+_near_lock = threading.Lock()
+
+
+def _kept_near(library: Library) -> _Near:
+    """The library's look-alikes as kept: in memory, or from before a
+    restart. With ``_near_lock`` held."""
+    kept = _near.get(library)
+    if kept is None:
+        found: dict[str, tuple[float, list[str]]] = {}
+        before = library.get_state(NEAR_KEY, None)
+        for work, pair in before.items() if isinstance(before, dict) else ():
+            try:
+                when, ids = pair
+                found[str(work)] = (float(when), [str(i) for i in ids])
+            except (TypeError, ValueError):
+                continue  # not as written here: asked anew
+        kept = _near[library] = _Near(found)
+    return kept
+
+
+def _keep_near(library: Library) -> None:
+    """The look-alikes written down for after a restart (with
+    ``_near_lock`` held), the longest kept left out past :data:`NEAR_KEPT`."""
+    kept = _kept_near(library)
+    if len(kept.found) > NEAR_KEPT:
+        newest = sorted(kept.found.items(), key=lambda pair: -pair[1][0])[:NEAR_KEPT]
+        kept.found = dict(newest)
+    library.keep_state(NEAR_KEY, {work: [when, ids] for work, (when, ids) in kept.found.items()})
+
+
+def _look_alikes(
+    library: Library, seeds: list[str], neighbours: Neighbours, hearts: Iterable[str] = ()
+) -> list[str]:
+    """The works that look like each of ``seeds``, :data:`NEAR` of each.
+
+    A work's look-alikes are a pass over every work's numbers, and Galeria
+    asked six of them for every batch: 8-10 s of its answer on the NAS, all
+    of it (2026-12-01; 98% of 2.1 s with 261 000 works in the cloud). They
+    are the same until works join the catalogue, so each work's are kept,
+    over a restart too, and given out as kept: only a work never asked is
+    asked now. Those :data:`NEAR_FOR` old (:data:`NEAR_NONE_FOR` when none
+    were found: a work far from every other, one with no numbers yet, the
+    looks not answering) are looked for again behind the batch, and with
+    them some of ``hearts`` not asked yet (:data:`NEAR_AHEAD`), for the
+    next batches; one batch's at a time. What has gone or been hidden since
+    is left out as each work is drawn (``next_works``)."""
+    now = time.time()
+    out: list[str] = []
+    with _near_lock:
+        kept = _kept_near(library)
+        known = {seed: kept.found[seed] for seed in seeds if seed in kept.found}
+    for seed in seeds:
+        if seed in known:
+            out.extend(known[seed][1])
+            continue
+        ids = list(neighbours(seed, NEAR))
+        out.extend(ids)
+        with _near_lock:
+            kept.found[seed] = (now, ids)
+    behind: list[str] = []
+    with _near_lock:
+        if len(known) < len(seeds):
+            _keep_near(library)
+        if not kept.asking:
+            old = [
+                s
+                for s, (when, ids) in known.items()
+                if abs(now - when) >= (NEAR_FOR if ids else NEAR_NONE_FOR)
+            ]
+            unasked = [h for h in hearts if h not in kept.found]
+            behind = old + random.sample(unasked, min(NEAR_AHEAD, len(unasked)))
+            kept.asking.update(behind)
+    if behind:
+        threading.Thread(
+            target=_near_again, args=(library, behind, neighbours), name="gallery-near", daemon=True
+        ).start()
+    return out
+
+
+def _near_again(library: Library, works: list[str], neighbours: Neighbours) -> None:
+    """The look-alikes of ``works`` looked for behind a batch and kept;
+    whoever asks Galeria meanwhile goes first."""
+    with contextlib.suppress(AttributeError, OSError):
+        os.setpriority(os.PRIO_PROCESS, threading.get_native_id(), NICE)
+    try:
+        for work in works:
+            try:
+                ids = list(neighbours(work, NEAR))
+            except Exception:  # the kept ones stay
+                log.exception("Galeria's look-alikes of %s not found", work)
+                continue
+            with _near_lock:
+                found = _kept_near(library).found
+                # None now (its numbers are being made anew): those of before.
+                found[work] = (time.time(), ids or found.get(work, (0.0, []))[1])
+    finally:
+        with _near_lock:
+            _kept_near(library).asking.difference_update(works)
+            _keep_near(library)
+
+
 def _artists_works(library: Library, artists: list[str], user: str, day: date) -> list[str]:
     if not artists:
         return []
@@ -332,15 +462,15 @@ def next_works(
     pools: dict[str, list[str]] = {k: [] for k in WEIGHTS}
     if hearts:
         pools["heart"] = list(hearts)
-        for seed in rng.sample(hearts, min(SEEDS, len(hearts))):
-            pools["near"].extend(neighbours(seed, NEAR))
+        seeds = rng.sample(hearts, min(SEEDS, len(hearts)))
+        pools["near"] = _look_alikes(library, seeds, neighbours, hearts)
         artists = sorted({it.artist for i in hearts if (it := library.get(i)) and it.artist})
         some = rng.sample(artists, min(ARTISTS, len(artists)))
         pools["artist"] = _artists_works(library, some, user, day)
     else:
         pools["heart"] = starters() + household
-        for seed in rng.sample(household, min(SEEDS, len(household))):
-            pools["near"].extend(neighbours(seed, NEAR))
+        seeds = rng.sample(household, min(SEEDS, len(household)))
+        pools["near"] = _look_alikes(library, seeds, neighbours, household)
     pools["good"] = _good_works(library, user, day)
     # A hearted work comes from the hearts' own pool only: what is drawn as
     # like one, as its artist's or as a good work is one he has not given a
