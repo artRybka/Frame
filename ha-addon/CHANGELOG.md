@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.145.487
+
+- Szukaj i listy nie zwalniają już, gdy serwer przelicza w tle karty
+  Odkrywaj albo ranking Galerii (dzieje się to w dzień co kilkanaście
+  minut, gdy do katalogu dochodzą dzieła, i trwa na NAS minuty). Ta praca
+  ustępuje teraz pytaniom aplikacji także w środku liczenia jednej listy,
+  nie tylko między listami. Na kopii 261 tys. dzieł obok rundy kart:
+  Szukaj „pejzaż” 1,7–2,0 → 0,8 s (samotnie 0,8 s), zwykła lista
+  3,4–3,6 → 1,8 s (samotnie 1,7 s).
+- Runda kart Odkrywaj jest o jedną czwartą krótsza: karty „Bo lubisz”
+  liczą dzieła artystów przez indeks szukania zamiast przeglądać wszystkie
+  nazwiska katalogu.
+- Karta „Bo lubisz” nie wymienia tego samego malarza dwa razy („Turner,
+  Turner, Géricault i Martin”).
+- Tylko serwer.
+
 ## 1.145.486
 
 - Nowe dzieła przechodzą swoją ścieżkę grupami po 10: serwer bierze

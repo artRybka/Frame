@@ -17,7 +17,7 @@ from __future__ import annotations
 import re
 import threading
 from collections import defaultdict
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from functools import lru_cache
 from typing import NamedTuple
 from urllib.parse import unquote
@@ -26,6 +26,7 @@ from .artists import NOBODY as NAMELESS
 from .artists import ROLES
 from .images import FRAME_SIDE, WEAK_SIDE, said_side
 from .models import Item, ItemKind
+from .resting import resting
 from .vocabulary import PER_WORK, fold, is_art_archive_photo, painted_on
 
 #: Lower is more reliable: museums describe their own works; Europeana
@@ -649,12 +650,13 @@ class Works:
             self._spare = (changes, left_out, found)
         return found
 
-    def once(self, items: list[Item]) -> list[Item]:
+    def once(self, items: list[Item], rests: Callable[[], None] | None = None) -> list[Item]:
         """``items`` (grouped here) with each work once: of its copies among
-        them the best, where they were."""
+        them the best, where they were. ``rests``: called every so many of
+        them (``repo.behind``)."""
         kept: dict[int, tuple[int, str]] = {}
         best: set[str] = set()
-        for item in items:
+        for item in resting(items, rests):
             index = self._group.get(item.id)
             if index is None:
                 continue

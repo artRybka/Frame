@@ -908,6 +908,145 @@ def test_discovers_cards_stand_again_after_a_restart(
     assert not discover_api.restore_cards(service)
 
 
+def test_a_round_of_cards_behind_the_app_gives_way_to_it(
+    service: FrameService, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The cards go out as they are and a round behind them works newer
+    ones out: 81 queries of the catalogue, 26 s with 261 000 works in the
+    cloud and minutes on the NAS, again every ten minutes while works come
+    in, and beside it every answer took twice its time (the NAS's reading
+    of 2026-12-01). It rests between its cards while the app is answered,
+    as the start's round does, and within each card's list."""
+    library = service.library
+    library.upsert(_work("met:1", title="Rain", artist="Jan Deszcz"))
+    old: dict[str, tuple[int, list[Item]]] = {"old": (1, [])}
+    monkeypatch.setattr(
+        discover_api, "_cards", (time.monotonic() - 2 * discover_api.CARDS_TTL, old)
+    )
+    monkeypatch.setattr(discover_api, "_cards_from", ())
+    rested: list[str] = []
+    monkeypatch.setattr(
+        discover_api, "give_way", lambda: rested.append(threading.current_thread().name)
+    )
+    here = threading.current_thread().name
+    assert discover_api._theme_cards(service) is old  # at once, as they are
+    for _ in range(200):
+        if discover_api._cards[1] is not old and not discover_api._cards_lock.locked():
+            break
+        time.sleep(0.05)
+    assert discover_api._cards[1] is not old
+    # Before every card (and within a card's list, were the work in one).
+    assert len(rested) >= len(discover_api._cards[1]) and here not in rested
+
+
+def test_work_behind_stands_back_within_a_list(service: FrameService) -> None:
+    """A list of the whole catalogue is seconds of the processor on the
+    NAS, and beside a thread at work in Python a question of the app's
+    takes two and a half times its time (Szukaj's "pejzaż" among 261 000
+    works: 0.6 s alone, 1.6 s beside one, 4.2 s beside three; 11–14 s on
+    the NAS, 2026-12-01). Work nobody waits for rests as it goes through
+    the works and as it puts them in order; the list is the same, and a
+    question asked outside it rests nowhere."""
+    from frame_server.library.repo import behind
+
+    library = service.library
+    for n in range(40):
+        library.upsert(_work(f"met:{n}", title=f"Rain {n}", artist=f"Jan Deszcz {n % 7}"))
+    rules = PlaylistRules(kinds=[ItemKind.ARTWORK])
+    rested: list[int] = []
+    plain = library.query(rules, sort="good", seed=3, proposing=True)
+    library.update("met:1", show_count=5)  # the list is worked out anew
+    with behind(lambda: rested.append(1)):
+        stood_back = library.query(rules, sort="good", seed=3, proposing=True)
+        # The works looked at, each once of its copies, their worth, their order.
+        assert len(rested) == 4
+        library.update("met:1", show_count=6)
+        assert library.query(rules, sort="recent")[0] == 40
+        assert len(rested) == 6
+        library.update("met:1", show_count=7)
+        searched = PlaylistRules(kinds=[ItemKind.ARTWORK], query="rain")
+        assert library.query(searched, sort="good", seed=3, proposing=True)[0] == 40
+        assert len(rested) == 6 + 5  # and how well each fits the words
+    assert [i.id for i in stood_back[1]] == [i.id for i in plain[1]]
+    library.update("met:1", show_count=8)
+    before = len(rested)
+    assert library.query(searched, sort="good", seed=3, proposing=True)[0] == 40
+    assert len(rested) == before
+
+
+def test_a_round_of_cards_does_not_stand_back_for_who_waits_for_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Another artist of the week waits with the round's lock for the
+    round under way; the round resting for the app's questions would rest
+    for that one, 3 s before every card and every thousand works."""
+    rested: list[int] = []
+    monkeypatch.setattr(discover_api, "give_way", lambda: rested.append(1))
+    discover_api._stand_back()
+    assert rested == [1]
+    with discover_api._waited():
+        discover_api._stand_back()
+        with discover_api._waited():
+            discover_api._stand_back()
+        discover_api._stand_back()
+    assert rested == [1]
+    discover_api._stand_back()
+    assert rested == [1, 1]
+
+
+def test_a_liked_artists_card_counts_through_the_index(service: FrameService) -> None:
+    """ "Bo lubisz" names the artists of the liked one's theme with the most
+    works. Each of them was looked for among every artist's name in the
+    catalogue (29 000 names, a third of a round of cards: 8 s of 27 in
+    the cloud); now among the names the index narrows an artist's works
+    to, as Szukaj does. The index reads a name as ``made_by`` does: a
+    Commons file's name for its artist counts too."""
+    from frame_server.library.artists import made_by
+    from frame_server.library.themes import make_liked
+
+    library = service.library
+    odd = "Pierre_Auguste_Renoir_014.jpg: File Upload Bot"
+    assert made_by(odd, ["Renoir"])
+    painters = {
+        "Claude Monet": 2,
+        "Pierre-Auguste Renoir": 2,
+        odd: 2,
+        "Edgar Degas": 3,
+        "Gauguin": 1,
+        "Jan Deszcz": 9,
+    }
+    with library.batch():
+        n = 0
+        for artist, count in painters.items():
+            for _ in range(count):
+                n += 1
+                library.upsert(_work(f"cma:{n}", artist=artist, title=f"Work {n}"))
+    index = library.search_index()
+    assert index is not None
+    renoirs = {i.artist for i in index.items(index.by_artists(["Renoir"]))}
+    assert renoirs == {"Pierre-Auguste Renoir", odd}
+    asked: list[str] = []
+    by_artists = index.by_artists
+
+    def counted(wanted: list[str]) -> set[int]:
+        asked.extend(wanted)
+        return by_artists(wanted)
+
+    index.by_artists = counted  # type: ignore[method-assign]
+    made = make_liked(library, ["Claude Monet"])
+    # Renoir's four (two under the file's name) before Degas's three.
+    assert [t.description for t in made] == ["Renoir, Degas i Gauguin"]
+    assert asked and "Jan Deszcz" not in asked
+    # A painter the theme lists under two spellings (for the museums) is
+    # named once: "Turner, Turner, Géricault i Martin" (2026-12-01).
+    with library.batch():
+        for n, artist in enumerate(["Joseph Mallord William Turner"] * 3 + ["John Martin"] * 2):
+            library.upsert(_work(f"aic:{n}", artist=artist, title=f"Storm {n}"))
+    made = make_liked(library, ["Eugène Delacroix"])
+    assert [t.description for t in made] == ["Turner i Martin"]
+    assert {"Joseph Mallord William Turner", "William Turner"} <= set(made[0].artists)
+
+
 def test_cards_of_another_day_or_another_shape_are_not_taken(
     service: FrameService, monkeypatch: pytest.MonkeyPatch
 ) -> None:

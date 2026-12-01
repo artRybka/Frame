@@ -10,8 +10,9 @@ import re
 import threading
 import time
 from collections import Counter, OrderedDict
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Callable, Iterator
 from concurrent.futures import Future, ThreadPoolExecutor
+from contextlib import contextmanager, nullcontext
 from datetime import date
 from typing import Annotated, cast
 from weakref import WeakKeyDictionary
@@ -43,7 +44,7 @@ from ..library.museums import places_in
 from ..library.phrases import quote
 from ..library.places import NAME as NAME_KEY
 from ..library.places import OWN, QID, known_places, migrate_sources
-from ..library.repo import Abandoned, Hidden, Library, asked_by, says
+from ..library.repo import Abandoned, Hidden, Library, asked_by, behind, says
 from ..library.search import MuseumSearch, fill_card
 from ..library.themes import (
     CARD_MIN,
@@ -124,6 +125,9 @@ _cards_from: tuple[object, ...] = ()
 _rows: dict[str, tuple[tuple[object, ...], list[SuggestionRow]]] = {}
 #: One worker on the cards at a time.
 _cards_lock = threading.Lock()
+#: The app's questions that wait for the round under way (:func:`_waited`).
+_cards_waited = 0
+_waited_lock = threading.Lock()
 #: The cards as last worked out, kept over a restart: the day, the
 #: curator's cards and each card's count and cover (the works' ids).
 CARDS_STATE = "discover_cards"
@@ -363,6 +367,29 @@ def _cover_lost(svc: FrameService) -> bool:
     )
 
 
+@contextmanager
+def _waited() -> Iterator[None]:
+    """While it holds, one of the app's questions waits for the round of
+    cards under way: the round does not stand back for it."""
+    global _cards_waited
+    with _waited_lock:
+        _cards_waited += 1
+    try:
+        yield
+    finally:
+        with _waited_lock:
+            _cards_waited -= 1
+
+
+def _stand_back() -> None:
+    """What a round of cards nobody waits for does between its pieces: it
+    gives way to the app's questions (``night.give_way``), but while one of
+    them waits for the round itself (another artist of the week, with the
+    round's lock): that one would wait 3 s more for every piece."""
+    if not _cards_waited:
+        give_way()
+
+
 def work_out_cards(
     svc: FrameService, force: bool = False, between: Callable[[], None] | None = None
 ) -> dict[str, tuple[int, list[Item]]]:
@@ -371,7 +398,8 @@ def work_out_cards(
     the background after the catalogue changed, but for the first time (as
     are the week's themes, once a week, and the cards of "Bo lubisz", from
     the owner's taste then). ``between``: called before each card's query
-    (a round nobody waits for gives way to the app's questions)."""
+    and every so many works within it (``repo.behind``; a round nobody
+    waits for gives way to the app's questions)."""
     global _cards, _cards_from
     with _cards_lock:
         _, cards = _cards
@@ -392,9 +420,10 @@ def work_out_cards(
             if between is not None:
                 between()
             stamp = _page_stamp(svc, day)
-            total, items = svc.library.query(
-                found.rules(), sort="good", seed=day.toordinal(), proposing=True
-            )
+            with behind(between) if between is not None else nullcontext():
+                total, items = svc.library.query(
+                    found.rules(), sort="good", seed=day.toordinal(), proposing=True
+                )
             cards[found.key] = (total, _cover(items, f"{today}:{found.key}", found))
             # The same query is the theme's first page: its set opens at once.
             pages.keep(_page_key(found, 1, viewer_id()), stamp, total, items[:ROW_SIZE])
@@ -422,7 +451,7 @@ def _keep_cards(
 def cards_after_start(svc: FrameService) -> None:
     """The start's round of cards: giving way to the app's questions when
     cards are there already (restored: nobody waits for this round)."""
-    work_out_cards(svc, between=give_way if _cards[1] else None)
+    work_out_cards(svc, between=_stand_back if _cards[1] else None)
 
 
 def restore_cards(svc: FrameService) -> bool:
@@ -477,9 +506,17 @@ def _theme_cards(svc: FrameService) -> dict[str, tuple[int, list[Item]]]:
     background while this request gets them as they are."""
     stamp, cards = _cards
     if not cards:
-        return work_out_cards(svc)
+        with _waited():
+            return work_out_cards(svc)
     if _cards_stale(svc, stamp) and not _cards_lock.locked():
-        threading.Thread(target=work_out_cards, args=(svc,), daemon=True).start()
+        # Nobody waits for this round (the cards go out as they are), so it
+        # gives way to the app's questions between its cards and within
+        # each, as the start's does: 81 queries of the catalogue, minutes
+        # on the NAS, and beside them every answer took twice its time
+        # (2026-12-01).
+        threading.Thread(
+            target=work_out_cards, args=(svc,), kwargs={"between": _stand_back}, daemon=True
+        ).start()
     return cards
 
 
@@ -890,7 +927,7 @@ def _new_artist(svc: FrameService) -> ThemeCard | None:
         found.rules(), sort="good", seed=day.toordinal(), proposing=True
     )
     cover = _cover(items, f"{day.isoformat()}:{found.key}", found)
-    with _cards_lock:
+    with _waited(), _cards_lock:
         stamp, cards = _cards
         _cards = (stamp, {**cards, found.key: (total, cover)})
         if _cards_from:  # else no round yet: nothing to keep this one with

@@ -1943,6 +1943,21 @@ def make_liked(library: Library, taste: list[str], user: str = OWNER_ID) -> list
     card opened after a restart is still found."""
     rules = PlaylistRules(kinds=[ItemKind.ARTWORK])
     have = Counter(i.artist for i in library.query(rules, proposing=True)[1])
+    index = library.search_index()
+
+    def works_by(artist: str) -> int:
+        """How many of ``have`` are ``artist``'s. Asked of the names the
+        index says may be theirs (as Szukaj narrows an artist's works,
+        ``SearchIndex.by_artists``), not of every name in the catalogue:
+        that was a third of a round of Discover's cards, 8 s of 27 with
+        261 000 works (2026-12-01)."""
+        names = (
+            set(have)
+            if index is None
+            else {i.artist for i in index.items(index.by_artists([artist]))} & have.keys()
+        )
+        return sum(have[name] for name in names if made_by(name, [artist]))
+
     made: list[Theme] = []
     seen: set[str] = set()
     for artist in taste:
@@ -1953,11 +1968,7 @@ def make_liked(library: Library, taste: list[str], user: str = OWNER_ID) -> list
         if not own or own[0] in seen:
             continue  # the same artist spelled otherwise
         seen.add(own[0])
-        counts = {
-            a: sum(n for name, n in have.items() if made_by(name, [a]))
-            for a in found.artists
-            if a not in own
-        }
+        counts = {a: works_by(a) for a in found.artists if a not in own}
         others = sorted((a for a, n in counts.items() if n), key=lambda a: -counts[a])
         others = others[:LIKED_ARTISTS]
         if sum(counts[a] for a in others) < LIKED_MIN:
@@ -1967,7 +1978,9 @@ def make_liked(library: Library, taste: list[str], user: str = OWNER_ID) -> list
             Theme(
                 f"like-{_slug(artist)}",
                 artist,
-                _listed([surname(a) for a in others]),
+                # Each name once: a theme lists a painter under two spellings
+                # for the museums ("Turner, Turner, Géricault i Martin").
+                _listed(list(dict.fromkeys(surname(a) for a in others))),
                 WEEKLY,
                 artists=tuple(others),
                 queries=queries,
