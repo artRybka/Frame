@@ -14,7 +14,7 @@ using namespace metal;
 // `drift`: how far the parts go, as (sideways, up) at the end; the tiles
 // that condense come in from a shorter way, the opposite direction.
 
-namespace mist {
+namespace haze {
 
 float hash(float2 cell, float seed) {
     float3 p = fract(float3(cell.xyx) * 0.1031 + seed * 0.0173);
@@ -43,11 +43,11 @@ float ease(float x) {
     return x * x * (3.0 - 2.0 * x);
 }
 
-}  // namespace mist
+}  // namespace haze
 
 [[ stitchable ]] half4 mist(float2 position, SwiftUI::Layer layer, float2 size, float pad, float progress,
                             float seed, float outward, float2 drift) {
-    using namespace mist;
+    using namespace haze;
     float2 inner = max(size - 2.0 * pad, float2(1.0));
     float2 n = (position - pad) / inner;  // 0…1 over the tile itself
     // Where this part is on the screen, across: outward from the middle.
