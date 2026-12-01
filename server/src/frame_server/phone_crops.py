@@ -25,7 +25,6 @@ from __future__ import annotations
 
 import logging
 import random
-from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
@@ -278,24 +277,6 @@ class PhoneCrops:
         return np.asarray(rgb)
 
     # -- the same at night, on the server ----------------------------------------------
-
-    def at_night(self, quiet: Callable[[], bool], most: int) -> dict[str, int]:
-        """The works the phone is to look at (:meth:`waiting`, those cared
-        about first) looked at here with the same models (``crop_night``),
-        and what was found kept as the phone's is (Mateusz 2026-11-24
-        10:53 UTC, „Na serwerze w nocy”): ``most`` of them at most, while
-        ``quiet()`` says the night goes on. The phone passes over what was
-        looked at here. How many of each verdict."""
-        done = {"cut": 0, "whole": 0, "unsure": 0}
-        works, _ = self.waiting(most)
-        for item in works:
-            if not quiet():
-                break
-            verdict = self.look_here(item)
-            if verdict in done:
-                done[verdict] += 1
-        log.info("phone crops at night: %s", done)
-        return done
 
     def looked(self) -> dict[str, Any]:
         """What was looked at, by work (for :meth:`wants` asked of many)."""

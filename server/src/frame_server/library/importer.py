@@ -234,7 +234,7 @@ class Job:
         #: while the museums are left alone.
         self.each: Callable[[list[str]], None] | None = None
         self.group = 0
-        self._handed = 0
+        self._handed: set[str] = set()
 
     def part(self, description: str) -> Job:
         """A part of this job with its own count, told to end with it."""
@@ -247,10 +247,12 @@ class Job:
         once there are :attr:`group` of them (``whole``: however few)."""
         if self.each is None:
             return
-        fresh = self.item_ids[self._handed :]
+        # By id, not by place: a better copy takes a worse one's place in
+        # the list (``Importer._take_from``), and has its own way to go.
+        fresh = [i for i in self.item_ids if i not in self._handed]
         if not fresh or (len(fresh) < self.group and not whole):
             return
-        self._handed = len(self.item_ids)
+        self._handed.update(fresh)
         try:
             self.each(fresh)
         except Exception:

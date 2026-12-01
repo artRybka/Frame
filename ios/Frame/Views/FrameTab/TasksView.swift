@@ -30,8 +30,6 @@ struct TasksSection: View {
                 byWhatTheyDo
             }
         }
-        .navigationDestination(for: TaskLink.self) { link in TaskPage(key: link.key) }
-        .navigationDestination(for: StageLink.self) { link in StagePage(key: link.key) }
         .task {
             // Batches and runs move on while the page is open; a run going
             // is followed more closely.
@@ -783,6 +781,8 @@ struct TaskPage: View {
         .navigationTitle(use?.label ?? "Zadanie")
         .navigationBarTitleDisplayMode(.inline)
         .task {
+            // Opened before the list that leads here came (the screenshots).
+            if model.aiSettings == nil { await model.loadAiSettings() }
             while !Task.isCancelled {
                 let going = use?.run?.running == true || model.nightTasks?.running != nil
                 try? await Task.sleep(for: .seconds(going ? 5 : 20))

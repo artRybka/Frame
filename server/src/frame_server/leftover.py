@@ -50,7 +50,7 @@ import math
 import random
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from functools import partial
@@ -765,6 +765,31 @@ class Leftover:
         _, works = self.ai.order_rest((kind,), usd, self._cared_first, cap)
         self._texts_kept = None
         return works, max(self.ai.batched_usd((kind,)) - before, 0.0), works >= cap
+
+    def texts_along(self, kind: str, ids: Collection[str]) -> int:
+        """The keywords (``kind``) of the night's new works ``ids``, ordered
+        with their group (Mateusz 2026-12-01: „Słowa kluczowe róbmy w
+        ramach pytań wysyłanych co 10”), whenever the task itself would
+        run: not while he has it switched off, for what the limit leaves
+        above the reserve and what is left of the task's own amount for
+        the period, and counted in its tally. How many works."""
+        config = self.config.config
+        if not self.config.api_key or not ids:
+            return 0
+        settings = task(config, kind)
+        if settings.when == NEVER:
+            return 0
+        room = self.free_usd()
+        if settings.period_usd:
+            room = min(room, settings.period_usd - self.period_spent(kind))
+        if room <= 0:
+            return 0
+        before = self.ai.batched_usd((kind,))
+        sent = self.ai.order_of(kind, ids, room)
+        if sent:
+            self.count(kind, sent, max(self.ai.batched_usd((kind,)) - before, 0.0))
+            self._texts_kept = None
+        return sent
 
     def _polish_run(self, review: TextReview, usd: float) -> tuple[int, float, bool]:
         """The Polish texts: the works without one first; with what is left,

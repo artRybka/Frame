@@ -29,7 +29,7 @@ import queue
 import threading
 import time
 from abc import ABC, abstractmethod
-from collections.abc import Callable, Iterable, Iterator, Sequence
+from collections.abc import Callable, Collection, Iterable, Iterator, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
@@ -970,6 +970,38 @@ class AiWorker:
                 len(asked),
             )
         return sent, len(asked)
+
+    def order_of(self, kind: str, ids: Collection[str], usd: float) -> int:
+        """Of the works ``ids``, those the library shows that have no
+        up-to-date note of ``kind``, sent as one batch for at most ``usd``
+        (the night's new works, a group at a time, ``Way.asked_along``:
+        whether somebody kept or saw them or not); how many questions
+        went. The answers come in as any batch's (:meth:`poll_batches`)."""
+        job = self.jobs.get(kind)
+        if job is None or not job.enabled() or usd <= 0:
+            return 0
+        in_batches = self._batched()
+        left_out = self.left_out()
+        later = self.later_ids(kind)
+        items = [
+            i
+            for i in map(self.library.get, ids)
+            if i is not None
+            and job.in_library(i)
+            and not job.fresh(i, self.library.note(i.id, kind))
+            and (kind, i.id) not in in_batches
+            and (kind, i.id) not in self._skipped
+            and i.id not in later
+            and not left_out(i)
+        ]
+        while items and job.estimate_items(items) > min(usd, self.claude.budget_left()):
+            items = items[: len(items) // 2]
+        if not items:
+            return 0
+        sent = self._send_batch(job, items)
+        if sent:
+            self._next_poll = min(self._next_poll, time.monotonic() + POLL_SECONDS)
+        return sent
 
     def batched_usd(self, kinds: tuple[str, ...]) -> float:
         """About what the questions of ``kinds`` in batches not ended yet cost."""

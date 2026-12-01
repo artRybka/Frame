@@ -109,6 +109,45 @@ def test_a_claim_the_critic_rejects_changes_nothing(
     assert key not in service.twins.suspects()
 
 
+def test_new_works_pairs_are_asked_along_the_way(
+    service: FrameService,
+    fake: FakeAnthropic,  # noqa: F811
+) -> None:
+    # Mateusz 2026-12-01: „batch przecież też możemy puszczać co 10 dzieł”.
+    import threading
+    import time
+
+    from frame_server.night import Night
+
+    key = _strip(service)
+    judge: NightJudge = service.twins_judge
+    # A pair kept apart before waits for its second opinion: the night's
+    # own round's (a dearer model), never asked along the way.
+    state = judge.state()
+    state["second"] = {"wmc:8|wmc:9": "different"}
+    judge._save(state)
+    night = Night(threading.Event(), time.monotonic() + 60, asked=True)
+    # Pairs of other works wait for the night's own round.
+    assert judge.along({"wmc:7"}, night)  # nothing of it to ask
+    assert not fake.batches
+    # A pair with a work that just came is asked at once, by Haiku.
+    assert judge.along({"wmc:2"}, night)
+    order = judge.state()["order"]
+    assert list(order["pairs"].values()) == [key] and not order["second"]
+    assert fake.batches["batch_1"][0]["params"]["model"] == HAIKU
+    assert not judge.along({"wmc:2"}, night)  # on its way: not waited for
+    fake.ended = True
+    _answer(fake, {"why": "B is a strip of A", "kind": "part", "whole": "A", "confidence": 0.9})
+    assert not judge.along({"wmc:2"}, night)  # put in, and the critic asked
+    assert judge.state()["order"]["critic"]
+    _answer(fake, {"why": "Figures match", "verdict": "confirm", "confidence": 0.9})
+    assert judge.along({"wmc:2"}, night)
+    assert not judge.state().get("order")
+    strip = service.library.get("wmc:2")
+    assert strip is not None and strip.detail_of == "wmc:1"
+    assert "wmc:8|wmc:9" in judge.state()["second"]
+
+
 def test_two_works_kept_apart_are_never_asked_again(
     service: FrameService,
     fake: FakeAnthropic,  # noqa: F811

@@ -103,9 +103,13 @@ uv run mypy src
   lines out (`PLATE_DRAWN`: a lithograph's one dark figure is no impression). `phone_crops.py` keeps what the phone found, the owner's list
   "Kadrowane" and the lessons for retraining. The server has the same
   weights in ONNX (`imaging/models/kadr-*.onnx`, `crop_night.py`) and
-  looks at night at what the phone has not (Mateusz 2026-11-24, „Na
-  serwerze w nocy”): a new model is exported there too (its name and the
-  app's weights are held by `tests/test_scan_core.py`).
+  looks with them at a new work in its group of ten (`Way.through`) and
+  at one somebody just kept (`Way.now`), never at the catalogue that
+  waits (Mateusz 2026-12-01: „Zrezygnujemy z kadrowania przez serwer.
+  Zostawmy je jedynie dla telefonu i nowoprzychodzących dzieł w ramach
+  cyklu »10«”; the night's task of 2026-11-24 is gone): a new model is
+  exported there too (its name and the app's weights are held by
+  `tests/test_scan_core.py`).
 - Our restorer (ArtSR, `restorer.py`) runs on the phone by itself when a
   card of a small picture opens (Mateusz 2026-11-27: „Wszystko.”;
   `PhoneRestorer`, `ios/Models/ArtSR.mlpackage`): `descreen.descreened`

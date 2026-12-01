@@ -89,7 +89,8 @@ def test_the_night_goes_by_a_works_way(service: FrameService) -> None:
         return places == sorted(places)
 
     assert order("classics", "catalogue", "twins", "work ids", "gatekeeper", "twins judge")
-    assert order("twins judge", "sharper", "printed", "crops", "media", "language model")
+    assert order("twins judge", "sharper", "printed", "media", "language model")
+    assert "crops" not in names  # the phone's, and a new work's group's (2026-12-01)
     assert order("language model", "grouping", "playlists", "themes", "suggestions", "frame line")
     assert order("frame line", "nga", "tile sets", "rijks")
     assert "audit" not in names  # gone, Mateusz 2026-11-30
@@ -116,7 +117,6 @@ def test_every_task_has_a_package(service: FrameService) -> None:
         "work ids",
         "gatekeeper",
         "twins judge",
-        "crops",
     ]
 
 

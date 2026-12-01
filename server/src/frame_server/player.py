@@ -1794,7 +1794,9 @@ class Player:
         is what the last group's way needs; a batch under way when the time
         is over ends with the works it has (``Job.over``): begun two
         minutes before its step's end, one went on for forty (2026-12-01),
-        and nothing after it had its turn."""
+        and nothing after it had its turn. After each group what is paid
+        for is asked about them, too, without waiting
+        (``Way.asked_along``)."""
         batches = 0
         self.night_took = 0
         mark = time.monotonic()
@@ -1804,6 +1806,7 @@ class Player:
             nonlocal mark, spent, through
             began = time.monotonic()
             took = self.service.way.through(ids, night.quiet)
+            self.service.way.asked_along(ids, night)
             now = time.monotonic()
             way = (now - began) / len(ids)
             self._way_pace = (self._way_pace + way) / 2
