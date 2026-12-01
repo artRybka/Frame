@@ -21,7 +21,7 @@ enum SearchFall {
     /// Points per second squared: off a phone's screen in about a second.
     static let gravity: CGFloat = 1900
     /// How long the last tile takes to be gone.
-    static var leaveSpan: Double { fallSpread + hop + 1.1 }
+    static var leaveSpan: Double { fallSpread + jitter + hop + 1.1 }
 
     /// From the highest new tile to the lowest, their appearing spreads
     /// over this; each takes `appear`.
@@ -31,13 +31,24 @@ enum SearchFall {
 
     /// A work's own tilt as it falls, in degrees: a few, either way.
     static func tilt(_ id: String) -> Double {
+        let a = Double(hash(id) & 0xffff) / 65535
+        return (a < 0.5 ? -1 : 1) * (3 + 4 * abs(a - 0.5) * 2)
+    }
+
+    /// A work's own little lateness, so that a row's two works don't fall
+    /// together (seen on the simulator's film).
+    static let jitter = 0.14
+    static func late(_ id: String) -> Double {
+        jitter * Double((hash(id) >> 16) & 0xffff) / 65535
+    }
+
+    private static func hash(_ id: String) -> UInt64 {
         var hash: UInt64 = 0xcbf2_9ce4_8422_2325
         for byte in id.utf8 {
             hash ^= UInt64(byte)
             hash = hash &* 0x100_0000_01b3
         }
-        let a = Double(hash & 0xffff) / 65535
-        return (a < 0.5 ? -1 : 1) * (3 + 4 * abs(a - 0.5) * 2)
+        return hash
     }
 
     /// Where a tile stands on the screen, 0 at the top of the scroll view
@@ -105,13 +116,14 @@ struct FallTile: ViewModifier {
             TimelineView(.animation) { context in
                 let elapsed = context.date.timeIntervalSince(since)
                 let tilt = SearchFall.tilt(id)
+                let late = SearchFall.late(id)
                 let leaving = leaving
                 let reduceMotion = reduceMotion
                 content.visualEffect { content, proxy in
                     let at = SearchFall.height(proxy)
                     // The lowest falls first; the highest appears first.
                     let pose = leaving
-                        ? FallPose.falling(t: elapsed - (1 - at) * SearchFall.fallSpread, tilt: tilt, reduceMotion: reduceMotion)
+                        ? FallPose.falling(t: elapsed - (1 - at) * SearchFall.fallSpread - late, tilt: tilt, reduceMotion: reduceMotion)
                         : FallPose.appearing(t: elapsed - at * SearchFall.comeSpread, reduceMotion: reduceMotion)
                     return content
                         .offset(y: pose.y)
