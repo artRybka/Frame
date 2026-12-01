@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.145.480
+
+- Losowania z WikiArt biorą najwyżej dwa obrazy jednego malarza: w pierwszym
+  przebiegu 45 z 56 to byli Lichtenstein i Malewicz.
+
 ## 1.145.479
 
 - Losowania katalogu sięgają po obrazy każdej epoki przez Wikidatę:
