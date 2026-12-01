@@ -344,6 +344,27 @@ def asked_by(gone: Callable[[], bool]) -> Iterator[None]:
         _asker.gone = before
 
 
+@contextmanager
+def behind(rests: Callable[[], None]) -> Iterator[None]:
+    """While it holds, a look through the catalogue on this thread calls
+    ``rests`` every :data:`_ASKER_LOOK` works: work nobody waits for
+    (``night.give_way``) stands back for the app's questions in the middle
+    of a list too, not only between two lists.
+
+    Beside one thread at work in Python a question of the app's takes two
+    and a half times its time, beside three nearly seven times (Szukaj's
+    "pejzaż" among 261 000 works: 0.6 s alone, 1.6 s and 4.2 s; 11–14 s
+    on the NAS, 2026-12-01), and one list of the whole catalogue is
+    seconds of such work there. Not for work somebody waits for: it
+    would stand back for its own asker."""
+    before = getattr(_asker, "rests", None)
+    _asker.rests = rests
+    try:
+        yield
+    finally:
+        _asker.rests = before
+
+
 def _still_asked() -> None:
     """Stops what this thread works on (:class:`Abandoned`) when its asker
     has let the question go."""
@@ -2293,13 +2314,17 @@ class Library:
         if among is not None:
             source = [i for i in source if i.id in among]
         gone = getattr(_asker, "gone", None)
-        if gone is None:
+        rests = getattr(_asker, "rests", None)
+        if gone is None and rests is None:
             items = [i for i in source if selected(i)]
-        else:  # an asker who may let go (:func:`asked_by`)
+        else:  # an asker who may let go (:func:`asked_by`), work that stands back
             items = []
             for at, i in enumerate(source):
-                if at % _ASKER_LOOK == 0 and gone():
-                    raise Abandoned
+                if at % _ASKER_LOOK == 0:
+                    if gone is not None and gone():
+                        raise Abandoned
+                    if rests is not None:
+                        rests()
                 if selected(i):
                     items.append(i)
         if said and not include_excluded:
@@ -2350,7 +2375,7 @@ class Library:
             _still_asked()
             # Copies the owner kept of one work: the best of those asked for
             # stands for them.
-            items = self.works().once(items)
+            items = self.works().once(items, rests)
         if count_only:
             return items
         if sort == "relevance":
@@ -2362,7 +2387,7 @@ class Library:
             # (not whether the title is just the words, or the words whole:
             # Szukaj's "Trafność" only, 2026-11-18).
             fits = (lambda item: _fits_first(rank(item))) if rank is not None else None
-            return good_first(items, seed, rules.model_dump_json(), fits)
+            return good_first(items, seed, rules.model_dump_json(), fits, rests)
         return sort_items(items, sort, seed)
 
     def save_places(self) -> None:

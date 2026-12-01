@@ -916,7 +916,7 @@ def test_a_round_of_cards_behind_the_app_gives_way_to_it(
     cloud and minutes on the NAS, again every ten minutes while works come
     in, and beside it every answer took twice its time (the NAS's reading
     of 2026-12-01). It rests between its cards while the app is answered,
-    as the start's round does."""
+    as the start's round does, and within each card's list."""
     library = service.library
     library.upsert(_work("met:1", title="Rain", artist="Jan Deszcz"))
     old: dict[str, tuple[int, list[Item]]] = {"old": (1, [])}
@@ -935,7 +935,63 @@ def test_a_round_of_cards_behind_the_app_gives_way_to_it(
             break
         time.sleep(0.05)
     assert discover_api._cards[1] is not old
-    assert len(rested) == len(discover_api._cards[1]) and here not in rested
+    # Before every card (and within a card's list, were the work in one).
+    assert len(rested) >= len(discover_api._cards[1]) and here not in rested
+
+
+def test_work_behind_stands_back_within_a_list(service: FrameService) -> None:
+    """A list of the whole catalogue is seconds of the processor on the
+    NAS, and beside a thread at work in Python a question of the app's
+    takes two and a half times its time (Szukaj's "pejzaż" among 261 000
+    works: 0.6 s alone, 1.6 s beside one, 4.2 s beside three; 11–14 s on
+    the NAS, 2026-12-01). Work nobody waits for rests as it goes through
+    the works and as it puts them in order; the list is the same, and a
+    question asked outside it rests nowhere."""
+    from frame_server.library.repo import behind
+
+    library = service.library
+    for n in range(40):
+        library.upsert(_work(f"met:{n}", title=f"Rain {n}", artist=f"Jan Deszcz {n % 7}"))
+    rules = PlaylistRules(kinds=[ItemKind.ARTWORK])
+    rested: list[int] = []
+    plain = library.query(rules, sort="good", seed=3, proposing=True)
+    library.update("met:1", show_count=5)  # the list is worked out anew
+    with behind(lambda: rested.append(1)):
+        stood_back = library.query(rules, sort="good", seed=3, proposing=True)
+        # The works looked at, each once of its copies, their worth, their order.
+        assert len(rested) == 4
+        library.update("met:1", show_count=6)
+        assert library.query(rules, sort="recent")[0] == 40
+        assert len(rested) == 6
+        library.update("met:1", show_count=7)
+        searched = PlaylistRules(kinds=[ItemKind.ARTWORK], query="rain")
+        assert library.query(searched, sort="good", seed=3, proposing=True)[0] == 40
+        assert len(rested) == 6 + 5  # and how well each fits the words
+    assert [i.id for i in stood_back[1]] == [i.id for i in plain[1]]
+    library.update("met:1", show_count=8)
+    before = len(rested)
+    assert library.query(searched, sort="good", seed=3, proposing=True)[0] == 40
+    assert len(rested) == before
+
+
+def test_a_round_of_cards_does_not_stand_back_for_who_waits_for_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Another artist of the week waits with the round's lock for the
+    round under way; the round resting for the app's questions would rest
+    for that one, 3 s before every card and every thousand works."""
+    rested: list[int] = []
+    monkeypatch.setattr(discover_api, "give_way", lambda: rested.append(1))
+    discover_api._stand_back()
+    assert rested == [1]
+    with discover_api._waited():
+        discover_api._stand_back()
+        with discover_api._waited():
+            discover_api._stand_back()
+        discover_api._stand_back()
+    assert rested == [1]
+    discover_api._stand_back()
+    assert rested == [1, 1]
 
 
 def test_a_liked_artists_card_counts_through_the_index(service: FrameService) -> None:
