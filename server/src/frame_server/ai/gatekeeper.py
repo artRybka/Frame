@@ -24,6 +24,14 @@ Diagrams, plans, maps and infographics were asked about from version 2
 (Mateusz 2026-11-14, a plan of the room of 20 July 1944 from Openverse:
 "Na pewno nie chce takich obrazków"); a work asked by version 1 is asked
 that question alone (:data:`ADDED`), a museum's never.
+The back of a painting (Mateusz 2026-12-01: the Lucan portrait of
+Leonardo on Commons, a photograph of the bare panel, and in its "Podobne
+do" icons, wings of the Legnica polyptych and canvases on their stretchers
+from the back) is asked of every source's works from version 3, but only
+of those that may be one (:func:`backed`, ``backs``: the works SigLIP puts
+nearest words for a back, and those that look like a back set aside): the
+words alone never decide, a painted reverse ("reverso" at the Thyssen, a
+wing's outer side) is a work.
 """
 
 from __future__ import annotations
@@ -31,6 +39,7 @@ from __future__ import annotations
 import re
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
+from urllib.parse import unquote
 
 from ..library.models import COLLECTIONS, ItemKind
 from ..library.verdict import Place, against
@@ -55,13 +64,17 @@ SEEN_AS = {
     "grey_copy": "Czarno-białe zdjęcie obrazu",
     "not_art": "Nie dzieło sztuki albo pusty obraz",
     "blank": "Okładka, oprawa albo pusta karta",
+    "back": "Tył obrazu, deski albo blejtramu",
 }
 #: What a museum's own work can be set aside as: nothing else is asked of it.
 #: (A museum's old map or plan is a print or a drawing: it stays.)
-MUSEUM_SEEN_AS = ("blank",)
+MUSEUM_SEEN_AS = ("blank", "back")
 #: The questions each version of the gatekeeper added: a work asked by an
 #: earlier version is asked only those added since.
-ADDED = {2: ("diagram",)}
+ADDED = {2: ("diagram",), 3: ("back",)}
+#: Questions asked only of the works that may be such (:meth:`Gatekeeper.candidates`):
+#: a work asked nothing else is asked them only then.
+NARROW = ("back",)
 #: The judge's question for each, as a yes or no.
 QUESTIONS = {
     "postal": "a postage stamp, a banknote, a coin, an envelope or the back of a postcard",
@@ -98,6 +111,13 @@ QUESTIONS = {
         "page designed by an artist, with a picture or ornament made as art, does not count; nor "
         "does an open page with a picture or text on it"
     ),
+    "back": (
+        "the back of a painting, panel, icon, altarpiece wing or framed work: bare, worn or "
+        "stained wood, battens, a cradle or the back of a canvas on its stretcher, perhaps with "
+        "labels, stamps, seals, numbers or inscriptions, and no painted or drawn picture made to "
+        "be looked at. A reverse painted as a picture or with ornament (saints, a scene, "
+        "marbling, a coat of arms) does not count; nor does a sheet with a sketch on it"
+    ),
 }
 
 _GATHERED_INTRO = """You check pictures entering the catalogue of a home art frame. The frame \
@@ -106,7 +126,8 @@ objects made as art, each shown whole by itself. Some sources also carry picture
 such an artwork. You get one picture and what its source says about it."""
 _MUSEUM_INTRO = """You check pictures in the catalogue of a home art frame. The frame shows \
 artworks, each shown whole by itself. Museums sometimes photograph a whole bound object \
-instead of its contents. You get one picture and what its museum says about it."""
+instead of its contents, or the back of a work instead of its front. You get one picture and \
+what its museum says about it."""
 
 
 def prompt(keys: tuple[str, ...], museum: bool = False) -> tuple[str, dict[str, Any]]:
@@ -232,6 +253,24 @@ def museum(item: Item) -> bool:
     return item.source in COLLECTIONS
 
 
+#: A source's words for the back of a work, in its title, type or file's
+#: name ("Leonardo_da_Vinci_LUCAN_self-portrait_REVERSE.jpg"): such works
+#: are asked whether the picture is a back. Most are not (a drawing's
+#: "(recto); … (verso)", the Thyssen's painted "reverso").
+_BACK = re.compile(
+    r"\b(reverse|reverso|revers|verso|retro|r[üu]ckseite\w*|achterkant|baksida|bagside|"
+    r"rewers\w*|odwrocie|odwroci[ae]|ty[łl] obrazu|back of|backside|backs?)\b",
+    re.IGNORECASE,
+)
+
+
+def backed(item: Item) -> bool:
+    """A work whose words say its picture may be the back of a work."""
+    name = unquote(item.url.rsplit("/", 1)[-1]) if item.source == "wmc" else ""
+    words = f"{item.title}\n{item.classification}\n{name.replace('_', ' ')}"
+    return bool(_BACK.search(words))
+
+
 def keys(item: Item, before: int | None = None) -> tuple[str, ...]:
     """What the judge asks of ``item``: every question of its kind, or
     (``before``: the version that asked it last) those added since."""
@@ -281,15 +320,23 @@ class Gatekeeper(CriticNight):
         #: numbers of Szukanie wyglądem, ``Looks.near_ids``; Google is not
         #: asked); none without them.
         self.alike: Callable[[str, int], list[str]] = lambda _id, _limit: []
+        #: The ids of the works SigLIP puts nearest words, nearest first
+        #: (``Looks.described_ids``); none without numbers.
+        self.described: Callable[[str, int], list[str]] = lambda _text, _limit: []
         #: The version that last asked each work asked before this one
         #: (:meth:`candidates`): it is asked only what was added since.
         self.before: dict[str, int] = {}
+        #: The works that may be the back of a work (:meth:`candidates`):
+        #: only they are asked :data:`NARROW`.
+        self.may_be_back: set[str] = set()
 
     def candidates(self, asked: dict[str, Any]) -> list[Item]:
         kept_by_owner = self.kept_by_owner()
         like_cover = self.like_written("blank")
         like_chart = self.like_written("diagram")
         self.before = self.earlier()
+        backs = self.backs()
+        self.may_be_back = backs | {i.id for i in self.library.all_items() if backed(i)}
         # Not the server's needless copies of a work shown in another: the
         # step before left them out (``night.STAGES``, Mateusz 2026-11-30).
         spare = self.library.spare_copies()
@@ -299,8 +346,10 @@ class Gatekeeper(CriticNight):
             if i.id not in asked
             and i.id not in kept_by_owner
             and (i.id not in spare or i.favorite)
-            and (asked_by_rules(i) or (i.id in like_cover and _open(i)))
-            and keys(i, self.before.get(i.id))
+            and (
+                asked_by_rules(i) or ((i.id in like_cover or i.id in self.may_be_back) and _open(i))
+            )
+            and self.keys(i)
         ]
         # Favourites, playlists and Discover first (Mateusz 2026-11-11), then
         # what the owner keeps or saw, then what may be a diagram, a plan or
@@ -308,6 +357,9 @@ class Gatekeeper(CriticNight):
         # Szukaj, 2026-11-14), then the newest of the catalogue.
         found.sort(key=lambda i: i.added_at or "", reverse=True)
         found.sort(key=lambda i: not (museum(i) and (i.id in like_cover or bound(i))))
+        # What SigLIP or the look of a back set aside finds before what only
+        # the words name (2026-12-01).
+        found.sort(key=lambda i: i.id not in backs)
         found.sort(key=lambda i: not (not museum(i) and (i.id in like_chart or charted(i))))
         found.sort(key=lambda i: not (not i.pooled or i.favorite or i.show_count > 0))
         cared = self.cared()
@@ -332,12 +384,41 @@ class Gatekeeper(CriticNight):
             found.update(self.alike(seed, self.ALIKE_EACH))
         return found
 
+    #: Words for a back as SigLIP reads them (English), and how many of the
+    #: nearest works each finds are asked.
+    BACK_WORDS = (
+        "the back of a wooden panel painting, bare wood with battens",
+        "the back of a canvas on a wooden stretcher with labels",
+    )
+    BACK_NEAR = 1500
+    #: Backs set aside whose look-alikes are asked too, newest, and how many each.
+    BACK_SEEDS = 200
+
+    def backs(self) -> set[str]:
+        """The works that look like the back of a work: SigLIP's nearest to
+        :data:`BACK_WORDS`, and those that look like a back set aside."""
+        found: set[str] = set()
+        for text in self.BACK_WORDS:
+            found.update(self.described(text, self.BACK_NEAR))
+        seeds = [w["id"] for w in self.written() if w.get("seen_as") == "back"]
+        for seed in seeds[: self.BACK_SEEDS]:
+            found.update(self.alike(seed, self.ALIKE_EACH))
+        return found
+
+    def keys(self, item: Item) -> tuple[str, ...]:
+        """What the judge asks of ``item`` (:func:`keys`): :data:`NARROW`
+        with the rest, or alone of a work that may be such."""
+        found = keys(item, self.before.get(item.id))
+        if item.id in self.may_be_back or not set(found) <= set(NARROW):
+            return found
+        return ()
+
     def kept_by_owner(self) -> set[str]:
         return set(self.state().get("kept") or [])
 
     def question(self, item: Item) -> dict[str, Any]:
         content = [image_block(self.images, item), {"type": "text", "text": facts(item)}]
-        system, schema = prompt(keys(item, self.before.get(item.id)), museum(item))
+        system, schema = prompt(self.keys(item) or keys(item), museum(item))
         return request(
             model=self.judge_model, system=system, content=content, schema=schema, max_tokens=3000
         )
