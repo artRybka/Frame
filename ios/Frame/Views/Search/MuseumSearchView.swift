@@ -31,6 +31,12 @@ struct MuseumSearchView: View {
     /// Nothing found has stayed so for a moment: only then is it said, not
     /// at the start of every search (Mateusz).
     @State private var emptyShown = false
+    /// The last search's works blowing away while the changed one is asked.
+    @State private var leaving: LeavingWorks?
+    /// When the changed search's works came, to condense out of the mist.
+    @State private var condensing: Date?
+    /// The grid's place on the screen, for which way the mist goes.
+    @State private var gridFrame = CGRect(x: 0, y: 0, width: 390, height: 0)
     @State private var lookup = TermLookup()
     @FocusState private var fieldFocused: Bool
     /// The groups over the field: hidden while scrolling the results.
@@ -290,6 +296,34 @@ struct MuseumSearchView: View {
             if !Task.isCancelled, key == search.searched { without = found }
         }
         // Said only once nothing found has lasted a moment.
+        // A choice changed: the works shown blow away like mist; its
+        // answer's works condense out of it (Mateusz 2026-12-01).
+        .onChange(of: outdated) { _, outdated in
+            if outdated {
+                condensing = nil
+                if leaving == nil {
+                    let known = Array(search.shownCatalogue.prefix(SearchMist.leavingAtMost))
+                    let remotes = Array(search.shownFromMuseums.prefix(SearchMist.leavingAtMost - known.count))
+                    if !known.isEmpty || !remotes.isEmpty {
+                        leaving = LeavingWorks(known: known, remotes: remotes)
+                    }
+                }
+            } else if leaving != nil {
+                condensing = .now
+            }
+        }
+        .task(id: leaving) {
+            guard leaving != nil else { return }
+            try? await Task.sleep(for: .seconds(SearchMist.leaveSpan + 0.1))
+            guard !Task.isCancelled else { return }
+            leaving = nil
+        }
+        .task(id: condensing) {
+            guard condensing != nil else { return }
+            try? await Task.sleep(for: .seconds(SearchMist.comeSpan + 0.1))
+            guard !Task.isCancelled else { return }
+            condensing = nil
+        }
         .task(id: nothingFound) {
             guard nothingFound else {
                 emptyShown = false
@@ -490,14 +524,22 @@ struct MuseumSearchView: View {
             }
             // One grid: the server's works first, the museums' coming in
             // under them. Where a work comes from isn't shown.
-            worksGrid(search.shownCatalogue, search.shownFromMuseums)
-                // The last search's works while the changed one is asked:
-                // dimmed, grey and not to be opened (Mateusz 2026-12-01,
-                // "A"), the new ones taking their place as they come.
-                .saturation(outdated ? 0.15 : 1)
-                .opacity(outdated ? 0.35 : 1)
-                .allowsHitTesting(!outdated)
-                .animation(.easeOut(duration: 0.2), value: outdated)
+            // The last search's works are gone at once from the grid
+            // while the changed one is asked: they blow away over it.
+            worksGrid(
+                outdated ? [] : search.shownCatalogue, outdated ? [] : search.shownFromMuseums,
+                mist: condensing
+            )
+            .overlay(alignment: .top) {
+                if let leaving {
+                    worksGrid(leaving.known, leaving.remotes, mist: leaving.since, leaving: true)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
+            }
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
+                if frame.width > 0 { gridFrame = frame }
+            }
             // Only once nothing more can come.
             if emptyShown {
                 NothingFound(
@@ -516,7 +558,7 @@ struct MuseumSearchView: View {
                     pullHeld = true
                     search.askFurther()
                 }
-            } else if search.busy || search.more {
+            } else if (search.busy || search.more) && !outdated {
                 // The squares say "waiting" (Mateusz): while the search is
                 // asked, and after as long as a museum may still have more,
                 // also one that hasn't answered and waits to be asked again.
@@ -538,7 +580,9 @@ struct MuseumSearchView: View {
     }
 
     /// The works found, a museum's with its picture from the museum.
-    private func worksGrid(_ known: [ItemSummary], _ remotes: [RemoteItem]) -> some View {
+    private func worksGrid(
+        _ known: [ItemSummary], _ remotes: [RemoteItem], mist since: Date? = nil, leaving: Bool = false
+    ) -> some View {
         let thumbs = Dictionary(remotes.map { ($0.id, $0.thumb) }, uniquingKeysWith: { first, _ in first })
         return MasonryGrid(items: known + remotes.map(\.summary)) { summary in
             NavigationLink(value: summary.id) {
@@ -553,6 +597,9 @@ struct MuseumSearchView: View {
                 }
             }
             .overlay(alignment: .topTrailing) { heart(summary) }
+            .modifier(MistTile(
+                id: summary.id, since: since, leaving: leaving, middle: gridFrame.midX, half: gridFrame.width / 2
+            ))
         }
     }
 

@@ -3,9 +3,10 @@
 ## 1.145.481
 
 - Szukaj: po zmianie filtra (np. epoki) dzieła poprzedniego wyszukiwania
-  nie wiszą już jak nowe. Do odpowiedzi serwera zostają na miejscu
-  przygaszone i szare (nie da się ich otworzyć), a zamiast ich liczby jest
-  „Szukam…” ze skaczącymi kwadracikami. Nowe wchodzą w ich miejsce.
+  nie wiszą już jak nowe. Rozwiewają się jak mgła, na boki i ku górze,
+  każde we własnym tempie, a zamiast ich liczby jest „Szukam…” ze
+  skaczącymi kwadracikami. Nowe dzieła skraplają się z mgły na swoje
+  miejsca.
 
 ## 1.145.480
 
