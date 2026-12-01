@@ -1209,7 +1209,8 @@ def test_a_gathering_behind_a_search_stands_back(
     service.library.save_note(
         note.model_copy(update={"data": {"tags_en": ["sails"], "tags_pl": ["żagle"]}})
     )
-    monkeypatch.setattr(words, "_local_at", time.monotonic() - 2 * search_words.LOCAL_EVERY)
+    # (Not by a time long ago: a machine up for less than that has none.)
+    monkeypatch.setattr(search_words, "LOCAL_EVERY", 0.0)
     assert words.known("żagle") == ()  # not waited for
     assert words._regather is not None
     words._regather.result(timeout=10)
