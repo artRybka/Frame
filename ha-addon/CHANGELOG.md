@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.145.472
+
+- „Szukaj podobnych” w Formie porównuje dzieła bez średniej ich muzeum
+  w danej technice, tak jak od 1.145.467 całość. Tło zdjęcia muzeum
+  przestaje udawać styl: przy portrecie dziewczynek Boznańskiej obok jej
+  portretów są teraz Cassatt, Morisot i Renoir zamiast polskich pejzaży.
+- Luźny limit w Formie: w pierwszej dwunastce najwyżej 6 dzieł jednego
+  artysty, pozostałe jego dzieła zaraz za nią (bez tego seria jednego
+  autora, np. kart Collaerta albo łąk Dresslera, zajmowała całość).
+  Anonimy bez limitu. Treść, całość i szukanie zdjęciem bez zmian.
+
 ## 1.145.471
 
 - Kolejka ramki nie gubi już tego, co zrobisz w aplikacji, kiedy ramka

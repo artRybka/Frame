@@ -263,7 +263,7 @@ async def seen_state(
     count: Annotated[int, Query(ge=1, le=2000)] = 60,
     off: Annotated[float | None, Query(ge=0, le=2)] = None,
     among: Annotated[int | None, Query(ge=1, le=20000)] = None,
-    apart: bool = False,
+    apart: bool | None = None,
 ) -> SeenAnswer:
     """Step one of SigLIP in Gemini's place (Mateusz 2026-11-20): how far
     the works' numbers are, and the works nearest ``item`` or ``text``
@@ -272,7 +272,7 @@ async def seen_state(
     :data:`frame_server.seen.FLOORS`; ``off`` and ``among`` in place of
     :data:`frame_server.seen.OFF` and ``BARE_AMONG``, for setting those
     (Mateusz 2026-11-22); ``apart``: Treść or Forma without the museums'
-    means too, for boards (2026-11-30). The owner's only."""
+    means or with them (default: Forma without), for boards (2026-11-30). The owner's only."""
     seen = svc.seen
     done, total = await run_in_threadpool(seen.counts)
     found: list[tuple[str, float]] | None = []
