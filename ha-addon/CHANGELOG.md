@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.145.487
+
+- Strażnik katalogu i sędzia powtórek są pytani o nowe dzieła na bieżąco:
+  po każdej dziesiątce serwer wysyła ich pytania przez Batch (ta sama
+  połowa ceny) i losuje dalej, nie czekając na odpowiedź. Odpowiedzi,
+  które przyszły w międzyczasie, wpisuje od razu, a następne zamówienie
+  obejmuje wszystkie dzieła, które doszły od poprzedniego (każdy z nich ma
+  jedno zamówienie naraz). Tak jest w nocy i przy „Uruchom cały ciąg
+  teraz”; samo „Nowe dzieła” w dzień nadal nie pyta AI.
+- Zaległe dzieła, drugie opinie sędziego (droższy model) i to, o co nie
+  zdążono zapytać po drodze, idą jak dotąd w swoich krokach po
+  losowaniach.
+- Opisy bez zmian: słowa kluczowe i polskie teksty serwer zamawia dla
+  dzieł, które zachowasz albo zobaczysz, nie dla każdego wylosowanego.
+
 ## 1.145.486
 
 - Nowe dzieła przechodzą swoją ścieżkę grupami po 10: serwer bierze
