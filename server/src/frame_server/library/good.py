@@ -23,6 +23,7 @@ from typing import Any
 from .artists import ArtistNames, is_artist, known_names, name_key
 from .images import FRAME_SIDE, WEAK_SIDE, said_side
 from .models import Item
+from .resting import resting
 from .vocabulary import archive_own
 
 #: What a work is worth before the day's draw: a museum's highlight, ...
@@ -111,19 +112,22 @@ def good_first(
     seed: int = 0,
     salt: str = "",
     fits: Callable[[Item], tuple[Any, ...]] | None = None,
+    rests: Callable[[], None] | None = None,
 ) -> list[Item]:
     """``items`` with the good ones first: by :func:`worth` and a draw of
     ``seed`` (the day) and ``salt`` (what was asked, so a work lucky in one
     theme is not in all), each further work by the same hand behind other
     hands' works, and a little so each further work of one museum.
     ``fits``: how well each fits what was asked, compared before all that
-    (``repo.relevance``'s first fields)."""
+    (``repo.relevance``'s first fields). ``rests``: called every so many
+    works as they are gone through (``repo.behind``: work nobody waits for
+    stands back for the app's questions)."""
     key = hashlib.blake2b(f"{seed}|{salt}".encode(), digest_size=16).digest()
     names = known_names()
-    score = {item.id: worth(item) + DRAW * _draw(key, item) for item in items}
+    score = {item.id: worth(item) + DRAW * _draw(key, item) for item in resting(items, rests)}
     seen: Counter[Hashable] = Counter()
     museums: Counter[str] = Counter()
-    for item in sorted(items, key=lambda i: -score[i.id]):
+    for item in resting(sorted(items, key=lambda i: -score[i.id]), rests):
         hand = _hand(item, names)
         score[item.id] -= min(AGAIN * seen[hand], AGAIN_MOST)
         score[item.id] -= min(SAME_MUSEUM * museums[item.source], SAME_MUSEUM_MOST)
@@ -131,4 +135,7 @@ def good_first(
         museums[item.source] += 1
     if fits is None:
         return sorted(items, key=lambda i: -score[i.id])
-    return sorted(items, key=lambda i: (*fits(i), -score[i.id]))
+    # Worked out before the sort, which rests nowhere (a tenth of a round
+    # of Discover's cards went into this).
+    fitted = {item.id: fits(item) for item in resting(items, rests)}
+    return sorted(items, key=lambda i: (*fitted[i.id], -score[i.id]))

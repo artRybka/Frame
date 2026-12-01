@@ -47,6 +47,8 @@ from .vocabulary import (
 )
 
 _WORD = re.compile(r"\w+")
+#: A name's runs of letters, as ``artists.made_by`` reads its words.
+_LETTERS = re.compile(r"[^\W\d_]+")
 #: Letters of a word the vocabulary is bucketed by.
 _BUCKET = 2
 #: Remembered answers of parts of searches (a term, colours, a place).
@@ -226,8 +228,13 @@ class SearchIndex:
             else:
                 have.append(n)
         # First names in their Polish form, which every spelling of them
-        # shares (``given_names``: "Alphonse Mucha" is "Alfons Mucha").
-        for word in given(frozenset(_WORD.findall(fold(item.artist)))):
+        # shares (``given_names``: "Alphonse Mucha" is "Alfons Mucha"). The
+        # name's runs of letters too, as ``made_by`` reads it: a Commons
+        # file's "Pieter_Bruegel_d._Ä._014.jpg: File Upload Bot" is
+        # Bruegel's there, and was not among the works an artist's are
+        # narrowed to (one of 139, 2026-12-01).
+        name = fold(item.artist)
+        for word in given(frozenset(_WORD.findall(name)) | frozenset(_LETTERS.findall(name))):
             self._artist_words.setdefault(word, array("i")).append(n)
         if item.artist:
             self.by_artist.setdefault(item.artist, set()).add(n)

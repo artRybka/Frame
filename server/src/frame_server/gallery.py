@@ -33,8 +33,9 @@ from . import local
 from .imaging.cut import cut_size
 from .library.images import OWN_SOURCES
 from .library.models import Item, ItemKind, PlaylistRules
-from .library.repo import Library
+from .library.repo import Library, behind
 from .library.verdict import Place, against
+from .night import give_way
 
 #: ``gallery_seen:<user id>``: the works last given out, the newest last.
 SEEN_KEY = "gallery_seen"
@@ -282,7 +283,11 @@ def _renew(library: Library, user: str, day: date, kept: _Good) -> None:
 
     def make() -> None:
         try:
-            _work_out(library, user, day)
+            # Nobody waits for these: a list of the whole catalogue, seconds
+            # of the processor on the NAS, stands back for the app's
+            # questions as it goes (``repo.behind``).
+            with behind(give_way):
+                _work_out(library, user, day)
         except Exception:  # the kept ones stay, tried again in a while
             log.exception("Galeria's good works not worked out")
             with _good_lock:
