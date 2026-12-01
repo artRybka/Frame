@@ -408,6 +408,23 @@ def test_a_task_takes_its_budget_of_the_night_at_most(service, monkeypatch) -> N
     assert 590 < seen["long"] <= 600  # never past the night's own end
 
 
+def test_the_draws_say_how_many_works_they_brought(service, monkeypatch) -> None:
+    # 2026-12-01: "9" beside the step was nine batches, not nine works.
+    player = service.player
+
+    def grew(_night: Night) -> int:
+        player.night_took = 412
+        return 2
+
+    monkeypatch.setattr(player, "grow_at_night", grew)
+    task = {t.name: t for t in night.tasks(service)}["catalogue"]
+    told = night._outcome(task.run(Night(threading.Event(), time.monotonic() + 30)))
+    assert told == {"count": 412, "nothing": False, "summary": "412 nowych dzieł"}
+    monkeypatch.setattr(player, "grow_at_night", lambda _night: 0)  # a full catalogue
+    told = night._outcome(task.run(Night(threading.Event(), time.monotonic() + 30)))
+    assert told == {"count": 0, "nothing": True}
+
+
 def test_the_catalogue_takes_new_works_in_for_two_hours(service) -> None:
     by_name = {t.name: t for t in night.tasks(service)}
     assert by_name["catalogue"].budget == CATALOGUE_FOR == 2 * 3600
@@ -444,6 +461,16 @@ def test_what_is_worked_out_from_the_catalogue_has_its_time_kept(service, monkey
     queue.work(date(2026, 11, 4), kept - 60)
     assert "early" not in seen and "cards" in seen and "index" in seen
     assert service.library.get_state(night.LEFT_KEY) == ["early"]
+    # The texts are ordered in the kept time too: an order sent in seconds
+    # was left on 2026-12-01, the steps before it having taken theirs.
+    seen.clear()
+    queue = _queue(
+        service, [*listed[:1], NightTask("texts", look("texts"), stage=night.TEXTS), *listed[1:]]
+    )
+    queue.work(date(2026, 11, 5), kept - 60)
+    assert "early" not in seen and "texts" in seen and "cards" in seen
+    assert service.library.get_state(night.LEFT_KEY) == ["early"]
+    queue = _queue(service, listed)
     # A run he asks for by day keeps nothing back.
     seen.clear()
     monkeypatch.setattr(night, "ASKED_FOR", timedelta(seconds=kept - 60))
