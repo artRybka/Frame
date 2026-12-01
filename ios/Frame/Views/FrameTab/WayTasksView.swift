@@ -186,9 +186,10 @@ struct StageLink: Hashable {
 
 /// How the last night went: when, how long, and what it did not get to;
 /// under it the whole way started now.
-private struct LastNightCard: View {
+struct LastNightCard: View {
     @Environment(AppModel.self) private var model
-    @State private var confirm = false
+    /// `-wayRun YES`: the choice of a length is open (CI screenshots).
+    @State private var confirm = UserDefaults.standard.bool(forKey: "wayRun")
     let night: NightTasks
 
     var body: some View {
@@ -220,15 +221,40 @@ private struct LastNightCard: View {
             .tint(Theme.ink)
             .controlSize(.large)
             .disabled(night.running != nil)
-            .confirmationDialog("Uruchomić cały ciąg?", isPresented: $confirm, titleVisibility: .visible) {
-                Button("Uruchom wszystko (\(night.tasks.count))") {
-                    Task { await model.startNightTasks() }
+            .confirmationDialog(Self.asks(night), isPresented: $confirm, titleVisibility: .visible) {
+                if let lengths = night.lengths, !lengths.isEmpty {
+                    ForEach(lengths) { length in
+                        Button(Self.choice(length)) {
+                            Task { await model.startNightTasks(seconds: length.seconds) }
+                        }
+                    }
+                } else {
+                    Button("Uruchom wszystko (\(night.tasks.count))") {
+                        Task { await model.startNightTasks() }
+                    }
                 }
                 Button("Anuluj", role: .cancel) {}
             } message: {
-                Text(bound: "Kroki pójdą po kolei, tak jak w nocy, najwyżej przez 2 godziny. Te z iskierką pytają AI: koszt z Twojego klucza.")
+                Text(bound: Self.asksMore(night))
             }
         }
+    }
+
+    private static func timed(_ night: NightTasks) -> Bool { night.lengths?.isEmpty == false }
+
+    static func asks(_ night: NightTasks) -> String {
+        timed(night) ? "Na jak długo uruchomić cały ciąg?" : "Uruchomić cały ciąg?"
+    }
+
+    /// "1 godzina · do 600 nowych dzieł".
+    static func choice(_ length: NightTasks.Length) -> String {
+        "\(NightDuration.words(length.seconds)) · do \(length.works.grouped) nowych dzieł"
+    }
+
+    static func asksMore(_ night: NightTasks) -> String {
+        timed(night)
+            ? "Serwer dzieli ten czas między kroki po kolei i bierze tyle nowych dzieł, ile zdąży przez nie przeprowadzić. Kroki z iskierką pytają AI: koszt z Twojego klucza."
+            : "Kroki pójdą po kolei, tak jak w nocy, najwyżej przez 2 godziny. Te z iskierką pytają AI: koszt z Twojego klucza."
     }
 
     /// The night's own runs (not what was started from the app).
@@ -336,7 +362,7 @@ struct StageRunButton: View {
     var size: CGFloat? = nil
 
     /// About how many new works a run by day takes in: the server draws
-    /// them in batches of 300 (some seventeen minutes each).
+    /// them in batches of 300 (about a quarter of an hour each).
     static let works = [300, 600, 1200, 2000]
 
     private var isCurrent: Bool { night.running?.current.map { stage.tasks.contains($0) } == true }
@@ -407,7 +433,7 @@ struct StageRunButton: View {
 
     private var message: String {
         if stage.key == "intake" {
-            return "Ile nowych dzieł ma dojść teraz? Serwer bierze je paczkami po 300, każda to około 17 minut. Kolejne kroki przejdą nocą albo po uruchomieniu całego ciągu."
+            return "Ile nowych dzieł ma dojść teraz? Serwer bierze je paczkami po 300, każda to około kwadransa. Kolejne kroki przejdą nocą albo po uruchomieniu całego ciągu."
         }
         return paid
             ? "Zadania kroku pójdą po kolei, tak jak w nocy. Część pyta AI: koszt z Twojego klucza, w granicach limitów."

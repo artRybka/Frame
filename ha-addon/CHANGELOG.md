@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.145.477
+
+- Zadania: „Uruchom cały ciąg teraz” pyta, na jak długo: 30 minut,
+  1 godzina, 2 godziny albo 4 godziny. Serwer dzieli ten czas między kroki
+  w proporcjach nocy (nowe dzieła niecała połowa, potem kopie, selekcja,
+  obraz, fakty, a na końcu co najmniej 6 minut na opisy i Odkrywaj)
+  i bierze tyle nowych dzieł, ile w tym czasie przeprowadzi: do 300, 600,
+  1200 albo 2400. Dotąd cały ciąg uruchomiony w dzień trwał najwyżej
+  2 godziny i prawie cały ten czas szedł na krok 1 (losowania mogą trwać
+  2 godziny), więc dalsze kroki nie dochodziły do głosu.
+- W karcie „Trwa na żądanie” widać, do której godziny przebieg potrwa
+  najdalej.
+
 ## 1.145.476
 
 - Kopie dzieła łączą się szybciej. Porównanie po wyszukiwaniu zapisuje

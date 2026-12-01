@@ -145,6 +145,43 @@ STAGES: list[tuple[int, str, str, str]] = [
 #: had no new Propozycje dnia and no new cards in Odkrywaj.
 KEPT_FOR = 30 * 60.0
 
+#: The whole way run by day lasts as long as he chose (Mateusz 2026-12-01:
+#: „wskazując czas na jaki chcę puścić kolejkę prac i na tej podstawie
+#: dobrać ilość dzieł”): one of these, seconds. Asked for with no length
+#: (an older app): :data:`ASKED_FOR`.
+LENGTHS = (30 * 60, 3600, 2 * 3600, 4 * 3600)
+#: Where each step of such a run ends, as a part of its length, whatever the
+#: steps before took; the texts and what is worked out from the catalogue
+#: have the rest. The night's own proportions (2026-12-01: the new works
+#: took 52 % of it, the copies up to 72 %, the picture up to 89 %, the
+#: facts up to 93 %). Without them the draws, which may take two hours of
+#: a night, took the whole of a run by day and nothing came after.
+ENDS = {BEFORE: 0.47, INTAKE: 0.47, COPIES: 0.64, SELECTION: 0.66, PICTURE: 0.86, FACTS: 0.92}
+#: The texts and what is worked out from the catalogue have this long at
+#: least at such a run's end (2026-12-01: they took six minutes).
+LAST_FOR = 6 * 60.0
+#: A batch of the draws takes about this long (2026-12-01: nine in 125
+#: minutes), and asks for this many works (``player.CATALOGUE_BATCH``).
+BATCH_FOR = 14 * 60.0
+BATCH_WORKS = 300
+
+
+def ends_in(seconds: float) -> dict[int, float]:
+    """How far into a run of the whole way of ``seconds`` each step's part
+    of it ends (:data:`ENDS`, drawn together where the run is short, so
+    that its last part is :data:`LAST_FOR` long)."""
+    last = min(max(seconds * (1 - ENDS[FACTS]), LAST_FOR), seconds / 2)
+    by = (seconds - last) / (ENDS[FACTS] * seconds)
+    return {stage: part * by * seconds for stage, part in ENDS.items()}
+
+
+def works_in(seconds: float) -> int:
+    """New works a run of the whole way of ``seconds`` asks for: the
+    batches its first step has the time for (the last of them is begun in
+    its time and finished), one at least."""
+    return max(1, round(ends_in(seconds)[INTAKE] / BATCH_FOR)) * BATCH_WORKS
+
+
 #: By day too, while nobody uses the app (Mateusz 2026-11-30: „gdy nikt nie
 #: korzysta z aplikacji, to serwer kadruje w tle? co jeszcze mógłby tak
 #: robić?”): the steps that cost nothing and have many works waiting
@@ -250,6 +287,13 @@ class Night:
         leaves the night's last part to others (:data:`KEPT_FOR`)."""
         return replace(self, deadline=self.deadline - seconds)
 
+    def until(self, end: float | None) -> Night:
+        """This night ending at ``end`` (time.monotonic()) at the latest,
+        for a step of a run with its own part of the time (:data:`ENDS`)."""
+        if end is None:
+            return self
+        return replace(self, deadline=min(self.deadline, end))
+
     def within(self, seconds: float | None) -> Night:
         """This night as a task sees it that may take ``seconds`` of it at
         most (None: as long as the night lasts)."""
@@ -340,6 +384,9 @@ class Run:
     works: int | None = None
     #: A go in the background by day (:attr:`Night.idle`).
     idle: bool = False
+    #: The whole way run by day: how long it may last, each step its part
+    #: (:data:`ENDS`); None for a run of chosen tasks and for the night's.
+    seconds: float | None = None
 
 
 @dataclass
@@ -511,11 +558,19 @@ class NightQueue:
             raise ValueError(key)
         return [t.name for t in self.tasks if t.stage == stage]
 
-    def start(self, names: list[str] | None = None, works: int | None = None) -> Run | None:
+    def start(
+        self,
+        names: list[str] | None = None,
+        works: int | None = None,
+        seconds: float | None = None,
+    ) -> Run | None:
         """The tasks ``names`` (all of them, in the night's order, for None)
         started now, in the background, without waiting for the app to be
         left alone; None while a run goes on. Unknown names: ValueError.
-        ``works``: how many new works to take in, about."""
+        ``works``: how many new works to take in, about. ``seconds``: how
+        long the run may last (:data:`ASKED_FOR` for None); the whole way
+        gives each step its part of that (:data:`ENDS`) and takes in the
+        works that fit (:func:`works_in`)."""
         known = {t.name: t for t in self.tasks}
         unknown = [n for n in names or [] if n not in known]
         if unknown:
@@ -533,7 +588,17 @@ class NightQueue:
             under_way.stop.set()
         elif not self._running.acquire(blocking=False):
             return None
-        run = Run([t.name for t in chosen], asked=True, started_at=_utc_now(), works=works)
+        lasts = float(seconds) if seconds else ASKED_FOR.total_seconds()
+        whole = names is None
+        if whole and works is None:
+            works = works_in(lasts)
+        run = Run(
+            [t.name for t in chosen],
+            asked=True,
+            started_at=_utc_now(),
+            works=works,
+            seconds=lasts if whole else None,
+        )
         self.current = run
 
         def go() -> None:
@@ -548,11 +613,13 @@ class NightQueue:
             try:
                 # Asked for now: the museums are not held back for the app.
                 with asking_for(ASKED_NOW):
-                    self._go(run, chosen, time.monotonic() + ASKED_FOR.total_seconds())
+                    self._go(run, chosen, time.monotonic() + lasts)
             finally:
                 self._running.release()
 
-        log.info("night: %s asked for now", ", ".join(run.tasks) or "nothing")
+        log.info(
+            "night: %s asked for now, for %.0f min", ", ".join(run.tasks) or "nothing", lasts / 60
+        )
         threading.Thread(target=go, name="night-now", daemon=True).start()
         return run
 
@@ -587,6 +654,12 @@ class NightQueue:
             # out from the catalogue, when any of that is to come.
             keeps = own and any(t.stage == DISCOVER for t in tasks)
             early = night.before(KEPT_FOR) if keeps else night
+            # The whole way by day: where each step's part of the time ends.
+            ends = (
+                {stage: started + off for stage, off in ends_in(run.seconds).items()}
+                if run.seconds
+                else {}
+            )
             for at, task in enumerate(tasks):
                 if not night.quiet():
                     if run.idle:
@@ -603,6 +676,11 @@ class NightQueue:
                     log.info("night: %s left for the next night", task.name)
                     left.append(task.name)
                     continue
+                end = ends.get(task.stage)
+                if end is not None and time.monotonic() >= end:
+                    log.info("night: %s not run, its step's time is over", task.name)
+                    left.append(task.name)
+                    continue
                 if not ordered and task.group == TIDYING:
                     ordered = True
                     self._order_ahead(tasks[at:])
@@ -616,7 +694,7 @@ class NightQueue:
                     budget = task.budget
                     if run.idle:  # each its turn of the go
                         budget = min(budget or IDLE_SLICE, IDLE_SLICE)
-                    result = task.run(mine.within(budget))
+                    result = task.run(mine.until(end).within(budget))
                 except Exception:
                     failed = True
                     log.exception("night: %s failed", task.name)
@@ -725,9 +803,14 @@ class NightQueue:
                 "current": run.current,
                 "done": run.done,
                 "stopping": run.stop.is_set(),
+                # The whole way run by day: how long it was given.
+                "seconds": run.seconds,
             },
             # The free steps go on by day while nobody uses the app.
             "background": [t.name for t in self.tasks if t.idle],
+            # How long the whole way can be run for by day, and the new
+            # works each length asks for at most.
+            "lengths": [{"seconds": s, "works": works_in(s)} for s in LENGTHS],
             "night_start": NIGHT_START.strftime("%H:%M"),
             "night_end": NIGHT_END.strftime("%H:%M"),
             "last_night": self.service.library.get_state(DONE_KEY, None),
