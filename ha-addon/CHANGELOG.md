@@ -4,7 +4,7 @@
 
 - Galeria mierzy, jak długo oglądasz każde dzieło na pełnym ekranie, i
   zapisuje, czy było przytrzymane („całe dzieło”), czy otwarta była jego
-  karta, czy wybrane z siatki i czy do niego wracałeś. Ocena liczy się
+  karta, czy wybrane z siatki i czy wracasz do niego. Ocena liczy się
   względem Twojego zwykłego tempa. Nowa pula „Podobne do oglądanych”
   (SigLIP) dobiera dzieła podobne do tych oglądanych najdłużej.
 - Udziały w losowaniu: podobne do serc 35%, podobne do oglądanych 30%,
