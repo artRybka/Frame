@@ -255,7 +255,7 @@ struct LastNightCard: View {
 
     static func asksMore(_ night: NightTasks) -> String {
         timed(night)
-            ? "Serwer trzyma się tego czasu. Nowe dzieła przechodzą kopie, obraz i fakty grupami po 10, na koniec idą płatne kroki i Odkrywaj. Kroki z iskierką pytają AI: koszt z Twojego klucza."
+            ? "Serwer trzyma się tego czasu. Nowe dzieła przechodzą kopie, obraz i fakty grupami po 10, a strażnik i sędzia powtórek są o nie pytani na bieżąco. Na koniec idą pozostałe płatne kroki i Odkrywaj. Kroki z iskierką pytają AI: koszt z Twojego klucza."
             : "Kroki pójdą po kolei, tak jak w nocy, najwyżej przez 2 godziny. Te z iskierką pytają AI: koszt z Twojego klucza."
     }
 
@@ -572,10 +572,10 @@ struct StagePage: View {
     /// What a step is for and why it stands where it does, in a sentence
     /// or two.
     static let about: [String: String] = [
-        "intake": "Skąd przychodzą dzieła: klasyka malarstwa, losowania z muzeów, to, co pokazał Szukaj i co dobrały playlisty. Losowania idą tylko nocą, najwyżej dwie godziny; w dzień uruchomisz je tutaj. Wylosowane dzieła od razu przechodzą kopie, obraz i fakty, po 10.",
+        "intake": "Skąd przychodzą dzieła: klasyka malarstwa, losowania z muzeów, to, co pokazał Szukaj i co dobrały playlisty. Losowania idą tylko nocą, najwyżej 2 godziny 40 minut; w dzień uruchomisz je tutaj. Wylosowane dzieła od razu przechodzą kopie, obraz i fakty, po 10.",
         "copies": "Najpierw serwer sprawdza, czy nowe dzieło nie jest kopią albo fragmentem tego, co już jest. Kopie i detale nie idą dalej, więc nic się za nie nie płaci.",
         "selection": "Strażnik katalogu odkłada na bok znaczki, strony tekstu i zdjęcia sal. Dzieła, które masz w Ulubionych albo na playliście, nie odkłada nigdy.",
-        "picture": "Dzieło, które przeszło kopie i selekcję, dostaje najlepsze zdjęcie. Kroki idą zawsze w tej kolejności, więc kadr i barwy liczone są raz, z ostatecznego obrazu.",
+        "picture": "Dzieło, które przeszło kopie i selekcję, dostaje najlepsze zdjęcie. Kroki idą zawsze w tej kolejności, więc kadr i barwy liczone są raz, z ostatecznego obrazu. Kadr robi telefon, gdy pokazuje dzieło; serwer kadruje tylko nowe dzieła w ich dziesiątce.",
         "facts": "Technika, muzeum i miasto, kim jest artysta: z Wikidaty i stron muzeów, bez kosztów.",
         "texts": "Słowa kluczowe i polskie opisy pisze Claude. To jedyny płatny krok, dlatego stoi po wszystkich sitach: opis dostają tylko dzieła, które zostają w katalogu.",
         "discover": "To, co powstaje z całego katalogu: kopie razem, liczniki playlist, karty Odkrywaj, Propozycje dnia, kolejka ramki i Studium dnia. Ma zawsze zostawione ostatnie pół godziny nocy.",

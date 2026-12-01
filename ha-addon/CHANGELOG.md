@@ -1,5 +1,42 @@
 # Changelog
 
+## 1.145.491
+
+- Szukaj: stare wyniki spadają szybciej i żywiej (od razu z rozpędem,
+  za ekranem po ok. 0,6 s), a nowe pojawiają się szybciej.
+
+## 1.145.490
+
+- Strażnik katalogu i sędzia powtórek są pytani o nowe dzieła na bieżąco:
+  po każdej dziesiątce serwer wysyła ich pytania przez Batch (ta sama
+  połowa ceny) i losuje dalej, nie czekając na odpowiedź. Odpowiedzi,
+  które przyszły w międzyczasie, wpisuje od razu, a następne zamówienie
+  obejmuje wszystkie dzieła, które doszły od poprzedniego (każdy z nich ma
+  jedno zamówienie naraz). Tak jest w nocy i przy „Uruchom cały ciąg
+  teraz”; samo „Nowe dzieła” w dzień nadal nie pyta AI.
+- Zaległe dzieła, drugie opinie sędziego (droższy model) i to, o co nie
+  zdążono zapytać po drodze, idą jak dotąd w swoich krokach po
+  losowaniach.
+- Słowa kluczowe nowych dzieł idą w tych samych dziesiątkach: gdy strażnik
+  i sędzia nie mają już o dzieło pytania, serwer zamawia jego słowa
+  kluczowe (około 0,014 centa za dzieło), w ramach zadania „Słowa
+  kluczowe” z Zadań: nie wtedy, gdy jest wyłączone, i do jego kwoty na
+  okres. Polskie opisy bez zmian: dla dzieł, które zachowasz albo
+  zobaczysz.
+- Serwer nie kadruje już zaległego katalogu: zadanie nocne „Kadrowanie
+  zdjęć dzieł” (do 1500 dzieł i 40 minut na noc) i jego praca w tle w
+  dzień znikają. Kadruje telefon, gdy pokazuje dzieło, a serwer tylko nowe
+  dzieła w ich dziesiątce i dzieło, które właśnie zachowałeś. W Zadaniach
+  krok „Obraz” nie liczy już tych dzieł jako czekających; pokazuje je
+  osobno jako „Kadr (na telefonie)”.
+- Czas zwolniony przez nocne kadrowanie dostają losowania: nowe dzieła
+  wchodzą w nocy najwyżej przez 2 godziny 40 minut zamiast 2 godzin (około
+  jednej trzeciej więcej dzieł na noc).
+- Lepsza kopia, która zajęła miejsce dzieła z tej samej partii, też
+  przechodzi swoją ścieżkę (dotąd mogła ją ominąć).
+- Zadania: strona kroku i strona zadania otwierają się także wtedy, gdy
+  lista jeszcze się wczytuje (poprawka dla zrzutów ekranu).
+
 ## 1.145.489
 
 - Galeria mierzy, jak długo oglądasz każde dzieło na pełnym ekranie, i

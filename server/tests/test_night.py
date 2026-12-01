@@ -434,9 +434,9 @@ def test_the_draws_say_how_many_works_they_brought(service, monkeypatch) -> None
     assert told == {"count": 0, "nothing": True}
 
 
-def test_the_catalogue_takes_new_works_in_for_two_hours(service) -> None:
+def test_the_catalogue_takes_new_works_in_for_its_part_of_the_night(service) -> None:
     by_name = {t.name: t for t in night.tasks(service)}
-    assert by_name["catalogue"].budget == CATALOGUE_FOR == 2 * 3600
+    assert by_name["catalogue"].budget == CATALOGUE_FOR == 160 * 60
     # The batch under way is finished, no other begun: the night it is given
     # is over when its budget is.
     over = Night(threading.Event(), time.monotonic() + 3600).within(0.0)
@@ -460,6 +460,8 @@ def test_new_works_go_through_their_way_ten_at_a_time(service, monkeypatch) -> N
     monkeypatch.setattr(
         service.way, "through", lambda ids, quiet: went.append(list(ids)) or {"picture": len(ids)}
     )
+    along: list[int] = []
+    monkeypatch.setattr(service.way, "asked_along", lambda came, night: along.append(len(came)))
     jobs: list[Job] = []
     comes = [45]
 
@@ -485,6 +487,8 @@ def test_new_works_go_through_their_way_ten_at_a_time(service, monkeypatch) -> N
     # Ten are taken in and go through their way before the next ten.
     assert [len(group) for group in went] == [10, 10, 10, 10, 5]
     assert [w for group in went for w in group] == jobs[0].item_ids
+    # After each ten, what is paid for is asked about them.
+    assert along == [10, 10, 10, 10, 5]
     assert player.night_took == 45
     assert night.pace(service.library) < night.WORK_FOR  # the pace is measured
     service.library.set_state(night.PACE_KEY, None)
@@ -522,13 +526,17 @@ def test_a_job_hands_its_works_over_in_groups(museums) -> None:  # noqa: F811
     job.hand(whole=True)
     job.hand(whole=True)
     assert got[2:] == [["6"]]
+    # A better copy that took the place of one handed over goes its own way.
+    job.item_ids[1] = "1b"
+    job.hand(whole=True)
+    assert got[3:] == [["1b"]]
     assert "each" not in asdict(job) and "over" not in asdict(job)  # the app is sent its fields
     # The night's draws: every work taken in is handed over, the last few too.
     service = museums
     got.clear()
     done = service.player.grow_catalogue(night=True, each=got.append)
     _wait(done)
-    assert done.item_ids and sorted(w for group in got for w in group) == sorted(done.item_ids)
+    assert done.item_ids and set(done.item_ids) <= {w for group in got for w in group}
     assert all(len(group) <= max(10, len(done.item_ids) % 10 + 20) for group in got)
 
 
@@ -661,7 +669,7 @@ def test_the_app_is_told_the_steps_of_a_works_way(service) -> None:
     ]
     assert all(s["tasks"] for s in view["stages"])
     by_name = {t["name"]: t for t in view["tasks"]}
-    assert by_name["crops"]["stage"] == "picture"
+    assert by_name["sharper"]["stage"] == "picture" and "crops" not in by_name
     assert by_name["rijks"]["stage"] is None
 
 
