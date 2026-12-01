@@ -160,10 +160,15 @@ ENDS = {BEFORE: 0.47, INTAKE: 0.47, COPIES: 0.64, SELECTION: 0.66, PICTURE: 0.86
 #: The texts and what is worked out from the catalogue have this long at
 #: least at such a run's end (2026-12-01: they took six minutes).
 LAST_FOR = 6 * 60.0
-#: A batch of the draws takes about this long (2026-12-01: nine in 125
-#: minutes), and asks for this many works (``player.CATALOGUE_BATCH``).
-BATCH_FOR = 14 * 60.0
-BATCH_WORKS = 300
+#: A new work of the draws takes about this long to come, seconds, until
+#: the server has measured its own pace (:data:`PACE_KEY`): the night of
+#: 2026-12-01 took 1835 in 125 minutes, a run by day 288 in 22 minutes
+#: and then 300 in more than 30.
+WORK_FOR = 5.5
+#: Library state: the seconds a new work took in the last batches.
+PACE_KEY = "night: seconds a new work"
+#: A batch of fewer works says nothing of the pace.
+PACE_FROM = 20
 
 
 def ends_in(seconds: float) -> dict[int, float]:
@@ -175,11 +180,28 @@ def ends_in(seconds: float) -> dict[int, float]:
     return {stage: part * by * seconds for stage, part in ENDS.items()}
 
 
-def works_in(seconds: float) -> int:
-    """New works a run of the whole way of ``seconds`` asks for: the
-    batches its first step has the time for (the last of them is begun in
-    its time and finished), one at least."""
-    return max(1, round(ends_in(seconds)[INTAKE] / BATCH_FOR)) * BATCH_WORKS
+def works_in(seconds: float, each: float = WORK_FOR) -> int:
+    """About how many new works a run of the whole way of ``seconds`` takes
+    in, to the nearest fifty: its first step's time at ``each`` seconds a
+    work. The time is what such a run keeps to; this is what to expect."""
+    return max(50, round(ends_in(seconds)[INTAKE] / each / 50) * 50)
+
+
+def pace(library: Any) -> float:
+    """Seconds a new work of the draws takes, as last measured."""
+    try:
+        kept = float(library.get_state(PACE_KEY, None) or WORK_FOR)
+    except (TypeError, ValueError):
+        kept = WORK_FOR
+    return min(max(kept, 1.0), 60.0)
+
+
+def paced(library: Any, seconds: float, works: int) -> None:
+    """A batch of the draws took ``seconds`` for ``works``: the pace kept
+    is half what it was and half this."""
+    if works < PACE_FROM or seconds <= 0:
+        return
+    library.set_state(PACE_KEY, round((pace(library) + seconds / works) / 2, 2))
 
 
 #: By day too, while nobody uses the app (Mateusz 2026-11-30: „gdy nikt nie
@@ -569,8 +591,8 @@ class NightQueue:
         left alone; None while a run goes on. Unknown names: ValueError.
         ``works``: how many new works to take in, about. ``seconds``: how
         long the run may last (:data:`ASKED_FOR` for None); the whole way
-        gives each step its part of that (:data:`ENDS`) and takes in the
-        works that fit (:func:`works_in`)."""
+        gives each step its part of that (:data:`ENDS`), and its draws take
+        in what comes in theirs (about :func:`works_in`)."""
         known = {t.name: t for t in self.tasks}
         unknown = [n for n in names or [] if n not in known]
         if unknown:
@@ -590,8 +612,6 @@ class NightQueue:
             return None
         lasts = float(seconds) if seconds else ASKED_FOR.total_seconds()
         whole = names is None
-        if whole and works is None:
-            works = works_in(lasts)
         run = Run(
             [t.name for t in chosen],
             asked=True,
@@ -808,9 +828,11 @@ class NightQueue:
             },
             # The free steps go on by day while nobody uses the app.
             "background": [t.name for t in self.tasks if t.idle],
-            # How long the whole way can be run for by day, and the new
-            # works each length asks for at most.
-            "lengths": [{"seconds": s, "works": works_in(s)} for s in LENGTHS],
+            # How long the whole way can be run for by day, and about how
+            # many new works come in each length, at the pace last measured.
+            "lengths": [
+                {"seconds": s, "works": works_in(s, pace(self.service.library))} for s in LENGTHS
+            ],
             "night_start": NIGHT_START.strftime("%H:%M"),
             "night_end": NIGHT_END.strftime("%H:%M"),
             "last_night": self.service.library.get_state(DONE_KEY, None),

@@ -723,8 +723,8 @@ final class FrameAPITests: XCTestCase {
         XCTAssertEqual(night.lengths?.map(\.seconds), [1800, 3600, 7200, 5400])
         XCTAssertEqual(night.running?.seconds, 3600)
         XCTAssertEqual(night.lengths.map { $0.map(LastNightCard.choice) }, [
-            "30 minut · do 300 nowych dzieł", "1 godzina · do 600 nowych dzieł",
-            "2 godziny · do \(1200.grouped) nowych dzieł", "1 godzina 30 minut · do 900 nowych dzieł",
+            "30 minut · około 300 nowych dzieł", "1 godzina · około 600 nowych dzieł",
+            "2 godziny · około \(1200.grouped) nowych dzieł", "1 godzina 30 minut · około 900 nowych dzieł",
         ])
         XCTAssertEqual(LastNightCard.asks(night), "Na jak długo uruchomić cały ciąg?")
         XCTAssertEqual(NightDuration.words(5 * 3600), "5 godzin")

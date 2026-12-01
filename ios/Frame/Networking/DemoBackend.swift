@@ -2334,7 +2334,7 @@ actor DemoBackend: FrameBackend {
             background: ["twins", "media", "museums", "museum places", "artist people"], running: running,
             nightStart: "01:30", nightEnd: "06:00",
             lastNight: iso.string(from: .now).prefix(10).description,
-            lengths: [(1800, 300), (3600, 600), (7200, 1200), (14400, 2400)]
+            lengths: [(1800, 150), (3600, 300), (7200, 600), (14400, 1250)]
                 .map { NightTasks.Length(seconds: $0.0, works: $0.1) }
         )
     }

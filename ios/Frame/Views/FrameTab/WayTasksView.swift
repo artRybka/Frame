@@ -246,14 +246,15 @@ struct LastNightCard: View {
         timed(night) ? "Na jak długo uruchomić cały ciąg?" : "Uruchomić cały ciąg?"
     }
 
-    /// "1 godzina · do 600 nowych dzieł".
+    /// "1 godzina · około 300 nowych dzieł": the time is kept to, the works
+    /// are what the server expects at the pace of its last draws.
     static func choice(_ length: NightTasks.Length) -> String {
-        "\(NightDuration.words(length.seconds)) · do \(length.works.grouped) nowych dzieł"
+        "\(NightDuration.words(length.seconds)) · około \(length.works.grouped) nowych dzieł"
     }
 
     static func asksMore(_ night: NightTasks) -> String {
         timed(night)
-            ? "Serwer dzieli ten czas między kroki po kolei i bierze tyle nowych dzieł, ile zdąży przez nie przeprowadzić. Kroki z iskierką pytają AI: koszt z Twojego klucza."
+            ? "Serwer trzyma się tego czasu: dzieli go między kroki po kolei i bierze tyle nowych dzieł, ile przyjdzie w części kroku 1. Kroki z iskierką pytają AI: koszt z Twojego klucza."
             : "Kroki pójdą po kolei, tak jak w nocy, najwyżej przez 2 godziny. Te z iskierką pytają AI: koszt z Twojego klucza."
     }
 
