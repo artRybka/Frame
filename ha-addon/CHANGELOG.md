@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.145.479
+
+- Losowania katalogu sięgają po obrazy każdej epoki przez Wikidatę:
+  z serwerem przychodzi spis około 79 tysięcy obrazów z Commons według
+  dekad (od średniowiecza po XX wiek) i 262 plakatów. Pule, którym muzea
+  dają mało (XV–XVII wiek, XX wiek, plakaty), mają w nim pewne źródło.
+  Pliki z Commons biorą licencje jak w ustawieniach: z „Użytkiem
+  prywatnym” także CC.
+- Z „Użytkiem prywatnym” losowania malarstwa XX wieku pytają też WikiArt
+  (nowoczesne kierunki, strony losowo), w jego godzinnym limicie.
+
 ## 1.145.478
 
 - Losowania katalogu liczą malarstwo tak jak filtr „Malarstwo”: olej

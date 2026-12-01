@@ -21,6 +21,7 @@ from frame_server.library.draw_plan import (
     Share,
     Shared,
     Yields,
+    fits,
     painted,
     period_of,
     shares,
@@ -195,3 +196,19 @@ def test_a_museum_behind_its_wall_is_left_out_of_the_draws(museums, monkeypatch)
     _wait(job)
     taken = [service.library.get(i) for i in job.item_ids]
     assert taken and not [i for i in taken if i is not None and i.source == "yale"]
+
+
+def test_wikidata_and_wikiart_are_drawn_where_they_help() -> None:
+    """Wikidata for paintings and posters, WikiArt for the 1900s alone
+    (Mateusz 2026-12-01)."""
+    modern, older = Share("painting", 0.1, 1900, None), Share("painting", 0.1, 1600, 1699)
+    poster, prints = Share("poster", 0.05), Share("print", 0.15)
+    assert fits("wdd", modern) and fits("wdd", older) and fits("wdd", poster)
+    assert not fits("wdd", prints)
+    assert fits("wikiart", modern) and not fits("wikiart", older) and not fits("wikiart", poster)
+    assert fits("met", prints) and fits("met", older)
+    from frame_server.library.museums import WikiArt
+
+    art = WikiArt.__new__(WikiArt)  # asks nothing for what it does not draw
+    spec = Discovery(kind="painting", year_from=1800, year_to=1899)
+    assert list(art.random_draw(spec, random.Random(0))) == []

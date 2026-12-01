@@ -2730,6 +2730,43 @@ class WikiArt(Museum):
             return 0, []
         return self._results(spec.style.strip(), limit, page)
 
+    #: Movements of the 20th century a draw of its paintings searches for:
+    #: WikiArt cannot be asked for years, and the works it has that Commons
+    #: has not are those still in copyright (Mateusz 2026-12-01: WikiArt in
+    #: the draws of the 1900s, as its own step).
+    MODERN = (
+        "Expressionism",
+        "Fauvism",
+        "Cubism",
+        "Futurism",
+        "Surrealism",
+        "Art Deco",
+        "Abstract Art",
+        "Abstract Expressionism",
+        "Constructivism",
+        "Suprematism",
+        "Magic Realism",
+        "Social Realism",
+        "Naïve Art (Primitivism)",
+        "Pop Art",
+        "Op Art",
+        "Color Field Painting",
+        "Neo-Expressionism",
+        "Post-Impressionism",
+    )
+    #: Pages of a movement's search a draw may start on.
+    MODERN_PAGES = 3
+
+    def random_draw(self, spec: Discovery, rng: random.Random) -> Iterator[Item]:
+        """Paintings of the 20th century, by its movements in random order;
+        nothing else (the draws of other periods and kinds)."""
+        if spec.highlight or spec.kind != "painting" or (spec.year_from or 0) < 1900:
+            return
+        for style in rng.sample(self.MODERN, len(self.MODERN)):
+            _, items = self._results(style, self.page_size, rng.randint(1, self.MODERN_PAGES))
+            rng.shuffle(items)
+            yield from items
+
     def fetch(self, source_id: str) -> Item | None:
         # With the owner's session: without one, WikiArt's free questions
         # run out within the hour.

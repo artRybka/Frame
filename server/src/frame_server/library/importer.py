@@ -22,11 +22,12 @@ from PIL import Image
 from pydantic import ValidationError
 
 from ..imaging.palette import Palette
+from . import wikidata_draws
 from .colors import VARNISH_NOTE, analyse, has_colours, saw_blue, tint_spread, with_blue
 from .commons import OWN_SOURCES
 from .contour import contour
 from .dates import text_year
-from .draw_plan import Limits, Share, Shared, Yields
+from .draw_plan import Limits, Share, Shared, Yields, fits
 from .duplicates import better, dedupe
 from .fragments import Fragments, split_part
 from .hosts import SHOWN, Resting, as_asked, asking_for, deferrable
@@ -1251,6 +1252,8 @@ class Importer:
         with self.http() as http:
 
             def source(key: str) -> Museum:
+                if key == wikidata_draws.KEY:
+                    return wikidata_draws.WikidataDraws(http, access=self.access())
                 return museum(key, http, self.access())
 
             # Sources needing a key or a download are left out without them.
@@ -1261,6 +1264,15 @@ class Importer:
             # of the night of 2026-12-01, paying no heed to the periods
             # (Mateusz: "Tylko w Szukaj"); its turns go to the others.
             draw = [s for s in DRAW_SOURCES if s in offered and not walled_off(s)]
+            # Paintings of every period and posters through Wikidata, their
+            # pictures from Commons (Mateusz 2026-12-01: „Tak, epoki +
+            # plakaty”).
+            if WikimediaCommons.offered(self.access()):
+                draw.append(wikidata_draws.KEY)
+            # The 1900s' paintings still in copyright, with "Użytek prywatny"
+            # (Mateusz 2026-12-01: WikiArt as a step of its own).
+            if "wikiart" in offered and not walled_off("wikiart"):
+                draw.append("wikiart")
             streams = [self.stream(s, a) for a in artists for s in taste]
             streams += [self.stream(s, q) for s, q in queries if s in offered]
             if shared is None:
@@ -1269,7 +1281,8 @@ class Importer:
                 ]
             for share in shares:
                 spec = Discovery(kind=share.kind, year_from=share.year_from, year_to=share.year_to)
-                picked = (yields or Yields(None)).pick(share, draw, rng)
+                fit = [s for s in draw if fits(s, share)]
+                picked = (yields or Yields(None)).pick(share, fit, rng)
                 streams += [
                     shared.add(_dated(source(s).random_draw(spec, rng), spec), share, s)
                     for s in picked
