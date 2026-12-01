@@ -1044,6 +1044,26 @@ def restored_body(title: str, ok: bool) -> str:
     )
 
 
+def restored_many_body(done: int, failed: int) -> str:
+    """What the notification says of a playlist's works Restauracja drew
+    (and of those it would not)."""
+    said = []
+    if done:
+        said.append(f"Odnowiono {done} {_works(done)}, są w playliście Restaurator.")
+    if failed:
+        said.append(f"Restauracja nie narysowała {failed} {'dzieła' if failed == 1 else 'dzieł'}.")
+    return " ".join(said)
+
+
+def _works(n: int) -> str:
+    """ "dzieło", "dzieła", "dzieł" after ``n``."""
+    if n == 1:
+        return "dzieło"
+    if n % 10 in (2, 3, 4) and n % 100 not in (12, 13, 14):
+        return "dzieła"
+    return "dzieł"
+
+
 # -- the clock ----------------------------------------------------------------
 
 
