@@ -111,3 +111,42 @@ def test_a_museums_record_named_by_the_work_joins_it(service: FrameService) -> N
     assert met is not None and met.work_qid == POPPIES
     assert len(_groups(service, ["wmc:1", "met:436524"])) == 1
     assert pair_key("wmc:1", "met:436524") not in service.twins.apart()
+
+
+def _claims(*types: str) -> dict[str, Any]:
+    return {"claims": {"P31": [{"mainsnak": {"datavalue": {"value": {"id": t}}}} for t in types]}}
+
+
+def test_works_from_wikidata_are_typed_again(service: FrameService) -> None:
+    """YCBA's watercolours came through Wikidata as paintings (the night of
+    2026-12-01): typed again once by what their item is."""
+    from frame_server.library import Item, ItemKind
+    from frame_server.work_ids import RETYPED_KEY
+
+    for n, qid in ((1, "Q101"), (2, "Q102"), (3, "Q103")):
+        service.library.upsert(
+            Item(
+                id=f"wmc:{n}",
+                kind=ItemKind.ARTWORK,
+                source="wmc",
+                source_id=str(n),
+                title=f"View {n}",
+                classification="Painting",
+                place="Q6352575",
+                work_qid=qid,
+            )
+        )
+    entities = {
+        "Q101": _claims("Q18761202"),  # watercolor painting
+        "Q102": _claims("Q3305213"),  # a painting
+        "Q103": _claims("Q3305213", "Q11060274"),  # a print too
+    }
+    works = WorkIds(service.library, service.twins, _commons({}, entities))
+    assert works.retype() == 2
+    watercolour, painting, print_ = (service.library.get(f"wmc:{n}") for n in (1, 2, 3))
+    assert watercolour is not None and watercolour.classification == "Drawing"
+    assert watercolour.medium == "Watercolor"
+    assert painting is not None and painting.classification == "Painting"
+    assert print_ is not None and print_.classification == "Print"
+    assert service.library.get_state(RETYPED_KEY)["version"] == 1
+    assert works.retype() == 0  # once

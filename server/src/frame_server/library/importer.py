@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import contextlib
 import logging
 import math
 import random
@@ -47,7 +46,7 @@ from .museums import (
     client,
     museum,
     reachable,
-    stand_in,
+    walled_off,
 )
 from .pages import reading, search_pages
 from .phrases import quote, tokens
@@ -1252,17 +1251,16 @@ class Importer:
         with self.http() as http:
 
             def source(key: str) -> Museum:
-                # A museum behind its bot wall: its places through Wikidata
-                # (Yale's LUX, Mateusz 2026-11-29: "Tak, gdy Yale odpoczywa").
-                if (other := stand_in(key)) != key:
-                    with contextlib.suppress(KeyError):
-                        return museum(other, http, self.access())
                 return museum(key, http, self.access())
 
             # Sources needing a key or a download are left out without them.
             offered = set(self.sources())
             taste = [s for s in TASTE_SOURCES if s in offered]
-            draw = [s for s in DRAW_SOURCES if s in offered]
+            # A museum behind its bot wall is left out of the draws while it
+            # rests: its places through Wikidata took 926 of the 1835 works
+            # of the night of 2026-12-01, paying no heed to the periods
+            # (Mateusz: "Tylko w Szukaj"); its turns go to the others.
+            draw = [s for s in DRAW_SOURCES if s in offered and not walled_off(s)]
             streams = [self.stream(s, a) for a in artists for s in taste]
             streams += [self.stream(s, q) for s, q in queries if s in offered]
             if shared is None:
