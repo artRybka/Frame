@@ -114,6 +114,57 @@ def test_the_critic_confirms_before_a_picture_is_set_aside(
     assert service.claude.spending.by_kind()["gatekeeper"] > 0
 
 
+def test_new_works_are_asked_about_along_the_way(
+    service: FrameService,
+    fake: FakeAnthropic,  # noqa: F811
+) -> None:
+    # Mateusz 2026-12-01: „batch przecież też możemy puszczać co 10 dzieł”.
+    import threading
+    import time
+
+    from frame_server.night import Night
+
+    _work(service, "europeana:1", title="Waited before", pooled=True)
+    _work(service, "europeana:2", title="Martwa natura", pooled=True)
+    _work(service, "met:3", title="Museum's own", pooled=True)
+    keeper = service.gatekeeper
+    night = Night(threading.Event(), time.monotonic() + 60, asked=True)
+    # The first ten: only they are asked about, and of them what the
+    # gatekeeper looks at; what waited before is the night's own round's.
+    came = {"europeana:2", "met:3"}
+    assert keeper.along(came, night)
+    assert set(keeper.state()["order"]["ids"].values()) == {"europeana:2"}
+    # The next ten come while the answer is on its way: nothing is waited
+    # for, and one batch goes at a time.
+    _work(service, "europeana:4", title="Pejzaż", pooled=True)
+    came |= {"europeana:4"}
+    assert not keeper.along(came, night)
+    assert len(fake.batches) == 1
+    # The answer is there: put in, and its claim goes to the critic; the
+    # new works wait their turn.
+    fake.ended = True
+    _answer(fake, STAMP)
+    assert not keeper.along(came, night)
+    order = keeper.state()["order"]
+    assert order["critic"] and set(order["ids"].values()) == {"europeana:2"}
+    _answer(fake, {"why": "Perforated edges", "verdict": "confirm", "confidence": 0.9})
+    # Then the works that came meanwhile.
+    assert keeper.along(came, night)
+    item = service.library.get("europeana:2")
+    assert item is not None and item.seen_as == "postal"
+    order = keeper.state()["order"]
+    assert not order["critic"] and set(order["ids"].values()) == {"europeana:4"}
+    _answer(fake, NOTHING)
+    assert keeper.along(came, night)  # put in, nothing more to ask
+    assert not keeper.state().get("order")
+    assert keeper.tally == {"nothing": 1, "claims": 1, "written": 1, "rejected": 0}
+    assert "europeana:1" not in keeper.state()["asked"]
+    # The night's own round after the draws keeps what was counted along.
+    keeper.at_night(night)
+    assert "europeana:1" in keeper.state()["asked"]
+    assert keeper.tally["written"] == 1 and keeper.tally["nothing"] == 2
+
+
 def test_a_rejected_claim_and_an_artwork_change_nothing(
     service: FrameService,
     fake: FakeAnthropic,  # noqa: F811

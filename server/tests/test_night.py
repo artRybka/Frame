@@ -460,6 +460,8 @@ def test_new_works_go_through_their_way_ten_at_a_time(service, monkeypatch) -> N
     monkeypatch.setattr(
         service.way, "through", lambda ids, quiet: went.append(list(ids)) or {"picture": len(ids)}
     )
+    along: list[int] = []
+    monkeypatch.setattr(service.way, "asked_along", lambda came, night: along.append(len(came)))
     jobs: list[Job] = []
     comes = [45]
 
@@ -485,6 +487,8 @@ def test_new_works_go_through_their_way_ten_at_a_time(service, monkeypatch) -> N
     # Ten are taken in and go through their way before the next ten.
     assert [len(group) for group in went] == [10, 10, 10, 10, 5]
     assert [w for group in went for w in group] == jobs[0].item_ids
+    # After each ten, what is paid for is asked about them.
+    assert along == [10, 10, 10, 10, 5]
     assert player.night_took == 45
     assert night.pace(service.library) < night.WORK_FOR  # the pace is measured
     service.library.set_state(night.PACE_KEY, None)

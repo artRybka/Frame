@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import logging
 from abc import abstractmethod
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Collection, Mapping
 from datetime import UTC, date, datetime
 from typing import TYPE_CHECKING, Any
 
@@ -182,8 +182,15 @@ class CriticNight(CheckedNight):
 
     # -- the night -------------------------------------------------------------------
 
-    def _round(self, state: dict[str, Any]) -> tuple[bool, list[tuple[Item, dict[str, Any]]]]:
-        """The critic's claims when there are any, else the judge's works."""
+    def among(self, only: Collection[str], asked: dict[str, Any]) -> list[Item]:
+        """Of the works ``only``, those to ask about (:meth:`candidates`)."""
+        return [i for i in self.candidates(asked) if i.id in only]
+
+    def _round(
+        self, state: dict[str, Any], only: Collection[str] | None = None
+    ) -> tuple[bool, list[tuple[Item, dict[str, Any]]]]:
+        """The critic's claims when there are any, else the judge's works
+        (``only``: of these)."""
         claims: dict[str, Any] = state.get("claims") or {}
         if claims:
             found = []
@@ -194,17 +201,26 @@ class CriticNight(CheckedNight):
                 else:
                     claims.pop(item_id, None)
             return True, found
-        return False, [(i, {}) for i in self.candidates(self.asked())[: self.limit(False)]]
+        limit = self.limit(False)
+        if limit <= 0:
+            return False, []
+        asked = self.asked()
+        works = self.candidates(asked) if only is None else self.among(only, asked)
+        return False, [(i, {}) for i in works[:limit]]
 
-    def order(self) -> bool:
+    def critics_turn(self) -> bool:
+        return bool((self.state().get("order") or {}).get("critic"))
+
+    def order(self, only: Collection[str] | None = None) -> bool:
         """The next round (the critic's claims first) asked of the Batch API,
-        unless one is under way or nothing waits. Whether one was sent."""
+        unless one is under way or nothing waits. Whether one was sent.
+        ``only``: the judge is asked about nothing but these works."""
         if not self.config.enabled(self.switch):
             return False
         state = self.state()
         if state.get("order"):
             return False
-        critic, round_ = self._round(state)
+        critic, round_ = self._round(state, only)
         if not round_:
             return False
         requests: list[dict[str, Any]] = []

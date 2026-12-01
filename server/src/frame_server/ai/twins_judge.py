@@ -21,7 +21,7 @@ i sędzia"). This is the question each of them is asked.
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Collection, Mapping
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
@@ -288,24 +288,37 @@ class NightJudge(CheckedNight):
 
     # -- ordering ----------------------------------------------------------------
 
-    def _pairs(self, state: dict[str, Any]) -> list[tuple[str, Item, Item, str]]:
+    def _pairs(
+        self, state: dict[str, Any], only: Collection[str] | None = None
+    ) -> list[tuple[str, Item, Item, str]]:
         """What to ask next: the claims waiting for the critic, else the
         pairs waiting for the second opinion (claim "", in ``second``),
-        else the suspects not judged yet (``(key, a, b, claim)``)."""
+        else the suspects not judged yet (``(key, a, b, claim)``).
+        ``only`` (:meth:`CheckedNight.along`): of the suspects those with
+        one of these works, and no second opinion, which is the night's
+        own round's (a dearer model, so many a night)."""
         claims: dict[str, str] = state.get("claims") or {}
         second: dict[str, Any] = state.get("second") or {}
         limit = PAIRS_A_NIGHT
         if claims:
             wanted = list(claims.items())
-        elif second:
+        elif second and only is None:
             wanted = [(k, "") for k in second]
             limit = SECOND_A_NIGHT
         else:
             judged = state.get("judged") or {}
-            wanted = [(k, "") for k in self.twins.suspects() if k not in judged]
+            wanted = [
+                (k, "")
+                for k in self.twins.suspects()
+                if k not in judged
+                and k not in second
+                and (only is None or any(i in only for i in k.split("|")))
+            ]
             # Pairs of Favourites, playlists and Discover first (2026-11-11).
             cared = self.cared()
             wanted.sort(key=lambda kc: min(cared.get(i, 2) for i in kc[0].split("|")))
+        if not wanted:
+            return []
         grouped = self.library.works()
         found: list[tuple[str, Item, Item, str]] = []
         gone: list[str] = []
@@ -379,16 +392,20 @@ class NightJudge(CheckedNight):
             return False
         return hash_distance(*hashes) <= HASH_NEAR
 
-    def order(self) -> bool:
+    def critics_turn(self) -> bool:
+        return bool((self.state().get("order") or {}).get("critic"))
+
+    def order(self, only: Collection[str] | None = None) -> bool:
         """The next pairs (the critic's first) asked of the Batch API, unless
-        a batch is under way or nothing is waiting. Whether one was sent."""
+        a batch is under way or nothing is waiting. Whether one was sent.
+        ``only``: the judge is asked about nothing but these works' pairs."""
         if not self.config.enabled("twins_judge") or self.asked_only("tidy"):
             return False
         state = self.state()
         if state.get("order"):
             return False
         state = self._again(state)
-        pairs = self._pairs(state)
+        pairs = self._pairs(state, only)
         if not pairs:
             return False
         critic = bool(pairs[0][3])

@@ -287,6 +287,9 @@ class Night:
     #: A go in the background by day (:data:`IDLE_AFTER`): it does not wait
     #: for the app to be left alone, it ends when the app is used.
     idle: bool = False
+    #: The names of the run's tasks: what is paid for is asked about the
+    #: new works along the way only in a run that has its task too.
+    names: frozenset[str] = frozenset()
 
     def open(self) -> bool:
         """Whether there is time left for more work."""
@@ -669,6 +672,7 @@ class NightQueue:
             asked=run.asked,
             works=run.works,
             idle=run.idle,
+            names=frozenset(t.name for t in tasks),
         )
         started = time.monotonic()
         own = not run.asked and not run.idle  # the night's own run

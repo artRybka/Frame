@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import logging
 from abc import ABC, abstractmethod
+from collections.abc import Collection
 from typing import TYPE_CHECKING, Any
 
 from .client import AiUnavailable
@@ -101,10 +102,43 @@ class CheckedNight(NightOrder):
         when = self.config.task_when(task) if task else None
         return when in ("demand", "rest") and not self.asked_now
 
+    #: The run whose new works this was asked about along the way
+    #: (:meth:`along`): its ``Night.stop``; None once ordered :meth:`ahead`.
+    _along: object = None
+
     @abstractmethod
-    def order(self) -> bool:
+    def order(self, only: Collection[str] | None = None) -> bool:
         """The next round asked of the Batch API, unless one is under way or
-        nothing waits. Whether one was sent."""
+        nothing waits. Whether one was sent. ``only``: of what the judge
+        was not asked yet, nothing but these works (:meth:`along`); what
+        waits for the critic goes whatever it is of."""
+
+    def along(self, only: Collection[str], night: Night) -> bool:
+        """While the night's new works come in, after each group of them
+        (Mateusz 2026-12-01: „batch przecież też możemy puszczać co 10
+        dzieł”): the batch under way put in once it ended, and the next
+        ordered, of the new works ``only`` or of what waits for the critic.
+        Never waited for: an answer takes minutes, and the next group is
+        drawn meanwhile. Whether ``only`` are behind it: asked of the
+        judge, or nothing to ask of them (what could not be sent is the
+        night's own round's); False while a batch is under way or the
+        critic had the turn, and they are to be passed again."""
+        if self._along is not night.stop:  # this run's first
+            if not (self._ahead and self._along is None):  # nothing ordered ahead of it
+                self.tally = {}
+            self._along = night.stop
+            self._ahead = True
+        self.asked_now = night.asked
+        try:
+            if self.collect() is False:
+                return False
+            return not (self.order(only) and self.critics_turn())
+        finally:
+            self.asked_now = False
+
+    @abstractmethod
+    def critics_turn(self) -> bool:
+        """Whether the batch under way is the critic's."""
 
     def rounds(self, ahead: bool) -> int:
         """Rounds ordered in one night at most (``ahead``: one was ordered
@@ -122,6 +156,7 @@ class CheckedNight(NightOrder):
         by :meth:`at_night` once that work is done, not waited for."""
         self.tally = {}
         self._ahead = True
+        self._along = None
         if self.collect() is not False:
             self.order()
 

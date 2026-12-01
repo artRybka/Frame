@@ -37,7 +37,7 @@ wing's outer side) is a work.
 from __future__ import annotations
 
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from typing import TYPE_CHECKING, Any
 from urllib.parse import unquote
 
@@ -365,6 +365,27 @@ class Gatekeeper(CriticNight):
         cared = self.cared()
         found.sort(key=lambda i: cared.get(i.id, REST))
         return found
+
+    def among(self, only: Collection[str], asked: dict[str, Any]) -> list[Item]:
+        """Of the night's new works ``only``, those to ask about, in their
+        order: as :meth:`candidates`, without going through the catalogue.
+        What only its look gives away as a back or a cover (SigLIP, the
+        look-alikes of what was set aside) is left for the night's own
+        round, which asks the whole catalogue."""
+        kept_by_owner = self.kept_by_owner()
+        self.before = self.earlier()
+        items = [i for i in map(self.library.get, only) if i is not None]
+        self.may_be_back = {i.id for i in items if backed(i)}
+        spare = self.library.spare_copies()
+        return [
+            i
+            for i in items
+            if i.id not in asked
+            and i.id not in kept_by_owner
+            and (i.id not in spare or i.favorite)
+            and (asked_by_rules(i) or (i.id in self.may_be_back and _open(i)))
+            and self.keys(i)
+        ]
 
     def earlier(self) -> dict[str, int]:
         """The works an earlier version asked, with that version."""

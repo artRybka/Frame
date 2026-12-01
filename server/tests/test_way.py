@@ -176,3 +176,46 @@ def test_the_owner_sees_a_works_way_on_its_card(tmp_path) -> None:
         assert client.get("/api/library/items/mnw:404/way").status_code == 404
         svc.night = NightQueue(svc, night.tasks(svc))
         assert client.post("/api/night/run", json={"stage": "nothing"}).status_code == 404
+
+
+def test_what_is_paid_for_is_asked_along_only_in_a_run_with_its_task(
+    service: FrameService,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Mateusz 2026-12-01: „batch przecież też możemy puszczać co 10 dzieł”.
+    import threading
+
+    from frame_server.night import Night
+
+    asked: list[tuple[str, frozenset[str]]] = []
+    behind = {"gatekeeper": True, "judge": False}
+
+    def along(name: str) -> Any:
+        return lambda only, night: asked.append((name, only)) or behind[name]
+
+    monkeypatch.setattr(service.gatekeeper, "along", along("gatekeeper"))
+    monkeypatch.setattr(service.twins_judge, "along", along("judge"))
+
+    def run(*names: str, idle: bool = False) -> Night:
+        return Night(threading.Event(), time.monotonic() + 60, names=frozenset(names), idle=idle)
+
+    # "Nowe dzieła" alone, by day: nothing is paid for.
+    service.way.asked_along(["mnw:1"], run("catalogue"))
+    assert not asked
+    # The whole way: the gatekeeper before the judge.
+    whole = run("catalogue", "gatekeeper", "twins judge")
+    service.way.asked_along(["mnw:1", "mnw:2"], whole)
+    assert asked == [("gatekeeper", {"mnw:1", "mnw:2"}), ("judge", {"mnw:1", "mnw:2"})]
+    # The next ten: the judge's batch was under way, so it is asked about
+    # those that came since its last, the gatekeeper about the new ones.
+    asked.clear()
+    service.way.asked_along(["mnw:3"], whole)
+    assert asked == [("gatekeeper", {"mnw:3"}), ("judge", {"mnw:1", "mnw:2", "mnw:3"})]
+    # Another run begins with its own works.
+    asked.clear()
+    service.way.asked_along(["mnw:4"], run("twins judge"))
+    assert asked == [("judge", {"mnw:4"})]
+    # A go in the background by day asks nothing along its way.
+    asked.clear()
+    service.way.asked_along(["mnw:1"], run("catalogue", "gatekeeper", idle=True))
+    assert not asked

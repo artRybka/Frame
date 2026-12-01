@@ -29,7 +29,7 @@ from __future__ import annotations
 import logging
 import threading
 import time
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Collection, Iterable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
@@ -44,6 +44,7 @@ from .library.twins import artist_key, candidate
 from .night import COPIES, FACTS, PICTURE, SELECTION, STAGES, TEXTS
 
 if TYPE_CHECKING:
+    from .night import Night
     from .service import FrameService
 
 log = logging.getLogger(__name__)
@@ -105,6 +106,11 @@ class Way:
         self._counting = False
         self._soon: dict[str, None] = {}
         self._going = False
+        #: The run (its ``Night.stop``) whose new works are asked about
+        #: along the way, and those of them each paid task was not asked
+        #: about yet, by its name (:meth:`asked_along`).
+        self._along_run: object = None
+        self._along: dict[str, list[str]] = {}
 
     # -- the marks -------------------------------------------------------------------
 
@@ -376,10 +382,10 @@ class Way:
         nothing, before more are drawn (Mateusz 2026-12-01: „czy kroki nie
         powinny iść dzieło po dziele?… po 10”): the copies of their artists
         looked for together, then each work's picture and its facts. What a
-        step set aside (a copy, a detail) goes no further. The gatekeeper
-        and the texts are ordered for all of them at once (Batch), not
-        here. How many works each step took; it ends between two works
-        when ``quiet()`` says the time is over."""
+        step set aside (a copy, a detail) goes no further. What is paid for
+        is asked after it (:meth:`asked_along`). How many works each step
+        took; it ends between two works when ``quiet()`` says the time is
+        over."""
         svc = self.service
         ids = list(item_ids)
         took: dict[str, int] = {}
@@ -471,3 +477,29 @@ class Way:
         if took:
             log.info("way: %s through %s", item_id, ", ".join(took))
         return took
+
+    def asked_along(self, ids: Collection[str], night: Night) -> None:
+        """After a group of new works ``ids``: what is paid for asked about
+        them through the Batch API, ten after ten (Mateusz 2026-12-01:
+        „batch przecież też możemy puszczać co 10 dzieł, prawda?”), the
+        gatekeeper before the judge of copies as at night. An answer takes
+        minutes: none is waited for. What ended meanwhile is put in, and
+        the next order has every work that came since the last (one batch
+        each at a time). Only in a run that has the task itself, which
+        asks what is left when its turn comes; a new work's texts are
+        ordered once somebody keeps or sees it, as ever."""
+        if night.idle:
+            return
+        if self._along_run is not night.stop:
+            self._along_run, self._along = night.stop, {}
+        svc = self.service
+        for name, job in (("gatekeeper", svc.gatekeeper), ("twins judge", svc.twins_judge)):
+            if name not in night.names:
+                continue
+            waits = self._along.setdefault(name, [])
+            waits.extend(ids)
+            try:
+                if job.along(frozenset(waits), night):
+                    waits.clear()
+            except Exception:
+                log.exception("way: %s asked along the way", name)
