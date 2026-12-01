@@ -24,6 +24,9 @@
   dzieła w ich dziesiątce i dzieło, które właśnie zachowałeś. W Zadaniach
   krok „Obraz” nie liczy już tych dzieł jako czekających; pokazuje je
   osobno jako „Kadr (na telefonie)”.
+- Czas zwolniony przez nocne kadrowanie dostają losowania: nowe dzieła
+  wchodzą w nocy najwyżej przez 2 godziny 40 minut zamiast 2 godzin (około
+  jednej trzeciej więcej dzieł na noc).
 - Lepsza kopia, która zajęła miejsce dzieła z tej samej partii, też
   przechodzi swoją ścieżkę (dotąd mogła ją ominąć).
 - Zadania: strona kroku i strona zadania otwierają się także wtedy, gdy

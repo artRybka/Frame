@@ -434,9 +434,9 @@ def test_the_draws_say_how_many_works_they_brought(service, monkeypatch) -> None
     assert told == {"count": 0, "nothing": True}
 
 
-def test_the_catalogue_takes_new_works_in_for_two_hours(service) -> None:
+def test_the_catalogue_takes_new_works_in_for_its_part_of_the_night(service) -> None:
     by_name = {t.name: t for t in night.tasks(service)}
-    assert by_name["catalogue"].budget == CATALOGUE_FOR == 2 * 3600
+    assert by_name["catalogue"].budget == CATALOGUE_FOR == 160 * 60
     # The batch under way is finished, no other begun: the night it is given
     # is over when its budget is.
     over = Night(threading.Event(), time.monotonic() + 3600).within(0.0)

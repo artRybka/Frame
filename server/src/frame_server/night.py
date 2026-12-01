@@ -69,7 +69,9 @@ TIDYING = "duplicates"
 #: come first and only at night, two hours at most: what comes in goes
 #: through the steps after it the same night (:data:`STAGES`), and what
 #: is worked out from the catalogue has its own time kept (:data:`KEPT_FOR`).
-CATALOGUE_FOR = 2 * 3600.0
+#: Two hours and forty minutes since 2026-12-01 21:22 UTC (his choice, "Tak,
+#: 2 h 40 min od razu"): the forty minutes the night's cut had, which is gone.
+CATALOGUE_FOR = 160 * 60.0
 #: The classics' share of the night (classics.py), at most.
 CLASSICS_FOR = 20 * 60.0
 #: Sharper copies are looked for, at night, for this many next pictures.
@@ -1119,7 +1121,7 @@ def tasks(service: FrameService) -> list[NightTask]:
         # measured: before anything is brought in; listed with the picture.
         NightTask("tidy", tidy, "Porządki w plikach", group=cat, stage=BEFORE, shown=PICTURE),
         # 1. The classics first (classics.py, Mateusz 2026-11-29), then the
-        # draws, two hours at most; nothing is drawn by day (2026-11-30).
+        # draws, 2 h 40 min at most; nothing is drawn by day (2026-11-30).
         NightTask(
             "classics",
             classics,
