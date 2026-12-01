@@ -18,7 +18,7 @@ from frame_server.library.museums import (
     available,
     museum,
     reachable,
-    stand_in,
+    walled_off,
 )
 from frame_server.library.places import Places, known_places, learn_places, migrate_sources
 from frame_server.library.search import MuseumSearch
@@ -112,9 +112,8 @@ def test_yale_behind_its_wall_is_asked_of_wikidata() -> None:
         hosts.guard._resting[lux] = (hosts.guard.clock() + 600, 600.0)
     try:
         assert search.asked(offered) == [f"{PLACES_WD}{ycba}|{yuag}"]
-        # The night's draws ask the same of Wikidata, the others their own.
-        assert stand_in("yale") == f"{PLACES_WD}{ycba}|{yuag}"
-        assert stand_in("rijks") == "rijks"
+        # The night's draws leave it out (Mateusz 2026-12-01: "Tylko w Szukaj").
+        assert walled_off("yale") and not walled_off("rijks")
     finally:
         with hosts.guard._lock:
             hosts.guard._resting.pop(lux, None)

@@ -9,6 +9,11 @@
   lub rysunkiem, jest grafiką lub rysunkiem. Już przyjęte dzieła z
   Wikidaty dostają poprawną technikę w kolejnych nocach (zadanie „Kopie
   według Wikidaty”).
+- Muzeum, które zatrzymuje serwer kontrolą botów (dziś Yale), nie bierze
+  udziału w nocnych losowaniach, póki odpoczywa: w nocy 1 grudnia Yale
+  przez Wikidatę dało 926 z 1835 dzieł i nie trzymało się epok. Jego
+  miejsca w losowaniach biorą inne muzea; w Szukaj Yale przez Wikidatę
+  zostaje.
 
 ## 1.145.474
 

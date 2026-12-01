@@ -149,3 +149,18 @@ def test_the_catalogue_takes_its_kinds_by_their_shares(museums, monkeypatch) -> 
     painted = [i for i in taken if i is not None and i.classification == "Painting"]
     assert len({period_of(i.year) for i in painted}) >= 5  # every period, not the 1800s alone
     assert service.library.get_state(YIELDS_KEY)
+
+
+def test_a_museum_behind_its_wall_is_left_out_of_the_draws(museums, monkeypatch) -> None:
+    """Yale's places through Wikidata took 926 of the night's 1835 works
+    (2026-12-01): while a museum rests behind its wall, the others draw."""
+    service = museums
+    for key in [k for k, m in MUSEUMS.items() if m.draws]:
+        monkeypatch.setitem(MUSEUMS, key, _dated_fake(key))
+    monkeypatch.setattr("frame_server.library.importer.walled_off", lambda key: key == "yale")
+    monkeypatch.setattr("frame_server.player.CATALOGUE_BATCH", 60)
+    monkeypatch.setattr("frame_server.player.SEARCHABLE", [])
+    job = service.player.grow_catalogue()
+    _wait(job)
+    taken = [service.library.get(i) for i in job.item_ids]
+    assert taken and not [i for i in taken if i is not None and i.source == "yale"]
