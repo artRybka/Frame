@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.145.482
+
+- Galeria otwiera się od razu także na NAS. Przy każdym otwarciu serwer
+  sześć razy przeszukiwał cały indeks wyglądu (podobne do sześciu
+  polubionych dzieł): na NAS 8–10 s, cały czas odpowiedzi. Podobne do
+  każdego polubionego dzieła są teraz pamiętane, także po restarcie
+  serwera, i odświeżane w tle co 3 godziny. Dzieła ukryte lub usunięte
+  w międzyczasie odpadają przy losowaniu jak dotąd.
+- Przeszukanie indeksu wyglądu („Szukaj podobnych”, szukanie słowami
+  i zdjęciem, Forma, Treść) idzie jednym skompilowanym przebiegiem zamiast
+  kawałkami: 2–4 razy szybciej, najwięcej wtedy, gdy serwer pracuje
+  w tle. Na kopii 261 tys. dzieł obok jednego zadania w tle: podobne do
+  dzieła 0,81 → 0,36 s, szukanie słowami 0,38 → 0,13 s, Galeria
+  7 → 0,3 s. Wyniki są te same.
+- Tylko serwer.
+
 ## 1.145.481
 
 - Cały ciąg na wybrany czas: partia losowań, której czas minął, kończy
