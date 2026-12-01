@@ -27,7 +27,7 @@ from frame_server.config import Settings
 from frame_server.library import Item, ItemKind, Library, Look, Playlist, PlaylistRules, zoom
 from frame_server.library import repo as repo_module
 from frame_server.library.memo import PerItem
-from frame_server.library.models import Note, SharperCopy
+from frame_server.library.models import SWATCH, ColorSwatch, Note, SharperCopy
 from frame_server.library.repo import Abandoned, asked_by
 from frame_server.library.search_index import folded_fields, folded_text
 from frame_server.library.term_index import TermIndex
@@ -770,6 +770,37 @@ def test_the_memory_log_looks_through_everything_at_night_once_a_day(monkeypatch
 # -- the start ---------------------------------------------------------------
 
 
+def test_a_swatch_holds_no_dict_of_its_own(tmp_path: Path) -> None:
+    """The audit of 2026-11-30 (A8): a work's five colours were models, each
+    with a dict of its own, 0.9 KB a work. They are read and written as
+    they were."""
+    written = (
+        '{"hex":"#a1b2c3","weight":0.5,"accent":false,"at":null,"amount":null},'
+        '{"hex":"#102030","weight":0.25,"accent":true,"at":0.4,"amount":0.01}'
+    )
+    item = Item.model_validate_json(
+        f'{{"id":"met:1","source":"met","source_id":"1","title":"Rain","colors":[{written}]}}'
+    )
+    first, second = item.colors
+    assert not hasattr(first, "__dict__")
+    assert (first.hex, first.weight, first.accent, first.at) == ("#a1b2c3", 0.5, False, None)
+    assert second == ColorSwatch(hex="#102030", weight=0.25, accent=True, at=0.4, amount=0.01)
+    assert f'"colors":[{written}]' in item.model_dump_json()
+    assert item.model_dump()["colors"][1] == {
+        "hex": "#102030",
+        "weight": 0.25,
+        "accent": True,
+        "at": 0.4,
+        "amount": 0.01,
+    }
+    # Kept and read back by the library, and a swatch of an older shape read.
+    library = Library(tmp_path / "lib.db")
+    library.upsert(item)
+    again = Library(tmp_path / "lib.db").get("met:1")
+    assert again is not None and again.colors == item.colors
+    assert SWATCH.validate_python({"hex": "#fff", "weight": 1}) == ColorSwatch("#fff", 1.0)
+
+
 def test_the_owner_reads_what_dropped_the_lists_kept(tmp_path: Path) -> None:
     """The audit of 2026-11-30 (A4): every change of a work drops the lists
     kept, and a list asked again is worked out again. Which changes those
@@ -1138,3 +1169,45 @@ async def test_an_answer_that_ended_before_its_body_still_has_its_head() -> None
     }
     await Compressed(cut_short)(scope, None, send)
     assert sent == [head]
+
+
+def test_a_work_not_asked_of_wikidata_is_looked_for_on_disk_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The audit of 2026-11-30: "Teraz" asked for the Polish text of some
+    twenty works at every look, and each read the file of kept records to
+    learn again that Wikidata was never asked about it."""
+    from frame_server.library import wikidata as wikidata_module
+    from frame_server.library.records import Records
+    from frame_server.library.wikidata import Facts, Wikidata, _Work
+
+    kept = Records(tmp_path / "records.sqlite")
+    read: list[str] = []
+    get = kept.get
+
+    def counted(source: str, key: str, *args: Any, **kwargs: Any) -> tuple[bool, Any]:
+        read.append(key)
+        return get(source, key, *args, **kwargs)
+
+    monkeypatch.setattr(kept, "get", counted)
+    wikidata = Wikidata(kept)
+    work = Item(id="met:1", source="met", source_id="1", title="Sunflowers")
+    assert [wikidata.known(work) for _ in range(3)] == [None, None, None]
+    assert read == ["met:1"]
+    # Looked for again only after a while (another could have kept it).
+    monkeypatch.setattr(wikidata_module, "UNASKED_FOR", 0.0)
+    assert wikidata.known(work) is None and read == ["met:1", "met:1"]
+    monkeypatch.setattr(wikidata_module, "UNASKED_FOR", 600.0)
+    del read[1:]
+    # Asked about since: what was found is known at once, and after an update.
+    monkeypatch.setattr(Wikidata, "_find", staticmethod(lambda http, prop, value: "Q1"))
+    monkeypatch.setattr(
+        Wikidata,
+        "_read",
+        lambda self, http, qids: {q: _Work({}, Facts(qid=q, title_pl="Słoneczniki")) for q in qids},
+    )
+    found = wikidata.facts(None, work)  # type: ignore[arg-type]
+    assert found is not None and found.title_pl == "Słoneczniki"
+    assert wikidata.known(work) == found
+    assert read == ["met:1"]
+    assert Wikidata(kept).known(work) == found

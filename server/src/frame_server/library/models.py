@@ -7,6 +7,7 @@ import json
 import math
 import threading
 from collections.abc import Callable, Sequence
+from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any, Literal
 from urllib.parse import urlsplit
@@ -16,6 +17,7 @@ from pydantic import (
     Field,
     SerializationInfo,
     SerializerFunctionWrapHandler,
+    TypeAdapter,
     computed_field,
     field_serializer,
     field_validator,
@@ -87,7 +89,16 @@ class ItemKind(StrEnum):
     PHOTO = "photo"  # iCloud shared album or camera roll
 
 
-class ColorSwatch(BaseModel):
+@dataclass(slots=True)
+class ColorSwatch:
+    """One colour of a picture's palette.
+
+    A plain object with slots, not a model: a work has five of them and the
+    catalogue a million and a half, and as models each held a dict of its
+    own (256 bytes a swatch against 72, 0.9 KB a work, 235 MB with 261
+    thousand works; the audit of 2026-11-30, A8). Read and written as
+    before, field for field."""
+
     hex: str
     weight: float  # share of the picture
     #: A small, vivid colour (the Milkmaid's blue apron) listed after the
@@ -99,6 +110,10 @@ class ColorSwatch(BaseModel):
     #: its dab.
     at: float | None = None
     amount: float | None = None
+
+
+#: A swatch from what was written of it (a dict), and back.
+SWATCH: TypeAdapter[ColorSwatch] = TypeAdapter(ColorSwatch)
 
 
 class Contour(BaseModel):
