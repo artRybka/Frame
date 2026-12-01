@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.145.479
+
+- „Restauracja dzieł” w menu „…” playlisty rysuje modelem Google, tak jak
+  „Restauracja” na karcie dzieła, a nie naszym modelem na serwerze. Okno
+  podaje przybliżony koszt; dzieła idą do Google w tle, partiami, a gdy
+  będą gotowe, przychodzi jedno powiadomienie. Odnowione dostają złote
+  iskierki i trafiają do playlisty Restaurator. Bez klucza Gemini wpis
+  jest wyszarzony.
+
 ## 1.145.478
 
 - Losowania katalogu liczą malarstwo tak jak filtr „Malarstwo”: olej

@@ -769,6 +769,8 @@ actor DemoBackend: FrameBackend {
     func restorer(playlistID: Int) async throws -> RestorerState {
         var state = try await restorer()
         state.items = 4
+        state.usd = 0.12
+        state.pro = true
         return state
     }
 

@@ -2,7 +2,8 @@
 own model, the owner's favourites under the threshold from Konfiguracja and
 a playlist's from its "…" by it in the background (Mateusz 2026-11-13), and
 "Restaurator Pro" from the card, through Google's Batch, within each
-person's day (2026-11-26)."""
+person's day (2026-11-26); a playlist's small works by it too, from its
+"…" (2026-12-01)."""
 
 from __future__ import annotations
 
@@ -56,8 +57,10 @@ class ProOrder(BaseModel):
 
 
 def _view(svc: FrameService, works: list[Item] | None = None) -> RestorerView:
-    """With ``works``, a playlist's line: its works the batch would draw."""
-    items, usd = svc.restorer.estimate(works)
+    """With ``works``, a playlist's line: its works Google's model would
+    draw (Restauracja) and about what for; without, the favourites our
+    model would draw."""
+    items, usd = svc.restorer.estimate() if works is None else svc.restorer.pro_estimate(works)
     waiting, restored = svc.restorer.counts()
     return RestorerView(
         enabled=svc.restorer.enabled(),
@@ -89,7 +92,7 @@ def _playlist_works(svc: FrameService, playlist_id: int, user: User) -> list[Ite
 @router.get("/ai/restorer/playlists/{playlist_id}", response_model=RestorerView, dependencies=Owner)
 async def restorer_playlist(playlist_id: int, svc: Svc, user: CurrentUser) -> RestorerView:
     """The playlist's line: its works whose picture is small for the frame
-    (under ``low_res.LOW_SIDE``) and that our model would draw."""
+    (``low_res.restore_side``) and that Google's model would draw."""
     works = await run_in_threadpool(_playlist_works, svc, playlist_id, user)
     return await run_in_threadpool(_view, svc, works)
 
@@ -98,11 +101,15 @@ async def restorer_playlist(playlist_id: int, svc: Svc, user: CurrentUser) -> Re
     "/ai/restorer/playlists/{playlist_id}", response_model=RestorerView, dependencies=Owner
 )
 async def restore_playlist(playlist_id: int, svc: Svc, user: CurrentUser) -> RestorerView:
-    """The playlist's works whose picture is small for the frame drawn
-    again by our model, one after another in the background (the
-    playlist's "…" → "Restauracja dzieł")."""
+    """The playlist's works whose picture is small for the frame ordered of
+    Restauracja, Google's model through its Batch (the playlist's "…" →
+    "Restauracja dzieł"; Mateusz 2026-12-01: "W tym miejscu powinna być
+    restauracja od Google"): sent in the background, drawn within a day,
+    told of in one notification. 409 without Google's key."""
+    if not svc.restorer.pro_enabled():
+        raise HTTPException(409, "Restauracja potrzebuje klucza Google w Konfiguracji.")
     works = await run_in_threadpool(_playlist_works, svc, playlist_id, user)
-    await run_in_threadpool(svc.restorer.order, works, user.id)
+    await run_in_threadpool(svc.restorer.order_pro_many, works, user.id)
     return await run_in_threadpool(_view, svc, works)
 
 

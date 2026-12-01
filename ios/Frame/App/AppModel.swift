@@ -2082,14 +2082,15 @@ final class AppModel {
         try? await backend.restorer()
     }
 
-    /// The playlist's "…" → "Kreatywny restaurator": nil when the server
+    /// The playlist's "…" → "Restauracja dzieł": nil when the server
     /// has none (older than this app), quietly.
     func restorerState(playlistID: Int) async -> RestorerState? {
         try? await backend.restorer(playlistID: playlistID)
     }
 
-    /// The playlist's works under 1600 px drawn again in Google's batches
-    /// (Mateusz 2026-11-13); `asked`: how many its line counted.
+    /// The playlist's small works drawn again by Google's model through its
+    /// Batch (Mateusz 2026-11-13, again 2026-12-01); `asked`: how many its
+    /// line counted.
     func restorePlaylist(id: Int, asked: Int) async -> RestorerState? {
         do {
             let state = try await backend.restorePlaylist(id: id)
@@ -2105,7 +2106,10 @@ final class AppModel {
         if count == 0 {
             notices.info("Nie ma czego odnawiać")
         } else {
-            notices.done("Odnawiam \(Names.pictures(count))", "Jedno po drugim, każde minutę lub dwie.")
+            notices.done(
+                "Zamówiono Restaurację: \(Names.works(count))",
+                "Gotowe w ciągu doby. Dam znać powiadomieniem."
+            )
         }
     }
 

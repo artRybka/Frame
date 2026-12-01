@@ -461,6 +461,7 @@ class FrameService:
         # orders "Restaurator Pro" (told to them when drawn).
         self.restorer = Restorer(self.library, self.images, self.sharper, self.painter)
         self.restorer.on_pro = self._restored_pro
+        self.restorer.on_pro_many = self._restored_pro_many
         # How a work was painted, when a technical study of it was found.
         self.stages = PaintingStages(self.library, self.claude, self.web_facts, self.ai_config)
         # How the works look, as numbers made on the server by SigLIP 2 in
@@ -574,6 +575,18 @@ class FrameService:
             route=f"work/{item.id}",
             collapse=f"restored-{item.id}"[:64],
             picture=item.id,
+            user=by,
+        )
+
+    def _restored_pro_many(self, by: str, done: int, failed: int) -> None:
+        """A playlist's works ordered of Restaurator Pro are drawn (or some
+        will not be): one notification for them, to whoever ordered them."""
+        self.notifier.notify(
+            "restored",
+            "Restauracja gotowa" if done else "Restauracja nie wyszła",
+            notifications.restored_many_body(done, failed),
+            route="playlists",
+            collapse="restored-many",
             user=by,
         )
 

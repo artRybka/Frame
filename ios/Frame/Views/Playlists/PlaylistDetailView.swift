@@ -206,9 +206,7 @@ struct PlaylistDetailView: View {
                         Button("Odnów") { Task { await restore(asked) } }
                         Button("Anuluj", role: .cancel) {}
                     } message: { asked in
-                        Text(bound:
-                            "Model na serwerze przerysuje dzieła tej playlisty w niskiej rozdzielczości do ok. 2000 px, po jednym, bez opłat. Odnowione trafią do playlisty Restaurator. Zmianę cofa „Przywróć zdjęcie muzeum” w „Szukaj lepszej kopii” na karcie."
-                        )
+                        Text(bound: restoreMessage(asked))
                     }
                     .confirmationDialog("Usunąć playlistę?", isPresented: $confirmDelete, titleVisibility: .visible) {
                         Button("Usuń", role: .destructive) {
@@ -693,28 +691,35 @@ struct PlaylistDetailView: View {
     }
 
     /// "Restauracja dzieł" in the "…" menu, for the owner (Mateusz
-    /// 2026-11-13): the playlist's works under 1600 px drawn again by the
-    /// server's own model, one after another (since 2026-11-26).
+    /// 2026-11-13): the playlist's small works drawn again by Google's
+    /// model through its Batch, the same "Restauracja" as on a work's card
+    /// (Mateusz 2026-12-01: „W tym miejscu powinna być restauracja od
+    /// Google”), not our own model.
     private func restorerButton(_ state: RestorerState) -> some View {
         Button {
             askingRestore = true
         } label: {
             Label {
-                Text("Restauracja dzieł")
+                Text(bound: "Restauracja dzieł")
                 Text(bound: restorerLine(state))
             } icon: {
-                Image(systemName: LowRes.restoredSymbol)
+                LowRes.proMenuImage
             }
         }
-        .disabled(!state.enabled || state.items == 0 || restoring)
+        .disabled(state.pro != true || state.items == 0 || restoring)
     }
 
     private func restorerLine(_ state: RestorerState) -> String {
-        if !state.enabled { return "Niedostępna na tym serwerze" }
-        if restoring { return "Dodaję do kolejki…" }
+        if state.pro != true { return "Potrzebny klucz Gemini w Konfiguracji" }
+        if restoring { return "Zamawiam…" }
         if state.items > 0 { return "\(Names.works(state.items)) w niskiej rozdzielczości" }
-        if state.waiting > 0 { return "Czeka w kolejce" }
+        if state.waiting > 0 { return "Zamówione, gotowe w ciągu doby" }
         return "Nie ma czego odnawiać"
+    }
+
+    private func restoreMessage(_ state: RestorerState) -> String {
+        let cost = state.usd > 0 ? ", za ok. \(AiSection.usd(state.usd))" : ""
+        return "Model Google przerysuje dzieła tej playlisty w niskiej rozdzielczości, w ciągu doby\(cost). Odnowione dostaną złote iskierki i trafią do playlisty Restaurator. Zmianę cofa „Przywróć zdjęcie muzeum” w „Szukaj lepszej kopii” na karcie."
     }
 
     private func restore(_ asked: RestorerState) async {

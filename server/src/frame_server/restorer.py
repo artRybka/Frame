@@ -14,7 +14,11 @@ after :data:`FIRST_TRIES` that failed, :func:`model_for`) through the Batch
 API, one work at a time, ordered by anyone from its card within a daily
 limit of their own (``users.User.pro_a_day``; 2.1 chosen over Pro on the
 comparisons of 2026-11-26, 08:31 UTC: "2.1 dla Restauratora PRO"). Whoever
-ordered it is told when it is drawn ("Restauracja gotowa"). A picture the
+ordered it is told when it is drawn ("Restauracja gotowa"). A playlist's
+"…" → "Restauracja dzieł" orders all its small works of it (Mateusz
+2026-12-01: "W tym miejscu powinna być restauracja od Google"): sent in
+batches in the background (:data:`PRO_QUEUE`), told of once a look at the
+batches, not work by work. A picture the
 model would not draw (``image_recitation``) is asked for again,
 :data:`REFUSED_TRIES` times in all, then noted and never sent again.
 
@@ -45,7 +49,7 @@ import cv2
 import numpy as np
 from PIL import Image
 
-from .ai.gemini import MODEL, PRO, Ask, NotDrawn
+from .ai.gemini import MODEL, PRO, Ask, NotDrawn, TooHeavy
 from .imaging import artsr
 from .imaging.color import linear_to_oklab, linear_to_u8, oklab_to_linear, u8_to_linear
 from .imaging.cut import cut_aspect, warp
@@ -158,6 +162,11 @@ PRO_BATCH_USD = 0.07
 BATCHES = "restorer.batches"
 #: The works waiting for our model in the background: ``{"id", "by"}``.
 QUEUE = "restorer.queue"
+#: A playlist's works ordered of Pro, not sent to Google yet: ``{"id", "by"}``.
+PRO_QUEUE = "restorer.pro_queue"
+#: Works sent to Google in one batch from :data:`PRO_QUEUE` at most (fewer
+#: when they weigh more than it takes, ``gemini.TooHeavy``).
+PRO_CHUNK = 20
 #: A picture Google's model will not draw is asked for this many times in
 #: all (Mateusz 2026-11-13: "ponawiaj próbę 5 razy"): it now and then takes
 #: the same question, and a refusal is not paid for.
@@ -217,6 +226,9 @@ class NotRestored(ValueError):
 #: Told when a work ordered of Pro is over: the work, who ordered it, and
 #: whether it was drawn (False: refused for good, or drawn unusably).
 Done = Callable[[Item, str, bool], None]
+#: Told when works ordered of Pro from a playlist are over: who ordered
+#: them, how many were drawn and how many were not.
+DoneMany = Callable[[str, int, int], None]
 
 
 class Restorer:
@@ -241,6 +253,9 @@ class Restorer:
         self.look_kept: Callable[[str], np.ndarray | None] | None = None
         #: Told when a work ordered of Pro is over (the notification).
         self.on_pro: Done | None = None
+        #: Told when a playlist's works ordered of Pro are over (one
+        #: notification for all of them).
+        self.on_pro_many: DoneMany | None = None
         self.clock = clock
         self._lock = threading.Lock()
         #: Our model draws one picture at a time: the NAS has others to serve.
@@ -305,7 +320,13 @@ class Restorer:
         return {q["id"] for q in self._queue()} | self.waiting_pro()
 
     def waiting_pro(self) -> set[str]:
-        return {i for batch in self._batches() for i in batch.get("ids", [])}
+        """The works waiting for Pro: sent to Google, or about to be."""
+        sent = {i for batch in self._batches() for i in batch.get("ids", [])}
+        return sent | {q["id"] for q in self._pro_queue()}
+
+    def _pro_queue(self) -> list[dict[str, str]]:
+        queue = self.library.get_state(PRO_QUEUE, [])
+        return [q for q in queue if isinstance(q, dict)] if isinstance(queue, list) else []
 
     def candidates(self, items: Iterable[Item] | None = None) -> list[Item]:
         """The works whose picture is known to be small for the frame
@@ -328,6 +349,28 @@ class Restorer:
     def estimate(self, items: Iterable[Item] | None = None) -> tuple[int, float]:
         """How many works our model would draw: for nothing."""
         return len(self.candidates(items)), 0.0
+
+    def pro_candidates(self, items: Iterable[Item]) -> list[Item]:
+        """The works of ``items`` (a playlist's) Pro would draw: whose
+        picture is small for the frame (``low_res.restore_side``; one our
+        model drew is as small as the picture it drew it from), not drawn
+        by Pro yet, not waiting for it nor refused by it for good."""
+        skip = self.waiting_pro() | self.refused()
+        found: list[Item] = []
+        seen: set[str] = set()
+        for item in items:
+            if item.id in seen or item.id in skip or item.excluded or item.look is not None:
+                continue
+            seen.add(item.id)
+            if self.restored_pro(item) or restore_side(item) <= 0:
+                continue
+            found.append(item)
+        return found
+
+    def pro_estimate(self, items: Iterable[Item]) -> tuple[int, float]:
+        """How many works of ``items`` Pro would draw, and about what for (USD)."""
+        n = len(self.pro_candidates(items))
+        return n, round(n * BATCH_USD, 2)
 
     def counts(self) -> tuple[int, int]:
         """Works waiting, and works drawn again."""
@@ -731,42 +774,113 @@ class Restorer:
         self._send_pro([stored], {stored.id: by})
         return True
 
-    def _send_pro(self, items: list[Item], by: dict[str, str]) -> int:
-        """``items`` sent in a batch of the model their tries lead to."""
+    def order_pro_many(self, items: Iterable[Item], by: str = OWNER_ID) -> int:
+        """The works of ``items`` (a playlist's) Pro would draw
+        (:meth:`pro_candidates`) ordered of it for ``by``: sent to Google
+        in the background, a batch of :data:`PRO_CHUNK` at a time; how
+        many were ordered."""
+        with self._lock:
+            found = self.pro_candidates(items)
+            queue = self._pro_queue()
+            queue.extend({"id": i.id, "by": by} for i in found)
+            self.library.set_state(PRO_QUEUE, queue)
+        if found:
+            log.info("restorer: %d works of a playlist ordered of Pro", len(found))
+            self._wake.set()
+        return len(found)
+
+    def send_queued_pro(self) -> int:
+        """The playlist's works ordered of Pro sent to Google, a batch at a
+        time, until none is left or the server stops; how many were sent.
+        One whose picture cannot be had now, or that is no longer to be
+        drawn, is left out (it can be ordered again)."""
+        sent = 0
+        while not self._stop.is_set():
+            queue = self._pro_queue()
+            if not queue:
+                break
+            chunk = queue[:PRO_CHUNK]
+            by = {q["id"]: q.get("by") or OWNER_ID for q in chunk}
+            items = [i for i in map(self.library.get, by) if i is not None]
+            items = [i for i in items if not self.restored_pro(i)]
+            try:
+                sent += self._send_pro(items, by, quiet=True)
+            except Exception:
+                # No key, the month's limit, Google's trouble: the works
+                # wait in the queue for the next look.
+                log.exception("restorer: a playlist's works not sent to Pro")
+                break
+            with self._lock:
+                taken = set(by)
+                self.library.set_state(
+                    PRO_QUEUE, [q for q in self._pro_queue() if q["id"] not in taken]
+                )
+        return sent
+
+    def _send_pro(self, items: list[Item], by: dict[str, str], *, quiet: bool = False) -> int:
+        """``items`` sent in a batch of the model their tries lead to.
+        ``quiet``: ordered from a playlist, told of all together; a work
+        whose picture cannot be had is then left out, and a batch Google
+        finds too heavy is sent in halves."""
         sent = 0
         with self._lock:
-            batches = self._batches()
             by_model: dict[str, list[Item]] = {}
             for item in items:
                 by_model.setdefault(model_for(self._refusals(item.id)), []).append(item)
             for model, chunk in by_model.items():
-                pictures = {i.id: self._picture(i) for i in chunk}
-                asks = [Ask(i, PROMPT, [p], SIZE) for i, p in pictures.items()]
-                name = self.painter.batch(KIND, asks, model=model)
-                batches.append(
-                    {
-                        "name": name,
-                        "model": model,
-                        "pro": True,
-                        "ids": list(pictures),
-                        "by": {i: by.get(i, OWNER_ID) for i in pictures},
-                        "sizes": {k: list(v.size) for k, v in pictures.items()},
-                        "at": self.clock().isoformat(),
-                    }
-                )
-                self.library.set_state(BATCHES, batches)
-                sent += len(pictures)
-                log.info("restorer: Pro's batch %s of %s, %d works", name, model, len(pictures))
+                pictures: dict[str, Image.Image] = {}
+                for item in chunk:
+                    try:
+                        pictures[item.id] = self._picture(item)
+                    except Exception as err:
+                        if not quiet:
+                            raise
+                        log.info("restorer: %s not sent to Pro: %s", item.id, err)
+                if pictures:
+                    self._send_batch(model, pictures, by, quiet)
+                    sent += len(pictures)
         if sent:
             self._wake.set()
         return sent
 
+    def _send_batch(
+        self, model: str, pictures: dict[str, Image.Image], by: dict[str, str], quiet: bool
+    ) -> None:
+        asks = [Ask(i, PROMPT, [p], SIZE) for i, p in pictures.items()]
+        try:
+            name = self.painter.batch(KIND, asks, model=model)
+        except TooHeavy:
+            if not quiet or len(pictures) < 2:
+                raise
+            ids = list(pictures)
+            half = len(ids) // 2
+            self._send_batch(model, {i: pictures[i] for i in ids[:half]}, by, quiet)
+            self._send_batch(model, {i: pictures[i] for i in ids[half:]}, by, quiet)
+            return
+        batches = self._batches()
+        batches.append(
+            {
+                "name": name,
+                "model": model,
+                "pro": True,
+                "ids": list(pictures),
+                "by": {i: by.get(i, OWNER_ID) for i in pictures},
+                "sizes": {k: list(v.size) for k, v in pictures.items()},
+                "at": self.clock().isoformat(),
+                **({"quiet": True} if quiet else {}),
+            }
+        )
+        self.library.set_state(BATCHES, batches)
+        log.info("restorer: Pro's batch %s of %s, %d works", name, model, len(pictures))
+
     def poll(self) -> int:
         """Pro's batches done taken in; how many works were drawn. The works
-        refused fewer than :data:`REFUSED_TRIES` times are sent again."""
+        refused fewer than :data:`REFUSED_TRIES` times are sent again. A
+        playlist's works are told of together (:attr:`on_pro_many`)."""
         drawn = 0
         again: dict[str, str] = {}
         over: list[tuple[str, str, bool]] = []
+        quiet: set[str] = set()
         with self._lock:
             batches = self._batches()
             left = []
@@ -776,6 +890,8 @@ class Restorer:
                     # 2026-11-26: those works go to our model instead.
                     self._requeue(batch)
                     continue
+                if batch.get("quiet"):
+                    quiet.update(batch.get("ids", []))
                 try:
                     model = str(batch.get("model") or MODEL)
                     answers = self.painter.batched(KIND, str(batch["name"]), model=model)
@@ -789,16 +905,36 @@ class Restorer:
                 drawn += self._take(batch, answers, again, over)
             if left != batches:
                 self.library.set_state(BATCHES, left)
-        if again:
-            items = [i for i in map(self.library.get, again) if i is not None]
+        for hushed in (False, True):
+            ids = {i: by for i, by in again.items() if (i in quiet) == hushed}
+            items = [i for i in map(self.library.get, ids) if i is not None]
+            if not items:
+                continue
             try:
-                self._send_pro(items, again)
+                self._send_pro(items, ids, quiet=hushed)
             except Exception as err:
                 log.info("restorer: works not sent to Pro again: %s", err)
-                over.extend((i.id, again[i.id], False) for i in items)
+                over.extend((i.id, ids[i.id], False) for i in items)
+                continue
+            waiting = self.waiting_pro()  # a picture not had now is the end
+            over.extend((i.id, ids[i.id], False) for i in items if i.id not in waiting)
+        many: dict[str, list[int]] = {}
         for item_id, by, ok in over:
-            self._told(item_id, by, ok)
+            if item_id in quiet:
+                many.setdefault(by, [0, 0])[0 if ok else 1] += 1
+            else:
+                self._told(item_id, by, ok)
+        for by, (done, failed) in many.items():
+            self._told_many(by, done, failed)
         return drawn
+
+    def _told_many(self, by: str, done: int, failed: int) -> None:
+        if self.on_pro_many is None:
+            return
+        try:
+            self.on_pro_many(by, done, failed)
+        except Exception:
+            log.exception("restorer: %s not told of a playlist's works", by)
 
     def _requeue(self, batch: dict[str, Any]) -> None:
         queue = self._queue()
@@ -913,6 +1049,11 @@ class Restorer:
             except Exception:
                 log.exception("restorer: %s not done", step.__name__)
         while not self._stop.is_set():
+            if self._pro_queue() and self.pro_enabled():
+                try:
+                    self.send_queued_pro()
+                except Exception:
+                    log.exception("restorer: a playlist's works not sent to Pro")
             if self._batches() and (
                 self.pro_enabled() or any(not b.get("pro") for b in self._batches())
             ):
