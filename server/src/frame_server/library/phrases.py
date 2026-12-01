@@ -47,13 +47,28 @@ def quote(phrases: Iterable[str]) -> str:
     return " ".join(out)
 
 
+@lru_cache(maxsize=1 << 16)
+def _unmarked(word: str) -> str:
+    """One word without its accents, its case as it was ("ł" is "l": it
+    has no mark to take off)."""
+    decomposed = unicodedata.normalize("NFKD", word.replace("ł", "l").replace("Ł", "L"))
+    return "".join(c for c in decomposed if not unicodedata.combining(c))
+
+
 def fold(text: str) -> str:
-    """Lower case without accents (as ``vocabulary.fold``, which this module
-    is too low to import)."""
+    """Lower case without accents, for matching what people type
+    (``vocabulary.fold`` is this one).
+
+    Word by word, a word with an accent taken apart once and remembered:
+    the catalogue's texts are the same fifty thousand such words over and
+    over (2.8 million times in 261 000 works), and taken apart whole,
+    letter by letter, they took 2.9 s each time they were all folded (the
+    search index, the suggestions', a first search by a word after a
+    start), 1.1 s so. A space parts nothing that belongs together: marks
+    are put in order only among themselves, after their letter."""
     if text.isascii():
         return text.casefold()
-    decomposed = unicodedata.normalize("NFKD", text.replace("ł", "l").replace("Ł", "L"))
-    return "".join(c for c in decomposed if not unicodedata.combining(c)).casefold()
+    return " ".join([w if w.isascii() else _unmarked(w) for w in text.split(" ")]).casefold()
 
 
 def words(text: str) -> list[str]:

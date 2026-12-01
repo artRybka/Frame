@@ -12,7 +12,6 @@ must all match (an impressionist sea: ``style:impressionism`` and
 from __future__ import annotations
 
 import re
-import unicodedata
 from collections.abc import Collection, Iterable
 from dataclasses import dataclass
 from datetime import date
@@ -23,6 +22,7 @@ from urllib.parse import unquote, urlsplit
 
 from .models import ART_PHOTO_ARCHIVES, Item, ItemKind
 from .museums import Kind
+from .phrases import fold as fold  # lower case without accents: one and the same
 
 TermKind = Literal["style", "subject", "period", "technique", "tag"]
 Region = Literal["antiquity", "europe", "poland", "east-asia"]
@@ -1839,12 +1839,6 @@ def museum_queries(keys: list[str], limit: int = 6) -> list[str]:
     if len(words) > 1:
         texts += [w for group in words for w in group if w not in texts]
     return texts
-
-
-def fold(text: str) -> str:
-    """Lower case without accents, for matching what people type."""
-    decomposed = unicodedata.normalize("NFKD", text.replace("ł", "l").replace("Ł", "L"))
-    return "".join(c for c in decomposed if not unicodedata.combining(c)).casefold()
 
 
 @cache

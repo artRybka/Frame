@@ -17,7 +17,7 @@ import time
 import weakref
 from collections import Counter, OrderedDict, deque
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from functools import lru_cache
@@ -51,6 +51,7 @@ from .models import (
 from .phrases import fold as phrase_fold
 from .phrases import has_phrase, parsed, quote
 from .places import Places, known_places, learn_places
+from .resting import resting
 from .search_index import SearchIndex, folded_fields, folded_text
 from .term_index import TermIndex
 from .verdict import COPIES, Place, Why, against, whys
@@ -88,6 +89,10 @@ PLACES_FRESH = 90.0
 #: Seconds between rebuilds of the suggestions' artists while the library
 #: changes (their counts are always the search's own, asked afresh).
 TERM_INDEX_EVERY = 60.0
+#: Seconds in all that one such rebuild stands back for the app's questions
+#: (``Library._rebuild_term_index``): typing that goes on and on does not
+#: keep the new artists and titles out for good.
+TERM_INDEX_PATIENCE = 30.0
 #: The Polish titles (``ai.pl_text`` notes, kind :data:`PL_TEXT`) are read
 #: again after this many seconds: titles written meanwhile come in then.
 POLISH_TITLES_FRESH = 300.0
@@ -363,6 +368,24 @@ def behind(rests: Callable[[], None]) -> Iterator[None]:
         yield
     finally:
         _asker.rests = before
+
+
+def _patient(rests: Callable[[], None] | None, longest: float) -> Callable[[], None] | None:
+    """``rests`` for work behind the app that is to be done all the same:
+    once it has rested ``longest`` seconds in all it rests no more. None
+    when there is nothing to rest by."""
+    if rests is None:
+        return None
+    left = longest
+
+    def rest() -> None:
+        nonlocal left
+        if left > 0:
+            started = time.monotonic()
+            rests()
+            left -= time.monotonic() - started
+
+    return rest
 
 
 def _still_asked() -> None:
@@ -942,6 +965,10 @@ class Library:
         #: (``SearchWords.known``): a work a museum found for "nocna straż"
         #: has "night watch" (:func:`said_as`).
         self.wording: Callable[[str], tuple[str, ...]] | None = None
+        #: What the library's own work behind the app calls as it goes, to
+        #: stand back for the app's questions (``night.give_way``, set by
+        #: the service; nothing in a library by itself).
+        self.stands_back: Callable[[], None] | None = None
         #: Searches' whole answers, for their next pages (:meth:`query`).
         #: By what was asked: the library's versions it was answered at,
         #: what else it was made with, the works.
@@ -1706,11 +1733,11 @@ class Library:
             if stale and due and not self._term_index_building:
                 self._term_index_building = True
                 threading.Thread(
-                    target=self._rebuild_term_index, name="term-index", daemon=True
+                    target=self._rebuild_term_index, args=(True,), name="term-index", daemon=True
                 ).start()
             return index
 
-    def _build_term_index(self) -> TermIndex:
+    def _build_term_index(self, rests: Callable[[], None] | None = None) -> TermIndex:
         self.works()  # made first, outside the lock
         search = self.search_index()
         if search is None:  # being made by a thread waiting for this one
@@ -1718,6 +1745,9 @@ class Library:
         version = self._version
         ids = {name: kept[0] for name, kept in self.get_state(IDS_STATE, {}).items() if kept[0]}
         people = self.get_state(PEOPLE_STATE, {})
+        titles = self._titles(rests)
+        if rests is not None:
+            rests()
         index = TermIndex(
             search,
             search.artists(),
@@ -1725,7 +1755,7 @@ class Library:
             lambda rules: self.query(rules, limit=0)[0],
             ids,
             {qid: str(known.get("en") or "") for qid, known in people.items()},
-            self._titles(),
+            titles,
         )
         learn(index.names)  # who is who for the searches, too
         self._term_index_built_at = time.monotonic()
@@ -1740,10 +1770,22 @@ class Library:
             self._term_index_building = True
         self._rebuild_term_index()
 
-    def _rebuild_term_index(self) -> None:
+    def _rebuild_term_index(self, behind_app: bool = False) -> None:
+        """The suggestions' index made anew and put in the old one's place,
+        with what a first question of it would wait for (``TermIndex.warm``:
+        the titles' words, the counts asked lately).
+
+        ``behind_app``: made because someone is typing in Szukaj while the
+        catalogue changes (:meth:`term_index`), so right beside their
+        suggestions and the search that follows: it stands back for the
+        app's questions as it goes (:attr:`stands_back`), for
+        :data:`TERM_INDEX_PATIENCE` seconds in all. The old index answers
+        meanwhile, with its counts."""
+        rests = _patient(self.stands_back, TERM_INDEX_PATIENCE) if behind_app else None
         try:
-            index = self._build_term_index()
-            index.warm(self._term_index)
+            with behind(rests) if rests is not None else nullcontext():
+                index = self._build_term_index(rests)
+                index.warm(self._term_index)
             with self._term_index_lock:
                 self._term_index = index
         except Exception:
@@ -2911,15 +2953,16 @@ class Library:
             i for i, (_, folded) in self.polish_titles().items() if says_in(folded, titled)
         )
 
-    def _titles(self) -> list[tuple[str, str, str, str]]:
+    def _titles(self, rests: Callable[[], None] | None = None) -> list[tuple[str, str, str, str]]:
         """The catalogue's titles for the suggestions (:meth:`TermIndex.titles`):
         each work once, by its title and by its Polish one (of any copy),
-        as (folded, as written, artist, the id of the copy that stands for it)."""
+        as (folded, as written, artist, the id of the copy that stands for it).
+        ``rests``: called as it goes when nobody waits for them."""
         works = self.works()
         hidden = self.hidden()
         shown = [
             i
-            for i in self._snapshot()
+            for i in resting(self._snapshot(), rests)
             if not i.excluded
             and i.look is None
             and i.kind != ItemKind.PHOTO
@@ -2928,7 +2971,7 @@ class Library:
         ]
         polish = self.polish_titles()
         out: list[tuple[str, str, str, str]] = []
-        for item in works.once(shown):
+        for item in resting(works.once(shown, rests), rests):
             group = works.group_index(item.id)
             copies = works.groups[group] if group is not None else [item]
             out.append((folded_fields(item)[1], item.title, item.artist, item.id))

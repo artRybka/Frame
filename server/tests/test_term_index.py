@@ -8,8 +8,10 @@ from types import SimpleNamespace
 
 from frame_server.library import Item, ItemKind, PlaylistRules
 from frame_server.library import repo as repo_module
+from frame_server.library import term_index as term_index_module
 from frame_server.library.phrases import quote
 from frame_server.library.repo import Library
+from frame_server.library.term_index import TermIndex
 from frame_server.library.vocabulary import TERMS
 from frame_server.web.discover_api import _term_hits
 
@@ -121,6 +123,124 @@ def test_a_changed_catalogue_is_counted_again_in_the_background(tmp_path, monkey
     after = lib.term_index()
     assert after is not before
     assert after.word_count("rain") == had + 1
+
+
+def _made_anew(lib: Library, before: TermIndex) -> TermIndex:
+    """The index that takes ``before``'s place once the library has changed."""
+    assert lib.term_index() is before  # the old one answers at once
+    for _ in range(500):
+        if lib.term_index() is not before:
+            break
+        time.sleep(0.01)
+    after = lib.term_index()
+    assert after is not before
+    return after
+
+
+def test_counts_asked_lately_are_counted_before_a_new_index_takes_over(
+    tmp_path, monkeypatch
+) -> None:
+    """A new index started with no count: what was typed a minute before
+    was counted again by the one typing (the same "mon" 18.2 s, 6.6 s, then
+    0.06 s on the NAS, 2026-12-01)."""
+    monkeypatch.setattr(repo_module, "TERM_INDEX_EVERY", 0.0)
+    lib = Library(tmp_path / "lib.db")
+    _catalogue(lib, 20)
+    before = lib.term_index()
+    rain = before.word_count("rain")
+    sea = before.term_count("subject:sea")
+    hopper = before.artist_count("Edward Hopper")
+    before.word_count("night")
+    # Asked too long ago: let go.
+    before._asked[("words", "night")] -= 2 * term_index_module.COUNTS_AHEAD_FOR
+    lib.upsert(
+        Item(
+            id="aic:999",
+            source="aic",
+            source_id="999",
+            title="Rain at sea",
+            artist="Edward Hopper",
+            terms=["subject:sea"],
+        )
+    )
+    after = _made_anew(lib, before)
+    asked = dict(after._asked)
+    assert after._counts == {
+        ("words", "rain"): rain + 1,
+        ("term", "subject:sea"): sea + 1,
+        ("artist", "Edward Hopper"): hopper + 1,
+    }
+    # As lately asked as they were: one nobody asks again is let go in time.
+    assert asked == {key: before._asked[key] for key in after._counts}
+    counted: list[PlaylistRules] = []
+    with monkeypatch.context() as patched:
+        patched.setattr(after, "_query", lambda rules: counted.append(rules) or 0)
+        assert after.word_count("rain") == rain + 1
+        assert after.term_count("subject:sea") == sea + 1
+    assert counted == []
+    assert after._asked[("words", "rain")] > asked[("words", "rain")]
+
+    # What is asked of the old index while the new one's counts are made is
+    # counted after them.
+    lib.upsert(Item(id="aic:1001", source="aic", source_id="1001", title="Rain once more"))
+    query = lib.query
+
+    def typing_on(rules: PlaylistRules | None = None, **how: object) -> tuple[int, list[Item]]:
+        if how.get("limit") == 0 and ("words", "boats") not in after._counts:
+            after._counts[("words", "boats")] = 7  # asked of the old one meanwhile
+            after._asked[("words", "boats")] = time.monotonic()
+        return query(rules, **how)  # type: ignore[arg-type]
+
+    with monkeypatch.context() as patched:
+        patched.setattr(lib, "query", typing_on)
+        again = _made_anew(lib, after)
+    assert again._counts[("words", "boats")] == lib.query(PlaylistRules(query="boats"))[0]
+    after = again
+
+    # The latest asked first, so many at most.
+    monkeypatch.setattr(term_index_module, "COUNTS_AHEAD", 2)
+    lib.upsert(Item(id="aic:1000", source="aic", source_id="1000", title="Rain again"))
+    after.term_count("subject:sea")
+    after.word_count("rain")
+    third = _made_anew(lib, after)
+    assert set(third._counts) == {("words", "rain"), ("term", "subject:sea")}
+    assert third._counts[("words", "rain")] == rain + 3
+
+
+def test_an_index_made_anew_behind_typing_stands_back_for_the_app(tmp_path, monkeypatch) -> None:
+    """It is made because someone types in Szukaj while the catalogue
+    changes: right beside their suggestions. For so long in all; one made
+    for another reason (who is who told anew) does not stand back."""
+    monkeypatch.setattr(repo_module, "TERM_INDEX_EVERY", 0.0)
+    lib = Library(tmp_path / "lib.db")
+    _catalogue(lib, 20)
+    rested: list[int] = []
+    lib.stands_back = lambda: rested.append(1)
+    before = lib.term_index()
+    before.word_count("rain")
+    assert rested == []  # the first one is waited for
+    lib.upsert(Item(id="aic:999", source="aic", source_id="999", title="Rain at sea"))
+    after = _made_anew(lib, before)
+    assert len(rested) >= 3  # the titles, between its pieces, the count
+    del rested[:]
+    lib.refresh_names()
+    assert lib.term_index() is not after
+    assert rested == []
+
+    # Patience: once it has rested its time, it rests no more.
+    clock = [0.0]
+    monkeypatch.setattr(repo_module.time, "monotonic", lambda: clock[0])
+
+    def rest() -> None:
+        rested.append(1)
+        clock[0] += 4.0
+
+    patient = repo_module._patient(rest, 10.0)
+    assert patient is not None
+    for _ in range(6):
+        patient()
+    assert len(rested) == 3  # 4 + 4 + 4 s: over
+    assert repo_module._patient(None, 10.0) is None
 
 
 def test_keywords_and_subjects_are_suggested(tmp_path) -> None:

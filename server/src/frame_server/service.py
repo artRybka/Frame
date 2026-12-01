@@ -74,7 +74,7 @@ from .library.wording import Wording
 from .looks import PHOTO, Looks
 from .media import Media
 from .museum_places import MuseumPlaces
-from .night import NightQueue
+from .night import NightQueue, give_way
 from .notifications import Notifier
 from .on_demand import OnDemand
 from .own_works import OwnWorks
@@ -303,6 +303,7 @@ class FrameService:
         self.search_words = SearchWords(self.library, self.claude, self.ai_config)
         self.importer.translate = self.search_words.wording
         self.library.wording = self.search_words.known
+        self.library.stands_back = give_way
         # The museum's labels on a work's card ("Painting", "Italy") in Polish.
         self.museum_words = MuseumWords(self.library, self.claude, self.ai_config)
         self.ai = AiWorker(self.library, self.images, self.claude, self.ai_config)

@@ -20,12 +20,15 @@ import logging
 import threading
 import time
 from collections import Counter, OrderedDict
+from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor
 from concurrent.futures import TimeoutError as FutureTimeout
 from typing import TYPE_CHECKING, Any
 
+from ..library.resting import resting
 from ..library.vocabulary import TERMS, fold
 from ..library.wording import Wording
+from ..night import give_way
 from .client import HAIKU, request
 from .keywords import KIND as KEYWORDS
 from .keywords import MAX_TAGS, _clean
@@ -114,18 +117,34 @@ def _vocabulary() -> dict[str, str]:
     return words
 
 
-def _keyword_pairs(notes: dict[str, Any]) -> dict[str, str]:
+def _keyword_pairs(
+    notes: dict[str, Any], rests: Callable[[], None] | None = None
+) -> dict[str, str]:
     """Each Polish keyword of the described works with its English one
-    (the model writes them in the same order), the commonest if several."""
-    votes: dict[str, Counter[str]] = {}
-    for note in notes.values():
+    (the model writes them in the same order), the commonest if several.
+
+    The pairs are counted as written first and each one folded once: two
+    million pairs of 200 000 works are some tens of thousands of different
+    ones, and with every one of them folded three times a gathering took
+    7.3 s where it takes 1.5 (half a minute on the NAS, beside the search
+    that asked for it: the first by a word after a start 15.7 s,
+    2026-12-01). ``rests``: called now and then by a gathering nobody waits
+    for (``library.resting``)."""
+    written: dict[tuple[str, str], int] = {}
+    for note in resting(notes.values(), rests):
         pl = _clean(note.data.get("tags_pl"), MAX_TAGS)
         en = _clean(note.data.get("tags_en"), MAX_TAGS)
         if len(pl) != len(en):  # one list lost a word: the pairs would slip
             continue
-        for polish, english in zip(pl, en, strict=True):
-            if fold(polish) != fold(english):
-                votes.setdefault(fold(polish), Counter())[english] += 1
+        for pair in zip(pl, en, strict=True):
+            written[pair] = written.get(pair, 0) + 1
+    # In the order they were first met: of two English words as common, the
+    # one met first stays the answer.
+    votes: dict[str, Counter[str]] = {}
+    for (polish, english), times in written.items():
+        word = fold(polish)
+        if word != fold(english):
+            votes.setdefault(word, Counter())[english] += times
     return {word: counts.most_common(1)[0][0] for word, counts in votes.items()}
 
 
@@ -282,22 +301,30 @@ class SearchWords:
             return " ".join(words[p] for p in parts)
         return ""
 
-    def _words(self) -> dict[str, str]:
+    def gather(self) -> None:
+        """The library's words gathered now when they never were: by the
+        server's start, so that the first search by a word does not wait
+        for them (``web.app.after_start``)."""
+        self._words()
+
+    def _words(self, rests: Callable[[], None] | None = None) -> dict[str, str]:
         """The library's words, gathered again when they may be stale."""
         with self._gathering:
-            return self._library_words()
+            return self._library_words(rests)
 
     def _words_later(self) -> None:
         """The library's words gathered again in the background when they
-        may be stale: the catalogue's search never waits for it."""
+        may be stale: the catalogue's search never waits for it, and the
+        gathering stands back for the app's questions as it goes (it is
+        asked for by a search, and went on beside it and the next ones)."""
         with self._lock:
             stale = time.monotonic() - self._local_at >= LOCAL_EVERY
             busy = self._regather is not None and not self._regather.done()
             if not stale or busy or self.library.notes_version == self._local_version:
                 return
-            self._regather = self._pool.submit(self._words)
+            self._regather = self._pool.submit(self._words, give_way)
 
-    def _library_words(self) -> dict[str, str]:
+    def _library_words(self, rests: Callable[[], None] | None = None) -> dict[str, str]:
         now = time.monotonic()
         version = self.library.notes_version
         with self._lock:
@@ -307,7 +334,7 @@ class SearchWords:
             self._local_at = now
             self._local_version = version
         try:
-            pairs = _keyword_pairs(self.library.notes(KEYWORDS))
+            pairs = _keyword_pairs(self.library.notes(KEYWORDS), rests)
         except Exception:
             log.exception("reading the library's keywords failed")
             pairs = {}
