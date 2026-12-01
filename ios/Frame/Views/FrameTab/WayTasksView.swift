@@ -253,7 +253,7 @@ struct LastNightCard: View {
 
     static func asksMore(_ night: NightTasks) -> String {
         timed(night)
-            ? "Serwer dzieli ten czas między kroki po kolei i bierze tyle nowych dzieł, ile zdąży przez nie przeprowadzić. Te z iskierką pytają AI: koszt z Twojego klucza."
+            ? "Serwer dzieli ten czas między kroki po kolei i bierze tyle nowych dzieł, ile zdąży przez nie przeprowadzić. Kroki z iskierką pytają AI: koszt z Twojego klucza."
             : "Kroki pójdą po kolei, tak jak w nocy, najwyżej przez 2 godziny. Te z iskierką pytają AI: koszt z Twojego klucza."
     }
 
