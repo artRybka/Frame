@@ -2,6 +2,15 @@
 
 ## 1.145.481
 
+- Strażnik odsiewa zdjęcia tyłu obrazu (gołej deski, blejtramu z
+  etykietami) z każdego źródła, także z muzeów. Pyta tylko o dzieła, które
+  mogą nim być: z nazwy („reverse”, „verso”, „rewers”) albo z wyglądu
+  (odcisk SigLIP). Malowany rewers zostaje.
+- Dzieło odłożone przez Strażnika nigdy nie jest najlepszą kopią: inne
+  kopie tego dzieła nie są już przez nie chowane ani usuwane w nocy.
+
+## 1.145.481
+
 - Cały ciąg na wybrany czas: partia losowań, której czas minął, kończy
   z dziełami, które już ma. 1 grudnia w przebiegu na godzinę druga partia
   zaczęła się 2 minuty przed końcem części kroku 1 i trwała ponad 40 minut

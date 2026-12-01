@@ -159,6 +159,26 @@ def test_the_copy_with_the_better_picture_stands_for_the_work() -> None:
     assert [i.id for i in dedupe([large.model_copy(update={"pooled": True}), kept])] == ["wmc:5"]
 
 
+def test_a_picture_the_gatekeeper_set_aside_never_stands_for_the_work(tmp_path) -> None:
+    """The back of a panel on Commons, larger than its front under the same
+    title, stood for the work: the front was spare, hidden with it and
+    dropped at night (Mateusz 2026-12-01, the Lucan portrait of Leonardo)."""
+    lucan = {"title": "Lucan portrait of Leonardo", "artist": "Leonardo da Vinci", "year": 1505}
+    back = _work("wmc", 1, width=3000, height=4000, seen_as="back", pooled=True, **lucan)
+    front = _work("wmc", 2, width=1200, height=1600, pooled=True, **lucan)
+    assert same_work(back, front)
+    assert [i.id for i in dedupe([back, front])] == ["wmc:2"]
+    works = Works([back, front])
+    assert works.spare() == {"wmc:1"}
+    # Set aside after the two were grouped: the front takes its place.
+    library = Library(tmp_path / "lib.db")
+    library.upsert(back.model_copy(update={"seen_as": ""}))
+    library.upsert(front)
+    assert library.spare_copies() == {"wmc:2"}
+    library.update("wmc:1", seen_as="back")
+    assert library.spare_copies() == {"wmc:1"}
+
+
 def test_a_painting_and_a_drawing_of_one_title_are_two_works() -> None:
     """Van Gogh's "Cypresses": the Met's painting and the Art Institute's
     drawing were one work, the drawing behind the painting (the catalogue

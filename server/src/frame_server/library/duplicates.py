@@ -366,6 +366,7 @@ GROUPING_FIELDS = frozenset(
         "copy_of",
         "sharper",
         "medium",
+        "seen_as",
     }
 )
 
@@ -399,22 +400,33 @@ def picture(item: Item) -> int:
     return 2 if side < WEAK_SIDE else 1
 
 
-def preference(item: Item) -> tuple[bool, int, int, bool]:
+def preference(item: Item) -> tuple[bool, bool, int, int, bool]:
     """Sort key, best copy first: the picture, then the source (Mateusz
-    2026-11-11: "najpierw sam obraz, potem źródło"). An art archive's
+    2026-11-11: "najpierw sam obraz, potem źródło"). A picture the
+    gatekeeper set aside (``Item.seen_as``: the back of a panel, a cover)
+    after every other copy: as the best it would leave the work's other
+    copies spare, hidden and dropped at night with it (Mateusz 2026-12-01:
+    "Mam nadzieję że nie jest tak że widzimy tyły obrazów a fronty
+    przepadają jako gorsze kopie?"). An art archive's
     photograph after every other copy (2026-11-09: faded slides), then the
     copy whose picture is large enough for the frame before one that is
     not (:func:`picture`), then the most reliable source; of two alike the
     one the owner kept. A heart or a playlist says nothing of the picture:
     until 1.145.29 a kept copy came before any other, Europeana's 400 px
     "Die Malkunst" before Commons' 7377."""
-    return is_art_archive_photo(item), picture(item), item_rank(item), item.pooled
+    return (
+        bool(item.seen_as),
+        is_art_archive_photo(item),
+        picture(item),
+        item_rank(item),
+        item.pooled,
+    )
 
 
 def better(item: Item, other: Item) -> bool:
     """``item`` is a better copy than ``other`` by its picture or source
     (who kept which aside)."""
-    return preference(item)[:3] < preference(other)[:3]
+    return preference(item)[:4] < preference(other)[:4]
 
 
 class Works:
