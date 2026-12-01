@@ -82,7 +82,7 @@ from .library.vocabulary import (
     other_art,
     stated_type,
 )
-from .night import give_way
+from .night import give_way, paced
 from .progress import Stage
 from .schedule import FrameSettings, Presentation, in_quiet_hours, next_change
 
@@ -213,6 +213,9 @@ THIN_DRAWS = 60
 OTHER_ART_ROOM_FOR = 600.0
 #: At night a catalogue still filling up takes in at most this many batches.
 NIGHT_BATCHES = 15
+#: A batch told that its time is over (``Job.over``) is waited for this
+#: long, seconds: it ends between two works.
+BATCH_ENDS_IN = 120.0
 # A picture that waited for the panel and was shown this close before a
 # change takes that change's place (``postpone``): as long as the economy
 # mode's early change (``panel_app.CHANGE_EARLY_DEEP``).
@@ -1540,7 +1543,9 @@ class Player:
         for found, count in thinnest[:THIN_CARDS_A_NIGHT]:
             category = next(k for k in found.terms if k in OBJECT_CATEGORIES)
             rules = found.rules()
-            part = Job(id=job.id, description=f"other arts: {found.key}")
+            if job.over.is_set():
+                return
+            part = Job(id=job.id, description=f"other arts: {found.key}", over=job.over)
             self.service.importer.collect_searched(
                 category,
                 found.searches(),
@@ -1553,7 +1558,9 @@ class Player:
             log.info("catalogue: %d works for %s taken in", len(part.item_ids), found.key)
         searches = other_art_searches()
         for category, missing in self.other_art_room(fresh=True).items():
-            part = Job(id=job.id, description="other arts")  # its own count
+            if job.over.is_set():
+                return
+            part = Job(id=job.id, description="other arts", over=job.over)  # its own count
             self.service.importer.collect_other_art(
                 category, min(missing, OTHER_ART_BATCH), part, queries=searches.get(category, ())
             )
@@ -1657,7 +1664,7 @@ class Player:
             return
         self.service.importer.collect(
             CATALOGUE_HIGHLIGHT_MIN - have,
-            Job(id=job.id, description="highlights"),  # its own count
+            Job(id=job.id, description="highlights", over=job.over),  # its own count
             kinds=(),
             highlights=CATALOGUE_HIGHLIGHTS,
         )
@@ -1730,7 +1737,8 @@ class Player:
                 ", ".join(f"{k} {n}" for k, n in sorted(took.items())) or "none",
             )
             self.trim_other_art()
-            self._add_other_art(job, thin=night)
+            if not job.over.is_set():
+                self._add_other_art(job, thin=night)
 
         return importer.start_job("catalogue", grow)
 
@@ -1747,7 +1755,11 @@ class Player:
 
     def grow_at_night(self, night: Night) -> int:
         """The night's task: a catalogue still filling up takes in batches
-        while the night lasts; a full one nothing. How many batches."""
+        while the night lasts; a full one nothing. How many batches. A
+        batch under way when the night's time (the step's, of a run by day)
+        is over ends with the works it has (``Job.over``): begun two
+        minutes before its step's end, one went on for forty (2026-12-01),
+        and nothing after it had its turn."""
         batches = 0
         self.night_took = 0
         most = NIGHT_BATCHES
@@ -1758,12 +1770,29 @@ class Player:
             if job is None:
                 break
             batches += 1
+            began = time.monotonic()
+            told: float | None = None
             while not job.finished:  # in its own thread, gently for the museums
-                if not night.sleep(5.0):
-                    self.night_took += len(job.item_ids)
-                    return batches
-            self.night_took += len(job.item_ids)
-            log.info("night: catalogue took in %d works", len(job.item_ids))
+                stopped = not night.sleep(5.0)
+                if told is None and (stopped or not night.open()):
+                    job.over.set()
+                    told = time.monotonic()
+                    log.info("night: catalogue's time is over, its batch ends with what it has")
+                # It ends between two works; one held up by its museum is
+                # not waited for longer.
+                if stopped or (told is not None and time.monotonic() - told > BATCH_ENDS_IN):
+                    break
+            took = len(job.item_ids)
+            self.night_took += took
+            if told is None:  # a whole batch tells the pace
+                paced(self.library, time.monotonic() - began, took)
+            log.info(
+                "night: catalogue took in %d works in %.0f min",
+                took,
+                (time.monotonic() - began) / 60,
+            )
+            if told is not None:
+                break
         return batches
 
     def _copies_once(self) -> None:

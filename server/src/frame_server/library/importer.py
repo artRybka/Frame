@@ -221,6 +221,10 @@ class Job:
     finished: bool = False
     error: str = ""
     item_ids: list[str] = field(default_factory=list)
+    #: Set to have it end with the works it has (a batch of the night's draws
+    #: whose time is over, 2026-12-01: a batch begun two minutes before its
+    #: step's end went on for forty); its parts share it.
+    over: threading.Event = field(default_factory=threading.Event, repr=False, compare=False)
 
 
 def _untold(item: Item) -> bool:
@@ -1456,7 +1460,7 @@ class Importer:
         ``taken``."""
         drawn = 0
         most = max(count * 20, 200) if most is None else most
-        while streams and job.done < count and drawn < most:
+        while streams and job.done < count and drawn < most and not job.over.is_set():
             asked = [s for s in streams if shared is None or shared.open(s)]
             if not asked:
                 break  # every share has its works; the rest have none
@@ -1464,7 +1468,7 @@ class Importer:
             if shared is not None and any(shared.behind(s) for s in asked):
                 asked = [s for s in asked if not shared.ahead(s)]
             for stream in asked:
-                if job.done >= count:
+                if job.done >= count or job.over.is_set():
                     break
                 if shared is not None and not shared.open(stream):
                     continue
