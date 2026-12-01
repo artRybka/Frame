@@ -14,21 +14,24 @@ enum SearchFall {
 
     /// From the lowest tile on the screen to the highest, the start of
     /// their falls spreads over this.
-    static let fallSpread = 0.45
-    /// Points per second squared: off a phone's screen in about a second.
-    static let gravity: CGFloat = 1900
+    static let fallSpread = 0.28
+    /// Points per second squared, and the speed a tile leaves with: off a
+    /// phone's screen in about 0.6 s (Mateusz 2026-12-01 on TestFlight:
+    /// "Spadanie szybsze, dynamiczniej.").
+    static let gravity: CGFloat = 4200
+    static let push: CGFloat = 350
     /// How long the last tile takes to be gone.
-    static var leaveSpan: Double { fallSpread + jitter + 1.1 }
+    static var leaveSpan: Double { fallSpread + jitter + 0.7 }
 
     /// From the highest new tile to the lowest, their appearing spreads
     /// over this; each takes `appear`.
-    static let comeSpread = 0.3
-    static let appear = 0.35
+    static let comeSpread = 0.2
+    static let appear = 0.25
     static var comeSpan: Double { comeSpread + appear }
 
     /// A work's own little lateness, so that a row's two works don't fall
     /// together (seen on the simulator's film).
-    static let jitter = 0.14
+    static let jitter = 0.08
     static func late(_ id: String) -> Double {
         jitter * Double((hash(id) >> 16) & 0xffff) / 65535
     }
@@ -73,7 +76,7 @@ struct FallPose {
     static func falling(t: Double, reduceMotion: Bool) -> FallPose {
         if reduceMotion { return FallPose(opacity: 1 - min(1, max(0, t / 0.3))) }
         let t = max(0, t)
-        return FallPose(y: 0.5 * SearchFall.gravity * t * t)
+        return FallPose(y: SearchFall.push * t + 0.5 * SearchFall.gravity * t * t)
     }
 
     /// Appearing, `t` seconds into its own coming: out of nothing, settling.

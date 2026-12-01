@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.145.491
+
+- Szukaj: stare wyniki spadają szybciej i żywiej (od razu z rozpędem,
+  za ekranem po ok. 0,6 s), a nowe pojawiają się szybciej.
+
 ## 1.145.490
 
 - Strażnik katalogu i sędzia powtórek są pytani o nowe dzieła na bieżąco:
