@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.145.484
+
+- Galeria: polubione dzieła stanowią teraz około 5% podawanych dzieł
+  (było około 12,5%). Podobne do serc, ci sami artyści i dobre z katalogu
+  zachowują swoje proporcje (ok. 54%, 27%, 14%).
+
 ## 1.145.483
 
 - „Restauracja dzieł” w menu „…” playlisty rysuje modelem Google, tak jak
