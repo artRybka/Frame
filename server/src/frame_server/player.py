@@ -1545,7 +1545,7 @@ class Player:
             rules = found.rules()
             if job.over.is_set():
                 return
-            part = Job(id=job.id, description=f"other arts: {found.key}", over=job.over)
+            part = job.part(f"other arts: {found.key}")
             self.service.importer.collect_searched(
                 category,
                 found.searches(),
@@ -1560,7 +1560,7 @@ class Player:
         for category, missing in self.other_art_room(fresh=True).items():
             if job.over.is_set():
                 return
-            part = Job(id=job.id, description="other arts", over=job.over)  # its own count
+            part = job.part("other arts")  # its own count
             self.service.importer.collect_other_art(
                 category, min(missing, OTHER_ART_BATCH), part, queries=searches.get(category, ())
             )
@@ -1664,7 +1664,7 @@ class Player:
             return
         self.service.importer.collect(
             CATALOGUE_HIGHLIGHT_MIN - have,
-            Job(id=job.id, description="highlights", over=job.over),  # its own count
+            job.part("highlights"),  # its own count
             kinds=(),
             highlights=CATALOGUE_HIGHLIGHTS,
         )

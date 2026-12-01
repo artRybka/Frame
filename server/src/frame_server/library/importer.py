@@ -221,10 +221,19 @@ class Job:
     finished: bool = False
     error: str = ""
     item_ids: list[str] = field(default_factory=list)
-    #: Set to have it end with the works it has (a batch of the night's draws
-    #: whose time is over, 2026-12-01: a batch begun two minutes before its
-    #: step's end went on for forty); its parts share it.
-    over: threading.Event = field(default_factory=threading.Event, repr=False, compare=False)
+
+    def __post_init__(self) -> None:
+        #: Set to have it end with the works it has (a batch of the night's
+        #: draws whose time is over, 2026-12-01: a batch begun two minutes
+        #: before its step's end went on for forty); its parts share it.
+        #: No field: the app is sent a job's fields.
+        self.over: threading.Event = threading.Event()
+
+    def part(self, description: str) -> Job:
+        """A part of this job with its own count, told to end with it."""
+        part = Job(id=self.id, description=description)
+        part.over = self.over
+        return part
 
 
 def _untold(item: Item) -> bool:
