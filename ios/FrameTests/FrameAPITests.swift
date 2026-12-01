@@ -707,6 +707,41 @@ final class FrameAPITests: XCTestCase {
         XCTAssertEqual(sent["works"] as? Int, 600)
     }
 
+    /// The whole way started for a chosen time (Mateusz 2026-12-01): the
+    /// lengths the server offers, with the works each takes in, and the
+    /// length a run was started for.
+    func testTheWholeWaysLengthsDecode() throws {
+        let json = """
+        {"tasks": [{"name": "tidy", "label": "Porządki w plikach", "paid": false, "last": null}],
+         "lengths": [{"seconds": 1800, "works": 300}, {"seconds": 3600, "works": 600},
+                     {"seconds": 7200, "works": 1200}, {"seconds": 5400, "works": 900}],
+         "running": {"tasks": ["tidy"], "asked": true, "started_at": "2026-12-01T10:00:00+00:00",
+                     "current": "tidy", "done": [], "stopping": false, "seconds": 3600.0},
+         "night_start": "01:30", "night_end": "06:00", "last_night": null}
+        """
+        let night = try LiveBackend.decoder().decode(NightTasks.self, from: Data(json.utf8))
+        XCTAssertEqual(night.lengths?.map(\.seconds), [1800, 3600, 7200, 5400])
+        XCTAssertEqual(night.running?.seconds, 3600)
+        XCTAssertEqual(night.lengths.map { $0.map(LastNightCard.choice) }, [
+            "30 minut · do 300 nowych dzieł", "1 godzina · do 600 nowych dzieł",
+            "2 godziny · do \(1200.grouped) nowych dzieł", "1 godzina 30 minut · do 900 nowych dzieł",
+        ])
+        XCTAssertEqual(LastNightCard.asks(night), "Na jak długo uruchomić cały ciąg?")
+        XCTAssertEqual(NightDuration.words(5 * 3600), "5 godzin")
+        XCTAssertEqual(NightDuration.words(22 * 60), "22 minuty")
+        let line = RunningCard.sinceLine("od 12 min", running: try XCTUnwrap(night.running))
+        XCTAssertTrue(line.hasPrefix("Uruchomione od 12 min · najdalej do "), line)
+        // An older server: one button, two hours.
+        let older = #"{"tasks": [], "running": null, "night_start": "01:30", "night_end": "06:00", "last_night": null}"#
+        let old = try LiveBackend.decoder().decode(NightTasks.self, from: Data(older.utf8))
+        XCTAssertNil(old.lengths)
+        XCTAssertEqual(LastNightCard.asks(old), "Uruchomić cały ciąg?")
+        let start = try LiveBackend.encoder().encode(NightStart(seconds: 7200))
+        let sent = try XCTUnwrap(JSONSerialization.jsonObject(with: start) as? [String: Any])
+        XCTAssertEqual(sent["seconds"] as? Int, 7200)
+        XCTAssertNil(sent["tasks"])
+    }
+
     func testALastRunDecodes() throws {
         let run = try LiveBackend.decoder().decode(
             NightTasks.LastRun.self,

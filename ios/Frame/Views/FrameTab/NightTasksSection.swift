@@ -246,7 +246,7 @@ struct RunningCard: View {
             ProgressView(value: Double(running.done.count), total: Double(max(running.tasks.count, 1)))
                 .tint(Theme.ink)
             if let since = When.since(running.startedAt) {
-                Text("Uruchomione \(since)")
+                Text(bound: Self.sinceLine(since, running: running))
                     .font(.caption)
                     .foregroundStyle(Theme.inkSoft)
             }
@@ -261,6 +261,17 @@ struct RunningCard: View {
                 .disabled(running.stopping)
             }
         }
+    }
+
+    /// "Uruchomione od 12 min", and of a run with a chosen length
+    /// "Uruchomione od 12 min · najdalej do 11:42".
+    static func sinceLine(_ since: String, running: NightTasks.Running) -> String {
+        guard let seconds = running.seconds, let started = When.date(running.startedAt) else {
+            return "Uruchomione \(since)"
+        }
+        let end = started.addingTimeInterval(seconds)
+            .formatted(.dateTime.hour().minute().locale(Locale(identifier: "pl_PL")))
+        return "Uruchomione \(since) · najdalej do \(end)"
     }
 }
 
@@ -364,6 +375,23 @@ enum NightDuration {
         if minutes < 60 { return "\(minutes) min" }
         let rest = minutes % 60
         return rest == 0 ? "\(minutes / 60) h" : "\(minutes / 60) h \(rest) min"
+    }
+
+    /// "30 minut", "1 godzina", "2 godziny", "1 godzina 30 minut": a length
+    /// to choose, in words.
+    static func words(_ seconds: Int) -> String {
+        let minutes = Int((Double(seconds) / 60).rounded())
+        let hours = minutes / 60, rest = minutes % 60
+        var parts: [String] = []
+        if hours > 0 { parts.append("\(hours) \(plural(hours, "godzina", "godziny", "godzin"))") }
+        if rest > 0 || hours == 0 { parts.append("\(rest) \(plural(rest, "minuta", "minuty", "minut"))") }
+        return parts.joined(separator: " ")
+    }
+
+    private static func plural(_ n: Int, _ one: String, _ few: String, _ many: String) -> String {
+        if n == 1 { return one }
+        let last = n % 10, tens = n % 100
+        return (2...4).contains(last) && !(12...14).contains(tens) ? few : many
     }
 }
 

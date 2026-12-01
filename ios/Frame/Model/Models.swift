@@ -1885,6 +1885,20 @@ struct NightTasks: Codable, Hashable, Sendable {
         var current: String?
         var done: [String]
         var stopping: Bool
+        /// How long the whole way started from the app may take, in
+        /// seconds (the time he chose); nil for anything else, and from an
+        /// older server.
+        var seconds: Double?
+    }
+
+    /// A length the whole way can be started for by day, and about how
+    /// many new works the server takes in in that time (Mateusz 2026-12-01:
+    /// "wskazując czas… i na tej podstawie dobrać ilość dzieł").
+    struct Length: Codable, Hashable, Sendable, Identifiable {
+        var seconds: Int
+        var works: Int
+
+        var id: Int { seconds }
     }
 
     var tasks: [Entry]
@@ -1903,6 +1917,9 @@ struct NightTasks: Codable, Hashable, Sendable {
     var nightEnd: String
     /// The night last worked through ("2026-11-10").
     var lastNight: String?
+    /// The lengths the whole way can be started for; nil from an older
+    /// server (it runs it for two hours, most of them on new works).
+    var lengths: [Length]?
 
     func label(_ name: String?) -> String? {
         guard let name else { return nil }
@@ -1932,6 +1949,9 @@ struct NightStart: Encodable, Sendable {
     var stage: String?
     /// About how many new works to take in ("Nowe dzieła" started by day).
     var works: Int?
+    /// How long the whole way may take: the server shares it among the
+    /// steps and takes in as many new works as fit.
+    var seconds: Int?
 }
 
 /// Which of its steps a work has behind it (`GET /api/library/items/{id}/way`,
