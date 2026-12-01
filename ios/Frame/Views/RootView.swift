@@ -79,7 +79,7 @@ struct RootView: View {
             case "": .discover
             case "gallery", "gallery-caption", "gallery-grid", "gallery-whole": .gallery
             case "discover", "discover-group", "discover-theme", "daily", "detail", "original": .discover
-            case "museums", "search", "search-picker", "search-colors", "search-tones", "search-empty", "search-styles", "search-subjects", "search-techniques", "search-chosen", "search-museums", "search-photo", "search-like", "search-typed", "search-mist": .search
+            case "museums", "search", "search-picker", "search-colors", "search-tones", "search-empty", "search-styles", "search-subjects", "search-techniques", "search-chosen", "search-museums", "search-photo", "search-like", "search-typed", "search-fall": .search
             case "playlists", "playlist", "playlist-search", "suggestions", "editor", "editor-new", "editor-manual",
                  "own-works", "playlists-own", "own-start", "own-cut", "own-balance", "own-describe", "own-card", "own-scan", "own-scan2": .playlists
             default: .now

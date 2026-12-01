@@ -3,10 +3,9 @@
 ## 1.145.481
 
 - Szukaj: po zmianie filtra (np. epoki) dzieła poprzedniego wyszukiwania
-  nie wiszą już jak nowe. Rozwiewają się jak mgła, na boki i ku górze,
-  każde we własnym tempie, a zamiast ich liczby jest „Szukam…” ze
-  skaczącymi kwadracikami. Nowe dzieła skraplają się z mgły na swoje
-  miejsca.
+  nie wiszą już jak nowe. Spadają jedno po drugim, od najniższego, za
+  dolną krawędź ekranu, a zamiast ich liczby jest „Szukam…” ze
+  skaczącymi kwadracikami. Nowe dzieła pojawiają się na ich miejscach.
 
 ## 1.145.480
 

@@ -31,12 +31,10 @@ struct MuseumSearchView: View {
     /// Nothing found has stayed so for a moment: only then is it said, not
     /// at the start of every search (Mateusz).
     @State private var emptyShown = false
-    /// The last search's works blowing away while the changed one is asked.
+    /// The last search's works falling while the changed one is asked.
     @State private var leaving: LeavingWorks?
-    /// When the changed search's works came, to condense out of the mist.
-    @State private var condensing: Date?
-    /// The grid's width, for which way the mist goes.
-    @State private var gridWidth: CGFloat = 390
+    /// When the changed search's works came, to appear in their places.
+    @State private var arriving: Date?
     @State private var lookup = TermLookup()
     @FocusState private var fieldFocused: Bool
     /// The groups over the field: hidden while scrolling the results.
@@ -243,9 +241,9 @@ struct MuseumSearchView: View {
             if LaunchRoute.screen == "search-picker", rules.terms.isEmpty {
                 rules.terms = ["period:17c", "period:18c"]
             }
-            // Film of the mist: a period, then another and back, the
+            // Film of the falling works: a period, then another and back, the
             // demo answering late (`DemoBackend.items`).
-            if LaunchRoute.screen == "search-mist", rules.terms.isEmpty {
+            if LaunchRoute.screen == "search-fall", rules.terms.isEmpty {
                 rules.terms = ["period:17c"]
                 Task {
                     for terms in [["period:18c"], ["period:17c"], ["period:18c"]] {
@@ -306,35 +304,35 @@ struct MuseumSearchView: View {
             let found = await withoutEach(tokens.wrappedValue)
             if !Task.isCancelled, key == search.searched { without = found }
         }
-        // Said only once nothing found has lasted a moment.
-        // A choice changed: the works shown blow away like mist; its
-        // answer's works condense out of it (Mateusz 2026-12-01).
+        // A choice changed: the works shown fall off the screen; its
+        // answer's works appear in their places (Mateusz 2026-12-01).
         .onChange(of: outdated) { _, outdated in
             if outdated {
-                condensing = nil
+                arriving = nil
                 if leaving == nil {
-                    let known = Array(search.shownCatalogue.prefix(SearchMist.leavingAtMost))
-                    let remotes = Array(search.shownFromMuseums.prefix(SearchMist.leavingAtMost - known.count))
+                    let known = Array(search.shownCatalogue.prefix(SearchFall.leavingAtMost))
+                    let remotes = Array(search.shownFromMuseums.prefix(SearchFall.leavingAtMost - known.count))
                     if !known.isEmpty || !remotes.isEmpty {
                         leaving = LeavingWorks(known: known, remotes: remotes)
                     }
                 }
             } else if leaving != nil {
-                condensing = .now
+                arriving = .now
             }
         }
         .task(id: leaving) {
             guard leaving != nil else { return }
-            try? await Task.sleep(for: .seconds(SearchMist.leaveSpan + 0.1))
+            try? await Task.sleep(for: .seconds(SearchFall.leaveSpan + 0.1))
             guard !Task.isCancelled else { return }
             leaving = nil
         }
-        .task(id: condensing) {
-            guard condensing != nil else { return }
-            try? await Task.sleep(for: .seconds(SearchMist.comeSpan + 0.1))
+        .task(id: arriving) {
+            guard arriving != nil else { return }
+            try? await Task.sleep(for: .seconds(SearchFall.comeSpan + 0.1))
             guard !Task.isCancelled else { return }
-            condensing = nil
+            arriving = nil
         }
+        // Said only once nothing found has lasted a moment.
         .task(id: nothingFound) {
             guard nothingFound else {
                 emptyShown = false
@@ -537,26 +535,22 @@ struct MuseumSearchView: View {
             // One grid: the server's works first, the museums' coming in
             // under them. Where a work comes from isn't shown.
             // The last search's works are gone at once from the grid
-            // while the changed one is asked: they blow away over it.
+            // while the changed one is asked: they fall over it.
             // One stack, not an overlay: the grid is empty meanwhile, and an
             // overlay was laid out at its size (no width), the leaving tiles
             // squeezed into its corner.
             ZStack(alignment: .top) {
                 worksGrid(
                     outdated ? [] : search.shownCatalogue, outdated ? [] : search.shownFromMuseums,
-                    mist: condensing
+                    moving: arriving
                 )
                 if let leaving {
-                    worksGrid(leaving.known, leaving.remotes, mist: leaving.since, leaving: true)
+                    worksGrid(leaving.known, leaving.remotes, moving: leaving.since, leaving: true)
                         .allowsHitTesting(false)
                         .accessibilityHidden(true)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .top)
-            .coordinateSpace(.named(SearchMist.space))
-            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
-                if width > 0 { gridWidth = width }
-            }
             // Only once nothing more can come.
             if emptyShown {
                 NothingFound(
@@ -598,7 +592,7 @@ struct MuseumSearchView: View {
 
     /// The works found, a museum's with its picture from the museum.
     private func worksGrid(
-        _ known: [ItemSummary], _ remotes: [RemoteItem], mist since: Date? = nil, leaving: Bool = false
+        _ known: [ItemSummary], _ remotes: [RemoteItem], moving since: Date? = nil, leaving: Bool = false
     ) -> some View {
         let thumbs = Dictionary(remotes.map { ($0.id, $0.thumb) }, uniquingKeysWith: { first, _ in first })
         return MasonryGrid(items: known + remotes.map(\.summary)) { summary in
@@ -614,9 +608,7 @@ struct MuseumSearchView: View {
                 }
             }
             .overlay(alignment: .topTrailing) { heart(summary) }
-            .modifier(MistTile(
-                id: summary.id, since: since, leaving: leaving, half: gridWidth / 2
-            ))
+            .modifier(FallTile(id: summary.id, since: since, leaving: leaving))
         }
     }
 
