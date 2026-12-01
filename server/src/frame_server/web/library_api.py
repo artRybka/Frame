@@ -12,6 +12,7 @@ import threading
 import time
 from collections.abc import AsyncIterator, Mapping
 from concurrent.futures import Future
+from dataclasses import asdict
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
@@ -2103,4 +2104,4 @@ def job(job_id: str, svc: Svc) -> dict[str, Any]:
     found = svc.importer.jobs.get(job_id)
     if found is None:
         raise HTTPException(404)
-    return vars(found)
+    return asdict(found)  # its fields: what tells it to end is not one
