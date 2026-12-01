@@ -479,7 +479,13 @@ def _theme_cards(svc: FrameService) -> dict[str, tuple[int, list[Item]]]:
     if not cards:
         return work_out_cards(svc)
     if _cards_stale(svc, stamp) and not _cards_lock.locked():
-        threading.Thread(target=work_out_cards, args=(svc,), daemon=True).start()
+        # Nobody waits for this round (the cards go out as they are), so it
+        # gives way to the app's questions between its cards, as the
+        # start's does: 81 queries of the catalogue, minutes on the NAS,
+        # and beside them every answer took twice its time (2026-12-01).
+        threading.Thread(
+            target=work_out_cards, args=(svc,), kwargs={"between": give_way}, daemon=True
+        ).start()
     return cards
 
 
