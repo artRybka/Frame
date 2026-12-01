@@ -281,3 +281,11 @@ def test_the_measurer_fetches_each_work_once_in_the_background() -> None:
     measure.ask([one, one, two])
     assert done.wait(5)
     assert fetched == ["met:1", "met:2"]
+
+
+def test_hearts_are_one_in_twenty() -> None:
+    """Mateusz 2026-12-01: "Serca - ogranicz do 5%"; the other pools keep
+    their shares to one another."""
+    w = gallery.WEIGHTS
+    assert abs(w["heart"] / sum(w.values()) - 0.05) < 0.001
+    assert w["near"] == 2 * w["artist"] == 4 * w["good"]

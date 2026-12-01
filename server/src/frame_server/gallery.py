@@ -42,8 +42,10 @@ SEEDS = 6
 #: Look-alikes asked for each of them.
 NEAR = 12
 #: How likely each kind of work is drawn: a look-alike of a hearted work,
-#: a hearted artist's other work, a hearted work again, a good work.
-WEIGHTS = {"near": 4.0, "artist": 2.0, "heart": 1.0, "good": 1.0}
+#: a hearted artist's other work, a hearted work again, a good work. The
+#: hearts themselves are one in twenty (Mateusz 2026-12-01: "Serca -
+#: ogranicz do 5%"; they were one in eight): 0.37 of 7.37.
+WEIGHTS = {"near": 4.0, "artist": 2.0, "heart": 0.37, "good": 1.0}
 #: The catalogue's good works kept for a person for the day.
 GOOD_POOL = 240
 #: How long they are given out as kept after the catalogue changed, before
