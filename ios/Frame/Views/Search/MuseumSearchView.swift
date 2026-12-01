@@ -31,6 +31,10 @@ struct MuseumSearchView: View {
     /// Nothing found has stayed so for a moment: only then is it said, not
     /// at the start of every search (Mateusz).
     @State private var emptyShown = false
+    /// The last search's works falling while the changed one is asked.
+    @State private var leaving: LeavingWorks?
+    /// When the changed search's works came, to appear in their places.
+    @State private var arriving: Date?
     @State private var lookup = TermLookup()
     @FocusState private var fieldFocused: Bool
     /// The groups over the field: hidden while scrolling the results.
@@ -237,6 +241,17 @@ struct MuseumSearchView: View {
             if LaunchRoute.screen == "search-picker", rules.terms.isEmpty {
                 rules.terms = ["period:17c", "period:18c"]
             }
+            // Film of the falling works: a period, then another and back, the
+            // demo answering late (`DemoBackend.items`).
+            if LaunchRoute.screen == "search-fall", rules.terms.isEmpty {
+                rules.terms = ["period:17c"]
+                Task {
+                    for terms in [["period:18c"], ["period:17c"], ["period:18c"]] {
+                        try? await Task.sleep(for: .seconds(5))
+                        rules.terms = terms
+                    }
+                }
+            }
             // CI screenshots: the Technika sheet with two picked.
             if LaunchRoute.screen == "search-techniques", rules.terms.isEmpty {
                 rules.terms = ["technique:painting", "technique:drawing"]
@@ -288,6 +303,34 @@ struct MuseumSearchView: View {
             guard let key = search.settled, key == searchKey, search.found == 0, !search.more else { return }
             let found = await withoutEach(tokens.wrappedValue)
             if !Task.isCancelled, key == search.searched { without = found }
+        }
+        // A choice changed: the works shown fall off the screen; its
+        // answer's works appear in their places (Mateusz 2026-12-01).
+        .onChange(of: outdated) { _, outdated in
+            if outdated {
+                arriving = nil
+                if leaving == nil {
+                    let known = Array(search.shownCatalogue.prefix(SearchFall.leavingAtMost))
+                    let remotes = Array(search.shownFromMuseums.prefix(SearchFall.leavingAtMost - known.count))
+                    if !known.isEmpty || !remotes.isEmpty {
+                        leaving = LeavingWorks(known: known, remotes: remotes)
+                    }
+                }
+            } else if leaving != nil {
+                arriving = .now
+            }
+        }
+        .task(id: leaving) {
+            guard leaving != nil else { return }
+            try? await Task.sleep(for: .seconds(SearchFall.leaveSpan + 0.1))
+            guard !Task.isCancelled else { return }
+            leaving = nil
+        }
+        .task(id: arriving) {
+            guard arriving != nil else { return }
+            try? await Task.sleep(for: .seconds(SearchFall.comeSpan + 0.1))
+            guard !Task.isCancelled else { return }
+            arriving = nil
         }
         // Said only once nothing found has lasted a moment.
         .task(id: nothingFound) {
@@ -375,9 +418,20 @@ struct MuseumSearchView: View {
                 // The photograph is in "Podobne do" once it is asked.
                 if let photo, rules.like.isEmpty { photoThumb(photo) }
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(bound: summary)
-                        .font(.serif(17, weight: .medium))
-                        .foregroundStyle(Theme.ink)
+                    HStack(alignment: .firstTextBaseline, spacing: 4) {
+                        Text(bound: summary)
+                            .font(.serif(17, weight: .medium))
+                            .foregroundStyle(Theme.ink)
+                        if outdated {
+                            // A low box (the header keeps its height) whose
+                            // bottom stands on the text's line; the hops
+                            // reach above it.
+                            SearchWaitingInline()
+                                .frame(height: 16, alignment: .bottom)
+                                .offset(y: SquareGame.side)
+                                .transition(.opacity)
+                        }
+                    }
                     // "Podobne do" has its own header below.
                     TokenSummary(tokens: tokens.wrappedValue.filter { $0.kind != SearchToken.likeKind })
                 }
@@ -480,7 +534,23 @@ struct MuseumSearchView: View {
             }
             // One grid: the server's works first, the museums' coming in
             // under them. Where a work comes from isn't shown.
-            worksGrid(search.shownCatalogue, search.shownFromMuseums)
+            // The last search's works are gone at once from the grid
+            // while the changed one is asked: they fall over it.
+            // One stack, not an overlay: the grid is empty meanwhile, and an
+            // overlay was laid out at its size (no width), the leaving tiles
+            // squeezed into its corner.
+            ZStack(alignment: .top) {
+                worksGrid(
+                    outdated ? [] : search.shownCatalogue, outdated ? [] : search.shownFromMuseums,
+                    moving: arriving
+                )
+                if let leaving {
+                    worksGrid(leaving.known, leaving.remotes, moving: leaving.since, leaving: true)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .top)
             // Only once nothing more can come.
             if emptyShown {
                 NothingFound(
@@ -499,7 +569,7 @@ struct MuseumSearchView: View {
                     pullHeld = true
                     search.askFurther()
                 }
-            } else if search.busy || search.more {
+            } else if (search.busy || search.more) && !outdated {
                 // The squares say "waiting" (Mateusz): while the search is
                 // asked, and after as long as a museum may still have more,
                 // also one that hasn't answered and waits to be asked again.
@@ -521,7 +591,9 @@ struct MuseumSearchView: View {
     }
 
     /// The works found, a museum's with its picture from the museum.
-    private func worksGrid(_ known: [ItemSummary], _ remotes: [RemoteItem]) -> some View {
+    private func worksGrid(
+        _ known: [ItemSummary], _ remotes: [RemoteItem], moving since: Date? = nil, leaving: Bool = false
+    ) -> some View {
         let thumbs = Dictionary(remotes.map { ($0.id, $0.thumb) }, uniquingKeysWith: { first, _ in first })
         return MasonryGrid(items: known + remotes.map(\.summary)) { summary in
             NavigationLink(value: summary.id) {
@@ -536,6 +608,7 @@ struct MuseumSearchView: View {
                 }
             }
             .overlay(alignment: .topTrailing) { heart(summary) }
+            .modifier(FallTile(id: summary.id, since: since, leaving: leaving))
         }
     }
 
@@ -544,7 +617,15 @@ struct MuseumSearchView: View {
         asked && search.searched == searchKey && search.nothingFound
     }
 
-    private var summary: String { photoAsking != nil ? "Szukam…" : search.summary }
+    private var summary: String { photoAsking != nil || outdated ? "Szukam…" : search.summary }
+
+    /// What is shown is the last search's: a choice changed (and is about
+    /// to be asked, a moment after the last tap) or is asked and hasn't
+    /// answered yet.
+    private var outdated: Bool {
+        guard asked, search.catalogue != nil else { return false }
+        return search.outdated || search.searched != searchKey
+    }
 
     private func heart(_ item: ItemSummary) -> some View {
         TileHeart(favorite: item.favorite) {

@@ -606,6 +606,8 @@ actor DemoBackend: FrameBackend {
     // MARK: Library
 
     func items(_ query: LibraryQuery) async throws -> ItemPage {
+        // The falling works' film: the answer a moment late, as from the NAS.
+        if LaunchRoute.screen == "search-fall" { try await Task.sleep(for: .seconds(1.2)) }
         let rules = PlaylistRules(
             query: query.text, artists: query.artists, styles: query.styles, subjects: query.subjects,
             terms: query.terms, colors: query.colors, kinds: query.kinds, sources: query.sources,
