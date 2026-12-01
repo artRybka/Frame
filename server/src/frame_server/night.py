@@ -115,7 +115,8 @@ STAGES: list[tuple[int, str, str, str]] = [
         INTAKE,
         "intake",
         "Nowe dzieła",
-        "Klasyka, losowania z muzeów, to, co pokazał Szukaj i co dobrały playlisty.",
+        "Klasyka, losowania z muzeów, to, co pokazał Szukaj i co dobrały playlisty. "
+        "Wylosowane dzieła od razu przechodzą kopie, obraz i fakty, po 10.",
     ),
     (
         COPIES,
@@ -152,22 +153,23 @@ KEPT_FOR = 30 * 60.0
 LENGTHS = (30 * 60, 3600, 2 * 3600, 4 * 3600)
 #: Where each step of such a run ends, as a part of its length, whatever the
 #: steps before took; the texts and what is worked out from the catalogue
-#: have the rest. The night's own proportions (2026-12-01: the new works
-#: took 52 % of it, the copies up to 72 %, the picture up to 89 %, the
-#: facts up to 93 %). Without them the draws, which may take two hours of
-#: a night, took the whole of a run by day and nothing came after.
-ENDS = {BEFORE: 0.47, INTAKE: 0.47, COPIES: 0.64, SELECTION: 0.66, PICTURE: 0.86, FACTS: 0.92}
+#: have the rest. The new works have three quarters: they go through their
+#: copies, picture and facts as they come, ten at a time (``Way.through``;
+#: Mateusz 2026-12-01: „po 10”), and the steps after them take up the works
+#: that waited before. Without the parts the draws, which may take two
+#: hours of a night, took the whole of a run by day and nothing came after.
+ENDS = {BEFORE: 0.75, INTAKE: 0.75, COPIES: 0.79, SELECTION: 0.80, PICTURE: 0.87, FACTS: 0.92}
 #: The texts and what is worked out from the catalogue have this long at
 #: least at such a run's end (2026-12-01: they took six minutes).
 LAST_FOR = 6 * 60.0
-#: A new work of the draws takes about this long to come, seconds, until
-#: the server has measured its own pace (:data:`PACE_KEY`): the night of
-#: 2026-12-01 took 1835 in 125 minutes, a run by day 288 in 22 minutes
-#: and then 300 in more than 30.
-WORK_FOR = 5.5
-#: Library state: the seconds a new work took in the last batches.
-PACE_KEY = "night: seconds a new work"
-#: A batch of fewer works says nothing of the pace.
+#: A new work takes about this long to come and go through its copies,
+#: picture and facts, seconds, until the server has measured its own pace
+#: (:data:`PACE_KEY`): the draws alone took 4 to 6 seconds a work on
+#: 2026-12-01, a cut 3 to 5.
+WORK_FOR = 11.0
+#: Library state: the seconds a new work's way took in the last batches.
+PACE_KEY = "night: seconds a new work's way"
+#: Fewer works say nothing of the pace.
 PACE_FROM = 20
 
 
@@ -182,23 +184,26 @@ def ends_in(seconds: float) -> dict[int, float]:
 
 def works_in(seconds: float, each: float = WORK_FOR) -> int:
     """About how many new works a run of the whole way of ``seconds`` takes
-    in, to the nearest fifty: its first step's time at ``each`` seconds a
-    work. The time is what such a run keeps to; this is what to expect."""
-    return max(50, round(ends_in(seconds)[INTAKE] / each / 50) * 50)
+    in and through their way, to the nearest ten: its first step's time at
+    ``each`` seconds a work. The time is what such a run keeps to; this is
+    what to expect."""
+    return max(10, round(ends_in(seconds)[INTAKE] / each / 10) * 10)
 
 
 def pace(library: Any) -> float:
-    """Seconds a new work of the draws takes, as last measured."""
+    """Seconds a new work takes to come and go through its way, as last
+    measured."""
     try:
         kept = float(library.get_state(PACE_KEY, None) or WORK_FOR)
     except (TypeError, ValueError):
         kept = WORK_FOR
-    return min(max(kept, 1.0), 60.0)
+    return min(max(kept, 1.0), 120.0)
 
 
 def paced(library: Any, seconds: float, works: int) -> None:
-    """A batch of the draws took ``seconds`` for ``works``: the pace kept
-    is half what it was and half this."""
+    """The groups of a batch of the draws took ``seconds`` for ``works``,
+    their way with them: the pace kept is half what it was and half
+    this."""
     if works < PACE_FROM or seconds <= 0:
         return
     library.set_state(PACE_KEY, round((pace(library) + seconds / works) / 2, 2))

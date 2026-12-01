@@ -51,6 +51,7 @@ from .library.colors import (
 )
 from .library.contour import CONTOUR_VERSION, contour
 from .library.draw_plan import YIELDS_KEY, Limits, Yields, shares
+from .library.hosts import ASKED_NOW, as_asked, purpose
 from .library.icloud import only_copy
 from .library.images import Unavailable
 from .library.models import Contour
@@ -216,6 +217,17 @@ NIGHT_BATCHES = 15
 #: A batch told that its time is over (``Job.over``) is waited for this
 #: long, seconds: it ends between two works.
 BATCH_ENDS_IN = 120.0
+#: A batch asked for by day is of this many works at least: its shares
+#: (``draw_plan.Shared``) are of whole works.
+BATCH_LEAST = 50
+#: The night's new works go through their way this many at a time
+#: (``Way.through``; Mateusz 2026-12-01: „po 10”).
+GROUP = 10
+#: A work's way after it is taken in takes about this long, seconds, until
+#: measured (a cut 3 to 5, its facts a moment); and what is kept besides
+#: for the last group of a run, seconds.
+WAY_FOR = 6.0
+GROUP_SPARE = 15.0
 # A picture that waited for the panel and was shown this close before a
 # change takes that change's place (``postpone``): as long as the economy
 # mode's early change (``panel_app.CHANGE_EARLY_DEEP``).
@@ -421,6 +433,8 @@ class Player:
         self.at_night = False
         #: Works the night's draws brought in, as last run (`grow_at_night`).
         self.night_took = 0
+        #: Seconds a new work's way after it is taken in took lately.
+        self._way_pace = WAY_FOR
         #: The catalogue was full when last measured: by day (with the
         #: night queue) the files are not counted again until the night.
         self._full = False
@@ -1669,7 +1683,12 @@ class Player:
             highlights=CATALOGUE_HIGHLIGHTS,
         )
 
-    def grow_catalogue(self, night: bool = False) -> Job | None:
+    def grow_catalogue(
+        self,
+        night: bool = False,
+        each: Callable[[list[str]], None] | None = None,
+        count: int = CATALOGUE_BATCH,
+    ) -> Job | None:
         """Add a batch of museum works to the catalogue while its thumbnails
         take less than ``catalogue_mb``; themes and random draws of every
         kind, so the app can browse widely and filter by colour. A full
@@ -1678,7 +1697,10 @@ class Player:
         dzieł"); Konfiguracja says so (``StorageView.catalogue_full``). It is
         only trimmed back to the limit. With the night queue
         (:attr:`at_night`) a full catalogue is measured again only at night
-        or when the limit changes (:meth:`limit_changed`)."""
+        or when the limit changes (:meth:`limit_changed`). ``each`` is told
+        of the works taken in, :data:`GROUP` at a time, before more are
+        drawn (the night's draws: a group through its way); ``count``: the
+        works of the batch."""
         importer = self.service.importer
         limit = self.service.settings.catalogue_mb * 1024 * 1024
         if not limit or any(
@@ -1708,6 +1730,7 @@ class Player:
             queries = [*thin_searches(self.library), *queries]
 
         def grow(job: Job) -> None:
+            job.each, job.group = each, GROUP
             if highlights:
                 self._add_highlights(job)
             # The kinds and periods of painting by their shares, from the
@@ -1717,7 +1740,7 @@ class Player:
             rng = random.Random()
             yields = Yields(self.library.get_state(YIELDS_KEY))
             tally = importer.collect(
-                CATALOGUE_BATCH,
+                count,
                 job,
                 queries=queries,
                 highlights=CATALOGUE_HIGHLIGHTS,
@@ -1739,8 +1762,14 @@ class Player:
             self.trim_other_art()
             if not job.over.is_set():
                 self._add_other_art(job, thin=night)
+            job.hand(whole=True)  # the last few, and the other arts' works
 
-        return importer.start_job("catalogue", grow)
+        # A run he asked for by day is not held back while he uses the app,
+        # nor slowed: its draws ran in a thread of their own, as the
+        # background's, and a batch of fourteen minutes took forty while he
+        # looked on (2026-12-01).
+        asked = purpose() == ASKED_NOW
+        return importer.start_job("catalogue", as_asked(grow) if asked else grow)
 
     def limit_changed(self) -> None:
         """The catalogue's limit changed: measured again before it is
@@ -1755,18 +1784,48 @@ class Player:
 
     def grow_at_night(self, night: Night) -> int:
         """The night's task: a catalogue still filling up takes in batches
-        while the night lasts; a full one nothing. How many batches. A
-        batch under way when the night's time (the step's, of a run by day)
+        while the night lasts; a full one nothing. How many batches.
+
+        The works go on in groups of :data:`GROUP`: ten are taken in, then
+        go through their copies, picture and facts (``Way.through``) before
+        the next ten are drawn (Mateusz 2026-12-01: „czy kroki nie powinny
+        iść dzieło po dziele?… po 10”), so that whatever the time, what
+        came in has its way behind it. No more are drawn once the time left
+        is what the last group's way needs; a batch under way when the time
         is over ends with the works it has (``Job.over``): begun two
         minutes before its step's end, one went on for forty (2026-12-01),
         and nothing after it had its turn."""
         batches = 0
         self.night_took = 0
-        most = NIGHT_BATCHES
-        if night.works is not None:  # he asked for about this many, by day
-            most = max(1, -(-night.works // CATALOGUE_BATCH))
-        while batches < most and night.quiet():
-            job = self.grow_catalogue(night=True)
+        mark = time.monotonic()
+        spent, through = 0.0, 0  # seconds and works of the groups gone through
+
+        def each(ids: list[str]) -> None:
+            nonlocal mark, spent, through
+            began = time.monotonic()
+            took = self.service.way.through(ids, night.quiet)
+            now = time.monotonic()
+            way = (now - began) / len(ids)
+            self._way_pace = (self._way_pace + way) / 2
+            spent += now - mark
+            through += len(ids)
+            mark = now
+            log.info(
+                "night: %d new works through their way in %.0f s: %s",
+                len(ids),
+                now - began,
+                ", ".join(f"{k} {n}" for k, n in took.items()) or "nothing waited",
+            )
+
+        while batches < NIGHT_BATCHES and night.quiet():
+            count = CATALOGUE_BATCH
+            if night.works is not None:  # he asked for about this many, by day
+                left = night.works - self.night_took
+                if left < GROUP:
+                    break
+                count = min(CATALOGUE_BATCH, max(left, BATCH_LEAST))
+            mark = time.monotonic()
+            job = self.grow_catalogue(night=True, each=each, count=count)
             if job is None:
                 break
             batches += 1
@@ -1774,18 +1833,20 @@ class Player:
             told: float | None = None
             while not job.finished:  # in its own thread, gently for the museums
                 stopped = not night.sleep(5.0)
-                if told is None and (stopped or not night.open()):
+                # What the last group's way needs is kept for it.
+                kept = self._way_pace * GROUP + GROUP_SPARE
+                if told is None and (stopped or time.monotonic() >= night.deadline - kept):
                     job.over.set()
                     told = time.monotonic()
                     log.info("night: catalogue's time is over, its batch ends with what it has")
                 # It ends between two works; one held up by its museum is
                 # not waited for longer.
-                if stopped or (told is not None and time.monotonic() - told > BATCH_ENDS_IN):
+                if stopped or (told is not None and time.monotonic() - told > kept + BATCH_ENDS_IN):
                     break
             took = len(job.item_ids)
             self.night_took += took
-            if told is None:  # a whole batch tells the pace
-                paced(self.library, time.monotonic() - began, took)
+            paced(self.library, spent, through)
+            spent, through = 0.0, 0
             log.info(
                 "night: catalogue took in %d works in %.0f min",
                 took,

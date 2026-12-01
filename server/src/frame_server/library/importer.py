@@ -228,12 +228,33 @@ class Job:
         #: before its step's end went on for forty); its parts share it.
         #: No field: the app is sent a job's fields.
         self.over: threading.Event = threading.Event()
+        #: Told of the works taken in, :attr:`group` at a time, before more
+        #: are drawn (Mateusz 2026-12-01: „czy kroki nie powinny iść dzieło
+        #: po dziele?… po 10”): a group goes through the rest of its way
+        #: while the museums are left alone.
+        self.each: Callable[[list[str]], None] | None = None
+        self.group = 0
+        self._handed = 0
 
     def part(self, description: str) -> Job:
         """A part of this job with its own count, told to end with it."""
         part = Job(id=self.id, description=description)
         part.over = self.over
         return part
+
+    def hand(self, whole: bool = False) -> None:
+        """The works taken in since the last time, told to :attr:`each`
+        once there are :attr:`group` of them (``whole``: however few)."""
+        if self.each is None:
+            return
+        fresh = self.item_ids[self._handed :]
+        if not fresh or (len(fresh) < self.group and not whole):
+            return
+        self._handed = len(self.item_ids)
+        try:
+            self.each(fresh)
+        except Exception:
+            log.exception("job %s: a group's way", self.description)
 
 
 def _untold(item: Item) -> bool:
@@ -1536,6 +1557,7 @@ class Importer:
                 job.item_ids.append(item.id)
                 if shared is not None:
                     shared.took(stream, kept)
+                job.hand()  # a group through its way before more are drawn
 
     def _found_again(
         self, known: Item, found: list[str], job: Job, fits: Callable[[Item], bool] | None
