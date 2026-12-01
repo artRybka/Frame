@@ -20,7 +20,7 @@ enum SearchMist {
     static let slowest = 0.75
     /// How far a tile's parts go on leaving: sideways at the screen's edge,
     /// and up (points); condensing ones come a shorter way in, settling down from a little above.
-    static let leaveDrift = CGSize(width: 52, height: 42)
+    static let leaveDrift = CGSize(width: 84, height: 70)
     static let comeDrift = CGSize(width: -26, height: 19)
     /// Room round a tile for what drifts and blurs.
     static let pad: CGFloat = 64
