@@ -1578,10 +1578,11 @@ final class AppModel {
     }
 
     /// The night's tasks started now: `names`, or all of them for nil;
-    /// `title` names them in the notice (a package's name).
-    func startNightTasks(_ names: [String]? = nil, title: String? = nil) async {
+    /// `title` names them in the notice (a package's name). `seconds`: how
+    /// long the whole way may take (the server shares it among the steps).
+    func startNightTasks(_ names: [String]? = nil, title: String? = nil, seconds: Int? = nil) async {
         do {
-            nightTasks = try await backend.startNightTasks(NightStart(tasks: names))
+            nightTasks = try await backend.startNightTasks(NightStart(tasks: names, seconds: seconds))
         } catch {
             show(error)
             await loadNightTasks()
@@ -1591,6 +1592,8 @@ final class AppModel {
             notices.done("Uruchomiono: \(title)")
         } else if let names, names.count == 1 {
             notices.done("Uruchomiono: \(nightTasks?.label(names[0]) ?? names[0])")
+        } else if let seconds {
+            notices.done("Uruchomiono cały ciąg: \(NightDuration.words(seconds))")
         } else {
             notices.done("Uruchomiono zadania nocne")
         }

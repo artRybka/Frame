@@ -2319,11 +2319,23 @@ actor DemoBackend: FrameBackend {
                 )
             )
         }
+        // `-demoNight running`: the whole way started for an hour, twelve
+        // minutes ago (CI screenshots).
+        var running: NightTasks.Running?
+        if UserDefaults.standard.string(forKey: "demoNight") == "running" {
+            let all = tasks.map(\.name)
+            running = NightTasks.Running(
+                tasks: all, asked: true, startedAt: iso.string(from: Date.now.addingTimeInterval(-12 * 60)),
+                current: all.dropFirst(2).first, done: Array(all.prefix(2)), stopping: false, seconds: 3600
+            )
+        }
         return NightTasks(
             tasks: tasks, groups: groups, stages: stages, left: [],
-            background: ["twins", "media", "museums", "museum places", "artist people"], running: nil,
+            background: ["twins", "media", "museums", "museum places", "artist people"], running: running,
             nightStart: "01:30", nightEnd: "06:00",
-            lastNight: iso.string(from: .now).prefix(10).description
+            lastNight: iso.string(from: .now).prefix(10).description,
+            lengths: [(1800, 300), (3600, 600), (7200, 1200), (14400, 2400)]
+                .map { NightTasks.Length(seconds: $0.0, works: $0.1) }
         )
     }
 

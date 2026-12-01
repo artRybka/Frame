@@ -25,6 +25,9 @@ class NightStart(BaseModel):
     stage: str | None = None
     #: How many new works to take in, about ("Nowe dzieła" started by day).
     works: int | None = Field(default=None, ge=1, le=5000)
+    #: How long the run may last, seconds ("Uruchom cały ciąg teraz": the
+    #: whole way gives each step its part and takes in the works that fit).
+    seconds: int | None = Field(default=None, ge=600, le=6 * 3600)
 
 
 def _queue(svc: FrameService) -> NightQueue:
@@ -45,7 +48,7 @@ def start_tasks(start: NightStart, svc: Svc) -> dict[str, Any]:
         names = start.tasks
         if start.stage is not None:
             names = queue.stage_tasks(start.stage)
-        run = queue.start(names, works=start.works)
+        run = queue.start(names, works=start.works, seconds=start.seconds)
     except ValueError as err:
         raise HTTPException(404, f"nie ma takich zadań: {err}") from err
     if run is None:

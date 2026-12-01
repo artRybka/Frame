@@ -384,6 +384,15 @@ def test_the_night_api(tmp_path, monkeypatch) -> None:
         _until(lambda: service.night.current is None and done)
         assert done == ["a"]
         assert client.get("/api/night").json()["tasks"][0]["last"]["asked"] is True
+        # For as long as he chose ("Uruchom cały ciąg teraz"), ten minutes
+        # at least.
+        assert view["lengths"][1] == {"seconds": 3600, "works": 600}
+        assert client.post("/api/night/run", json={"seconds": 60}).status_code == 422
+        _until(lambda: not service.night._running.locked())
+        ran = client.post("/api/night/run", json={"seconds": 1800})
+        assert ran.status_code == 200
+        _until(lambda: service.night.current is None and len(done) == 2)
+        assert done == ["a", "a"]
         assert client.post("/api/night/stop").status_code == 200
 
 
@@ -480,6 +489,67 @@ def test_what_is_worked_out_from_the_catalogue_has_its_time_kept(service, monkey
     while queue.current is not None and time.monotonic() < deadline:
         time.sleep(0.02)
     assert "early" in seen
+
+
+def test_the_whole_way_run_by_day_gives_each_step_its_part_of_the_time(service) -> None:
+    # Mateusz 2026-12-01: „wskazując czas na jaki chcę puścić kolejkę prac
+    # i na tej podstawie dobrać ilość dzieł”. Until then the draws, which
+    # may take two hours, took the whole of such a run.
+    assert [night.works_in(s) for s in night.LENGTHS] == [300, 600, 1200, 2400]
+    for seconds in night.LENGTHS:
+        ends = night.ends_in(seconds)
+        assert ends[night.INTAKE] < ends[night.COPIES] < ends[night.PICTURE] < ends[night.FACTS]
+        assert seconds - ends[night.FACTS] >= night.LAST_FOR  # the texts, Odkrywaj
+    seen: dict[str, tuple[float, int | None]] = {}
+
+    def look(name: str):
+        def run(n: Night) -> None:
+            seen[name] = (n.deadline - time.monotonic(), n.works)
+
+        return run
+
+    listed = [
+        NightTask("draws", look("draws"), stage=night.INTAKE, budget=7200.0),
+        NightTask("copies", look("copies"), stage=night.COPIES),
+        NightTask("cut", look("cut"), stage=night.PICTURE, budget=60.0),
+        NightTask("texts", look("texts"), stage=night.TEXTS),
+        NightTask("cards", look("cards"), stage=night.DISCOVER),
+    ]
+    queue = _queue(service, listed)
+    assert queue.view()["lengths"][0] == {"seconds": 1800, "works": 300}
+    assert queue.start(seconds=3600) is not None
+    _until(lambda: queue.current is None and not queue._running.locked())
+    ends = night.ends_in(3600)
+    assert ends[night.INTAKE] - 5 < seen["draws"][0] <= ends[night.INTAKE]
+    assert seen["draws"][1] == 600  # the works that fit, asked of the draws
+    assert ends[night.COPIES] - 5 < seen["copies"][0] <= ends[night.COPIES]
+    assert seen["cut"][0] <= 60  # its own limit still holds
+    assert 3595 < seen["texts"][0] <= 3600 and 3595 < seen["cards"][0] <= 3600
+    # An older app names no length: two hours, shared out the same way.
+    seen.clear()
+    assert queue.start() is not None
+    _until(lambda: queue.current is None and not queue._running.locked())
+    assert seen["draws"][1] == 1200
+    assert seen["draws"][0] <= night.ends_in(7200)[night.INTAKE]
+    # One step, or chosen tasks: the whole time is theirs, the works his.
+    seen.clear()
+    assert queue.start(["draws"], works=700, seconds=1800) is not None
+    _until(lambda: queue.current is None and not queue._running.locked())
+    assert 1795 < seen["draws"][0] <= 1800 and seen["draws"][1] == 700
+
+
+def test_a_step_whose_time_is_over_is_not_begun(service, monkeypatch) -> None:
+    done: list[str] = []
+    monkeypatch.setattr(night, "ends_in", lambda seconds: {night.INTAKE: 0.0, night.FACTS: seconds})
+    listed = [
+        NightTask("draws", lambda n: done.append("draws"), stage=night.INTAKE),
+        NightTask("facts", lambda n: done.append("facts"), stage=night.FACTS),
+        NightTask("cards", lambda n: done.append("cards"), stage=night.DISCOVER),
+    ]
+    queue = _queue(service, listed)
+    assert queue.start(seconds=1800) is not None
+    _until(lambda: queue.current is None and not queue._running.locked())
+    assert done == ["facts", "cards"]
 
 
 def test_the_app_is_told_the_steps_of_a_works_way(service) -> None:
