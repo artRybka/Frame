@@ -168,7 +168,11 @@ final class TasksTests: XCTestCase {
         XCTAssertEqual(WayTasks.waitingText(2140), "czeka " + 2140.grouped)
         XCTAssertEqual(WayTasks.waitingText(0), "nic nie czeka")
         XCTAssertNil(WayTasks.waitingText(nil))
-        XCTAssertEqual(StageRow.line(stages[3], night.entries(of: stages[3])).text.hasSuffix("czeka " + 2140.grouped), true)
+        XCTAssertEqual(StageRow.line(stages[4], night.entries(of: stages[4])).text.hasSuffix("czeka " + 610.grouped), true)
+        // the cut is the phone's (Mateusz 2026-12-01): shown as a part of the
+        // picture's step, never counted as waiting for the server
+        XCTAssertEqual(StageRow.line(stages[3], night.entries(of: stages[3])).text.hasSuffix("nic nie czeka"), true)
+        XCTAssertEqual(stages[3].parts?.map(\.label), ["Kadr (na telefonie)"])
         // a step started now marks its tasks
         let started = try await demo.startNightTasks(NightStart(stage: "facts"))
         XCTAssertEqual(started.tasks.first { $0.name == "media" }?.last?.asked, true)
