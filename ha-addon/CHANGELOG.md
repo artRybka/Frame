@@ -3,7 +3,7 @@
 ## 1.145.481
 
 - Szukaj: po zmianie filtra (np. epoki) dzieła poprzedniego wyszukiwania
-  nie wiszą już jak nowe. Spadają jedno po drugim, od najniższego, za
+  nie wiszą już jak nowe. Spadają prosto w dół jedno po drugim, od najniższego, za
   dolną krawędź ekranu, a zamiast ich liczby jest „Szukam…” ze
   skaczącymi kwadracikami. Nowe dzieła pojawiają się na ich miejscach.
 

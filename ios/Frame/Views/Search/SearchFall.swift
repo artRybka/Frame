@@ -15,25 +15,16 @@ enum SearchFall {
     /// From the lowest tile on the screen to the highest, the start of
     /// their falls spreads over this.
     static let fallSpread = 0.45
-    /// The little hop before the fall, and how high.
-    static let hop = 0.08
-    static let hopHeight: CGFloat = 7
     /// Points per second squared: off a phone's screen in about a second.
     static let gravity: CGFloat = 1900
     /// How long the last tile takes to be gone.
-    static var leaveSpan: Double { fallSpread + jitter + hop + 1.1 }
+    static var leaveSpan: Double { fallSpread + jitter + 1.1 }
 
     /// From the highest new tile to the lowest, their appearing spreads
     /// over this; each takes `appear`.
     static let comeSpread = 0.3
     static let appear = 0.35
     static var comeSpan: Double { comeSpread + appear }
-
-    /// A work's own tilt as it falls, in degrees: a few, either way.
-    static func tilt(_ id: String) -> Double {
-        let a = Double(hash(id) & 0xffff) / 65535
-        return (a < 0.5 ? -1 : 1) * (3 + 4 * abs(a - 0.5) * 2)
-    }
 
     /// A work's own little lateness, so that a row's two works don't fall
     /// together (seen on the simulator's film).
@@ -70,28 +61,19 @@ struct LeavingWorks: Identifiable, Equatable {
     static func == (a: Self, b: Self) -> Bool { a.id == b.id }
 }
 
-/// Where a tile is in its way: moved down, turned, scaled, how seen.
+/// Where a tile is in its way: moved down, scaled, how seen.
 struct FallPose {
     var y: CGFloat = 0
-    var degrees: Double = 0
     var scale: CGFloat = 1
     var opacity: Double = 1
 
-    /// Falling, `t` seconds into its own fall (the hop first).
-    static func falling(t: Double, tilt: Double, reduceMotion: Bool) -> FallPose {
+    /// Falling, `t` seconds into its own fall: straight down, no hop, no
+    /// turn (Mateusz 2026-12-01: "Spadanie prosto. Bez przekręcenia. Bez
+    /// podskoku.").
+    static func falling(t: Double, reduceMotion: Bool) -> FallPose {
         if reduceMotion { return FallPose(opacity: 1 - min(1, max(0, t / 0.3))) }
-        let hop = SearchFall.hop
-        var pose = FallPose()
-        if t <= 0 {
-            return pose
-        } else if t < hop {
-            pose.y = -SearchFall.hopHeight * sin(.pi * t / hop)
-        } else {
-            pose.y = 0.5 * SearchFall.gravity * (t - hop) * (t - hop)
-        }
-        let turn = max(0, min(1, (t - 0.03) / 0.6))
-        pose.degrees = tilt * pow(turn, 1.5)
-        return pose
+        let t = max(0, t)
+        return FallPose(y: 0.5 * SearchFall.gravity * t * t)
     }
 
     /// Appearing, `t` seconds into its own coming: out of nothing, settling.
@@ -115,7 +97,6 @@ struct FallTile: ViewModifier {
         if let since {
             TimelineView(.animation) { context in
                 let elapsed = context.date.timeIntervalSince(since)
-                let tilt = SearchFall.tilt(id)
                 let late = SearchFall.late(id)
                 let leaving = leaving
                 let reduceMotion = reduceMotion
@@ -123,11 +104,10 @@ struct FallTile: ViewModifier {
                     let at = SearchFall.height(proxy)
                     // The lowest falls first; the highest appears first.
                     let pose = leaving
-                        ? FallPose.falling(t: elapsed - (1 - at) * SearchFall.fallSpread - late, tilt: tilt, reduceMotion: reduceMotion)
+                        ? FallPose.falling(t: elapsed - (1 - at) * SearchFall.fallSpread - late, reduceMotion: reduceMotion)
                         : FallPose.appearing(t: elapsed - at * SearchFall.comeSpread, reduceMotion: reduceMotion)
                     return content
                         .offset(y: pose.y)
-                        .rotationEffect(.degrees(pose.degrees))
                         .scaleEffect(pose.scale)
                         .opacity(pose.opacity)
                 }
