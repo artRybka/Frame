@@ -1228,6 +1228,13 @@ actor DemoBackend: FrameBackend {
         return remote(out)
     }
 
+    /// The demo has no looks to go by: two of its works from the round.
+    func galleryAlike(id: String, count: Int) async throws -> [RemoteItem] {
+        try await gallery(count: count).filter { $0.id != id }
+    }
+
+    func sendGalleryLooks(_ looks: [GalleryLook]) async throws {}
+
     /// `-galleryJoke 3`: on, after three works (the simulator's checks).
     private var joke = GalleryJoke(
         on: UserDefaults.standard.integer(forKey: "galleryJoke") > 0,

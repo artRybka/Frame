@@ -391,6 +391,14 @@ struct LiveBackend: FrameBackend {
     func gallery(count: Int) async throws -> [RemoteItem] {
         try await get("/api/gallery", query: [URLQueryItem(name: "count", value: String(count))])
     }
+    func galleryAlike(id: String, count: Int) async throws -> [RemoteItem] {
+        try await get("/api/gallery/alike", query: [
+            URLQueryItem(name: "id", value: id), URLQueryItem(name: "count", value: String(count)),
+        ])
+    }
+    func sendGalleryLooks(_ looks: [GalleryLook]) async throws {
+        try await send("/api/gallery/looks", method: "POST", body: looks)
+    }
 
     // MARK: Settings
 
