@@ -35,7 +35,7 @@ from typing import Any
 from .artists import is_artist
 from .models import Item
 from .museums import Kind
-from .vocabulary import fold, is_painting
+from .vocabulary import fold, term, term_matches
 
 
 @dataclass(frozen=True)
@@ -93,6 +93,25 @@ YIELD_FIRST = 0.5
 YIELD_FLOOR = 0.05
 
 
+#: How far a share may run ahead of the batch's pace (its part of its
+#: quota taken, against the whole batch's) while a share behind it can still
+#: be asked: the 1800s filled a batch before the 1500s brought a work
+#: (2026-12-01: 41 of 61 paintings, the 1500s 1).
+PACE_LEAD = 0.15
+
+
+@lru_cache(maxsize=1)
+def _painting_term() -> Any:
+    return term("technique:painting")
+
+
+def painted(item: Item) -> bool:
+    """A painting as Szukaj's "Malarstwo" tells it: Paris's "huile sur
+    toile" is one, a drawing touched with gouache is not (``is_painting``
+    took the one for no painting and the other for one, 2026-12-01)."""
+    return term_matches(_painting_term(), item)
+
+
 def period_of(year: int | None) -> int | None:
     """The index in :data:`PERIODS` of ``year``; None without one."""
     if year is None:
@@ -106,7 +125,7 @@ def period_of(year: int | None) -> int | None:
 def shares(items: Iterable[Item]) -> list[Share]:
     """The shares of a batch, the periods of painting leaning towards those
     the catalogue's ``items`` have too few paintings of."""
-    have = Counter(period_of(i.year) for i in items if is_painting(i))
+    have = Counter(period_of(i.year) for i in items if painted(i))
     dated = sum(n for period, n in have.items() if period is not None)
     weights = []
     for n, (_, _, target) in enumerate(PERIODS):
@@ -226,11 +245,32 @@ class Shared:
             self._drawn[f"{found[0].key}@{found[1]}"] += 1
 
     def keeps(self, stream: Any, item: Item) -> bool:
-        """``item`` (analysed) is taken: of a share's grey works only some."""
+        """``item`` (analysed) is taken: of a share's grey works only some;
+        a share of paintings takes paintings alone (Europeana's draws of
+        paintings brought ceramics and furniture, 2026-12-01)."""
         found = self._share(stream)
-        if found is None or found[0].grey_taken >= 1.0 or not grey(item):
+        if found is None:
+            return True
+        if found[0].kind == "painting" and not painted(item):
+            return False
+        if found[0].grey_taken >= 1.0 or not grey(item):
             return True
         return self.rng.random() < found[0].grey_taken
+
+    def behind(self, stream: Any) -> bool:
+        """``stream`` draws for a share not ahead of the batch's pace."""
+        return self._share(stream) is not None and not self.ahead(stream)
+
+    def ahead(self, stream: Any) -> bool:
+        """``stream``'s share has run ahead of the batch's pace by more than
+        :data:`PACE_LEAD`: it waits while those behind it are asked."""
+        found = self._share(stream)
+        if found is None:
+            return False
+        quota = sum(self._quota.values())
+        pace = sum(self._got.values()) / quota if quota else 0.0
+        key = found[0].key
+        return self._got[key] / self._quota[key] > pace + PACE_LEAD
 
     def took(self, stream: Any, item: Item) -> None:
         if (found := self._share(stream)) is not None:

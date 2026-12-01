@@ -41,7 +41,7 @@ A_NIGHT = 10_000
 #: The works taken through Wikidata (``wikidata_places``) whose type was
 #: looked at again (:meth:`WorkIds.retype`); raised when ``kind_of`` changes.
 RETYPED_KEY = "work-ids-retyped"
-RETYPED = 1
+RETYPED = 2
 
 
 def applies(item: Item) -> bool:
@@ -116,8 +116,10 @@ class WorkIds:
                 if not entity:
                     continue
                 done.add(item_id)
-                classification, medium = kind_of(claim_ids(entity, "P31"))
-                if classification == "Painting":
+                classification, medium = kind_of(
+                    claim_ids(entity, "P31"), claim_ids(entity, "P186")
+                )
+                if classification == "Painting" and not medium:
                     continue
                 self.library.update(item_id, classification=classification, medium=medium)
                 changed += 1

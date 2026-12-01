@@ -11,6 +11,7 @@ already known (``Item.place``)."""
 from __future__ import annotations
 
 import logging
+from collections.abc import Sequence
 from typing import Any
 
 import httpx
@@ -42,14 +43,35 @@ CLASSIFICATION = {
 }
 #: The medium a kind of work names, when Commons gives none.
 MEDIUM = {"Q18761202": "Watercolor"}
+#: Materials (P186) as a medium names them: YCBA's paintings say theirs
+#: there (1 757 oil paint, 160 watercolour paint of its 1 951, 2026-12-01).
+MATERIALS = {
+    "Q296955": "oil",
+    "Q175166": "tempera",
+    "Q207849": "acrylic",
+    "Q204330": "gouache",
+    "Q3374389": "watercolor",
+    "Q12321255": "canvas",
+    "Q106857709": "panel",
+    "Q82001": "ivory",
+    "Q753": "copper",
+    "Q11472": "paper",
+}
+#: Paints that make a picture a painting; without one of them, a work in
+#: watercolour is a drawing in watercolour.
+PAINTS = frozenset({"Q296955", "Q175166", "Q207849", "Q204330"})
+WATERCOLOUR = "Q3374389"
 
 
-def kind_of(types: list[str]) -> tuple[str, str]:
-    """(classification, medium) of a work that is ``types`` (P31)."""
-    for qid, classification in CLASSIFICATION.items():
-        if qid in types:
-            return classification, MEDIUM.get(qid, "")
-    return "Painting", ""
+def kind_of(types: list[str], materials: Sequence[str] = ()) -> tuple[str, str]:
+    """(classification, medium) of a work that is ``types`` (P31), made of
+    ``materials`` (P186)."""
+    named = ", ".join(dict.fromkeys(MATERIALS[m] for m in materials if m in MATERIALS))
+    found = next((c for qid, c in CLASSIFICATION.items() if qid in types), "Painting")
+    medium = next((MEDIUM[q] for q in types if q in MEDIUM), "") or named
+    if found == "Painting" and WATERCOLOUR in materials and not PAINTS & set(materials):
+        return "Drawing", medium  # a "painting" in watercolour alone
+    return found, medium
 
 
 #: Wikidata items asked about at once (the API's limit).
@@ -150,7 +172,7 @@ class WikidataPlaces(Museum):
             here = [p for p in claim_ids(entity, "P195") if p in self.places]
             if not pictures or not here:
                 continue
-            kind, medium = kind_of(claim_ids(entity, "P31"))
+            kind, medium = kind_of(claim_ids(entity, "P31"), claim_ids(entity, "P186"))
             files[qid] = (pictures[0], here[0], kind, medium)
         commons = WikimediaCommons(self.http, access=self.access)
         pages: dict[str, dict[str, Any]] = {}

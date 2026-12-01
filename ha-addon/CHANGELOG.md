@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.145.478
+
+- Losowania katalogu liczą malarstwo tak jak filtr „Malarstwo”: olej
+  z Paryża („huile sur toile”) jest obrazem, rysunek z odrobiną gwaszu
+  nie. Do puli malarstwa nie wchodzą już ceramika, meble i inne rzeczy,
+  które muzea przysyłają przy losowaniu obrazów.
+- Epoki i rodzaje idą równym tempem: pula, która wyprzedza resztę partii
+  (zwykle XIX wiek), czeka, aż wolniejsze (XV–XVII wiek, XX wiek, plakaty)
+  przyniosą swoje. Partia może być przez to nieco mniejsza.
+- Akwarele z Yale opisane w Wikidacie jako „obraz” są rozpoznawane po
+  materiale (farba akwarelowa bez oleju) i wchodzą jako rysunki; obrazy
+  z Wikidaty dostają technikę z materiałów („olej, płótno”).
+
 ## 1.145.477
 
 - Zadania: „Uruchom cały ciąg teraz” pyta, na jak długo: 30 minut,
