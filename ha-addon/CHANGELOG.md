@@ -2,16 +2,8 @@
 
 ## 1.145.480
 
-- Cały ciąg na wybrany czas: partia losowań, której czas minął, kończy
-  z dziełami, które już ma. 1 grudnia w przebiegu na godzinę druga partia
-  zaczęła się 2 minuty przed końcem części kroku 1 i trwała ponad 40 minut
-  (jedno z muzeów kazało czekać), więc godzina minęła na samym kroku 1
-  i kroki 2–7 nie ruszyły. Tak samo kończy teraz partia w nocy i po
-  „Zatrzymaj”.
-- Liczba nowych dzieł przy każdej długości to teraz „około”, liczone
-  z tempa ostatnich losowań, które serwer sam mierzy (dziś ok. 5–6 s na
-  dzieło: 150, 300, 600 i 1250 zamiast 300, 600, 1200 i 2400). Przebieg
-  nie ma już limitu dzieł, ogranicza go czas.
+- Losowania z WikiArt biorą najwyżej dwa obrazy jednego malarza: w pierwszym
+  przebiegu 45 z 56 to byli Lichtenstein i Malewicz.
 
 ## 1.145.479
 

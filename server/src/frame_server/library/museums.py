@@ -2756,16 +2756,27 @@ class WikiArt(Museum):
     )
     #: Pages of a movement's search a draw may start on.
     MODERN_PAGES = 3
+    #: Works of one artist a draw takes: a movement's search is its best
+    #: known painter's (the run of 2026-12-01 15:00 UTC: of WikiArt's 56,
+    #: Lichtenstein 25 and Malevich 20).
+    MODERN_EACH = 2
 
     def random_draw(self, spec: Discovery, rng: random.Random) -> Iterator[Item]:
-        """Paintings of the 20th century, by its movements in random order;
-        nothing else (the draws of other periods and kinds)."""
+        """Paintings of the 20th century, by its movements in random order,
+        a few of each artist; nothing else (the draws of other periods and
+        kinds)."""
         if spec.highlight or spec.kind != "painting" or (spec.year_from or 0) < 1900:
             return
+        drawn: Counter[str] = Counter()
         for style in rng.sample(self.MODERN, len(self.MODERN)):
             _, items = self._results(style, self.page_size, rng.randint(1, self.MODERN_PAGES))
             rng.shuffle(items)
-            yield from items
+            for item in items:
+                who = item.artist.strip().casefold()
+                if drawn[who] >= self.MODERN_EACH:
+                    continue
+                drawn[who] += 1
+                yield item
 
     def fetch(self, source_id: str) -> Item | None:
         # With the owner's session: without one, WikiArt's free questions
