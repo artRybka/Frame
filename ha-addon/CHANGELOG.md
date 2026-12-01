@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.145.481
+
+- Szukaj: po zmianie filtra (np. epoki) dzieła poprzedniego wyszukiwania
+  nie wiszą już jak nowe. Do odpowiedzi serwera zostają na miejscu
+  przygaszone i szare (nie da się ich otworzyć), a zamiast ich liczby jest
+  „Szukam…” ze skaczącymi kwadracikami. Nowe wchodzą w ich miejsce.
+
 ## 1.145.480
 
 - Losowania z WikiArt biorą najwyżej dwa obrazy jednego malarza: w pierwszym

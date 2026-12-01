@@ -9,7 +9,7 @@ import UIKit
 /// a list they play in a small box instead, the row near its bottom.
 struct SquaresAnimation: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var game = SquareGame.allCases.randomElement() ?? .wave
+    @State private var game: SquareGame
     @State private var start = Date.now
     /// The middle of the screen, from the view's top.
     @State private var middle: Double?
@@ -17,13 +17,21 @@ struct SquaresAnimation: View {
     private let inScreenMiddle: Bool
     /// Whether a tap moves on to the next game.
     private let tapForNext: Bool
+    /// Room under the row for falling ones to fade out in (none: they
+    /// never fade, for a game that doesn't fall).
+    private let fadeRoom: Double
 
     /// Room under the row of a box, for falling ones to fade out in.
     static let fadeRoom = 30.0
 
-    init(inScreenMiddle: Bool = true, tapForNext: Bool = true) {
+    init(
+        inScreenMiddle: Bool = true, tapForNext: Bool = true,
+        game: SquareGame? = nil, fadeRoom: Double = SquaresAnimation.fadeRoom
+    ) {
         self.inScreenMiddle = inScreenMiddle
         self.tapForNext = tapForNext
+        self.fadeRoom = fadeRoom
+        _game = State(initialValue: game ?? SquareGame.allCases.randomElement() ?? .wave)
     }
 
     var body: some View {
@@ -63,12 +71,13 @@ struct SquaresAnimation: View {
         // in a box just above the room to fade out in.
         let left = (Double(size.width) - SquareGame.row.width) / 2
         let height = Double(size.height)
-        let row = inScreenMiddle ? (middle ?? height / 2) : height - Self.fadeRoom - side / 2
+        let row = inScreenMiddle ? (middle ?? height / 2) : height - fadeRoom - side / 2
         let base = min(height - side, max(5 * side, row + side / 2))
         for square in squares where square.alpha > 0 {
             var context = canvas
             // Falling ones fade out at the bottom.
-            context.opacity = square.alpha * min(1, max(0, (Double(size.height) - base - square.y) / Self.fadeRoom))
+            let room = Double(size.height) - base - square.y
+            context.opacity = square.alpha * (fadeRoom > 0 ? min(1, max(0, room / fadeRoom)) : 1)
             // Scaled from the bottom edge, turned about the centre.
             context.translateBy(x: left + square.x + side / 2, y: base + square.y - side / 2 * square.sy)
             context.rotate(by: .degrees(square.rotation))
@@ -295,6 +304,22 @@ struct SearchWaiting: View {
             .frame(maxWidth: .infinity)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Szukam")
+    }
+}
+
+/// A search asked again (a filter changed) while the last one's works are
+/// still on screen, dimmed: the squares hop in a row beside "Szukam…"
+/// (Mateusz 2026-12-01: "nic nie sugeruje zmiany"). Only the wave, the
+/// one game that stays in its row. Laid over the text (`overlay`), so the
+/// header keeps its height: the row stands on the text's bottom line.
+struct SearchWaitingInline: View {
+    /// Room above the row for the hops and the flip.
+    static let height = 5 * SquareGame.side
+
+    var body: some View {
+        SquaresAnimation(inScreenMiddle: false, tapForNext: false, game: .wave, fadeRoom: 0)
+            .frame(width: SquareGame.row.width + 2 * SquareGame.side, height: Self.height)
+            .accessibilityHidden(true)
     }
 }
 

@@ -378,6 +378,16 @@ struct MuseumSearchView: View {
                     Text(bound: summary)
                         .font(.serif(17, weight: .medium))
                         .foregroundStyle(Theme.ink)
+                        // Over the text, so the header keeps its height:
+                        // the row stands on its bottom line, beside it.
+                        .overlay(alignment: .bottomTrailing) {
+                            if outdated {
+                                SearchWaitingInline()
+                                    .alignmentGuide(.trailing) { _ in -8 }
+                                    .alignmentGuide(.bottom) { d in d.height - SquareGame.side + 4 }
+                                    .transition(.opacity)
+                            }
+                        }
                     // "Podobne do" has its own header below.
                     TokenSummary(tokens: tokens.wrappedValue.filter { $0.kind != SearchToken.likeKind })
                 }
@@ -481,6 +491,13 @@ struct MuseumSearchView: View {
             // One grid: the server's works first, the museums' coming in
             // under them. Where a work comes from isn't shown.
             worksGrid(search.shownCatalogue, search.shownFromMuseums)
+                // The last search's works while the changed one is asked:
+                // dimmed, grey and not to be opened (Mateusz 2026-12-01,
+                // "A"), the new ones taking their place as they come.
+                .saturation(outdated ? 0.15 : 1)
+                .opacity(outdated ? 0.35 : 1)
+                .allowsHitTesting(!outdated)
+                .animation(.easeOut(duration: 0.2), value: outdated)
             // Only once nothing more can come.
             if emptyShown {
                 NothingFound(
@@ -544,7 +561,15 @@ struct MuseumSearchView: View {
         asked && search.searched == searchKey && search.nothingFound
     }
 
-    private var summary: String { photoAsking != nil ? "Szukam…" : search.summary }
+    private var summary: String { photoAsking != nil || outdated ? "Szukam…" : search.summary }
+
+    /// What is shown is the last search's: a choice changed (and is about
+    /// to be asked, a moment after the last tap) or is asked and hasn't
+    /// answered yet.
+    private var outdated: Bool {
+        guard asked, search.catalogue != nil else { return false }
+        return search.outdated || search.searched != searchKey
+    }
 
     private func heart(_ item: ItemSummary) -> some View {
         TileHeart(favorite: item.favorite) {
