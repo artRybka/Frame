@@ -465,6 +465,62 @@ def test_the_whole_look_is_compared_without_the_museums_photographs(
     assert found.centres() is not None and ("mnk", "oil") in found.centres().groups
 
 
+def test_the_numbers_are_gone_through_in_one_compiled_pass(
+    service: FrameService, found: Seen, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A work's look-alikes are a pass over every work's numbers. As arrays,
+    a chunk at a time, it took 0.29 s of 261 000 works in the cloud and
+    three times that beside a thread working in Python (each array call
+    waits for the interpreter's lock again); six of them were Galeria's
+    8-10 s on the NAS (2026-12-01). One compiled pass now
+    (``looks.products``): the same works at the same levels."""
+    from frame_server import looks
+    from frame_server.seen import Heads
+
+    rng = np.random.default_rng(5)
+    rows = rng.integers(-127, 128, size=(40, SIZE)).astype(np.int8)
+    asked = rng.normal(size=(3, SIZE)).astype(np.float32)
+    assert looks.products(rows, asked) == pytest.approx(
+        rows.astype(np.float32) @ asked.T, rel=1e-4, abs=1e-2
+    )
+    assert looks.products(rows[:0], asked).shape == (0, 3)
+    with pytest.raises(ValueError):  # no reading past a row's end
+        looks.products(rows, asked[:, :-1])
+
+    monkeypatch.setattr(seen, "CENTRE_LEAST", 2)
+    ids = [f"{museum}:{n}" for museum in ("mnk", "met", "aic") for n in range(9)]
+    for item_id in ids:
+        _work(service, item_id, "red", medium="olej na płótnie")
+    backdrop = {m: rng.normal(size=SIZE) for m in ("mnk", "met", "aic")}
+    found.index.add(
+        [(i, 1, list(rng.normal(size=SIZE) + backdrop[i.partition(":")[0]])) for i in ids]
+    )
+    reads = rng.normal(size=(SIZE, 2)).astype(np.float32)
+    layer = np.vstack([reads, [[0.0, 0.0]], [[1.0, 1.0]]]).astype(np.float32)
+    found.heads = Heads(layer, layer.copy(), ["subject:a", "subject:b"], len(ids))
+    vector = found.index.vector("mnk:0")
+    assert vector is not None
+
+    def answers() -> list[list[tuple[str, float]] | None]:
+        found._centres = found._shaped = None  # made anew
+        return [
+            found.like("mnk:0", 12),
+            found.like("mnk:0", 12, "style"),
+            found.like("mnk:0", 12, "subject"),
+            found.nearest(vector, 12),
+        ]
+
+    compiled = answers()
+    # As arrays, a few rows at a time.
+    for module in (looks, seen):
+        monkeypatch.setattr(module, "products", lambda r, a: r.astype(np.float32) @ a.T)
+        monkeypatch.setattr(module, "CHUNK", 4)
+    for one, other in zip(compiled, answers(), strict=True):
+        assert one is not None and other is not None and len(one) == 12
+        assert [i for i, _ in other] == [i for i, _ in one]
+        assert [s for _, s in other] == pytest.approx([s for _, s in one], abs=1e-5)
+
+
 def test_the_form_without_the_museums_is_asked_for_boards(
     service: FrameService, found: Seen, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -123,6 +123,72 @@ def test_good_works_are_kept_while_works_join_the_catalogue(tmp_path: Path, monk
         _until(lambda: not gallery._good[lib]["owner"].making)
 
 
+def test_a_hearted_works_look_alikes_are_kept(tmp_path: Path, monkeypatch) -> None:
+    """A work's look-alikes are a pass over every work's numbers, and Galeria
+    asked six for every batch: all of its 8-10 s on the NAS (2026-12-01).
+    Each work's are given out as kept, looked for again behind the batch
+    once old, and there after a restart; the hearted works not asked yet
+    are asked behind the batch too."""
+    app = _app(tmp_path)
+    svc = app.state.service
+    with TestClient(app):
+        lib = svc.library
+        liked = _works(svc, "Ala Malarka", 8)
+        alike = _works(svc, "Ola Rytowniczka", 4)
+        newer = _works(svc, "Ela Inna", 2)
+        near = {i: alike for i in liked}
+        asked: list[tuple[str, str]] = []  # the work, and the thread that asked
+
+        def neighbours(item_id: str, limit: int) -> list[str]:
+            asked.append((item_id, threading.current_thread().name))
+            return list(near.get(item_id, []))
+
+        def settled() -> bool:
+            with gallery._near_lock:
+                return not gallery._near[lib].asking
+
+        here = threading.current_thread().name
+        seeds = liked[:6]
+        assert gallery._look_alikes(lib, seeds, neighbours, liked) == alike * 6
+        assert [a for a in asked if a[1] == here] == [(i, here) for i in seeds]
+        # The two not asked yet: behind the batch.
+        _until(lambda: {i for i, name in asked if name == "gallery-near"} == set(liked[6:]))
+        _until(settled)
+        assert len(asked) == 8
+
+        near = {i: newer for i in liked}
+        assert gallery._look_alikes(lib, liked[2:], neighbours, liked) == alike * 6  # as kept
+        assert len(asked) == 8
+
+        monkeypatch.setattr(gallery, "NEAR_FOR", 0.0)  # old now
+        assert gallery._look_alikes(lib, seeds, neighbours, liked) == alike * 6  # at once
+        _until(lambda: len(asked) == 14)
+        _until(settled)
+        assert {name for _, name in asked[8:]} == {"gallery-near"}  # behind it
+        monkeypatch.setattr(gallery, "NEAR_FOR", 3600.0)
+        assert gallery._look_alikes(lib, seeds, neighbours, liked) == newer * 6
+
+        # After a restart: what the library kept.
+        del gallery._near[lib]
+        assert gallery._look_alikes(lib, seeds, neighbours, liked) == newer * 6
+        assert gallery._look_alikes(lib, liked[6:], neighbours, liked) == alike * 2
+        assert len(asked) == 14
+
+        # None found (no numbers yet, far from every work) is kept too, a
+        # shorter while: a pass each time for nothing otherwise.
+        other = _works(svc, "Iza Nowa", 1)
+        near = {}
+        assert gallery._look_alikes(lib, other, neighbours) == []
+        near = {other[0]: alike}
+        assert gallery._look_alikes(lib, other, neighbours) == []
+        assert asked[14:] == [(other[0], here)]
+        monkeypatch.setattr(gallery, "NEAR_NONE_FOR", 0.0)
+        assert gallery._look_alikes(lib, other, neighbours) == []  # at once, as kept
+        _until(lambda: asked[15:] == [(other[0], "gallery-near")])
+        _until(settled)
+        assert gallery._look_alikes(lib, other, neighbours) == alike
+
+
 def _until(done, timeout: float = 5.0) -> None:
     end = time.monotonic() + timeout
     while not done():
@@ -281,3 +347,11 @@ def test_the_measurer_fetches_each_work_once_in_the_background() -> None:
     measure.ask([one, one, two])
     assert done.wait(5)
     assert fetched == ["met:1", "met:2"]
+
+
+def test_hearts_are_one_in_twenty() -> None:
+    """Mateusz 2026-12-01: "Serca - ogranicz do 5%"; the other pools keep
+    their shares to one another."""
+    w = gallery.WEIGHTS
+    assert abs(w["heart"] / sum(w.values()) - 0.05) < 0.001
+    assert w["near"] == 2 * w["artist"] == 4 * w["good"]
