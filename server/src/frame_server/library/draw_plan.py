@@ -112,6 +112,17 @@ def painted(item: Item) -> bool:
     return term_matches(_painting_term(), item)
 
 
+def fits(source: str, share: Share) -> bool:
+    """Whether ``source`` is drawn from for ``share``: Wikidata for
+    paintings and posters (``wikidata_draws``), WikiArt for the paintings of
+    the 1900s alone; the museums for all."""
+    if source == "wdd":
+        return share.kind in ("painting", "poster")
+    if source == "wikiart":
+        return share.kind == "painting" and (share.year_from or 0) >= 1900
+    return True
+
+
 def period_of(year: int | None) -> int | None:
     """The index in :data:`PERIODS` of ``year``; None without one."""
     if year is None:

@@ -36,6 +36,7 @@ KINDS: dict[str, tuple[str, ...]] = {
 #: "watercolor painting"s took 423 of the night's 635 paintings, 2026-12-01),
 #: and a work that is a print or a drawing too is that.
 CLASSIFICATION = {
+    "Q429785": "Poster",
     "Q18761202": "Drawing",
     "Q11060274": "Print",
     "Q93184": "Drawing",
@@ -157,6 +158,11 @@ class WikidataPlaces(Museum):
     def fetch(self, source_id: str) -> Item | None:
         return None  # its works are Commons files (``wmc``)
 
+    def _here(self, collections: list[str]) -> str | None:
+        """The place of a work in ``collections`` (P195) the search is of;
+        None leaves the work out."""
+        return next((p for p in collections if p in self.places), None)
+
     def _works(self, qids: list[str]) -> list[Item]:
         """The works ``qids`` as Commons' files, in their order."""
         if not qids:
@@ -169,11 +175,11 @@ class WikidataPlaces(Museum):
         for qid in qids:
             entity = entities.get(qid) or {}
             pictures = claim_ids(entity, "P18")
-            here = [p for p in claim_ids(entity, "P195") if p in self.places]
-            if not pictures or not here:
+            here = self._here(claim_ids(entity, "P195"))
+            if not pictures or here is None:
                 continue
             kind, medium = kind_of(claim_ids(entity, "P31"), claim_ids(entity, "P186"))
-            files[qid] = (pictures[0], here[0], kind, medium)
+            files[qid] = (pictures[0], here, kind, medium)
         commons = WikimediaCommons(self.http, access=self.access)
         pages: dict[str, dict[str, Any]] = {}
         names = [f"File:{f}" for f, _, _, _ in files.values()]
@@ -196,8 +202,9 @@ class WikidataPlaces(Museum):
             item = commons._map(page, classification=kind, any_year=True, known=True)
             if item is None:
                 continue
-            holder = places.name(place)
-            update = {"place": place, "holder": holder or item.holder, "work_qid": qid}
+            update: dict[str, Any] = {"work_qid": qid}
+            if place:
+                update.update(place=place, holder=places.name(place) or item.holder)
             if medium and not item.medium.strip():
                 update["medium"] = medium
             items.append(item.model_copy(update=update))

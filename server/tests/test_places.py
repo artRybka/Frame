@@ -430,3 +430,35 @@ def test_a_town_on_the_list_asks_no_wikidata(service, monkeypatch) -> None:
         assert asked == []
         client.get("/api/places", params={"q": "lyon"})
         assert asked == ["lyon"]  # not on the list: Wikidata
+
+
+def test_the_draws_take_a_period_s_paintings_through_wikidata(monkeypatch) -> None:
+    """The 1600s came one work a batch from the museums (2026-12-01): Wikidata
+    gives a period's paintings, from Commons, held where the app knows."""
+    import random
+
+    from frame_server.library import wikidata_draws
+    from frame_server.library.museums import Discovery
+    from frame_server.library.wikidata_draws import WikidataDraws
+
+    known_places().learn(PRADO, "Muzeum Prado", "Madryt")
+    listed = {"painting": [("Q1", 1656), ("Q2", 1850)], "poster": [("Q3", 1896)]}
+    monkeypatch.setattr(wikidata_draws, "shipped", lambda: listed)
+    with httpx.Client(transport=_wikidata()) as http:
+        draws = WikidataDraws(http)
+        spec = Discovery(kind="painting", year_from=1600, year_to=1699)
+        [meninas] = list(draws.random_draw(spec, random.Random(0)))
+        assert meninas.source == "wmc" and meninas.work_qid == "Q1"
+        assert meninas.place == PRADO and meninas.classification == "Painting"
+        assert list(draws.random_draw(Discovery(kind="print"), random.Random(0))) == []
+    assert wikidata_draws.KEY == "wdd"
+
+
+def test_the_period_queries_cover_every_decade() -> None:
+    from frame_server.library.wikidata_draws import FIRST_DECADE, LAST_DECADE, queries
+
+    asked = list(queries())
+    paintings = [q for kind, q in asked if kind == "painting"]
+    assert len(paintings) == (LAST_DECADE - FIRST_DECADE) // 10 + 2
+    assert any("?y >= 1500 && ?y < 1510" in q for q in paintings)
+    assert [kind for kind, _ in asked][-1] == "poster"

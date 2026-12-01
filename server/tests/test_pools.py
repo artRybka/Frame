@@ -79,6 +79,8 @@ def _fake(key: str) -> type[Museum]:
 def museums(service, monkeypatch):
     for key in [k for k, m in MUSEUMS.items() if m.draws]:
         monkeypatch.setitem(MUSEUMS, key, _fake(key))
+    # Wikidata's list of periods, asked of no one here.
+    monkeypatch.setattr("frame_server.library.wikidata_draws.shipped", dict)
     pictures = [_picture(n) for n in range(len(COLOURS))]
 
     def answer(request: httpx.Request) -> httpx.Response:
