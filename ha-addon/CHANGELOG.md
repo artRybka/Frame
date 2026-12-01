@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.145.483
+## 1.145.486
 
 - Nowe dzieła przechodzą swoją ścieżkę grupami po 10: serwer bierze
   dziesięć dzieł, od razu szuka ich kopii, kadruje i ustala technikę oraz
@@ -20,6 +20,37 @@
 - W nocy losowania mają jak dotąd najwyżej 2 godziny, ale w tym czasie
   dzieła od razu przechodzą ścieżkę, więc nowych dzieł na noc będzie mniej
   (kilkaset zamiast około 1800), za to kompletnych.
+
+## 1.145.485
+
+- Galeria otwiera się od razu także na NAS. Przy każdym otwarciu serwer
+  sześć razy przeszukiwał cały indeks wyglądu (podobne do sześciu
+  polubionych dzieł): na NAS 8–10 s, cały czas odpowiedzi. Podobne do
+  każdego polubionego dzieła są teraz pamiętane, także po restarcie
+  serwera, i odświeżane w tle co 3 godziny. Dzieła ukryte lub usunięte
+  w międzyczasie odpadają przy losowaniu jak dotąd.
+- Przeszukanie indeksu wyglądu („Szukaj podobnych”, szukanie słowami
+  i zdjęciem, Forma, Treść) idzie jednym skompilowanym przebiegiem zamiast
+  kawałkami: 2–4 razy szybciej, najwięcej wtedy, gdy serwer pracuje
+  w tle. Na kopii 261 tys. dzieł obok jednego zadania w tle: podobne do
+  dzieła 0,81 → 0,36 s, szukanie słowami 0,38 → 0,13 s, Galeria
+  7 → 0,3 s. Wyniki są te same.
+- Tylko serwer.
+
+## 1.145.484
+
+- Galeria: polubione dzieła stanowią teraz około 5% podawanych dzieł
+  (było około 12,5%). Podobne do serc, ci sami artyści i dobre z katalogu
+  zachowują swoje proporcje (ok. 54%, 27%, 14%).
+
+## 1.145.483
+
+- „Restauracja dzieł” w menu „…” playlisty rysuje modelem Google, tak jak
+  „Restauracja” na karcie dzieła, a nie naszym modelem na serwerze. Okno
+  podaje przybliżony koszt; dzieła idą do Google w tle, partiami, a gdy
+  będą gotowe, przychodzi jedno powiadomienie. Odnowione dostają złote
+  iskierki i trafiają do playlisty Restaurator. Bez klucza Gemini wpis
+  jest wyszarzony.
 
 ## 1.145.482
 

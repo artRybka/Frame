@@ -18,7 +18,7 @@ from test_sharper import OWN, OWN_THUMB, Web, _jpeg, _own, _print, _serve
 
 from frame_server import restorer
 from frame_server.ai.gatekeeper import asked_by_rules
-from frame_server.ai.gemini import MODEL, PRO, Ask, NotDrawn
+from frame_server.ai.gemini import MODEL, PRO, Ask, NotDrawn, TooHeavy
 from frame_server.config import Settings
 from frame_server.imaging import artsr
 from frame_server.library import Item, low_res
@@ -256,28 +256,93 @@ def test_the_favourites_drawn_in_the_background(app: Any) -> None:
     assert view["waiting"] == 0 and view["restored"] == 1 and view["items"] == 0
 
 
-def test_a_playlists_works_drawn_in_the_background(app: Any) -> None:
-    """The playlist's "…" → "Restauracja dzieł" (Mateusz 2026-11-13): its
-    works under the threshold, not only the favourites."""
-    client, service, _web, _painter = app
+def _another(service: FrameService, item: Item, n: int) -> Item:
+    """Another small work of the same picture, under its own id."""
+    return service.library.upsert(item.model_copy(update={"id": f"aic:{n}", "source_id": str(n)}))
+
+
+def test_a_playlists_works_ordered_of_googles_restauracja(app: Any) -> None:
+    """The playlist's "…" → "Restauracja dzieł" (Mateusz 2026-12-01: "W tym
+    miejscu powinna być restauracja od Google"): its small works through
+    Google's Batch, in the background, told of in one notification, and
+    in "Restaurator"; one our model drew already is drawn by Google too."""
+    client, service, _web, painter = app
     own = _small(service)
+    plain = _another(service, own, 2)
+    service.restorer.restore(plain)  # our model's, as the phone draws it
     made = client.post(
-        "/api/playlists", json={"name": "Małe", "kind": "manual", "item_ids": [own.id]}
+        "/api/playlists",
+        json={"name": "Małe", "kind": "manual", "item_ids": [own.id, plain.id]},
     )
     assert made.status_code == 200, made.text
     playlist_id = made.json()["playlist"]["id"]
-    # Not a favourite: Konfiguracja's line leaves it out, the playlist's has it.
-    assert client.get("/api/ai/restorer").json()["items"] == 0
+    many: list[tuple[str, int, int]] = []
+    service.restorer.on_pro_many = lambda by, done, failed: many.append((by, done, failed))
+    service.restorer.on_pro = lambda item, by, ok: pytest.fail("told work by work")
+
     view = client.get(f"/api/ai/restorer/playlists/{playlist_id}").json()
-    assert view["items"] == 1 and view["usd"] == 0.0
+    assert view["items"] == 2 and view["usd"] == pytest.approx(2 * restorer.BATCH_USD)
 
     view = client.post(f"/api/ai/restorer/playlists/{playlist_id}").json()
-    assert view["items"] == 0 and view["waiting"] == 1
-    assert client.post(f"/api/ai/restorer/playlists/{playlist_id}").json()["waiting"] == 1
-    assert service.restorer.drain() == 1
+    assert view["items"] == 0 and view["waiting"] == 2
+    assert client.post(f"/api/ai/restorer/playlists/{playlist_id}").json()["waiting"] == 2
+    assert service.restorer.drain() == 0  # nothing for our model
+    assert client.get(f"/api/library/items/{own.id}").json()["restoring_pro"] is True
+
+    assert service.restorer.send_queued_pro() == 2
+    assert list(painter.batch_models.values()) == [MODEL]
+    assert service.restorer.waiting_pro() == {own.id, plain.id}
+    painter.done.add("batches/1")
+    assert service.restorer.poll() == 2
+    for item_id in (own.id, plain.id):
+        stored = service.library.get(item_id)
+        assert stored is not None and stored.sharper is not None and stored.sharper.pro
+    assert many == [(OWNER_ID, 2, 0)]
+    assert set(service.restorer.playlist(OWNER_ID).item_ids) == {own.id, plain.id}
     view = client.get(f"/api/ai/restorer/playlists/{playlist_id}").json()
-    assert view["items"] == 0 and view["restored"] == 1 and view["waiting"] == 0
+    assert view["items"] == 0 and view["waiting"] == 0
     assert client.get("/api/ai/restorer/playlists/999").status_code == 404
+
+
+def test_a_playlists_heavy_batch_goes_in_halves(app: Any) -> None:
+    _client, service, _web, painter = app
+    own = _small(service)
+    works = [own, _another(service, own, 2), _another(service, own, 3)]
+    batch = painter.batch
+
+    def heavy(kind: str, asks: Sequence[Ask], model: str = MODEL) -> str:
+        if len(asks) > 1:
+            raise TooHeavy("too heavy")
+        return batch(kind, asks, model)
+
+    painter.batch = heavy  # type: ignore[method-assign]
+    assert service.restorer.order_pro_many(works) == 3
+    assert service.restorer.send_queued_pro() == 3
+    assert len(painter.batches) == 3
+    assert service.restorer._pro_queue() == []
+
+
+def test_without_googles_key_a_playlist_is_not_ordered(app: Any) -> None:
+    client, service, _web, painter = app
+    own = _small(service)
+    made = client.post("/api/playlists", json={"name": "M", "kind": "manual", "item_ids": [own.id]})
+    painter.enabled = lambda: False
+    resp = client.post(f"/api/ai/restorer/playlists/{made.json()['playlist']['id']}")
+    assert resp.status_code == 409
+    assert service.restorer.waiting_pro() == set()
+
+
+def test_a_playlists_notification_counts_its_works(app: Any) -> None:
+    _client, service, _web, _painter = app
+    sent: list[tuple[tuple[Any, ...], dict[str, Any]]] = []
+    service.notifier.notify = lambda *a, **kw: sent.append((a, kw))
+    service._restored_pro_many(OWNER_ID, 3, 1)
+    ((args, kw),) = sent
+    assert args[1] == "Restauracja gotowa"
+    assert args[2] == (
+        "Odnowiono 3 dzieła, są w playliście Restaurator. Restauracja nie narysowała 1 dzieła."
+    )
+    assert kw["route"] == "playlists" and kw["user"] == OWNER_ID
 
 
 def test_restaurator_pro_through_the_batch(app: Any) -> None:

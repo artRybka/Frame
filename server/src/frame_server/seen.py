@@ -43,7 +43,7 @@ import numpy as np
 from PIL import Image
 
 from .library.models import Item
-from .looks import CHUNK, LookIndex, Looks
+from .looks import CHUNK, LookIndex, Looks, products
 
 if TYPE_CHECKING:
     from .library import Library
@@ -827,23 +827,20 @@ class Seen:
             rows, norms = self.index._rows, self.index._norms
             ids, live = list(self.index._ids), dict(self.index._row)
         size = min(len(rows), len(centres.group))
-        asked = np.stack([query, mean], axis=1)
         means_q = centres.means @ query
         means_m = centres.means @ mean
         length = float(np.sqrt(max(float(np.dot(query - mean, query - mean)), 1e-6)))
-        whole = np.empty(size, dtype=np.float32)
-        apart = np.empty(size, dtype=np.float32)
-        for at in range(0, size, CHUNK):
-            end = min(at + CHUNK, size)
-            part = rows[at:end].astype(np.float32)
-            part /= np.maximum(norms[at:end, :1], 1e-9)
-            both = part @ asked
-            g = centres.group[at:end]
-            whole[at:end] = both[:, 0]
-            apart[at:end] = (both[:, 0] - both[:, 1] - means_q[g] + means_m[g]) / (
-                np.sqrt(centres.spread[at:end]) * length
-            )
-        live = {i: r for i, r in live.items() if r < size}
+        # Every row with the work's numbers and with its museum's mean, in
+        # one pass (:func:`products`), then each row's length taken out.
+        both = products(rows[:size], np.stack([query, mean]))
+        both /= np.maximum(norms[:size, :1], 1e-9)
+        g = centres.group[:size]
+        whole = both[:, 0]
+        apart = (whole - both[:, 1] - means_q[g] + means_m[g]) / (
+            np.sqrt(centres.spread[:size]) * length
+        )
+        if size < len(rows):
+            live = {i: r for i, r in live.items() if r < size}
         ranked = LookIndex.top(apart, ids, live, count)
         levels = LookIndex.top(whole, ids, live, len(ranked))
         return [(i, s) for (i, _), (_, s) in zip(ranked, levels, strict=True)]
@@ -909,9 +906,9 @@ class Seen:
         rows, norms = rows[: len(answers)], norms[: len(answers)]
         scores = np.empty(len(answers), dtype=np.float32)
         levels = np.empty(len(answers), dtype=np.float32) if other_asked is not None else None
+        wholes = products(rows, query[None, :])[:, 0] / np.maximum(norms[:, 0], 1e-9)
         for at in range(0, len(answers), CHUNK):
-            whole = rows[at : at + CHUNK].astype(np.float32) @ query
-            whole /= np.maximum(norms[at : at + CHUNK, 0], 1e-9)
+            whole = wholes[at : at + CHUNK]
             told = answers[at : at + CHUNK].astype(np.float32) @ asked
             scores[at : at + CHUNK] = (whole + told) / 2
             if levels is not None and other_asked is not None:
@@ -955,12 +952,11 @@ class Seen:
             rows, norms = self.index._rows, self.index._norms
         size = min(len(answers), len(rows), len(centres.group))
         levels = np.full(len(answers), -9.0, dtype=np.float32)
+        wholes = products(rows[:size], query[None, :])[:, 0] / np.maximum(norms[:size, 0], 1e-9)
         for at in range(0, size, CHUNK):
             end = min(at + CHUNK, size)
-            whole = rows[at:end].astype(np.float32) @ query
-            whole /= np.maximum(norms[at:end, 0], 1e-9)
             told = answers[at:end].astype(np.float32) @ asked
-            levels[at:end] = (whole + told) / 2
+            levels[at:end] = (wholes[at:end] + told) / 2
         live = {i: r for i, r in live.items() if r < size}
         wide = max(BARE_AMONG if among is None else among, count)
         near = LookIndex.top(levels, ids, live, wide)
@@ -1037,6 +1033,9 @@ class Seen:
     def _run(self) -> None:
         with contextlib.suppress(AttributeError, OSError):
             os.setpriority(os.PRIO_PROCESS, threading.get_native_id(), NICE)
+        # Compiled here (a second after every start: the image keeps no
+        # compiled code), not when the first look-alikes are asked for.
+        products(np.zeros((1, SIZE), np.int8), np.zeros((1, SIZE), np.float32))
         tidied = settled = 0.0
         done = 0
         began = self.clock()
