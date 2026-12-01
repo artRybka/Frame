@@ -416,6 +416,8 @@ class Player:
         #: The catalogue turns over and the cache is tidied at night
         #: (:mod:`frame_server.night`); set when the server runs its background.
         self.at_night = False
+        #: Works the night's draws brought in, as last run (`grow_at_night`).
+        self.night_took = 0
         #: The catalogue was full when last measured: by day (with the
         #: night queue) the files are not counted again until the night.
         self._full = False
@@ -1747,6 +1749,7 @@ class Player:
         """The night's task: a catalogue still filling up takes in batches
         while the night lasts; a full one nothing. How many batches."""
         batches = 0
+        self.night_took = 0
         most = NIGHT_BATCHES
         if night.works is not None:  # he asked for about this many, by day
             most = max(1, -(-night.works // CATALOGUE_BATCH))
@@ -1757,7 +1760,9 @@ class Player:
             batches += 1
             while not job.finished:  # in its own thread, gently for the museums
                 if not night.sleep(5.0):
+                    self.night_took += len(job.item_ids)
                     return batches
+            self.night_took += len(job.item_ids)
             log.info("night: catalogue took in %d works", len(job.item_ids))
         return batches
 

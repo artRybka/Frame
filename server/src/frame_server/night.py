@@ -595,7 +595,11 @@ class NightQueue:
                         log.info("night: %s and the rest left for the next night", task.name)
                     left += [t.name for t in tasks[at:]]
                     break
-                if task.stage < DISCOVER and not early.open():
+                # The texts are an order through the Batch API, sent in
+                # seconds: they go in the kept part too. On 2026-12-01 the
+                # steps before them ended a second after it began, and no
+                # keyword was ordered that night.
+                if task.stage < TEXTS and not early.open():
                     log.info("night: %s left for the next night", task.name)
                     left.append(task.name)
                     continue
@@ -925,6 +929,15 @@ def tasks(service: FrameService) -> list[NightTask]:
         ]
         return Done(seen, _listed(parts, ""))
 
+    def catalogue(night: Night) -> Done | int:
+        """The draws from the museums; how many works they brought, told
+        in words (a night that began no batch says nothing)."""
+        batches = player.grow_at_night(night)
+        brought = player.night_took
+        if not batches:
+            return 0
+        return Done(brought, plural(brought, "nowe dzieło", "nowe dzieła", "nowych dzieł"))
+
     def classics(night: Night) -> Done:
         """The paintings the world knows into the catalogue (classics.py)."""
         marked, brought = service.classics.at_night(night.quiet)
@@ -1015,7 +1028,7 @@ def tasks(service: FrameService) -> list[NightTask]:
         ),
         NightTask(
             "catalogue",
-            player.grow_at_night,
+            catalogue,
             "Nowe dzieła do katalogu",
             group=cat,
             budget=CATALOGUE_FOR,

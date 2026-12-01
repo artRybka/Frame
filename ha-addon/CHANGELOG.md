@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.145.474
+
+- Noc: krok 6 (słowa kluczowe i polskie opisy) zamawia teksty także wtedy,
+  gdy wcześniejsze kroki zajęły cały swój czas. W nocy 1 grudnia skończyły
+  się sekundę po tym, jak zaczęło się ostatnie pół godziny zostawione na
+  krok 7, i zamówienie przepadło do następnej nocy. Samo zamówienie trwa
+  kilkadziesiąt sekund, więc krok 7 nic nie traci.
+- Zadania, krok 1: przy „Nowe dzieła do katalogu” widać, ile dzieł doszło
+  („412 nowych dzieł”), zamiast samej godziny.
+
 ## 1.145.473
 
 - Serwer zajmuje mniej pamięci. Barwy każdego dzieła (około pięciu na
