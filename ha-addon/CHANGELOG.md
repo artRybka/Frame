@@ -1,5 +1,25 @@
 # Changelog
 
+## 1.145.492
+
+- Pierwsze szukanie słowem po starcie serwera jest szybsze. Serwer
+  zbierał wtedy słowa kluczowe biblioteki (na NAS około pół minuty
+  liczenia), więc pierwsze „pejzaż” po aktualizacji trwało 15,7 s,
+  a następne 0,04 s. Teraz zbiera je już przy starcie i pięć razy
+  szybciej, a gdy co kilka minut zbiera je ponownie w tle, ustępuje
+  pytaniom aplikacji.
+- Podpowiedzi w Szukaj nie liczą się od nowa po każdej zmianie katalogu.
+  Dotąd, gdy do katalogu dochodziły dzieła albo opisy, te same podpowiedzi
+  po minucie znowu czekały na swoje liczniki (na NAS „mon” 18 s, potem
+  6,6 s, dopiero potem od razu). Teraz serwer przelicza w tle liczniki
+  pytane w ostatnich minutach, zanim pokaże nowe, i ustępuje przy tym
+  pisaniu. Na kopii 261 tys. dzieł te same podpowiedzi po zmianie
+  katalogu: 2–3 s → 0,03 s.
+- Start serwera jest trochę krótszy: indeks szukania i indeks podpowiedzi
+  powstają o około jedną czwartą szybciej (teksty dzieł są sprowadzane do
+  postaci bez akcentów słowo po słowie, każde słowo raz).
+- Tylko serwer.
+
 ## 1.145.491
 
 - Szukaj: stare wyniki spadają szybciej i żywiej (od razu z rozpędem,
