@@ -113,6 +113,8 @@ struct GalleryView: View {
     /// The owner's joke: a film that comes as the next work (`JokeTurn`).
     @State private var joke = JokeTurn()
     @State private var onScreen = false
+    /// How long each work is looked at (`GalleryLooks`).
+    @State private var meter = LookMeter()
 
     private struct Asked: Equatable {
         let shown: Bool
@@ -272,6 +274,12 @@ struct GalleryView: View {
         // a tab like the others then, with no card (`GalleryEntry`).
         .onChange(of: bars, initial: true) { _, now in GalleryEntry.inGrid = now }
         .onChange(of: joke.shown) { _, now in if !now { lookedAtShown() } }
+        // The work looked at now, for how long each is (Mateusz 2026-12-01):
+        // none while the grid, a card, the joke, another tab or the
+        // background is up.
+        .onChange(of: watched, initial: true) { _, id in meter.watch(id, index: shownIndex) }
+        .onChange(of: scenePhase) { _, now in if now == .background { sendLooks(all: true) } }
+        .onDisappear { sendLooks(all: true) }
         .onChange(of: position) { _, id in
             guard let id, let index = works.firstIndex(where: { $0.id == id }) else { return }
             if begun { remember() }
@@ -997,6 +1005,7 @@ struct GalleryView: View {
     /// skacze"; nothing is waited for before it moves now).
     private func closeGrid(on work: RemoteItem) {
         guard hand == .idle, grid, gridOpen, returning == nil, aim(work) else { return }
+        meter.picked(work.id)
         hand = .back
         settle(toGrid: false, seconds: Self.sprungToPage, curve: { GalleryCamera.sprung($0) }, sprung: true)
     }
@@ -1152,6 +1161,7 @@ struct GalleryView: View {
         pull.signless = false
         withAnimation(GalleryPage.toWhole) { peek = shown.id }
         GalleryLog.note("held")
+        if meter.held(shown.id) { putAlike(shown.id) }
     }
 
     /// A hold can begin: the phone taps towards it only then (`HoldPull`).
@@ -1187,6 +1197,7 @@ struct GalleryView: View {
     /// miejsce w karcie dzieła i pojawia się reszta treści"), as wide
     /// there as here, and the rest of the card rides up from under it.
     private func open(_ work: RemoteItem) {
+        if meter.carded(work.id) { putAlike(work.id) }
         ItemPeeks.remember(work.summary, thumb: .thumb(work.id))
         let from = GalleryPage.spots[work.id]?.offsetBy(dx: 0, dy: -GalleryPull.lift(pull.up))
         // The way back: the card melts into the work cut to the screen,
@@ -1449,8 +1460,58 @@ struct GalleryView: View {
         )
     }
 
+    /// The work looked at now: the one on the whole screen while nothing
+    /// is over it and Galeria is up.
+    private var watched: String? {
+        guard begun, onScreen, scenePhase == .active, !grid, path.isEmpty, !joke.shown else { return nil }
+        return shown?.id
+    }
+
+    private func sendLooks(all: Bool = false) {
+        let looks = meter.take(all: all)
+        guard !looks.isEmpty else { return }
+        let backend = model.backend
+        Task {
+            do { try await backend.sendGalleryLooks(looks) } catch {
+                GalleryLog.note("looks not sent: \(error.localizedDescription)")
+            }
+        }
+    }
+
+    /// Where the works like one held whole or opened come, counted from it
+    /// (or from the one shown, if further): card B of Mateusz 2026-12-01,
+    /// "Po »całym dziele« albo karcie … 2 podobne … 5 i 9 dzieł dalej".
+    static let alikeAt = [5, 9]
+
+    private func putAlike(_ id: String) {
+        let backend = model.backend
+        Task {
+            let found: [RemoteItem]
+            do { found = try await backend.galleryAlike(id: id, count: Self.alikeAt.count) } catch {
+                GalleryLog.note("alike of \(id) not had: \(error.localizedDescription)")
+                return
+            }
+            var have = Set(works.map(\.id))
+            let fresh = found.filter { have.insert($0.id).inserted }
+            guard !fresh.isEmpty else { return }
+            // In the grid its tiles stand by their places: at the end then.
+            if grid {
+                works += fresh
+            } else {
+                let from = max(works.firstIndex { $0.id == id } ?? 0, shownIndex ?? 0)
+                for (work, step) in zip(fresh, Self.alikeAt) {
+                    works.insert(work, at: min(from + step, works.count))
+                }
+            }
+            prefetch(fresh)
+            GalleryLog.note("alike of \(id): \(fresh.map(\.id)) put \(grid ? "at the end" : "ahead")")
+        }
+    }
+
     private func more(count: Int = GalleryView.batch) async {
         guard !loading else { return }
+        // What was looked at goes first: the next works are drawn by it.
+        sendLooks()
         loading = true
         defer { loading = false }
         do {
