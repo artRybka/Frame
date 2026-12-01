@@ -28,6 +28,10 @@ final class WorkSearch {
     }
 
     private(set) var catalogue: ItemPage?
+    /// The search `catalogue` is the answer to: another than `searched`
+    /// while a changed search is asked, its works still shown, dimmed
+    /// (`outdated`).
+    private(set) var catalogueKey: Key?
     /// The museums' works as they came, the catalogue's copies too.
     var results: [RemoteItem] = []
     /// The page to ask each museum for more; museums with no more are left out.
@@ -168,9 +172,16 @@ final class WorkSearch {
     /// Still asking: the catalogue, or the museums' first pages.
     var busy: Bool { searching || asking }
 
-    /// "412 dzieł+", or "Szukam…" while nothing has come yet.
+    /// The works shown are the last search's: the changed one is asked and
+    /// hasn't answered yet. They stay where they are, dimmed, until its
+    /// works take their place (Mateusz 2026-12-01: "poprzednie jeszcze
+    /// wiszą na ekranie i nic nie sugeruje zmiany").
+    var outdated: Bool { catalogue != nil && catalogueKey != searched }
+
+    /// "412 dzieł+", or "Szukam…" while nothing has come yet (or what is
+    /// shown is the last search's).
     var summary: String {
-        if busy && found == 0 { return "Szukam…" }
+        if busy && (found == 0 || outdated) { return "Szukam…" }
         return Names.works(found) + (more ? "+" : "")
     }
 
@@ -203,6 +214,7 @@ final class WorkSearch {
         pulledFurther = false
         guard !key.isEmpty, let model else {
             catalogue = nil
+            catalogueKey = key
             searching = false
             asking = false
             settled = key
@@ -216,6 +228,7 @@ final class WorkSearch {
             let found = try await model.backend.items(query)
             if !Task.isCancelled {
                 catalogue = found
+                catalogueKey = key
                 catalogueQuery = query
                 hidden = []
                 if found.later == true {
@@ -233,7 +246,13 @@ final class WorkSearch {
                 }
             }
         } catch {
-            if !Task.isCancelled, !error.isCancellation { model.show(error) }
+            if !Task.isCancelled, !error.isCancellation {
+                model.show(error)
+                // The last search's works aren't this one's: not left
+                // dimmed for good.
+                catalogue = nil
+                catalogueKey = key
+            }
         }
         if !Task.isCancelled { searching = false }
         // The catalogue answers at once (it is the server's own); with

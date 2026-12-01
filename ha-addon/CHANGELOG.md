@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.145.488
+
+- Szukaj: po zmianie filtra (np. epoki) dzieła poprzedniego wyszukiwania
+  nie wiszą już jak nowe. Spadają prosto w dół jedno po drugim, od najniższego, za
+  dolną krawędź ekranu, a zamiast ich liczby jest „Szukam…” ze
+  skaczącymi kwadracikami. Nowe dzieła pojawiają się na ich miejscach.
+
 ## 1.145.487
 
 - Szukaj i listy nie zwalniają już, gdy serwer przelicza w tle karty
