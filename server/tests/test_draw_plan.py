@@ -212,3 +212,22 @@ def test_wikidata_and_wikiart_are_drawn_where_they_help() -> None:
     art = WikiArt.__new__(WikiArt)  # asks nothing for what it does not draw
     spec = Discovery(kind="painting", year_from=1800, year_to=1899)
     assert list(art.random_draw(spec, random.Random(0))) == []
+
+
+def test_wikiart_draws_a_few_of_each_painter(monkeypatch) -> None:
+    """A movement's search is its best known painter's (2026-12-01: of
+    WikiArt's 56, Lichtenstein 25 and Malevich 20)."""
+    from frame_server.library.museums import WikiArt
+
+    art = WikiArt.__new__(WikiArt)
+    art.page_size = 60
+
+    def results(term: str, limit: int, page: int) -> tuple[int, list[Item]]:
+        works = [_painting(n, 1965, "Roy Lichtenstein") for n in range(20)]
+        return 0, [*works, _painting(99, 1915, f"Painter of {term}")]
+
+    monkeypatch.setattr(art, "_results", results)
+    spec = Discovery(kind="painting", year_from=1900)
+    drawn = Counter(i.artist for i in art.random_draw(spec, random.Random(0)))
+    assert drawn["Roy Lichtenstein"] == WikiArt.MODERN_EACH
+    assert len(drawn) == len(WikiArt.MODERN) + 1
