@@ -323,8 +323,11 @@ class FrameService:
         self.ai.register(self.daily.job)
         # Which of the day's best works is worth a page (Sonnet, once a day).
         self.daily.claude = self.claude
-        # What Wikidata knows of each work, kept on disk across updates.
-        self.pl_text.wikidata.kept = self.daily.job.wikidata.kept = records(settings.data_dir)
+        # What Wikidata knows of each work, kept on disk across updates: one
+        # for the two that ask, so that what one learnt the other knows at
+        # once (each remembers what it did not find on disk).
+        self.pl_text.wikidata.kept = records(settings.data_dir)
+        self.daily.job.wikidata = self.pl_text.wikidata
         # Discover's curator: two cards of "Dziś dla Ciebie", ordered at night.
         self.curator = Curator(self.library, self.claude, self.ai_config, self.player.taste)
         # What the pages say a work led to, looked up in the museums and on Wikipedia.

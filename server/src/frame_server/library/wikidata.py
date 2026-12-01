@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import re
 import threading
+import time
 from collections import OrderedDict
 from collections.abc import Callable
 from dataclasses import asdict, dataclass
@@ -189,6 +190,12 @@ KEPT = "wikidata-facts"
 #: Works read in one request (wbgetentities takes 50 ids at most).
 BATCH = 50
 
+#: A work not found on disk is not looked for there again for this long
+#: (:meth:`Wikidata.cached`), s; of so many works at most, beyond which all
+#: are forgotten.
+UNASKED_FOR = 600.0
+UNASKED_KEPT = 100_000
+
 
 class Wikidata:
     """Facts by item id, kept in memory and, with ``kept``, on disk for
@@ -202,14 +209,29 @@ class Wikidata:
 
     def __init__(self, kept: Records | None = None) -> None:
         self._known: dict[str, Facts | None] = {}
+        #: Works looked for on disk and not found there (not asked about
+        #: yet), with when they were looked for.
+        self._unasked: dict[str, float] = {}
         self._lock = threading.Lock()
         self.kept = kept
 
     def cached(self, item: Item) -> tuple[bool, Facts | None]:
-        """(whether known, the facts) without asking Wikidata."""
+        """(whether known, the facts) without asking Wikidata.
+
+        A work nobody asked Wikidata about, which is most of them, is looked
+        for on disk once in :data:`UNASKED_FOR`: "Teraz" asks for the Polish
+        text of some twenty works at every look, each asked here, and the
+        file of kept records has one lock for all it keeps, held while the
+        museums' records are written (the audit of 2026-11-30: answers of
+        3.8 s). Only :meth:`_keep` writes the facts, and it is remembered
+        here first: the server has one of these for all that ask
+        (``FrameService``), so nothing found is missed meanwhile."""
         with self._lock:
             if item.id in self._known:
                 return True, self._known[item.id]
+            looked = self._unasked.get(item.id)
+            if looked is not None and time.monotonic() - looked < UNASKED_FOR:
+                return False, None
         if self.kept is not None:
             found, record = self.kept.get(KEPT, item.id)
             if found:
@@ -217,6 +239,11 @@ class Wikidata:
                 with self._lock:
                     self._known[item.id] = facts
                 return True, facts
+            with self._lock:
+                if len(self._unasked) >= UNASKED_KEPT:
+                    self._unasked.clear()
+                if item.id not in self._known:
+                    self._unasked[item.id] = time.monotonic()
         return False, None
 
     def known(self, item: Item) -> Facts | None:
@@ -267,6 +294,7 @@ class Wikidata:
     def _keep(self, item: Item, facts: Facts | None) -> Facts | None:
         with self._lock:
             self._known[item.id] = facts
+            self._unasked.pop(item.id, None)
         if self.kept is not None:
             self.kept.put(KEPT, item.id, None if facts is None else asdict(facts))
         return facts
