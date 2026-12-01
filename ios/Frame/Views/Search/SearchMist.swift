@@ -24,6 +24,8 @@ enum SearchMist {
     static let comeDrift = CGSize(width: -26, height: 19)
     /// Room round a tile for what drifts and blurs.
     static let pad: CGFloat = 64
+    /// The grid's coordinate space: where a tile is in it.
+    static let space = "searchMistGrid"
     /// The most tiles that blow away: more are off the screen.
     static let leavingAtMost = 16
 
@@ -69,9 +71,8 @@ struct MistTile: ViewModifier {
     let id: String
     let since: Date?
     let leaving: Bool
-    /// The grid's middle and half its width on the screen, for which way
-    /// is outward.
-    let middle: CGFloat
+    /// Half the grid's width, for which way is outward (and where the
+    /// screen's edges are).
     let half: CGFloat
 
     func body(content: Content) -> some View {
@@ -82,7 +83,7 @@ struct MistTile: ViewModifier {
                     content.opacity(1 - p)
                 } else {
                     content.modifier(MistLayer(
-                        progress: p, seed: SearchMist.seed(id), middle: middle, half: half, leaving: leaving
+                        progress: p, seed: SearchMist.seed(id), half: half, leaving: leaving
                     ))
                 }
             }
@@ -95,7 +96,6 @@ struct MistTile: ViewModifier {
 private struct MistLayer: ViewModifier {
     let progress: Double
     let seed: Float
-    let middle: CGFloat
     let half: CGFloat
     let leaving: Bool
 
@@ -104,16 +104,21 @@ private struct MistLayer: ViewModifier {
         let drift = leaving ? SearchMist.leaveDrift : SearchMist.comeDrift
         let progress = Float(progress)
         let seed = seed
-        let middle = middle
         let half = max(1, half)
         content
             .padding(pad)
             .visualEffect { content, proxy in
-                let outward = Float((proxy.frame(in: .global).midX - middle) / half)
+                // Where the tile is in the grid: outward from its middle,
+                // and how far below its top (the mist thins out above it,
+                // over the button, and at the screen's edges).
+                let frame = proxy.frame(in: .named(SearchMist.space))
+                let outward = Float((frame.midX - half) / half)
+                let below = Float(frame.minY + pad)
                 return content.layerEffect(
                     ShaderLibrary.mist(
                         .float2(proxy.size), .float(Float(pad)), .float(progress), .float(seed),
-                        .float(outward), .float2(Float(drift.width), Float(drift.height))
+                        .float(outward), .float2(Float(drift.width), Float(drift.height)),
+                        .float(Float(half)), .float(below)
                     ),
                     maxSampleOffset: CGSize(width: abs(drift.width) + 24, height: abs(drift.height) + 24)
                 )

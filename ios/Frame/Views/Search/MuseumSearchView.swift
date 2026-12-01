@@ -35,8 +35,8 @@ struct MuseumSearchView: View {
     @State private var leaving: LeavingWorks?
     /// When the changed search's works came, to condense out of the mist.
     @State private var condensing: Date?
-    /// The grid's place on the screen, for which way the mist goes.
-    @State private var gridFrame = CGRect(x: 0, y: 0, width: 390, height: 0)
+    /// The grid's width, for which way the mist goes.
+    @State private var gridWidth: CGFloat = 390
     @State private var lookup = TermLookup()
     @FocusState private var fieldFocused: Bool
     /// The groups over the field: hidden while scrolling the results.
@@ -553,8 +553,9 @@ struct MuseumSearchView: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .top)
-            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
-                if frame.width > 0 { gridFrame = frame }
+            .coordinateSpace(.named(SearchMist.space))
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
+                if width > 0 { gridWidth = width }
             }
             // Only once nothing more can come.
             if emptyShown {
@@ -614,7 +615,7 @@ struct MuseumSearchView: View {
             }
             .overlay(alignment: .topTrailing) { heart(summary) }
             .modifier(MistTile(
-                id: summary.id, since: since, leaving: leaving, middle: gridFrame.midX, half: gridFrame.width / 2
+                id: summary.id, since: since, leaving: leaving, half: gridWidth / 2
             ))
         }
     }

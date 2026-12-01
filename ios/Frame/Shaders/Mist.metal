@@ -13,6 +13,10 @@ using namespace metal;
 // `outward`: the tile's middle from the screen's (-1 left edge, 1 right).
 // `drift`: how far the parts go, as (sideways, up) at the end; the tiles
 // that condense come in from a shorter way, the opposite direction.
+// `halfWidth`: half the grid's width; `below`: the tile's top below the grid's.
+// What drifts thins out towards the screen's edges (the grid's reach plus
+// its margin) and above the grid, so it is never cut straight there nor
+// lies over the button above.
 
 namespace haze {
 
@@ -46,7 +50,7 @@ float ease(float x) {
 }  // namespace haze
 
 [[ stitchable ]] half4 mist(float2 position, SwiftUI::Layer layer, float2 size, float pad, float progress,
-                            float seed, float outward, float2 drift) {
+                            float seed, float outward, float2 drift, float halfWidth, float below) {
     using namespace haze;
     float2 inner = max(size - 2.0 * pad, float2(1.0));
     float2 n = (position - pad) / inner;  // 0…1 over the tile itself
@@ -89,5 +93,13 @@ float ease(float x) {
     }
     half4 colour = sum / half(weight);
     float seen = 1.0 - ease((here - 0.2) / 0.8);
+    // Where this point is drawn, in the grid: across from its middle in
+    // halves, and down from its top in points.
+    // Only as far as it has drifted: the tile as it stands is all there.
+    float x = outward + (position.x - 0.5 * size.x) / max(halfWidth, 1.0);
+    float y = below + position.y - pad;
+    float margin = 1.0 + 16.0 / max(halfWidth, 1.0);
+    float edges = (1.0 - ease((abs(x) - 0.97) / (margin - 0.97))) * ease((y + 6.0) / 30.0);
+    seen *= mix(1.0, edges, e);
     return colour * half(seen);
 }
