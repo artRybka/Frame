@@ -176,6 +176,12 @@ protocol FrameBackend: Sendable {
     /// The next works of the asking person's Galeria (`GET /api/gallery`):
     /// their hearts, works like them and new ones, none given lately.
     func gallery(count: Int) async throws -> [RemoteItem]
+    /// Works like one just looked at long (held whole, its card opened):
+    /// Galeria puts them a few works further on (`GET /api/gallery/alike`).
+    func galleryAlike(id: String, count: Int) async throws -> [RemoteItem]
+    /// How long each work lay on Galeria's whole screen and what was done
+    /// with it (`POST /api/gallery/looks`).
+    func sendGalleryLooks(_ looks: [GalleryLook]) async throws
     /// The owner's joke in Galeria, as everyone's app plays it (`GET` and
     /// `PUT /api/gallery/joke`; the owner sets it).
     func galleryJoke() async throws -> GalleryJoke

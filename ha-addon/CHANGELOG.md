@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.145.489
+
+- Galeria mierzy, jak długo oglądasz każde dzieło na pełnym ekranie, i
+  zapisuje, czy było przytrzymane („całe dzieło”), czy otwarta była jego
+  karta, czy wybrane z siatki i czy wracasz do niego. Ocena liczy się
+  względem Twojego zwykłego tempa. Nowa pula „Podobne do oglądanych”
+  (SigLIP) dobiera dzieła podobne do tych oglądanych najdłużej.
+- Udziały w losowaniu: podobne do serc 35%, podobne do oglądanych 30%,
+  dobre z katalogu 20%, ci sami artyści 10%, serca 5%.
+- Po „całym dziele” albo otwarciu karty dwa podobne dzieła pojawiają się
+  5 i 9 dzieł dalej.
+- Dzieła podobne do co najmniej dwóch szybko pominiętych w ostatnim
+  tygodniu nie trafiają do pul „podobnych”.
+
 ## 1.145.488
 
 - Szukaj: po zmianie filtra (np. epoki) dzieła poprzedniego wyszukiwania

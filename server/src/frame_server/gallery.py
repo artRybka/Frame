@@ -29,7 +29,7 @@ from datetime import date
 
 from pydantic import BaseModel, Field
 
-from . import local
+from . import gallery_looks, local
 from .imaging.cut import cut_size
 from .library.images import OWN_SOURCES
 from .library.models import Item, ItemKind, PlaylistRules
@@ -45,11 +45,16 @@ SEEN_MOST = 400
 SEEDS = 6
 #: Look-alikes asked for each of them.
 NEAR = 12
-#: How likely each kind of work is drawn: a look-alike of a hearted work,
-#: a hearted artist's other work, a hearted work again, a good work. The
-#: hearts themselves are one in twenty (Mateusz 2026-12-01: "Serca -
-#: ogranicz do 5%"; they were one in eight): 0.37 of 7.37.
-WEIGHTS = {"near": 4.0, "artist": 2.0, "heart": 0.37, "good": 1.0}
+#: How likely each kind of work is drawn, in hundredths: a look-alike of a
+#: hearted work, of a work looked at long (``gallery_looks``), a hearted
+#: artist's other work, a hearted work again, a good work (Mateusz
+#: 2026-12-01: "Serca - ogranicz do 5%"; "artyści zmniejsz na 10%, a
+#: dzięki temu zwiększ podobne do oglądanych do 30% i dobre z katalogu do
+#: 20%"). A pool with nothing in it leaves its share to the others.
+WEIGHTS = {"near": 35.0, "watched": 30.0, "artist": 10.0, "heart": 5.0, "good": 20.0}
+#: How many look-alikes of a work looked at long are asked for at once,
+#: to come a few works further on (``/api/gallery/alike``).
+ALIKE = 2
 #: The catalogue's good works kept for a person for the day.
 GOOD_POOL = 240
 #: How long they are given out as kept after the catalogue changed, before
@@ -403,6 +408,28 @@ def _look_alikes(
     return out
 
 
+def _kept_look_alikes(
+    library: Library, seeds: list[str], neighbours: Neighbours
+) -> dict[str, list[str]]:
+    """The kept look-alikes of each of ``seeds``, never waited for: those
+    not asked yet are looked for behind the batch (when no other batch's
+    are) and count from the next one. For the works looked at long and
+    those passed over (``gallery_looks``): Galeria's answer would otherwise
+    wait for each of them in turn."""
+    with _near_lock:
+        kept = _kept_near(library)
+        have = {seed: list(kept.found[seed][1]) for seed in seeds if seed in kept.found}
+        behind: list[str] = []
+        if not kept.asking:
+            behind = [seed for seed in seeds if seed not in kept.found]
+            kept.asking.update(behind)
+    if behind:
+        threading.Thread(
+            target=_near_again, args=(library, behind, neighbours), name="gallery-near", daemon=True
+        ).start()
+    return have
+
+
 def _near_again(library: Library, works: list[str], neighbours: Neighbours) -> None:
     """The look-alikes of ``works`` looked for behind a batch and kept;
     whoever asks Galeria meanwhile goes first."""
@@ -449,13 +476,17 @@ def next_works(
     rng: random.Random | None = None,
     sizes: Sizes | None = None,
     measure: Callable[[list[Item]], None] | None = None,
+    like: str | None = None,
 ) -> list[Item]:
     """The next ``count`` works of ``user``'s Galeria, remembered as given
-    out. ``starters``: the works to start from without hearts (their
-    Propozycje dnia). ``sizes``: how large each work's picture is; with it
-    only works high enough for the whole screen come (:func:`tall_enough`),
-    and those of unknown size are handed to ``measure`` (at most
-    :data:`MEASURE_MOST`) to come once they are known."""
+    out, each with the pool it came from (``gallery_looks``). ``like``: a
+    work just looked at long, whose look-alikes alone are asked for (to come
+    a few works further on, Mateusz 2026-12-01). ``starters``: the works to
+    start from without hearts (their Propozycje dnia). ``sizes``: how large
+    each work's picture is; with it only works high enough for the whole
+    screen come (:func:`tall_enough`), and those of unknown size are handed
+    to ``measure`` (at most :data:`MEASURE_MOST`) to come once they are
+    known."""
     day = day or local.today()
     rng = rng or random.Random()
     seen_list: list[str] = list(library.get_state(seen_key(user), []))
@@ -464,8 +495,12 @@ def next_works(
     hearts = [i for i in library.favorites(user) if library.get(i) is not None]
     household = sorted(library.household_likes())
 
+    looks = gallery_looks.kept(library, user)
+    liked = set(hearts)
     pools: dict[str, list[str]] = {k: [] for k in WEIGHTS}
-    if hearts:
+    if like is not None:
+        pools["watched"] = _look_alikes(library, [like], neighbours)
+    elif hearts:
         pools["heart"] = list(hearts)
         seeds = rng.sample(hearts, min(SEEDS, len(hearts)))
         pools["near"] = _look_alikes(library, seeds, neighbours, hearts)
@@ -476,14 +511,24 @@ def next_works(
         pools["heart"] = starters() + household
         seeds = rng.sample(household, min(SEEDS, len(household)))
         pools["near"] = _look_alikes(library, seeds, neighbours, household)
-    pools["good"] = _good_works(library, user, day)
+    if like is None:
+        watched = gallery_looks.seeds(looks, liked, rng)
+        for ids in _kept_look_alikes(library, watched, neighbours).values():
+            pools["watched"].extend(ids)
+        pools["good"] = _good_works(library, user, day)
+    # What looks like two works passed over quickly lately is left out of
+    # the look-alikes (Mateusz 2026-12-01).
+    passed = gallery_looks.passes(looks)
+    unwanted = gallery_looks.like_passes(_kept_look_alikes(library, passed, neighbours))
+    unwanted -= liked
     # A hearted work comes from the hearts' own pool only: what is drawn as
     # like one, as its artist's or as a good work is one he has not given a
     # heart yet (Mateusz 2026-11-25: other sunflowers he likes too came as
     # like the sunflowers he likes; "Wyłącz").
-    liked = set(hearts)
-    for name in ("near", "artist", "good"):
+    for name in ("near", "watched", "artist", "good"):
         pools[name] = [i for i in pools[name] if i not in liked]
+    for name in ("near", "watched"):
+        pools[name] = [i for i in pools[name] if i not in unwanted]
 
     unknown: list[Item] = []
     low: set[str] = set()
@@ -506,6 +551,7 @@ def next_works(
     for name in pools:
         rng.shuffle(pools[name])
     out: list[Item] = []
+    came: dict[str, str] = {}
     taken: set[str] = set()
     artists_seen: dict[str, int] = {}
     #: Works passed over for their artist, by pool: drawn after all if
@@ -530,6 +576,7 @@ def next_works(
             taken.add(item_id)
             artists_seen[item.artist] = artists_seen.get(item.artist, 0) + 1
             out.append(item)
+            came[item_id] = name
             return True
         return False
 
@@ -541,7 +588,7 @@ def next_works(
             pools[name].extend(reversed(ids))
         while len(out) < count and draw(relax=True):
             pass
-    if len(out) < count and len(seen_list) > 0:
+    if len(out) < count and len(seen_list) > 0 and like is None:
         # Everything was given out lately: start the round again.
         seen.clear()
         seen_list = []
@@ -553,6 +600,7 @@ def next_works(
             pass
     seen_list = (seen_list + [i.id for i in out])[-SEEN_MOST:]
     library.keep_state(seen_key(user), seen_list)
+    gallery_looks.remember_from(library, user, came)
     if unknown and measure is not None:
         measure(unknown)
     return out

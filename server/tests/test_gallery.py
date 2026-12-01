@@ -12,7 +12,7 @@ from pathlib import Path
 from conftest import jpeg_bytes
 from fastapi.testclient import TestClient
 
-from frame_server import gallery
+from frame_server import gallery, gallery_looks
 from frame_server.config import Settings
 from frame_server.library import ItemKind
 from frame_server.web import create_app
@@ -349,9 +349,120 @@ def test_the_measurer_fetches_each_work_once_in_the_background() -> None:
     assert fetched == ["met:1", "met:2"]
 
 
-def test_hearts_are_one_in_twenty() -> None:
-    """Mateusz 2026-12-01: "Serca - ogranicz do 5%"; the other pools keep
-    their shares to one another."""
+def test_the_pools_shares() -> None:
+    """Mateusz 2026-12-01: hearts 5%; artists 10%, look-alikes of the works
+    looked at long 30%, good works 20%; look-alikes of hearts 35%."""
     w = gallery.WEIGHTS
-    assert abs(w["heart"] / sum(w.values()) - 0.05) < 0.001
-    assert w["near"] == 2 * w["artist"] == 4 * w["good"]
+    total = sum(w.values())
+    shares = {k: round(v / total, 3) for k, v in w.items()}
+    assert shares == {"near": 0.35, "watched": 0.3, "artist": 0.1, "heart": 0.05, "good": 0.2}
+
+
+def test_a_look_is_scored_against_the_persons_pace() -> None:
+    usual = 4000.0
+
+    def score(**kw) -> int:
+        return gallery_looks.score(gallery_looks.Look(id="x", **kw), usual)
+
+    assert score(ms=3000) == 0
+    assert score(ms=9000) == 1
+    assert score(ms=17000) == 2
+    assert score(ms=3000, whole=True) == 2
+    assert score(ms=3000, card=True) == 3
+    assert score(ms=59000, whole=True, card=True, back=True) == 5
+    assert score(ms=1000) == -1  # a single quick pass
+    assert score(ms=300, fast=True) == 0  # a quick run: no look at all
+    assert score(ms=1000, picked=True) == 1
+
+
+def test_the_pace_is_the_persons_own_median() -> None:
+    def kept(ms: int, fast: bool = False) -> gallery_looks.Kept:
+        return gallery_looks.Kept(id="x", ms=ms, score=0, at=0.0, fast=fast)
+
+    assert gallery_looks.pace([kept(9000)] * 5) == gallery_looks.PACE_GUESS_MS
+    many = [kept(3000)] * 30 + [kept(100, fast=True)] * 30
+    assert gallery_looks.pace(many) == 3000
+
+
+def _wait_kept(lib, works: list[str]) -> None:
+    for _ in range(200):
+        with gallery._near_lock:
+            found = gallery._kept_near(lib)
+            if all(w in found.found for w in works) and not found.asking:
+                return
+        time.sleep(0.02)
+    raise AssertionError(f"look-alikes of {works} not kept")
+
+
+def test_works_looked_at_long_bring_their_look_alikes(tmp_path: Path, monkeypatch) -> None:
+    app = _app(tmp_path)
+    svc = app.state.service
+    with TestClient(app) as client:
+        lib = svc.library
+        watched = _works(svc, "Ala Malarka", 1)[0]
+        alike = []
+        for name in ("Ola Rytowniczka", "Ela Inna", "Iza Rzeźbiarka"):
+            alike += _works(svc, name, 2)
+        _works(svc, "Ewa Graficzka", 20)
+        near = {watched: alike}
+        looked = client.post(
+            "/api/gallery/looks", json=[{"id": watched, "ms": 5000, "whole": True}], headers=OWNER
+        )
+        assert looked.status_code == 204, looked.text
+        [k] = gallery_looks.kept(lib, "owner")
+        assert (k.id, k.score) == (watched, 2)
+        # Its look-alikes are looked for behind the first batch…
+        gallery.next_works(lib, "owner", 2, lambda i, n: near.get(i, []), day=DAY)
+        _wait_kept(lib, [watched])
+        # … and come from the next one, as "watched".
+        monkeypatch.setattr(
+            gallery, "WEIGHTS", {k: (1.0 if k == "watched" else 0.0) for k in gallery.WEIGHTS}
+        )
+        got = gallery.next_works(lib, "owner", 3, lambda i, n: near.get(i, []), day=DAY)
+        ids = [i.id for i in got]
+        assert ids and set(ids) <= set(alike)
+        came = gallery_looks.given_from(lib, "owner")
+        assert all(came[i] == "watched" for i in ids)
+        # A later look notes the pool its work came from.
+        gallery_looks.note(lib, "owner", [gallery_looks.Look(id=ids[0], ms=100)])
+        assert gallery_looks.kept(lib, "owner")[-1].pool == "watched"
+
+
+def test_the_alike_ask_gives_look_alikes_not_like_two_passes(tmp_path: Path) -> None:
+    """Card B: two like a work held whole come a few works further on; what
+    looks like two works passed over quickly does not come."""
+    app = _app(tmp_path)
+    svc = app.state.service
+    with TestClient(app) as client:
+        lib = svc.library
+        held = _works(svc, "Ala Malarka", 1)[0]
+        dull = _works(svc, "Ola Rytowniczka", 1)[0]
+        good = _works(svc, "Ela Inna", 1)[0]
+        passes = _works(svc, "Iza Rzeźbiarka", 2)
+        near = {held: [dull, good], passes[0]: [dull], passes[1]: [dull]}
+        gallery_looks.note(lib, "owner", [gallery_looks.Look(id=p, ms=200) for p in passes])
+        assert [k.score for k in gallery_looks.kept(lib, "owner")] == [-1, -1]
+        gallery.next_works(lib, "owner", 1, lambda i, n: near.get(i, []), day=DAY)
+        _wait_kept(lib, passes)
+        got = gallery.next_works(lib, "owner", 2, lambda i, n: near.get(i, []), day=DAY, like=held)
+        assert [i.id for i in got] == [good]
+        assert good in lib.get_state(gallery.seen_key("owner"), [])
+        # The endpoint answers (SigLIP is off here: nothing like it).
+        answer = client.get("/api/gallery/alike", params={"id": held}, headers=OWNER)
+        assert answer.status_code == 200, answer.text
+        assert answer.json() == []
+
+
+def test_the_owner_sees_how_each_pools_works_were_looked_at(tmp_path: Path) -> None:
+    app = _app(tmp_path)
+    svc = app.state.service
+    with TestClient(app) as client:
+        lib = svc.library
+        lib.keep_state(gallery_looks.from_key("owner"), [["a", "watched"], ["b", "good"]])
+        looks = [{"id": "a", "ms": 20000, "card": True}, {"id": "b", "ms": 300}]
+        assert client.post("/api/gallery/looks", json=looks, headers=OWNER).status_code == 204
+        too_many = [{"id": "a", "ms": 1}] * (gallery_looks.SENT_MOST + 1)
+        assert client.post("/api/gallery/looks", json=too_many, headers=OWNER).status_code == 422
+        summary = client.get("/api/gallery/looks/summary", headers=OWNER).json()
+        by = {row["pool"]: row for row in summary}
+        assert by["watched"]["held_whole"] == 1.0 and by["good"]["passed"] == 1.0
