@@ -193,20 +193,43 @@ class CriticNight(CheckedNight):
         (``only``: of these)."""
         claims: dict[str, Any] = state.get("claims") or {}
         if claims:
-            found = []
-            for item_id, claim in list(claims.items())[: self.limit(True)]:
+            most = self.limit(True)
+            found: list[tuple[Item, dict[str, Any]]] = []
+            gone: list[str] = []
+            for item_id, claim in claims.items():
+                if len(found) >= most:
+                    break
                 item = self.library.get(item_id)
                 if item is not None:
                     found.append((item, claim))
                 else:
-                    claims.pop(item_id, None)
-            return True, found
+                    gone.append(item_id)
+            if gone:
+                self._forget(gone)
+            if found or len(gone) < len(claims):
+                return True, found
+            # Every claim was of a work gone since: the judge's turn.
         limit = self.limit(False)
         if limit <= 0:
             return False, []
         asked = self.asked()
         works = self.candidates(asked) if only is None else self.among(only, asked)
         return False, [(i, {}) for i in works[:limit]]
+
+    def _forget(self, gone: list[str]) -> None:
+        """The claims of works that are in the catalogue no more (trimmed,
+        or given way to a better copy) taken off for good. Dropped only in
+        passing they stayed, and once they were all that was left every
+        round was the critic's with nothing to ask: on his NAS the
+        gatekeeper asked nothing for weeks ("gatekeeper in 0.0 s",
+        2026-12-02)."""
+        state = self.state()
+        claims = dict(state.get("claims") or {})
+        for item_id in gone:
+            claims.pop(item_id, None)
+        state["claims"] = claims
+        self._save(state)
+        log.info("%s: %d claims of works gone since forgotten", self.kind, len(gone))
 
     def critics_turn(self) -> bool:
         return bool((self.state().get("order") or {}).get("critic"))
