@@ -326,8 +326,10 @@ def _view(svc: FrameService) -> AiView:
     times("on demand")
     review_count = _review_count(svc)
     times("review count")
-    keywords_progress = svc.ai.progress(KEYWORDS)
-    pl_text_progress = svc.ai.progress(PL_TEXT)
+    # The batches alone: the catalogue's count took 5 of the view's 6 s on
+    # the NAS and held Zadania's page (``AiWorker.batched``).
+    keywords_progress = svc.ai.batched(KEYWORDS)
+    pl_text_progress = svc.ai.batched(PL_TEXT)
     times("progress")
     study_refresh = StudyRefreshView(**svc.study_refresh.view())
     times("study refresh")

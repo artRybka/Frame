@@ -805,6 +805,22 @@ class AiWorker:
             batch_done=sum(b.get("done", 0) for b in batches),
         )
 
+    def batched(self, kind: str) -> Progress:
+        """Only the batches of ``kind``'s questions, the catalogue not
+        counted: what ``GET /api/ai`` sends (Mateusz 2026-12-02: „Wejście w
+        »zadania« zajmuje bardzo dużo czasu”; the count of the whole
+        catalogue was 5 of its 6 s on the NAS, and no page of the app shows
+        it). ``done``, ``waiting`` and ``refused`` are left 0: an older app
+        still reads the field."""
+        batches = [b for b in self._batches() if b["kind"] == kind]
+        return Progress(
+            done=0,
+            waiting=0,
+            refused=0,
+            batch_items=sum(len(b["ids"]) for b in batches),
+            batch_done=sum(b.get("done", 0) for b in batches),
+        )
+
     def _counted(self, job: NoteJob) -> tuple[int, int, int]:
         """How many works have ``job``'s note, wait for one, were refused.
 
