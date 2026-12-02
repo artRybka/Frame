@@ -17,10 +17,12 @@ A share's museums are drawn by how many new works each brought the last
 times (:class:`Yields`): one whose paintings are mostly in the catalogue
 already, or who has few, is asked less and less, never not at all.
 
-What the server takes in unasked keeps to :data:`ARTIST_MOST` works of one
-artist, and takes a work of nobody known (``artists.is_artist``) only
-:data:`NOBODY_TAKEN` of the times. Szukaj, hearts, playlists and the
-classics (``classics.py``) keep to neither.
+What the server takes in unasked takes a work of nobody known
+(``artists.is_artist``) only :data:`NOBODY_TAKEN` of the times; Szukaj,
+hearts, playlists and the classics (``classics.py``) take every one. An
+artist has no bound (Mateusz 2026-12-02: „limit 150 dla autora jest bez
+sensu”), and a work whose picture came is taken, in the share it is of
+(„Jeżeli coś już do nas przyszło, to trzeba to brać!”).
 """
 
 from __future__ import annotations
@@ -47,8 +49,15 @@ class Share:
     share: float
     year_from: int | None = None
     year_to: int | None = None
-    #: Of its works in greys alone (:func:`grey`), the share taken in.
-    grey_taken: float = 1.0
+
+    def holds(self, year: int | None) -> bool:
+        """``year`` is within the share's years (any without them)."""
+        if self.year_from is None and self.year_to is None:
+            return True
+        return year is not None and (
+            (self.year_from is None or year >= self.year_from)
+            and (self.year_to is None or year <= self.year_to)
+        )
 
     @property
     def key(self) -> str:
@@ -58,10 +67,8 @@ class Share:
 
 
 #: The kinds' shares of a batch's random draws. Watercolours, gouaches and
-#: pastels are drawings to the museums: of drawings the grey ones are taken
-#: only :data:`GREY_DRAWINGS` of the times, so most drawings are in colour.
+#: pastels are drawings to the museums.
 KINDS: dict[Kind, float] = {"painting": 0.55, "drawing": 0.25, "print": 0.15, "poster": 0.05}
-GREY_DRAWINGS = 0.4
 #: Periods of painting and the share of the catalogue's paintings each is
 #: to come to (2026-11-29: before 1400 1 %, 1400–1599 8.5 %, 1600s 14.5 %,
 #: 1700s 13 %, 1800s 36 %, 1900s 21 %).
@@ -79,8 +86,6 @@ LEANS = (0.25, 3.0)
 #: nine shares and 16 museums all were 144 streams, each asking its first
 #: page before a work came.
 MUSEUMS_A_SHARE = 6
-#: Works of one artist the server takes in unasked, at most.
-ARTIST_MOST = 150
 #: Of works by nobody known, the share taken in.
 NOBODY_TAKEN = 0.35
 #: The state with each museum's yield for each share.
@@ -103,6 +108,22 @@ PACE_LEAD = 0.15
 @lru_cache(maxsize=1)
 def _painting_term() -> Any:
     return term("technique:painting")
+
+
+@lru_cache(maxsize=4)
+def _term(name: str) -> Any:
+    return term(name)
+
+
+def kind_of(item: Item) -> Kind | None:
+    """The kind of share ``item`` counts in, as Szukaj's techniques tell
+    it; None for what is none of them (ceramics, furniture...)."""
+    if painted(item):
+        return "painting"
+    for kind in ("poster", "print", "drawing"):
+        if term_matches(_term(f"technique:{kind}"), item):
+            return kind
+    return None
 
 
 def painted(item: Item) -> bool:
@@ -149,11 +170,7 @@ def shares(items: Iterable[Item]) -> list[Share]:
         Share("painting", painting * w / total, low, high)
         for (low, high, _), w in zip(PERIODS, weights, strict=True)
     ]
-    return found + [
-        Share(kind, share, grey_taken=GREY_DRAWINGS if kind == "drawing" else 1.0)
-        for kind, share in KINDS.items()
-        if kind != "painting"
-    ]
+    return found + [Share(kind, share) for kind, share in KINDS.items() if kind != "painting"]
 
 
 class Yields:
@@ -202,9 +219,8 @@ def _artist_key(name: str) -> str:
 
 
 class Limits:
-    """What a batch the server draws itself takes in: no more than
-    :data:`ARTIST_MOST` works of one artist, works by nobody known only now
-    and then, grey drawings now and then."""
+    """What a batch the server draws itself takes in: works by nobody known
+    only now and then."""
 
     def __init__(self, items: Iterable[Item], rng: random.Random) -> None:
         self.rng = rng
@@ -212,10 +228,9 @@ class Limits:
 
     def before(self, item: Item) -> bool:
         """On the museum's data, before anything is downloaded."""
-        who = artist_key(item)
-        if not who:
+        if not artist_key(item):
             return self.rng.random() < NOBODY_TAKEN
-        return self.count[who] < ARTIST_MOST
+        return True
 
     def taken(self, item: Item) -> None:
         if who := artist_key(item):
@@ -232,6 +247,11 @@ class Shared:
         self.count = count
         self.rng = rng
         self._of: dict[int, tuple[Share, str]] = {}
+        self._shares: dict[str, Share] = {}
+        #: The share a work :meth:`keeps` counts in, till it is :meth:`took`.
+        self._home: dict[str, str] = {}
+        #: Works a share's draw brought that counted in another's.
+        self.moved = 0
         self._quota: dict[str, int] = {}
         self._got: Counter[str] = Counter()
         self._drawn: Counter[str] = Counter()
@@ -240,6 +260,7 @@ class Shared:
     def add(self, stream: Any, share: Share, source: str) -> Any:
         """``stream`` draws for ``share`` from ``source``; returned."""
         self._of[id(stream)] = (share, source)
+        self._shares[share.key] = share
         self._quota[share.key] = max(1, round(share.share * self.count))
         return stream
 
@@ -256,17 +277,32 @@ class Shared:
             self._drawn[f"{found[0].key}@{found[1]}"] += 1
 
     def keeps(self, stream: Any, item: Item) -> bool:
-        """``item`` (analysed) is taken: of a share's grey works only some;
-        a share of paintings takes paintings alone (Europeana's draws of
-        paintings brought ceramics and furniture, 2026-12-01)."""
+        """``item`` (analysed) is taken, whatever it is: its picture came
+        (Mateusz 2026-12-02: „Jeżeli coś już do nas przyszło, to trzeba to
+        brać!”). It counts in the share it is of (:meth:`_home_of`)."""
         found = self._share(stream)
-        if found is None:
-            return True
-        if found[0].kind == "painting" and not painted(item):
-            return False
-        if found[0].grey_taken >= 1.0 or not grey(item):
-            return True
-        return self.rng.random() < found[0].grey_taken
+        if found is not None:
+            home = self._home_of(found[0], item)
+            self._home[item.id] = home.key if home is not None else ""
+        return True
+
+    def _home_of(self, share: Share, item: Item) -> Share | None:
+        """The share ``item`` counts in: ``share`` when it is of its kind
+        (and its years), else the first of its kind that wants works, else
+        any of its kind. A work of no kind (Europeana's ceramics drawn as
+        paintings, 2026-12-01) counts in none."""
+        kind = kind_of(item)
+        if kind is None:
+            return None
+        if kind == share.kind and (kind != "painting" or share.holds(item.year)):
+            return share
+        own = [
+            other
+            for other in self._shares.values()
+            if other.kind == kind and (kind != "painting" or other.holds(item.year))
+        ]
+        wanting = [o for o in own if self._got[o.key] < self._quota[o.key]]
+        return next(iter(wanting or own), share)
 
     def behind(self, stream: Any) -> bool:
         """``stream`` draws for a share not ahead of the batch's pace."""
@@ -285,7 +321,11 @@ class Shared:
 
     def took(self, stream: Any, item: Item) -> None:
         if (found := self._share(stream)) is not None:
-            self._got[found[0].key] += 1
+            home = self._home.pop(item.id, found[0].key)
+            if home != found[0].key:
+                self.moved += 1
+            if home:
+                self._got[home] += 1
             self._taken[f"{found[0].key}@{found[1]}"] += 1
 
     def got(self) -> dict[str, int]:
@@ -295,9 +335,3 @@ class Shared:
     def tally(self) -> dict[str, tuple[int, int]]:
         """(drawn, taken) for each "share@museum" asked."""
         return {k: (n, self._taken[k]) for k, n in self._drawn.items()}
-
-
-def grey(item: Item) -> bool:
-    """A work in greys alone (analysed): its colour tags say monochrome."""
-    tags = item.color_tags or []
-    return "tone:monochrome" in tags and "colorful" not in tags

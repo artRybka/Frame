@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.145.493
+
+- Losowania katalogu biorą każde dzieło, którego obraz już przyszedł.
+  Rysunek albo grafika z losowania obrazów liczy się do swojego udziału,
+  obraz z innej epoki do swojej epoki. Gdy jego udział jest pełny, dzieło
+  i tak zostaje, tak samo szare rysunki.
+- Bez limitu 150 dzieł jednego autora w losowaniach.
+- Log partii podaje, ile dzieł odpadło po pobraniu miniatury.
+
 ## 1.145.492
 
 - Pierwsze szukanie słowem po starcie serwera jest szybsze. Serwer
