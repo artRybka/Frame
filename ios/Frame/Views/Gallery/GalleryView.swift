@@ -184,8 +184,24 @@ struct GalleryView: View {
         let keep = steady ?? position
         guard let keep, let at = works.firstIndex(where: { $0.id == keep }) else { return }
         turningTo = keep
+        recamera()
         GalleryLog.note("turned \(GalleryPage.turned(now.size) ? "on its side" : "upright") at \(at), \(keep)")
         Task { await settle(at: at) }
+    }
+
+    /// The grid up while the phone turns: the work's page, shrunk into its
+    /// tile over the grid, goes to where its tile lies now, on the screen
+    /// as it is now (the probe's run of 2026-12-02: left where the tile lay
+    /// on the screen turned, it came back upright as a wide box over the
+    /// wall).
+    private func recamera() {
+        guard grid, camera.on, let n = camera.cell, area.width > 0 else { return }
+        let cell = metrics.cell(n)
+        camera.screen = area
+        camera.tile = CGRect(
+            x: area.minX + cell.minX, y: area.minY + cell.minY - track.offset, width: cell.width, height: cell.height
+        )
+        camera.pose(1)
     }
 
     /// The pages brought back to the work kept while the phone turned.
@@ -210,6 +226,7 @@ struct GalleryView: View {
             try? await Task.sleep(for: .milliseconds(30))
         }
         run.reset(at: index)
+        recamera()
         turningTo = nil
         steady = id
         GalleryLog.note("turned: at \(index) again, asked \(asked) times" + (lies(at: id) ? "" : ", not there"))
@@ -239,7 +256,12 @@ struct GalleryView: View {
             // All of it on the whole screen, set before the safe area is
             // let go of: set after it, a shape is only as large as the safe
             // area (Mateusz 2026-11-24 17:23: "Czarne paski od góry i dołu").
-            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { resized(to: $0) }
+            .onGeometryChange(for: CGRect.self) {
+                // Its own size, not the global frame's: turned upright from
+                // the grid, the global frame stayed 874 by 874 (the probe's
+                // run of 2026-12-02), and the grid was laid out for that.
+                CGRect(origin: $0.frame(in: .global).origin, size: $0.size)
+            } action: { resized(to: $0) }
             .ignoresSafeArea()
             .overlay(alignment: .topTrailing) {
                 // Its own for each work: swiped to a work given a heart
@@ -2145,10 +2167,9 @@ private struct GalleryPage: View {
     /// The title and the artist, low on the cut work, on a shade (Mateusz
     /// 2026-11-23 18:20: "Na pełnym ekranie pokazuj także tytuł i autora").
     private func caption(_ geo: GeometryProxy) -> some View {
-        GalleryCaption(work: work, polish: polish)
-            // Turned, clear of the Dynamic Island at its side.
-            .padding(.leading, insets.leading)
-            .padding(.trailing, insets.trailing)
+        // Turned, clear of the Dynamic Island at its side; its shade still
+        // from edge to edge.
+        GalleryCaption(work: work, polish: polish, sides: (insets.leading, insets.trailing))
             .padding(.bottom, max(insets.bottom, Self.turned(geo.size) ? 20 : 34))
             .frame(width: geo.size.width, height: geo.size.height, alignment: .bottom)
     }
@@ -3082,11 +3103,12 @@ private struct GalleryCaption: View {
     let work: RemoteItem
     /// Its Polish texts, once the page has them.
     let polish: PolishText?
+    var sides: (leading: CGFloat, trailing: CGFloat) = (0, 0)
 
     private var item: Item { work.item }
 
     var body: some View {
-        GalleryCaptionText(title: title, artist: item.artist)
+        GalleryCaptionText(title: title, artist: item.artist, sides: sides)
     }
 
     private var title: String {
@@ -3183,6 +3205,8 @@ private struct GalleryWaiting: View {
 struct GalleryCaptionText: View {
     let title: String
     let artist: String
+    /// The screen's sides it keeps clear of (the phone turned).
+    var sides: (leading: CGFloat, trailing: CGFloat) = (0, 0)
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -3200,6 +3224,8 @@ struct GalleryCaptionText: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, Theme.gutter + 2)
+        .padding(.leading, sides.leading)
+        .padding(.trailing, sides.trailing)
         .padding(.top, 70)
         .padding(.bottom, 12)
         .background(alignment: .bottom) {
