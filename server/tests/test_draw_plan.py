@@ -257,3 +257,54 @@ def test_a_work_drawn_for_another_share_counts_in_its_own() -> None:
         assert shared.keeps(old, more)
         shared.took(old, more)
     assert shared.got()["drawing"] == 3
+
+
+def test_the_artists_asked_for_take_their_share_but_its_part_left_to_chance(
+    museums, monkeypatch
+) -> None:
+    """By name they took 252 of 321 works (2026-12-02): now each share takes
+    most of its works from its artists asked for, the rest drawn (Mateusz:
+    „ok” to 10 %), the catalogue's other shares as before."""
+    from frame_server.library import artist_gaps
+    from frame_server.library.draw_plan import shares
+    from frame_server.library.wikidata_draws import WikidataDraws
+
+    service = museums
+    for key in [k for k, m in MUSEUMS.items() if m.draws]:
+        monkeypatch.setitem(MUSEUMS, key, _dated_fake(key))
+    painter = artist_gaps.Creator("painting:2", "Q1", "Gap Painter", 50, 400)
+    monkeypatch.setattr(artist_gaps, "shipped", lambda: (painter,))
+    monkeypatch.setattr(
+        "frame_server.library.importer.WikimediaCommons.offered", staticmethod(lambda a: True)
+    )
+
+    def by_artist(self, qid: str, rng: random.Random, kind: str = "painting") -> Iterator[Item]:
+        for n in range(400):
+            url = f"https://wmc.invalid/{n % 4}.jpg"
+            yield Item(
+                id=f"wmc:g{n}",
+                source="wmc",
+                source_id=f"g{n}",
+                title=f"Gap {n}",
+                artist="Gap Painter",
+                classification="Painting",
+                year=1650,
+                image_url=url,
+                thumb_url=url,
+                width=3200,
+                height=2400,
+            )
+
+    monkeypatch.setattr(WikidataDraws, "by_artist", by_artist)
+    monkeypatch.setattr("frame_server.player.CATALOGUE_BATCH", 60)
+    monkeypatch.setattr("frame_server.player.SEARCHABLE", [])
+    baroque = next(s for s in shares(service.library.all_items()) if s.year_from == 1600)
+    job = service.player.grow_catalogue()
+    _wait(job)
+    taken = [service.library.get(i) for i in job.item_ids]
+    theirs = [i for i in taken if i is not None and i.artist == "Gap Painter"]
+    assert theirs and len(theirs) <= round(baroque.share * artist_gaps.NAMED * 60) + 1
+    # What the catalogue has of him is kept for the next batch.
+    have = service.library.get_state(artist_gaps.HAVE_KEY)
+    assert have["have"]["painting:2"]["gap painter"] == len(theirs)
+    assert "painting:2|Q1" in service.library.get_state(artist_gaps.ASKED_KEY)

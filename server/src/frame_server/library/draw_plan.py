@@ -29,7 +29,7 @@ from __future__ import annotations
 
 import random
 from collections import Counter
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from functools import lru_cache
 from typing import Any
@@ -49,6 +49,9 @@ class Share:
     share: float
     year_from: int | None = None
     year_to: int | None = None
+    #: How its works are asked for: "" drawn at random, "names" asked for
+    #: by their artists' names (``artist_gaps``).
+    by: str = ""
 
     def holds(self, year: int | None) -> bool:
         """``year`` is within the share's years (any without them)."""
@@ -61,9 +64,10 @@ class Share:
 
     @property
     def key(self) -> str:
+        way = f"~{self.by}" if self.by else ""
         if self.year_from is None and self.year_to is None:
-            return self.kind
-        return f"{self.kind}:{self.year_from or ''}-{self.year_to or ''}"
+            return self.kind + way
+        return f"{self.kind}:{self.year_from or ''}-{self.year_to or ''}{way}"
 
 
 #: The kinds' shares of a batch's random draws. Watercolours, gouaches and
@@ -222,9 +226,16 @@ class Limits:
     """What a batch the server draws itself takes in: works by nobody known
     only now and then."""
 
-    def __init__(self, items: Iterable[Item], rng: random.Random) -> None:
+    def __init__(
+        self,
+        items: Iterable[Item],
+        rng: random.Random,
+        also: Callable[[Item], None] | None = None,
+    ) -> None:
         self.rng = rng
         self.count: Counter[str] = Counter(artist_key(i) for i in items)
+        #: Told of every work taken in, too (``artist_gaps.Have``).
+        self.also = also
 
     def before(self, item: Item) -> bool:
         """On the museum's data, before anything is downloaded."""
@@ -235,6 +246,8 @@ class Limits:
     def taken(self, item: Item) -> None:
         if who := artist_key(item):
             self.count[who] += 1
+        if self.also is not None:
+            self.also(item)
 
 
 class Shared:

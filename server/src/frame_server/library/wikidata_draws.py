@@ -57,8 +57,15 @@ POSTERS = 6000
 SHIPPED = Path(__file__).parent.parent / "data" / "wikidata_draws.tsv.gz"
 #: Works brought from Commons at once.
 PAGE = 24
-#: Paintings of one painter asked of Wikidata's search, at most.
-ARTIST_MOST = 200
+#: Works of one artist asked of Wikidata's search, at most (its own end).
+ARTIST_MOST = 10_000
+#: What a work of each kind may be (P31) when an artist is asked for.
+ARTIST_TYPES: dict[str, tuple[str, ...]] = {
+    "painting": ("Q3305213",),
+    "drawing": ("Q93184", "Q18761202"),
+    "print": ("Q11060274",),
+    "poster": ("Q429785",),
+}
 #: Times a query is asked before it is left out, and the wait between.
 TRIES = 3
 WAIT = 5.0
@@ -169,19 +176,19 @@ class WikidataDraws(WikidataPlaces):
             rng.shuffle(items)
             yield from items
 
-    def by_artist(self, qid: str, rng: random.Random) -> Iterator[Item]:
-        """The paintings of the painter ``qid`` with a picture on Commons,
-        in random order of their pages (``artist_gaps``)."""
+    def by_artist(self, qid: str, rng: random.Random, kind: Kind = "painting") -> Iterator[Item]:
+        """The works of ``kind`` of the artist ``qid`` with a picture on
+        Commons, a page of the search at a time in random order
+        (``artist_gaps``; all of them, Mateusz 2026-12-02)."""
         words = " ".join(
             [
                 statements("P170", (qid,)),
-                statements("P31", (TYPES["painting"],)),
+                statements("P31", ARTIST_TYPES.get(kind, ARTIST_TYPES["painting"])),
                 "haswbstatement:P18",
             ]
         )
-        offset = 0
-        qids: list[str] = []
-        while offset < ARTIST_MOST:
+        offset: int | None = 0
+        while offset is not None and offset < ARTIST_MOST:
             resp = self.http.get(
                 API,
                 params={
@@ -197,8 +204,9 @@ class WikidataDraws(WikidataPlaces):
             )
             resp.raise_for_status()
             body = resp.json()
-            qids += [str(h["title"]) for h in body.get("query", {}).get("search") or []]
-            offset = int((body.get("continue") or {}).get("sroffset") or ARTIST_MOST)
-        rng.shuffle(qids)
-        for start in range(0, len(qids), PAGE):
-            yield from self._works(qids[start : start + PAGE])
+            qids = [str(h["title"]) for h in body.get("query", {}).get("search") or []]
+            more = (body.get("continue") or {}).get("sroffset")
+            offset = int(more) if more is not None else None
+            rng.shuffle(qids)
+            for start in range(0, len(qids), PAGE):
+                yield from self._works(qids[start : start + PAGE])

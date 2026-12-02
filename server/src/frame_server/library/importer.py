@@ -14,7 +14,7 @@ from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
 from concurrent.futures import wait as wait_for
 from dataclasses import dataclass, field, replace
-from itertools import chain, islice, zip_longest
+from itertools import chain, zip_longest
 from typing import Any, cast
 
 import httpx
@@ -44,6 +44,7 @@ from .museums import (
     _reference,
     asked_by,
     available,
+    by_artist,
     client,
     institution,
     museum,
@@ -61,6 +62,7 @@ from .vocabulary import (
     TECHNIQUE_KINDS,
     asked_artists,
     asked_topics,
+    fold,
     is_grey_copy,
     may_be_grey_copy,
     museum_kind,
@@ -316,6 +318,16 @@ def _dated(stream: Iterator[Item], spec: Discovery) -> Iterator[Item]:
         misses += 1
         if misses >= DATED_MISSES:
             return
+
+
+def _made_by(stream: Iterator[Item], creator: artist_gaps.Creator) -> Iterator[Item]:
+    """``stream``'s works whose artist's name holds ``creator``'s surname:
+    a museum's search for a name brings works after him and of him too."""
+    surnames = {n.split()[-1] for n in creator.names() if n.split()}
+    for item in stream:
+        words = set(fold(item.artist or "").replace(",", " ").split())
+        if surnames & words:
+            yield item
 
 
 def dated(item: Item) -> Item:
@@ -1276,7 +1288,7 @@ class Importer:
         shares: Sequence[Share] = (),
         yields: Yields | None = None,
         limits: Limits | None = None,
-        gaps: Sequence[tuple[str, str]] = (),
+        gaps: Sequence[tuple[Share, artist_gaps.Creator]] = (),
     ) -> dict[str, tuple[int, int]]:
         """Add ``count`` works the server picks (``pooled``), taking turns
         between works by ``artists``, the museum searches ``queries`` (e.g.
@@ -1284,11 +1296,26 @@ class Importer:
         important works of ``highlights``. With ``shares`` those replace
         ``kinds``: each share's draws, from the museums ``yields`` picks,
         take its part of the batch (``draw_plan.py``); ``limits`` keeps
-        artists and works by nobody known in bounds. ``gaps``: painters the
-        catalogue has too few of, (Wikidata item, name), asked for by name
-        (``artist_gaps``). Returns the shares' (drawn, taken) for each
+        artists and works by nobody known in bounds. ``gaps``: the artists
+        each share asks for by name (``artist_gaps.wanted``): a share with
+        some takes :data:`artist_gaps.NAMED` of its works from them, the rest
+        from its draws. Returns the shares' (drawn, taken) for each
         "share@museum"."""
         rng = rng or random.Random()
+        # The shares with artists to ask for take most of their works from
+        # them, by name (Mateusz 2026-12-02: the plan, 90 % of a share).
+        asking = {share.key for share, _ in gaps}
+        named: dict[str, Share] = {}
+        if shares and asking:
+            split: list[Share] = []
+            for share in shares:
+                if share.key not in asking:
+                    split.append(share)
+                    continue
+                part = artist_gaps.NAMED
+                named[share.key] = replace(share, share=share.share * part, by="names")
+                split += [replace(share, share=share.share * (1 - part)), named[share.key]]
+            shares = split
         shared = Shared(count, rng) if shares else None
         with self.http() as http:
 
@@ -1315,20 +1342,21 @@ class Importer:
             if "wikiart" in offered and not walled_off("wikiart"):
                 draw.append("wikiart")
             streams = [self.stream(s, a) for a in artists for s in taste]
-            # The painters the catalogue lacks, by name (Mateusz 2026-12-02).
-            if gaps and WikimediaCommons.offered(self.access()):
-                wdd = wikidata_draws.WikidataDraws(http, access=self.access())
-                streams += [islice(wdd.by_artist(q, rng), artist_gaps.EACH) for q, _ in gaps]
-            if gaps and "wikiart" in offered and not walled_off("wikiart"):
-                streams += [
-                    islice(self.stream("wikiart", name), artist_gaps.EACH) for _, name in gaps
-                ]
+            # The artists the catalogue lacks, by name (Mateusz 2026-12-02).
+            for share, creator in gaps:
+                into = named.get(share.key)
+                for key, stream in self._by_name(http, share, creator, draw, yields, rng):
+                    if shared is not None and into is not None:
+                        shared.add(stream, into, key)
+                    streams.append(stream)
             streams += [self.stream(s, q) for s, q in queries if s in offered]
             if shared is None:
                 streams += [
                     source(s).random_draw(Discovery(kind=kind), rng) for kind in kinds for s in draw
                 ]
             for share in shares:
+                if share.by:
+                    continue
                 spec = Discovery(kind=share.kind, year_from=share.year_from, year_to=share.year_to)
                 fit = [s for s in draw if fits(s, share)]
                 picked = (yields or Yields(None)).pick(share, fit, rng)
@@ -1359,6 +1387,42 @@ class Importer:
                 counted=limits.taken if limits is not None else None,
             )
         return shared.tally() if shared is not None else {}
+
+    def _by_name(
+        self,
+        http: httpx.Client,
+        share: Share,
+        creator: artist_gaps.Creator,
+        draw: Sequence[str],
+        yields: Yields | None,
+        rng: random.Random,
+    ) -> list[tuple[str, Iterator[Item]]]:
+        """(source, stream) of the works of ``creator`` for ``share``: from
+        Wikidata and Commons, with "Użytek prywatny" a painter of the 1900s
+        on WikiArt, and the museums' works of the kind by the artist's
+        name (drawings, prints, posters), the museums its draws pick."""
+        found: list[tuple[str, Iterator[Item]]] = []
+        if wikidata_draws.KEY in draw:
+            wdd = wikidata_draws.WikidataDraws(http, access=self.access())
+            found.append(("wdd", wdd.by_artist(creator.qid, rng, share.kind)))
+        if "wikiart" in draw and fits("wikiart", share):
+            found.append(("wikiart", _made_by(self.stream("wikiart", creator.name), creator)))
+        if share.kind != "painting":
+            museums = [s for s in draw if s in MUSEUMS and fits(s, share)]
+            picked = (yields or Yields(None)).pick(share, museums, rng)
+            found.append(("museums", self._in_museums(picked, creator, share.kind)))
+        return found
+
+    def _in_museums(
+        self, sources: Sequence[str], creator: artist_gaps.Creator, kind: Kind
+    ) -> Iterator[Item]:
+        """The museums' works of ``kind`` by ``creator``, one museum after
+        another; one that stops answering is left for the next."""
+        for source in sources:
+            try:
+                yield from _made_by(self.stream(source, by_artist(creator.name), kind), creator)
+            except Exception as err:
+                log.log(_told(err), "%s stopped answering for %s: %s", source, creator.name, err)
 
     def collect_other_art(
         self,
