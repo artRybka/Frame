@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.145.500
+
+- Twórca, do którego partia doboru nie zdążyła dojść przed końcem czasu,
+  nie jest już oznaczany jako zapytany: serwer pyta o niego w następnej
+  partii, zamiast czekać 30 dni.
+
 ## 1.145.499
 
 - Lista twórców do doboru katalogu znów ma wszystkich z Wikidaty, także

@@ -308,3 +308,21 @@ def test_the_artists_asked_for_take_their_share_but_its_part_left_to_chance(
     have = service.library.get_state(artist_gaps.HAVE_KEY)
     assert have["have"]["painting:2"]["gap painter"] == len(theirs)
     assert "painting:2|Q1" in service.library.get_state(artist_gaps.ASKED_KEY)
+
+
+def test_an_artist_the_batch_did_not_reach_is_not_noted_as_asked(museums, monkeypatch) -> None:
+    """A batch whose time ran out before an artist's works were asked for
+    leaves him for the next one, not for 30 days."""
+    from frame_server.library import artist_gaps
+
+    painter = artist_gaps.Creator("painting:2", "Q1", "Gap Painter", 50, 400)
+    monkeypatch.setattr(artist_gaps, "shipped", lambda: (painter,))
+    monkeypatch.setattr("frame_server.player.CATALOGUE_BATCH", 60)
+    monkeypatch.setattr("frame_server.player.SEARCHABLE", [])
+    # The batch's time is over before any stream is asked.
+    monkeypatch.setattr(
+        "frame_server.library.importer.Importer._take_from", lambda self, *a, **k: None
+    )
+    job = museums.player.grow_catalogue()
+    _wait(job)
+    assert "painting:2|Q1" not in (museums.library.get_state(artist_gaps.ASKED_KEY) or {})
