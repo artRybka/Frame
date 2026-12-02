@@ -199,7 +199,7 @@ private struct GridPicture: View {
     let work: RemoteItem
     let stock: GridStock
     @State private var image: UIImage?
-    @State private var focus: UnitPoint
+    @State private var focus: Aim
 
     init(work: RemoteItem, stock: GridStock) {
         self.work = work
@@ -213,7 +213,7 @@ private struct GridPicture: View {
             Rectangle().fill(work.summary.placeholderColor.gradient)
             if let image {
                 GeometryReader { geo in
-                    let layout = Fill(picture: image.size, box: geo.size, focus: focus)
+                    let layout = Fill(picture: image.size, box: geo.size, focus: focus.on(geo.size))
                     ZStack {
                         Image(uiImage: image)
                             .resizable()
@@ -257,7 +257,7 @@ private struct GridPicture: View {
             guard let got = loaded, !Task.isCancelled else { return }
             let waited = (ContinuousClock.now - asked) / .seconds(1)
             if waited > 2 { GalleryLog.note("tile \(work.id): its picture after \(Int(waited)) s") }
-            let found = await SubjectFocus.shared.point(in: got, key: ImageLoader.pictureKey(request), subject: true)
+            let found = await SubjectFocus.shared.aim(in: got, key: ImageLoader.pictureKey(request))
             guard !Task.isCancelled, stock.made[work.id] ?? 0 == made else { return }
             // Its page's, where that found one first: the two are one picture.
             let point = stock.focus[work.id] ?? found
@@ -273,7 +273,7 @@ private struct GridPicture: View {
 @MainActor final class GridStock {
     var images: [String: UIImage] = [:]
     /// The point each is cut about, as its page cuts it.
-    var focus: [String: UnitPoint] = [:]
+    var focus: [String: Aim] = [:]
     /// The times each work's picture became another (`drop`): a thumbnail
     /// asked for before is not kept when it comes.
     var made: [String: Int] = [:]
