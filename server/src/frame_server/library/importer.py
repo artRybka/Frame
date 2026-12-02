@@ -14,7 +14,7 @@ from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
 from concurrent.futures import wait as wait_for
 from dataclasses import dataclass, field, replace
-from itertools import chain, zip_longest
+from itertools import chain, islice, zip_longest
 from typing import Any, cast
 
 import httpx
@@ -22,7 +22,7 @@ from PIL import Image
 from pydantic import ValidationError
 
 from ..imaging.palette import Palette
-from . import wikidata_draws
+from . import artist_gaps, wikidata_draws
 from .colors import VARNISH_NOTE, analyse, has_colours, saw_blue, tint_spread, with_blue
 from .commons import OWN_SOURCES
 from .contour import contour
@@ -1274,6 +1274,7 @@ class Importer:
         shares: Sequence[Share] = (),
         yields: Yields | None = None,
         limits: Limits | None = None,
+        gaps: Sequence[tuple[str, str]] = (),
     ) -> dict[str, tuple[int, int]]:
         """Add ``count`` works the server picks (``pooled``), taking turns
         between works by ``artists``, the museum searches ``queries`` (e.g.
@@ -1281,8 +1282,10 @@ class Importer:
         important works of ``highlights``. With ``shares`` those replace
         ``kinds``: each share's draws, from the museums ``yields`` picks,
         take its part of the batch (``draw_plan.py``); ``limits`` keeps
-        artists and works by nobody known in bounds. Returns the shares'
-        (drawn, taken) for each "share@museum"."""
+        artists and works by nobody known in bounds. ``gaps``: painters the
+        catalogue has too few of, (Wikidata item, name), asked for by name
+        (``artist_gaps``). Returns the shares' (drawn, taken) for each
+        "share@museum"."""
         rng = rng or random.Random()
         shared = Shared(count, rng) if shares else None
         with self.http() as http:
@@ -1310,6 +1313,14 @@ class Importer:
             if "wikiart" in offered and not walled_off("wikiart"):
                 draw.append("wikiart")
             streams = [self.stream(s, a) for a in artists for s in taste]
+            # The painters the catalogue lacks, by name (Mateusz 2026-12-02).
+            if gaps and WikimediaCommons.offered(self.access()):
+                wdd = wikidata_draws.WikidataDraws(http, access=self.access())
+                streams += [islice(wdd.by_artist(q, rng), artist_gaps.EACH) for q, _ in gaps]
+            if gaps and "wikiart" in offered and not walled_off("wikiart"):
+                streams += [
+                    islice(self.stream("wikiart", name), artist_gaps.EACH) for _, name in gaps
+                ]
             streams += [self.stream(s, q) for s, q in queries if s in offered]
             if shared is None:
                 streams += [

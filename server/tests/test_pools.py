@@ -81,6 +81,7 @@ def museums(service, monkeypatch):
         monkeypatch.setitem(MUSEUMS, key, _fake(key))
     # Wikidata's list of periods, asked of no one here.
     monkeypatch.setattr("frame_server.library.wikidata_draws.shipped", dict)
+    monkeypatch.setattr("frame_server.library.artist_gaps.shipped", tuple)
     pictures = [_picture(n) for n in range(len(COLOURS))]
 
     def answer(request: httpx.Request) -> httpx.Response:

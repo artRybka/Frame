@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.145.495
+
+- Katalog szuka malarzy, których ma za mało. Z serwerem przychodzi lista
+  ok. 5400 malarzy, z których obrazów Wikidata ma na Commons co najmniej
+  10. Przy każdej partii losowań serwer wybiera 12 malarzy z największą
+  luką w katalogu (do 40 obrazów na malarza, najpierw ci, o których pisze
+  najwięcej Wikipedii) i pyta o nich po nazwisku: w Wikidacie z obrazami
+  z Commons i, z „Użytkiem prywatnym”, na WikiArt. Malarz, o którego
+  pytał, odpoczywa 30 dni.
+
 ## 1.145.494
 
 - Strażnik katalogu znowu pyta. Gdy dzieło, o które czekało pytanie do
