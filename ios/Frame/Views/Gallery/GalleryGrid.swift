@@ -38,6 +38,13 @@ struct GalleryGrid: View, Equatable {
     @State private var row: Int
     /// Scrolled to `start`: shown from then on.
     @State private var set = false
+    /// The row at the screen's middle (with the share of it gone by) and
+    /// the pitch it was reckoned by: the phone turned, the same works stay
+    /// on the screen, only laid the other way (Mateusz 2026-12-03 00:10:
+    /// "przy obróceniu w siatce, siatka się przesuwa? Powinno być tak, że
+    /// zostają te same dzieła, tylko obrócone"; kept in points, the grid
+    /// on its side was some twice as far down its rows).
+    @State private var middle: (row: CGFloat, pitch: CGFloat)?
 
     /// Places past the last work come, while the next are on their way.
     static let waiting = 24
@@ -111,6 +118,11 @@ struct GalleryGrid: View, Equatable {
         .scrollDisabled(locked)
         .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y } action: { _, y in
             track.offset = y
+            // Not while the phone turns: the offset of the old rows,
+            // or the old one cut short by the new grid's height.
+            if middle == nil || middle?.pitch == metrics.pitch, metrics.pitch > 0 {
+                middle = ((y + metrics.area.height / 2) / metrics.pitch, metrics.pitch)
+            }
             if !set, abs(y - start) < 1 {
                 set = true
                 track.ready = true
@@ -139,6 +151,15 @@ struct GalleryGrid: View, Equatable {
             if works.count < Self.ahead { more() }
         }
         .onDisappear { track.scroll = nil }
+        .onChange(of: metrics.pitch) { _, pitch in
+            guard let middle, middle.pitch != pitch, pitch > 0 else { return }
+            let y = max(middle.row * pitch - metrics.area.height / 2, 0)
+            var quiet = Transaction(animation: nil)
+            quiet.disablesAnimations = true
+            withTransaction(quiet) { scroll.scrollTo(y: y) }
+            self.middle = (middle.row, pitch)
+            GalleryLog.note("grid turned: row \(String(format: "%.2f", middle.row)) at the middle, scrolled to \(Int(y))")
+        }
         .task {
             // Shown whatever comes of the scroll to `start`.
             try? await Task.sleep(for: .milliseconds(300))

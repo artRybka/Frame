@@ -1835,7 +1835,15 @@ private struct GalleryPage: View {
     nonisolated static let pressedFoot: CGFloat = StackedPage.peek
     /// How small the work pressed is of itself: what brings the card's top
     /// and its foot to the window's.
-    static func pressedIn(_ box: CGSize) -> CGFloat { 1 - 2 * pressedInset / max(box.height - pressedFoot, 1) }
+    /// Pressed in, the picture still fills its window both ways: upright the
+    /// height says how small, turned the width (by the height alone, on its
+    /// side the picture went in some 26 points a side against the window's
+    /// 12, black bars at its sides; Mateusz 2026-12-03 00:10: "po bokach
+    /// przy przytrzymaniu palcem powstają czarne paski").
+    static func pressedIn(_ box: CGSize) -> CGFloat { pressedIn(width: box.width, height: box.height) }
+    nonisolated static func pressedIn(width: CGFloat, height: CGFloat) -> CGFloat {
+        1 - 2 * StackedPage.pressedInset / max(width, height - pressedFoot, 1)
+    }
     static func pressedCorner(_ box: CGSize) -> CGFloat { max(ScreenCorner.radius(of: box) - pressedInset, 20) }
     /// The whole work's corners (points).
     static let wholeCorner: CGFloat = 8
@@ -2710,7 +2718,7 @@ private struct Window: Shape {
             if inset < 0.05, foot < 0.05 { return Path(rect) }
             return Self.rounded(window, top: cut, foot: max(cut - foot, min(cut, 8)))
         }
-        let sink = 1 - 2 * inset / max(rect.height - GalleryPage.pressedFoot, 1)
+        let sink = 1 - 2 * inset / max(rect.width, rect.height - GalleryPage.pressedFoot, 1)
         let lies = Lens.lies(sink: sink, way: way, layout: layout, place: place, size: layout.size)
         let picture = CGRect(
             x: rect.midX - layout.size.width / 2 + lies.x + lies.scale * layout.offset.width,
