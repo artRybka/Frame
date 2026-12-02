@@ -43,6 +43,9 @@ ENOUGH = 40
 A_NIGHT = 12
 #: Works of a painter taken from one source in a night, at most.
 EACH = 20
+#: The part of a batch the painters asked for take, at most; the shares
+#: of kinds and periods the rest (Mateusz 2026-12-02).
+SHARE = 1 / 3
 #: Days a painter asked is left.
 REST = 30
 

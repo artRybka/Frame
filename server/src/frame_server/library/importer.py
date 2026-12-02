@@ -1289,6 +1289,12 @@ class Importer:
         (``artist_gaps``). Returns the shares' (drawn, taken) for each
         "share@museum"."""
         rng = rng or random.Random()
+        # The painters it lacks take their part of the batch, the shares the
+        # rest (Mateusz 2026-12-02: by name they took 252 of 321).
+        gap_share = Share("painting", artist_gaps.SHARE) if gaps and shares else None
+        if gap_share is not None:
+            shares = [replace(s, share=s.share * (1 - gap_share.share)) for s in shares]
+            shares = [*shares, gap_share]
         shared = Shared(count, rng) if shares else None
         with self.http() as http:
 
@@ -1316,19 +1322,29 @@ class Importer:
                 draw.append("wikiart")
             streams = [self.stream(s, a) for a in artists for s in taste]
             # The painters the catalogue lacks, by name (Mateusz 2026-12-02).
+            painters: list[tuple[str, Iterator[Item]]] = []
             if gaps and WikimediaCommons.offered(self.access()):
                 wdd = wikidata_draws.WikidataDraws(http, access=self.access())
-                streams += [islice(wdd.by_artist(q, rng), artist_gaps.EACH) for q, _ in gaps]
-            if gaps and "wikiart" in offered and not walled_off("wikiart"):
-                streams += [
-                    islice(self.stream("wikiart", name), artist_gaps.EACH) for _, name in gaps
+                painters += [
+                    ("wdd", islice(wdd.by_artist(q, rng), artist_gaps.EACH)) for q, _ in gaps
                 ]
+            if gaps and "wikiart" in offered and not walled_off("wikiart"):
+                painters += [
+                    ("wikiart", islice(self.stream("wikiart", name), artist_gaps.EACH))
+                    for _, name in gaps
+                ]
+            for key, stream in painters:
+                if shared is not None and gap_share is not None:
+                    shared.add(stream, gap_share, f"gaps-{key}")
+                streams.append(stream)
             streams += [self.stream(s, q) for s, q in queries if s in offered]
             if shared is None:
                 streams += [
                     source(s).random_draw(Discovery(kind=kind), rng) for kind in kinds for s in draw
                 ]
             for share in shares:
+                if share is gap_share:
+                    continue
                 spec = Discovery(kind=share.kind, year_from=share.year_from, year_to=share.year_to)
                 fit = [s for s in draw if fits(s, share)]
                 picked = (yields or Yields(None)).pick(share, fit, rng)
