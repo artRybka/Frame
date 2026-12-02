@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.145.493
+
+- Strażnik katalogu znowu pyta. Gdy dzieło, o które czekało pytanie do
+  krytyka, zniknęło z katalogu (noc przycięła losowania albo zastąpiła je
+  lepsza kopia), jego wpis zostawał w kolejce na zawsze. Kiedy zostały
+  w niej już tylko takie wpisy, każda runda była „krytyka, bez pytań”:
+  strażnik kończył w 0,0 s z wynikiem „nic nowego” i nie pytał o nic,
+  także o nowe dzieła po dziesiątkach. Na NAS wydał przez cały okres
+  0,0001 USD, a w Selekcji czekało ponad 32 tys. dzieł, wśród nich tyły
+  obrazów. Takie wpisy są teraz usuwane na dobre, a w logu zostaje ślad.
+
 ## 1.145.492
 
 - Pierwsze szukanie słowem po starcie serwera jest szybsze. Serwer
