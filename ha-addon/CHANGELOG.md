@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.145.499
+
+- Lista twórców do doboru katalogu znów ma wszystkich z Wikidaty, także
+  Adolfa Hitlera (akwarele), na życzenie Mateusza.
+
 ## 1.145.498
 
 - Katalog dobiera dzieła przede wszystkim pytaniem o brakujących twórców:

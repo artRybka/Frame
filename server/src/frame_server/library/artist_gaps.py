@@ -70,8 +70,6 @@ ASK_OVER = 3
 #: Works an artist is counted on for a share's asking (he gives all he
 #: has): a share asks several artists, not one with a thousand works.
 COUNTED_EACH = 20
-#: Never asked for, whatever the list says.
-BARRED = frozenset({"Q352"})  # Adolf Hitler: his paintings are on Wikidata
 #: Watercolours (gouaches, pastels) ahead of drawings in drawings' share.
 COLOUR = 2.0
 #: Days an artist asked is left.
@@ -203,11 +201,7 @@ def wanted(
         scored: list[tuple[float, int, Creator]] = []
         for lst in lists_of(share):
             for creator in by_list.get(lst, ()):
-                if (
-                    creator.qid in taken
-                    or creator.qid in BARRED
-                    or asked.get(f"{lst}|{creator.qid}", "") > since
-                ):
+                if creator.qid in taken or asked.get(f"{lst}|{creator.qid}", "") > since:
                     continue
                 gap = creator.works - have.of(creator)
                 if gap <= 0:
