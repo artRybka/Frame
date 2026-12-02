@@ -12,7 +12,6 @@ from test_pools import museums as museums
 
 from frame_server.library import Item
 from frame_server.library.draw_plan import (
-    ARTIST_MOST,
     KINDS,
     PERIODS,
     YIELD_FIRST,
@@ -62,8 +61,6 @@ def test_shares_lean_towards_the_periods_the_catalogue_lacks() -> None:
     # An empty catalogue draws by the targets themselves.
     plain = {s.year_from: s.share / KINDS["painting"] for s in shares([]) if s.kind == "painting"}
     assert plain == pytest.approx({low: t for low, _, t in PERIODS})
-    drawing = next(s for s in shares([]) if s.kind == "drawing")
-    assert drawing.grey_taken < 1.0
 
 
 def test_yields_ask_the_museums_that_bring_new_works() -> None:
@@ -78,14 +75,12 @@ def test_yields_ask_the_museums_that_bring_new_works() -> None:
     assert firsts["louvre"] > 3 * firsts["met"] > 0  # less, never not at all
 
 
-def test_limits_keep_artists_in_bounds_and_nobody_rare() -> None:
+def test_limits_take_any_artist_and_nobody_rarely() -> None:
+    """No bound for an artist (Mateusz 2026-12-02: „limit 150 dla autora
+    jest bez sensu”); works by nobody known now and then."""
     rng = random.Random(3)
-    limits = Limits([_painting(n, 1900, "Honoré Daumier") for n in range(ARTIST_MOST - 1)], rng)
-    work = _painting(9999, 1900, "Honoré Daumier")
-    assert limits.before(work)
-    limits.taken(work)
-    assert not limits.before(work)
-    assert limits.before(_painting(1, 1900, "Olga Boznańska"))
+    limits = Limits([_painting(n, 1900, "Honoré Daumier") for n in range(400)], rng)
+    assert limits.before(_painting(9999, 1900, "Honoré Daumier"))
     nobody = sum(limits.before(_painting(n, 1900, "Unknown")) for n in range(1000))
     assert 200 < nobody < 500
 
@@ -131,7 +126,10 @@ def test_a_share_of_paintings_takes_what_malarstwo_calls_one() -> None:
     shared = Shared(10, random.Random(0))
     stream = iter([])
     shared.add(stream, Share("painting", 1.0), "europeana")
-    assert shared.keeps(stream, oil) and not shared.keeps(stream, jug)
+    assert shared.keeps(stream, oil) and shared.keeps(stream, jug)
+    shared.took(stream, oil)
+    shared.took(stream, jug)  # taken, counted in no share
+    assert shared.got() == {"painting": 1}
 
 
 def _dated_fake(key: str) -> type[Museum]:
@@ -231,3 +229,31 @@ def test_wikiart_draws_a_few_of_each_painter(monkeypatch) -> None:
     drawn = Counter(i.artist for i in art.random_draw(spec, random.Random(0)))
     assert drawn["Roy Lichtenstein"] == WikiArt.MODERN_EACH
     assert len(drawn) == len(WikiArt.MODERN) + 1
+
+
+def test_a_work_drawn_for_another_share_counts_in_its_own() -> None:
+    """What came is taken where it belongs (Mateusz 2026-12-02: „Jeżeli coś
+    już do nas przyszło, to trzeba to brać!”): a drawing drawn for the
+    paintings counts in the drawings, a painting of the 1600s in its period;
+    what no share of its kind wants any more is taken all the same.
+    """
+    shared = Shared(10, random.Random(0))
+    old, modern, drawings = iter([]), iter([]), iter([])
+    shared.add(old, Share("painting", 0.4, 1600, 1699), "met")
+    shared.add(modern, Share("painting", 0.4, 1900, None), "wdd")
+    shared.add(drawings, Share("drawing", 0.2), "aic")
+    drawing = _painting(1, 1650).model_copy(
+        update={"classification": "Drawings", "medium": "Pen and ink"}
+    )
+    assert shared.keeps(old, drawing)
+    shared.took(old, drawing)
+    assert shared.got() == {"drawing": 1} and shared.moved == 1
+    baroque = _painting(2, 1650)
+    assert shared.keeps(modern, baroque)
+    shared.took(modern, baroque)
+    assert shared.got()["painting:1600-1699"] == 1
+    for n in (3, 4):  # the drawings' two are full: the third is taken too
+        more = drawing.model_copy(update={"id": f"t:{n}"})
+        assert shared.keeps(old, more)
+        shared.took(old, more)
+    assert shared.got()["drawing"] == 3

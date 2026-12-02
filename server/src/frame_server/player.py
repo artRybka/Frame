@@ -1755,9 +1755,10 @@ class Player:
             for key, (_, taken) in tally.items():
                 took[key.partition("@")[0]] += taken
             log.info(
-                "catalogue: batch of %d works, by share %s",
+                "catalogue: batch of %d works, by share %s; %d left after their picture",
                 job.done,
                 ", ".join(f"{k} {n}" for k, n in sorted(took.items())) or "none",
+                job.skipped,
             )
             self.trim_other_art()
             if not job.over.is_set():
