@@ -799,7 +799,7 @@ struct ItemSummary: Codable, Identifiable, Hashable, Sendable {
     /// `Item.own`.
     var own: OwnWork? = nil
     /// `Item.addedAt`: the day's header in Szukaj's "Nowe w katalogu". Nil
-    /// from a server before 1.145.500.
+    /// from a server before 1.145.501.
     var addedAt: String? = nil
 
     var isCropped: Bool { cropped == true }
