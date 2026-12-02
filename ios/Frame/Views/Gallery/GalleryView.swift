@@ -252,17 +252,20 @@ struct GalleryView: View {
     var body: some View {
         NavigationStack(path: $path) {
             ZStack {
+                // The grid over the black, not beside it in the stack: laid
+                // out as wide as the screen it was made for, it held the
+                // stack that wide, and turned upright from the grid Galeria
+                // stayed 874 by 874 (the probe's runs of 2026-12-02).
                 Color.black
-                if grid { wall }
+                    .overlay(alignment: .topLeading) {
+                        if grid { wall }
+                    }
                 pages
             }
             // All of it on the whole screen, set before the safe area is
             // let go of: set after it, a shape is only as large as the safe
             // area (Mateusz 2026-11-24 17:23: "Czarne paski od góry i dołu").
             .onGeometryChange(for: CGRect.self) {
-                // Its own size, not the global frame's: turned upright from
-                // the grid, the global frame stayed 874 by 874 (the probe's
-                // run of 2026-12-02), and the grid was laid out for that.
                 CGRect(origin: $0.frame(in: .global).origin, size: $0.size)
             } action: { resized(to: $0) }
             .ignoresSafeArea()
