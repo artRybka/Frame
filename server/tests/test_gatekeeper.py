@@ -114,6 +114,43 @@ def test_the_critic_confirms_before_a_picture_is_set_aside(
     assert service.claude.spending.by_kind()["gatekeeper"] > 0
 
 
+def test_a_claim_about_a_work_gone_since_does_not_stop_the_gatekeeper(
+    service: FrameService,
+    fake: FakeAnthropic,  # noqa: F811
+) -> None:
+    # The night of 2026-12-02 on his NAS: "gatekeeper in 0.0 s", nothing
+    # asked with 32 252 works waiting, and 0.0001 USD in the whole period.
+    # A claim waited for the critic, its work was trimmed from the catalogue
+    # meanwhile, and the claim was dropped only in passing, never written:
+    # every round after that was "the critic's, with nothing to ask".
+    _work(service, "europeana:2", title="Martwa natura", pooled=True)
+    _work(service, "europeana:3", title="Pejzaż", pooled=True)
+    keeper = service.gatekeeper
+    assert keeper.order()
+    fake.ended = True
+    _answer(fake, STAMP)
+    assert keeper.collect() is True
+    assert set(keeper.state()["claims"]) == {"europeana:2", "europeana:3"}
+    service.library.delete("europeana:2")
+    service.library.delete("europeana:3")
+    _work(service, "europeana:4", title="Portret", pooled=True)
+    _work(service, "europeana:5", title="Akt", pooled=True)
+    # The claims of works that are gone are forgotten for good, and the
+    # judge is asked about what waits.
+    assert keeper.order()
+    order = keeper.state()["order"]
+    assert not order["critic"] and set(order["ids"].values()) == {"europeana:4", "europeana:5"}
+    assert not keeper.state().get("claims")
+    # One gone among claims that stand: the critic is asked about the rest.
+    assert keeper.collect() is True
+    assert set(keeper.state()["claims"]) == {"europeana:4", "europeana:5"}
+    service.library.delete("europeana:4")
+    assert keeper.order()
+    order = keeper.state()["order"]
+    assert order["critic"] and set(order["ids"].values()) == {"europeana:5"}
+    assert set(keeper.state()["claims"]) == {"europeana:5"}
+
+
 def test_new_works_are_asked_about_along_the_way(
     service: FrameService,
     fake: FakeAnthropic,  # noqa: F811
