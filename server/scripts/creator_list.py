@@ -53,7 +53,7 @@ NOBODY = frozenset({"Q4233718", "Q24238356"})
 NAMED = 400
 
 
-def ask(http: httpx.Client, query: str) -> list[list[str]] | None:
+def _ask(http: httpx.Client, query: str) -> list[list[str]] | None:
     for attempt in range(1, 5):
         try:
             resp = http.post(
@@ -80,9 +80,23 @@ def _number(cell: str) -> int:
     return int(value) if value.isdigit() else 0
 
 
-def counts(http: httpx.Client) -> dict[str, dict[str, int]]:
-    """``"kind"`` or ``"painting:<period>"`` → artist → works."""
+def counts(http: httpx.Client, part: Path | None = None) -> dict[str, dict[str, int]]:
+    """``"kind"`` or ``"painting:<period>"`` → artist → works; each answer
+    kept in ``part`` as it comes, so that a run cut off goes on from there."""
     found: dict[str, Counter[str]] = defaultdict(Counter)
+    kept: dict[str, list[list[str]]] = (
+        json.loads(part.read_text()) if part is not None and part.exists() else {}
+    )
+
+    def ask(http: httpx.Client, query: str) -> list[list[str]] | None:
+        if query in kept:
+            return kept[query]
+        rows = _ask(http, query)
+        if rows is not None and part is not None:
+            kept[query] = rows
+            part.write_text(json.dumps(kept))
+        return rows
+
     ranges = [(None, 1400), *((y, y + 20) for y in range(1400, 2000, 20)), (2000, 2100)]
     for low, high in ranges:
         years = f"?y < {high}" if low is None else f"?y >= {low} && ?y < {high}"
@@ -136,7 +150,7 @@ def names(http: httpx.Client, qids: list[str]) -> dict[str, tuple[str, str, int]
             'OPTIONAL { ?a rdfs:label ?en. FILTER(LANG(?en) = "en") } '
             'OPTIONAL { ?a rdfs:label ?pl. FILTER(LANG(?pl) = "pl") } }'
         )
-        for cells in ask(http, query) or []:
+        for cells in _ask(http, query) or []:
             cells = [*cells, "", "", "", ""][:4]
             en, pl = (c.rsplit("@", 1)[0].strip('"') for c in cells[1:3])
             if en or pl:
@@ -151,7 +165,8 @@ def main() -> None:
         if len(sys.argv) > 1 and Path(sys.argv[1]).exists():
             found = json.loads(Path(sys.argv[1]).read_text())
         else:
-            found = counts(http)
+            part = Path(sys.argv[1] + ".part") if len(sys.argv) > 1 else None
+            found = counts(http, part)
             if len(sys.argv) > 1:
                 Path(sys.argv[1]).write_text(json.dumps(found))
         listed = {

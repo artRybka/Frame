@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.145.498
+
+- Katalog dobiera dzieła przede wszystkim pytaniem o brakujących twórców:
+  każdy udział (obrazy każdej epoki, rysunki, grafika, plakaty) bierze 90%
+  swoich dzieł od twórców, których katalog ma najmniej względem tego, co
+  istnieje, a 10% z losowań. Akwareliści idą przed rysownikami. Twórca
+  dostaje wszystko, co mają źródła, bez limitu. Lista twórców z Wikidaty
+  jest dołączona do serwera, a to, co katalog już ma, jest pamiętane
+  i uzupełniane po każdym dziele (pełne przeliczenie raz w tygodniu).
+
 ## 1.145.497
 
 - Europeana: nazwa muzeum, biblioteki czy archiwum nie jest już brana za

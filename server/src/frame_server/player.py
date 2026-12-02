@@ -1740,26 +1740,41 @@ class Player:
             items = self.library.all_items()
             rng = random.Random()
             yields = Yields(self.library.get_state(YIELDS_KEY))
-            # The painters it has too few works of, by name (Mateusz
-            # 2026-12-02: „szukać od razu tego czego chcemy”).
+            # The artists it has too few works of, by name, in every share
+            # (Mateusz 2026-12-02: „dobierajmy korzystając właśnie z tego
+            # mechanizmu”), what it has of them kept and added to.
+            today = local.today()
+            planned = shares(items)
+            have = artist_gaps.Have(
+                self.library.get_state(artist_gaps.HAVE_KEY), lambda: items, today
+            )
             asked = dict(self.library.get_state(artist_gaps.ASKED_KEY) or {})
-            gaps = artist_gaps.wanted(items, asked, local.today())
-            for painter in gaps:
-                asked[painter.qid] = local.today().isoformat()
+            gaps = artist_gaps.wanted(have, asked, today, planned, count)
+            artist_gaps.mark(asked, gaps, today)
             self.library.set_state(artist_gaps.ASKED_KEY, asked)
             if gaps:
-                log.info("catalogue: painters asked for %s", ", ".join(p.name for p in gaps))
-            tally = importer.collect(
-                count,
-                job,
-                queries=queries,
-                highlights=CATALOGUE_HIGHLIGHTS,
-                rng=rng,
-                shares=shares(items),
-                yields=yields,
-                limits=Limits(items, rng),
-                gaps=[(p.qid, p.name) for p in gaps],
-            )
+                by_share: dict[str, list[str]] = {}
+                for share, creator in gaps:
+                    by_share.setdefault(share.key, []).append(creator.name)
+                log.info(
+                    "catalogue: artists asked for: %s",
+                    "; ".join(f"{k}: {', '.join(n)}" for k, n in by_share.items()),
+                )
+            limits = Limits(items, rng, also=have.took)
+            try:
+                tally = importer.collect(
+                    count,
+                    job,
+                    queries=queries,
+                    highlights=CATALOGUE_HIGHLIGHTS,
+                    rng=rng,
+                    shares=planned,
+                    yields=yields,
+                    limits=limits,
+                    gaps=gaps,
+                )
+            finally:
+                self.library.set_state(artist_gaps.HAVE_KEY, have.kept())
             yields.learn(tally)
             self.library.set_state(YIELDS_KEY, yields.kept())
             took: Counter[str] = Counter()
