@@ -1255,6 +1255,8 @@ struct GalleryView: View {
         engaged = false
         pull.up = 0
         pull.signless = false
+        // Turned, the work has the room over it and no more.
+        pull.most = GalleryPage.turned(area.size) ? max(Self.insets.top, 20) + 8 : .infinity
         withAnimation(GalleryPage.toWhole) { peek = shown.id }
         GalleryLog.note("held")
         if meter.held(shown.id) { putAlike(shown.id) }
@@ -1296,7 +1298,7 @@ struct GalleryView: View {
     private func open(_ work: RemoteItem) {
         if meter.carded(work.id) { putAlike(work.id) }
         ItemPeeks.remember(work.summary, thumb: .thumb(work.id))
-        let from = GalleryPage.spots[work.id]?.offsetBy(dx: 0, dy: -GalleryPull.lift(pull.up))
+        let from = GalleryPage.spots[work.id]?.offsetBy(dx: 0, dy: -pull.lifted)
         // The way back: the card melts into the work cut to the screen,
         // which is there under it already (Mateusz 2026-11-25: "Powrót z
         // karty dzieła do pełnego ekranu źle wygląda - jest jakiś skok":
@@ -1922,7 +1924,9 @@ private struct GalleryPage: View {
                         .modifier(Scened(press: press, way: way) { press, way in CardScene.black(press, way) })
                         .frame(height: geo.size.height)
                     ground
-                        .modifier(Scened(press: press, way: way) { _, way in CardScene.glow(way) })
+                        .modifier(Scened(press: press, way: way) { [turned = Self.turned(geo.size)] _, way in
+                            CardScene.glow(way, turned: turned)
+                        })
                 }
                 .frame(width: geo.size.width, height: geo.size.height)
                 .allowsHitTesting(false)
@@ -2141,7 +2145,9 @@ private struct GalleryPage: View {
         }
         .frame(width: geo.size.width, height: geo.size.height)
         .modifier(PulledUp(pull: pull, on: whole))
-        .modifier(Scened(press: press, way: way) { _, way in CardScene.glow(way) })
+        .modifier(Scened(press: press, way: way) { [turned = Self.turned(geo.size)] _, way in
+            CardScene.glow(way, turned: turned)
+        })
     }
 
     /// Under the whole work, the sign that a pull up brings its card and
@@ -2780,6 +2786,13 @@ enum ScreenCorner {
 
     /// How far the work goes up for a finger drawn `up`.
     nonisolated static func lift(_ up: CGFloat) -> CGFloat { min(max(up, 0), 160) * 0.55 }
+
+    /// Turned, as far as the work can go before its top leaves the screen
+    /// (the probe's run 5: drawn on, a quarter of it went off the top).
+    var most: CGFloat = .infinity
+
+    /// How far the work goes up now.
+    var lifted: CGFloat { min(Self.lift(up), most) }
 }
 
 /// The sign under the whole work that a pull up brings its card: a short
@@ -2844,7 +2857,7 @@ private struct PulledUp: ViewModifier {
     let on: Bool
 
     func body(content: Content) -> some View {
-        content.offset(y: on ? -GalleryPull.lift(pull.up) : 0)
+        content.offset(y: on ? -pull.lifted : 0)
     }
 }
 
