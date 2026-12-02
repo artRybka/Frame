@@ -569,7 +569,9 @@ def test_the_card_asks_for_polish_texts(tmp_path: Path) -> None:
         view = client.get("/api/library/items/met:1/polish?wait=10").json()
         assert view["status"] == "ready"
         assert view["text"]["title"] == "Burza śnieżna"
-        assert client.get("/api/ai").json()["pl_text_progress"]["done"] == 1
+        assert svc.ai.progress("pl_text").done == 1
+        # the view no longer counts the catalogue (Zadania opened in seconds)
+        assert client.get("/api/ai").json()["pl_text_progress"]["done"] == 0
 
 
 def test_the_title_is_picked_out_of_the_answer_as_it_is_written(

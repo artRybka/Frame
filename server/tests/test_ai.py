@@ -490,3 +490,23 @@ def test_photos_tagged_before_titles_are_asked_again_works_not(
         item = service.library.get(item_id)
         assert item is not None
         assert job.fresh(item, old) is (item.kind != ItemKind.PHOTO)
+
+
+def test_the_ai_view_does_not_count_the_catalogue(tmp_path: Path) -> None:
+    """Zadania waits for ``GET /api/ai``, and its count of the catalogue's
+    notes was 5 of its 6 s on the NAS (Mateusz 2026-12-02): the view sends
+    only the batches."""
+    app = create_app(
+        Settings(data_dir=tmp_path, seed_library=False, scheduler=False, public_host="127.0.0.1")
+    )
+    svc: FrameService = app.state.service
+
+    def counted(*_: object) -> None:
+        raise AssertionError("the catalogue was counted")
+
+    svc.ai._counted = counted  # type: ignore[method-assign]
+    with TestClient(app) as client:
+        view = client.get("/api/ai").json()
+    assert view["keywords_progress"] == {
+        "done": 0, "waiting": 0, "refused": 0, "batch_items": 0, "batch_done": 0
+    }  # fmt: skip

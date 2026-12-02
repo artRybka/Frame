@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.145.502
+
+- Konfiguracja → Zadania otwiera się w niecałą sekundę zamiast kilku:
+  serwer nie liczy już przy tym notatek całego katalogu, których i tak
+  żaden ekran nie pokazywał.
+
 ## 1.145.501
 
 - Szukaj: wpisz „katalog”, „nowe” albo „dodane”, a pierwszą podpowiedzią
