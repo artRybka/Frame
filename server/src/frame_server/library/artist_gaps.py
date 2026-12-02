@@ -67,6 +67,11 @@ A_SHARE = 30
 #: The works asked for in a share, against its part of the batch: the
 #: sources give fewer than the list says (some are taken, some not found).
 ASK_OVER = 3
+#: Works an artist is counted on for a share's asking (he gives all he
+#: has): a share asks several artists, not one with a thousand works.
+COUNTED_EACH = 20
+#: Never asked for, whatever the list says.
+BARRED = frozenset({"Q352"})  # Adolf Hitler: his paintings are on Wikidata
 #: Watercolours (gouaches, pastels) ahead of drawings in drawings' share.
 COLOUR = 2.0
 #: Days an artist asked is left.
@@ -185,8 +190,9 @@ def wanted(
 ) -> list[tuple[Share, Creator]]:
     """The artists each of ``shares`` asks for in a batch of ``count``:
     those the catalogue has the smallest part of, the better known first,
-    until they hold :data:`ASK_OVER` times its works asked for by name (at
-    most :data:`A_SHARE`), of those not asked for in :data:`REST` days."""
+    until they hold :data:`ASK_OVER` times its works asked for by name, each
+    counted on for :data:`COUNTED_EACH` at most (at most :data:`A_SHARE`),
+    of those not asked for in :data:`REST` days."""
     since = (today - timedelta(days=REST)).isoformat()
     by_list: dict[str, list[Creator]] = defaultdict(list)
     for creator in shipped() if creators is None else creators:
@@ -197,7 +203,11 @@ def wanted(
         scored: list[tuple[float, int, Creator]] = []
         for lst in lists_of(share):
             for creator in by_list.get(lst, ()):
-                if creator.qid in taken or asked.get(f"{lst}|{creator.qid}", "") > since:
+                if (
+                    creator.qid in taken
+                    or creator.qid in BARRED
+                    or asked.get(f"{lst}|{creator.qid}", "") > since
+                ):
                     continue
                 gap = creator.works - have.of(creator)
                 if gap <= 0:
@@ -214,7 +224,7 @@ def wanted(
                 break
             found.append((share, creator))
             taken.add(creator.qid)
-            asked_for += gap
+            asked_for += min(gap, COUNTED_EACH)
     return found
 
 

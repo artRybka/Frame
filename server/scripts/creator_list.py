@@ -24,7 +24,7 @@ from pathlib import Path
 
 import httpx
 
-from frame_server.library.artist_gaps import SHIPPED
+from frame_server.library.artist_gaps import BARRED, SHIPPED
 from frame_server.library.draw_plan import period_of
 from frame_server.library.museums import USER_AGENT
 from frame_server.library.wikidata_draws import SPARQL
@@ -173,7 +173,7 @@ def main() -> None:
             key: {q: n for q, n in works.items() if n >= LEAST and q.startswith("Q")}
             for key, works in found.items()
         }
-        everyone = sorted({q for works in listed.values() for q in works} - NOBODY)
+        everyone = sorted({q for works in listed.values() for q in works} - NOBODY - BARRED)
         known = names(http, everyone)
     rows = 0
     with gzip.open(SHIPPED, "wt", encoding="utf-8") as f:
