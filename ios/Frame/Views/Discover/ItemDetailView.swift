@@ -2561,12 +2561,16 @@ struct CardColumns<Picture: View, Rest: View>: View {
 
     /// Between the two columns.
     static var gap: CGFloat { 28 }
+    /// The work's column, of the card's width.
+    static var share: CGFloat { 0.4 }
 
     var body: some View {
         if sides.on {
             HStack(alignment: .top, spacing: Self.gap) {
+                // Less than half: the card's buttons want the room (the
+                // probe's run 6: "Dodaj do kolejki" ran out of its box).
                 VStack(spacing: 0) { picture }
-                    .frame(maxWidth: .infinity)
+                    .containerRelativeFrame(.horizontal) { width, _ in width * Self.share }
                     .offset(y: sides.pinned)
                     .zIndex(1)
                 VStack(alignment: .leading, spacing: 24) { rest }
