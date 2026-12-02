@@ -312,6 +312,11 @@ final class GalleryProbeTests: XCTestCase {
         sleep(3)
         mark(app, "turn: the grid on its side")
         shot("24-grid-on-its-side")
+        // Scrolled down a few rows first: turned, the same works stay.
+        at(0.5, 0.75).press(forDuration: 0.05, thenDragTo: at(0.5, 0.25), withVelocity: .slow, thenHoldForDuration: 0.3)
+        sleep(2)
+        mark(app, "turn: the grid scrolled on its side")
+        shot("24b-grid-scrolled-on-its-side")
         device.orientation = .portrait
         sleep(3)
         mark(app, "turn: the grid upright")
