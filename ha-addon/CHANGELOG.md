@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.145.494
+## 1.145.493
 
 - Losowania katalogu biorą każde dzieło, którego obraz już przyszedł.
   Rysunek albo grafika z losowania obrazów liczy się do swojego udziału,
