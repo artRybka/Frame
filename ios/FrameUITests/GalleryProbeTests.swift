@@ -248,6 +248,78 @@ final class GalleryProbeTests: XCTestCase {
         shot("17-discover-by-the-swipe")
     }
 
+    /// The phone turned and back (Mateusz 2026-12-02: Galeria on its side,
+    /// the works cut to the wide screen, the grid of wide tiles): the work
+    /// shown stays, on the pages and in the grid, and another tab stands
+    /// the app upright again.
+    @MainActor
+    func testTheTurns() throws {
+        try? FileManager.default.createDirectory(atPath: Self.folder, withIntermediateDirectories: true)
+        let app = XCUIApplication()
+        app.launchArguments = [
+            "-demo", "YES", "-screen", "gallery",
+            "-galleryLog", "\(Self.folder)/gallery-turn.log", "-galleryTrace", "YES",
+        ]
+        let device = XCUIDevice.shared
+        device.orientation = .portrait
+        defer { device.orientation = .portrait }
+        app.launch()
+        mark(app, "turn: launched")
+        sleep(9)
+        let window = app.windows.firstMatch
+        func at(_ x: CGFloat, _ y: CGFloat) -> XCUICoordinate {
+            window.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y))
+        }
+        func up() {
+            at(0.5, 0.78).press(forDuration: 0.05, thenDragTo: at(0.5, 0.3), withVelocity: .fast, thenHoldForDuration: 0)
+            sleep(2)
+        }
+        up()
+        shot("20-upright")
+        mark(app, "turn: to the left begins")
+        device.orientation = .landscapeLeft
+        sleep(3)
+        mark(app, "turn: on its side")
+        shot("21-on-its-side")
+        up()
+        mark(app, "turn: swiped up on its side")
+        shot("22-next-on-its-side")
+        at(0.5, 0.5).press(forDuration: 1.6)
+        sleep(1)
+        mark(app, "turn: held on its side")
+        shot("23-held-on-its-side")
+        at(0.5, 0.14).press(forDuration: 0.05, thenDragTo: at(0.5, 0.6), withVelocity: .fast, thenHoldForDuration: 0)
+        sleep(3)
+        mark(app, "turn: the grid on its side")
+        shot("24-grid-on-its-side")
+        device.orientation = .portrait
+        sleep(3)
+        mark(app, "turn: the grid upright")
+        shot("25-grid-upright")
+        device.orientation = .landscapeRight
+        sleep(3)
+        mark(app, "turn: the grid on its other side")
+        shot("26-grid-other-side")
+        at(0.5, 0.3).tap()
+        sleep(3)
+        mark(app, "turn: a tile on its side")
+        shot("27-from-a-tile-on-its-side")
+        device.orientation = .portrait
+        sleep(3)
+        mark(app, "turn: upright again")
+        shot("28-upright-again")
+        device.orientation = .landscapeLeft
+        sleep(2)
+        window.pinch(withScale: 0.45, velocity: -1.2)
+        sleep(3)
+        mark(app, "turn: the grid by a pinch, on its side")
+        let discover = app.tabBars.buttons["Odkrywaj"]
+        if discover.exists { discover.tap() }
+        sleep(3)
+        mark(app, "turn: Odkrywaj, upright")
+        shot("29-discover-upright")
+    }
+
     private func shot(_ name: String) {
         let png = XCUIScreen.main.screenshot().pngRepresentation
         FileManager.default.createFile(atPath: "\(Self.folder)/gallery-probe-\(name).png", contents: png)
