@@ -13,7 +13,8 @@ from collections import Counter, OrderedDict
 from collections.abc import AsyncIterator, Callable, Iterator
 from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import contextmanager, nullcontext
-from datetime import date
+from datetime import UTC, date, datetime
+from datetime import time as day_time
 from typing import Annotated, cast
 from weakref import WeakKeyDictionary
 
@@ -40,6 +41,7 @@ from ..library.duplicates import Shown, work_key
 from ..library.hosts import urgent_call
 from ..library.importer import ALL
 from ..library.mix import mixed
+from ..library.models import MINE_NEW
 from ..library.museums import places_in
 from ..library.phrases import quote
 from ..library.places import NAME as NAME_KEY
@@ -1273,6 +1275,54 @@ def _term_hits(
     return hits
 
 
+#: Words that ask for "Nowe w katalogu" (folded): each word typed starts one
+#: of them ("kat", "nowe w kat", "ostatnio dodane").
+NEW_WORDS = (
+    "katalog",
+    "katalogu",
+    "nowe",
+    "nowosci",
+    "najnowsze",
+    "nowo",
+    "dodane",
+    "dodano",
+    "ostatnio",
+    "ostatnie",
+    "swieze",
+    "w",
+    "do",
+    "new",
+    "recent",
+    "added",
+)
+
+
+def asks_new(text: str) -> bool:
+    """Whether the words typed in Szukaj mean "Nowe w katalogu" (Mateusz
+    2026-12-02: "gdy wpiszę w pasku szukaj »katalog«"): three letters at
+    least, and none of them only a little word."""
+    words = fold(text).split()
+    if len("".join(words)) < 3 or all(len(w) < 3 for w in words):
+        return False
+    return all(any(k.startswith(w) for k in NEW_WORDS) for w in words)
+
+
+def _new_hit(svc: FrameService) -> TermHit:
+    """Szukaj's "Nowe w katalogu", with how many works came in today (the
+    frame's day): the owner's only, never a museum's search."""
+    start = datetime.combine(local.today(), day_time(), local.zone())
+    since = start.astimezone(UTC).isoformat(timespec="seconds")
+    _, items = svc.library.query(PlaylistRules(terms=[MINE_NEW]), sort="recent")
+    today = 0
+    for item in items:
+        if item.added_at < since:
+            break
+        today += 1
+    return TermHit(
+        kind="mine", key=MINE_NEW, name="Nowe w katalogu", detail="od najnowszych", count=today
+    )
+
+
 def _hit_rules(hit: TermHit) -> PlaylistRules:
     """The rules that a suggestion, picked, asks for (as the app makes them)."""
     if hit.kind == "artist":
@@ -1382,6 +1432,8 @@ async def terms(
             with asked_by(gone):  # a count under way stops with the next letter
                 hits = _term_hits(svc, q, limit, gone)
                 if playlist is None:
+                    if user.is_owner and asks_new(q) and not gone():
+                        hits.insert(0, _new_hit(svc))
                     return hits
                 return _counted_in(svc, hits, playlist_works(svc, playlist, user), gone)
         except Abandoned:

@@ -694,6 +694,7 @@ struct PlaylistEditorView: View {
     private var fetchBlocker: String? {
         let rules = playlist.rules
         if rules.favoritesOnly { return "Bierze dzieła z Ulubionych, z muzeów nie pobiera." }
+        if rules.terms.contains(MineTerm.new.key) { return "Nowe w katalogu są już na serwerze, z muzeów nie pobiera." }
         if rules.asksMine { return "Ulubione i playlisty to Twoje dzieła, z muzeów nie pobiera." }
         if !rules.kinds.isEmpty, !rules.kinds.contains(.artwork) { return "Z muzeów przychodzą tylko dzieła sztuki." }
         let museums: Set<String> = [

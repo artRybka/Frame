@@ -249,7 +249,8 @@ struct Item: Codable, Identifiable, Hashable, Sendable {
             pictureStamp: pictureStamp, subtitle: photoLine, restored: sharper?.isPro == true ? true : nil,
             restoredPro: sharper?.isPro == true ? true : nil,
             cropped: isCropped ? true : nil, cut: cutVersion,
-            cleaned: cleanedShown?.kind, cleanedAt: cleanedShown == nil ? nil : cleanedVersion, own: own
+            cleaned: cleanedShown?.kind, cleanedAt: cleanedShown == nil ? nil : cleanedVersion, own: own,
+            addedAt: addedAt
         )
     }
 }
@@ -797,6 +798,9 @@ struct ItemSummary: Codable, Identifiable, Hashable, Sendable {
     var cleanedAt: String? = nil
     /// `Item.own`.
     var own: OwnWork? = nil
+    /// `Item.addedAt`: the day's header in Szukaj's "Nowe w katalogu". Nil
+    /// from a server before 1.145.500.
+    var addedAt: String? = nil
 
     var isCropped: Bool { cropped == true }
     var isCleaned: Bool { !(cleaned ?? "").isEmpty }
@@ -3611,7 +3615,11 @@ struct MineTerm: Sendable, Identifiable {
 
     static let favorites = MineTerm(key: "mine:favorites", name: "Ulubione", icon: "heart")
     static let playlists = MineTerm(key: "mine:playlists", name: "Playlisty", icon: "rectangle.stack")
-    static let all = [favorites, playlists]
+    /// Szukaj's "Nowe w katalogu" (the owner's, Mateusz 2026-12-02): the
+    /// catalogue's works the latest added first, a header over each day.
+    /// No museum is asked for it (`asksMine`).
+    static let new = MineTerm(key: "mine:new", name: "Nowe w katalogu", icon: "sparkles")
+    static let all = [favorites, playlists, new]
 
     static func named(_ key: String) -> MineTerm? { all.first { $0.key == key } }
 }

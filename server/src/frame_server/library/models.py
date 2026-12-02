@@ -866,6 +866,9 @@ class ItemSummary(BaseModel):
     #: ``Item.own``: a work of the owner's own (the card names where it
     #: hangs above its title, its technique and size below the artist).
     own: OwnWork | None = None
+    #: ``Item.added_at``: Szukaj's "Nowe w katalogu" puts a day's header
+    #: over the works that came in on it.
+    added_at: str = ""
 
     @classmethod
     def of(cls, item: Item) -> ItemSummary:
@@ -936,6 +939,10 @@ class PlaceCount(BaseModel):
 MINE_FAVORITES = "mine:favorites"
 MINE_PLAYLISTS = "mine:playlists"
 MINE = (MINE_FAVORITES, MINE_PLAYLISTS)
+#: Szukaj's "Nowe w katalogu" (the owner's, Mateusz 2026-12-02): every work
+#: of the catalogue as any search has them, the latest added first. Not in
+#: :data:`MINE`: a search, not his own works; no museum is asked for it.
+MINE_NEW = "mine:new"
 
 
 class PlaylistRules(BaseModel):
