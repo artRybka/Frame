@@ -288,6 +288,26 @@ final class GalleryProbeTests: XCTestCase {
         sleep(1)
         mark(app, "turn: held on its side")
         shot("23-held-on-its-side")
+        // The card on its side: two columns, the work at the left.
+        at(0.5, 0.5).press(forDuration: 1.2, thenDragTo: at(0.5, 0.05), withVelocity: .slow, thenHoldForDuration: 0.1)
+        sleep(3)
+        mark(app, "turn: the card on its side")
+        shot("23b-card-on-its-side")
+        at(0.75, 0.8).press(forDuration: 0.05, thenDragTo: at(0.75, 0.3), withVelocity: .fast, thenHoldForDuration: 0)
+        sleep(2)
+        mark(app, "turn: the card scrolled on its side")
+        shot("23c-card-scrolled-on-its-side")
+        device.orientation = .portrait
+        sleep(3)
+        mark(app, "turn: the card upright")
+        shot("23d-card-upright")
+        device.orientation = .landscapeLeft
+        sleep(3)
+        let back = app.navigationBars.buttons["Wróć"]
+        if back.exists { back.tap() } else { mark(app, "turn: no way back from the card") }
+        sleep(3)
+        mark(app, "turn: back from the card on its side")
+        shot("23e-back-on-its-side")
         at(0.5, 0.14).press(forDuration: 0.05, thenDragTo: at(0.5, 0.6), withVelocity: .fast, thenHoldForDuration: 0)
         sleep(3)
         mark(app, "turn: the grid on its side")

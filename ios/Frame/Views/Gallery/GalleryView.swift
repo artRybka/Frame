@@ -235,9 +235,6 @@ struct GalleryView: View {
         GalleryLog.note("turned: at \(index) again, asked \(asked) times" + (lies(at: id) ? "" : ", not there"))
     }
 
-    /// The phone turned: Galeria on its side (`Turning`).
-    private var turned: Bool { GalleryPage.turned(area.size) }
-
     /// The screen's own edges (the status bar, the home indicator),
     /// whatever bars are shown: the pages are laid out by these, so nothing
     /// on them moves when the tab bar comes or goes.
@@ -299,9 +296,9 @@ struct GalleryView: View {
         // first (Mateusz 2026-11-27: "Miniaturki okładek playlist i w
         // odkrywaj wczytują się wolniej").
         .onAppear { ImageLoader.holdAhead(false); onScreen = true; cutAhead() }
-        // It turns with the phone while nothing is over it: its card and
-        // what is pushed from it stand upright (`Turning`).
-        .onChange(of: onScreen && path.isEmpty, initial: true) { _, up in Turning.galleryUp = up }
+        // It turns with the phone, and so do the cards opened from it,
+        // laid in two columns on their side (`Turning`).
+        .onChange(of: onScreen, initial: true) { _, up in Turning.galleryUp = up }
         .onDisappear { ImageLoader.holdAhead(true); onScreen = false }
         .task {
             // Those kept from the last launch: their thumbnails too.
@@ -1257,7 +1254,7 @@ struct GalleryView: View {
         pulling = true
         engaged = false
         pull.up = 0
-        pull.signless = turned
+        pull.signless = false
         withAnimation(GalleryPage.toWhole) { peek = shown.id }
         GalleryLog.note("held")
         if meter.held(shown.id) { putAlike(shown.id) }
@@ -1271,8 +1268,8 @@ struct GalleryView: View {
     /// under it (18:51: "po przytrzymaniu … pociągnięcie w górę otwiera
     /// płynnie kartę dzieła").
     private func held(_ up: CGFloat) {
-        // Turned, no card: held, the whole work only.
-        guard let id = peek, !engaged, !turned else { return }
+        // Turned too: the card comes in two columns, the work at the left.
+        guard let id = peek, !engaged else { return }
         pull.up = max(up, 0)
         guard up > Self.cardPull, let work = works.first(where: { $0.id == id }) else { return }
         engaged = true
@@ -1863,8 +1860,8 @@ private struct GalleryPage: View {
     static let fullPixel: CGFloat = 2800
 
     /// The phone turned (Galeria on its side): the work cut to the wide
-    /// screen, held the whole of it, but no card under it, nor a pull up to
-    /// one; the card is had upright.
+    /// screen, held the whole of it with only the sign under it; a pull up
+    /// brings its card in two columns, the work at the left.
     static func turned(_ box: CGSize) -> Bool { box.width > box.height }
 
     /// Where the whole work lies on the screen, for its card to take it
@@ -2153,9 +2150,11 @@ private struct GalleryPage: View {
     private func headLayer(_ place: Whole, _ geo: GeometryProxy) -> some View {
         let lies = spot(place, geo)
         return ZStack {
-            if current, !Self.turned(geo.size) {
+            if current {
                 sign(place, geo)
-                head(place, geo)
+                // Turned, the card's head is at the work's side on the
+                // card, not under it: the sign alone.
+                if !Self.turned(geo.size) { head(place, geo) }
             }
         }
         .frame(width: geo.size.width, height: geo.size.height)
@@ -2867,15 +2866,19 @@ private struct Whole {
     /// The card's picture is no taller (`PictureBox`).
     static let tallest: CGFloat = 460
     static let foot: CGFloat = 20
+    /// Turned: room under the work for the sign that a pull up brings
+    /// the card (`CardSign.below` and the bar).
+    static let signRoom: CGFloat = 16
     /// Where the work and its head stand in the room they leave: this
     /// share of it above them, the rest below.
     static let lower: CGFloat = 0.45
 
     init(picture: CGSize, box: CGSize, insets: EdgeInsets, head: CGFloat) {
-        // Turned, the work alone: its card is had upright (`GalleryPage.turned`).
+        // Turned, the work and the sign under it: the card's head is at
+        // the work's side on the card (two columns).
         let turned = box.width > box.height
         let top = max(insets.top, 20) + Self.gap
-        let bottom = max(insets.bottom, 20) + Self.foot + (turned ? 0 : head + Self.head)
+        let bottom = max(insets.bottom, 20) + Self.foot + (turned ? Self.signRoom : head + Self.head)
         let free = max(box.height - top - bottom, 1)
         let side = max(Self.side, insets.leading, insets.trailing)
         let room = CGSize(width: max(box.width - side * 2, 1), height: min(free, Self.tallest))

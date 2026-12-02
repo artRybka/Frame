@@ -124,6 +124,10 @@ struct ItemDetailView: View {
     @State private var studyTaps = 0
     /// How far the page is scrolled, for the glow at the top.
     @State private var scrolled: CGFloat = 0
+    /// On its side (Galeria turned): two columns, the work at the left,
+    /// staying where it is while the rest scrolls at the right (Mateusz
+    /// 2026-12-03 00:10: "na pewno trzeba dorobić kartę w 2 kolumnach").
+    @State private var sides = CardSides()
     /// The work's fragments, or its whole work's on a fragment's card
     /// (`FragmentStrip`); nil until asked, none for most works.
     @State private var fragments: FragmentsView?
@@ -229,7 +233,7 @@ struct ItemDetailView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .animation(.easeOut(duration: 0.3), value: showsCard)
             }
-            .modifier(CardScroll(lift: $scrolled, leave: leave) { letGoDrawnDown() })
+            .modifier(CardScroll(lift: $scrolled, sides: $sides, covered: correctingCut || retakingOwn, leave: leave) { letGoDrawnDown() })
             .task {
                 // CI screenshots: "Podobne wyglądem" at the card's end, once
                 // the card and the row are in (whatever the Polish texts do).
@@ -571,8 +575,9 @@ struct ItemDetailView: View {
     }
 
     private func loaded(_ item: Item) -> some View {
-        VStack(alignment: .leading, spacing: 24) {
+        CardColumns(sides: sides) {
             picture(item)
+        } rest: {
             Group {
             titleBlock(item).id("title")
             Group {
@@ -687,7 +692,7 @@ struct ItemDetailView: View {
     /// laid out as the card will be, so the work fades in over them.
     private var loading: some View {
         let peek = ItemPeeks.tiles[itemID]
-        return VStack(alignment: .leading, spacing: 24) {
+        return CardColumns(sides: sides) {
             VStack(spacing: 12) {
                 Color.clear
                     .aspectRatio(CGFloat(peek?.summary.aspectRatio ?? 4.0 / 3.0), contentMode: .fit)
@@ -715,7 +720,7 @@ struct ItemDetailView: View {
                     }
                     .background { farGlowBehind }
                     .modifier(arriving)
-                    .pictureBox()
+                    .pictureBox(maxHeight: sides.pictureMost)
                 Picker("Widok", selection: .constant(ViewMode.original)) {
                     ForEach(ViewMode.allCases, id: \.self) { Text($0.rawValue).tag($0) }
                 }
@@ -726,6 +731,7 @@ struct ItemDetailView: View {
                 .modifier(restOfCard)
             }
             .padding(.top, 8)
+        } rest: {
             Group {
             if let summary = peek?.summary {
                 peekTitle(summary)
@@ -1627,6 +1633,14 @@ struct ItemDetailView: View {
     private var restOfCard: RestOfCard {
         var rise: CGFloat = 0
         var placed = false
+        if sides.on {
+            // On its side the work goes to the left column and the rest
+            // comes in from the right.
+            return RestOfCard(
+                shown: arrived, animation: arrival.map(CardArrival.rest) ?? .default,
+                aside: arrival == nil ? 0 : RestOfCard.fromSide, leave: leave
+            )
+        }
         if let from = arrival?.from, let home = arrivalHome {
             rise = from.maxY - home.maxY
             // There at once under the work, where Galeria had the card's
@@ -1776,7 +1790,7 @@ struct ItemDetailView: View {
             }
             .background { farGlowBehind }
             .modifier(arriving)
-            .pictureBox()
+            .pictureBox(maxHeight: sides.pictureMost)
             .layoutProbe("group")
             HStack(spacing: 12) {
                 Picker("Widok", selection: $view.animation(.easeInOut)) {
@@ -2449,10 +2463,28 @@ enum FramePositionProbe {
 /// can only just type-check as it is.
 private struct CardScroll: ViewModifier {
     @Binding var lift: CGFloat
+    @Binding var sides: CardSides
+    /// The cut or the camera over the card: upright (`Turning.coverUp`).
+    let covered: Bool
     let leave: CardLeave?
     let letGo: () -> Void
 
     func body(content: Content) -> some View {
+        scroll(content)
+            .onChange(of: covered, initial: true) { _, up in Turning.coverUp = up }
+            .onScrollGeometryChange(for: CardSides.self) { geometry in
+                CardSides(
+                    on: geometry.containerSize.width > geometry.containerSize.height,
+                    room: geometry.containerSize.height - geometry.contentInsets.top - geometry.contentInsets.bottom,
+                    down: geometry.contentOffset.y + geometry.contentInsets.top
+                )
+            } action: { _, now in
+                sides = now
+            }
+    }
+
+    @ViewBuilder
+    private func scroll(_ content: Content) -> some View {
         if let leave {
             content
                 .glowLift($lift)
@@ -2490,6 +2522,66 @@ private struct GalleryWayBack: ViewModifier {
     }
 }
 
+/// The card on its side (Galeria turned, `Turning`): how it is laid out,
+/// from its scroll view.
+struct CardSides: Equatable {
+    /// Wider than tall: two columns.
+    var on = false
+    /// The height seen between the bars (points).
+    var room: CGFloat = 0
+    /// How far the card is scrolled from its top (points; less than 0
+    /// drawn down past it).
+    var down: CGFloat = 0
+
+    /// The work's picture: upright no taller than on every card; on its
+    /// side as tall as the room leaves it over the switch under it (the
+    /// padding over the work, the switch and the gap to it, a margin).
+    var pictureMost: CGFloat {
+        on ? max(room - 8 - 32 - 12 - 20, 160) : 460
+    }
+
+    /// How far down the work's column goes to stay where it is.
+    var pinned: CGFloat { on ? max(down, 0) : 0 }
+}
+
+/// The card's work and the rest of it: one under the other, or on its side
+/// two columns, the work at the left standing still while the rest is
+/// scrolled at the right (Mateusz 2026-12-03 00:10: "na pewno trzeba
+/// dorobić kartę w 2 kolumnach").
+struct CardColumns<Picture: View, Rest: View>: View {
+    let sides: CardSides
+    let picture: Picture
+    let rest: Rest
+
+    init(sides: CardSides, @ViewBuilder picture: () -> Picture, @ViewBuilder rest: () -> Rest) {
+        self.sides = sides
+        self.picture = picture()
+        self.rest = rest()
+    }
+
+    /// Between the two columns.
+    static var gap: CGFloat { 28 }
+
+    var body: some View {
+        if sides.on {
+            HStack(alignment: .top, spacing: Self.gap) {
+                VStack(spacing: 0) { picture }
+                    .frame(maxWidth: .infinity)
+                    .offset(y: sides.pinned)
+                    .zIndex(1)
+                VStack(alignment: .leading, spacing: 24) { rest }
+                    .padding(.top, 8)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        } else {
+            VStack(alignment: .leading, spacing: 24) {
+                picture
+                rest
+            }
+        }
+    }
+}
+
 /// What follows the work on the card, appearing after it from Galeria.
 private struct RestOfCard: ViewModifier {
     let shown: Bool
@@ -2500,14 +2592,18 @@ private struct RestOfCard: ViewModifier {
     /// How far below its place it starts (and leaves): as far as the work
     /// is from its own.
     var rise: CGFloat = 0
+    /// On its side (two columns): how far right of its place it starts.
+    var aside: CGFloat = 0
     /// Drawn down again, it goes with the work to where Galeria has the
     /// whole work's head: under the work resting there (`rest`).
     var leave: CardLeave?
     var rest: CGRect?
 
+    static let fromSide: CGFloat = 60
+
     func body(content: Content) -> some View {
         content
-            .offset(y: shown ? 0 : rise)
+            .offset(x: shown ? 0 : aside, y: shown ? 0 : rise)
             .animation(CardArrival.move, value: shown)
             .offset(y: fall)
             .opacity(shown || placed ? 1 : 0)
