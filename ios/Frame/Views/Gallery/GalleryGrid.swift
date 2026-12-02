@@ -158,7 +158,12 @@ struct GalleryGrid: View, Equatable {
             quiet.disablesAnimations = true
             withTransaction(quiet) { scroll.scrollTo(y: y) }
             self.middle = (middle.row, pitch)
-            GalleryLog.note("grid turned: row \(String(format: "%.2f", middle.row)) at the middle, scrolled to \(Int(y))")
+            let at = Int(middle.row) * GridMetrics.columns + 1 - lead
+            let there = works.indices.contains(at) ? works[at].id : "-"
+            GalleryLog.note(
+                "grid turned: row \(String(format: "%.2f", middle.row)) at the middle (\(there)), scrolled to \(Int(y)), "
+                    + "pitch \(Int(pitch)), lead \(lead), first \(works.first?.id ?? "-")"
+            )
         }
         .task {
             // Shown whatever comes of the scroll to `start`.
