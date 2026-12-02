@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.145.503
+
+- Galeria obraca się z telefonem. Po obróceniu dzieła są kadrowane do
+  poziomego ekranu, zawsze na temat, także wysokie portrety i grafiki.
+  Siatka ma wtedy poziome kafle. Obrót zostawia na ekranie to samo dzieło,
+  także w siatce. Reszta aplikacji i karta dzieła zostają w pionie.
+  W poziomie przytrzymanie pokazuje całe dzieło na łunie, a kartę
+  otwiera się po obróceniu telefonu z powrotem.
+
 ## 1.145.502
 
 - Konfiguracja → Zadania otwiera się w niecałą sekundę zamiast kilku:

@@ -275,6 +275,7 @@ private final class NoticeHost: UIHostingController<AnyView> {
 
     override var prefersStatusBarHidden: Bool { top?.prefersStatusBarHidden ?? false }
     override var preferredStatusBarStyle: UIStatusBarStyle { top?.preferredStatusBarStyle ?? .default }
+    override var supportedInterfaceOrientations: UIInterfaceOrientationMask { Turning.mask }
 }
 
 /// Puts the notice window over the scene RootView is in; it is shown only

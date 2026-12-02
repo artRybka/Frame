@@ -115,6 +115,12 @@ struct GalleryView: View {
     @State private var onScreen = false
     /// How long each work is looked at (`GalleryLooks`).
     @State private var meter = LookMeter()
+    /// The work on the screen while nothing moved it but a finger, and the
+    /// one kept on the screen while the phone turns (`resized`): the pages'
+    /// scroll is in points, and a page of one height lies elsewhere at the
+    /// other.
+    @State private var steady: String?
+    @State private var turningTo: String?
 
     private struct Asked: Equatable {
         let shown: Bool
@@ -159,6 +165,79 @@ struct GalleryView: View {
 
     private var metrics: GridMetrics { GridMetrics(area: area.size, scale: displayScale) }
 
+    /// The window's size now: while the phone turns, the window's is the
+    /// new one before Galeria's own is.
+    private static var screenSize: CGSize? {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        return (scenes.first?.keyWindow ?? scenes.first?.windows.first)?.bounds.size
+    }
+
+    /// Galeria laid out anew: the phone turned, the same work stays on the
+    /// screen, cut to the other shape (Mateusz 2026-12-02: "Obrócenie
+    /// dynamicznie zamieniałoby na widok pionowy").
+    private func resized(to now: CGRect) {
+        let was = area
+        area = now
+        guard begun, was.width > 0, now.width > 0,
+              GalleryPage.turned(was.size) != GalleryPage.turned(now.size)
+        else { return }
+        let keep = steady ?? position
+        guard let keep, let at = works.firstIndex(where: { $0.id == keep }) else { return }
+        turningTo = keep
+        recamera()
+        GalleryLog.note(
+            "turned \(GalleryPage.turned(now.size) ? "on its side" : "upright") at \(at), \(keep), "
+                + "\(Int(now.width))×\(Int(now.height)), window \(Self.screenSize.map { "\(Int($0.width))×\(Int($0.height))" } ?? "-")"
+        )
+        Task { await settle(at: at) }
+    }
+
+    /// The grid up while the phone turns: the work's page, shrunk into its
+    /// tile over the grid, goes to where its tile lies now, on the screen
+    /// as it is now (the probe's run of 2026-12-02: left where the tile lay
+    /// on the screen turned, it came back upright as a wide box over the
+    /// wall).
+    private func recamera() {
+        guard grid, camera.on, let n = camera.cell, area.width > 0 else { return }
+        let cell = metrics.cell(n)
+        camera.screen = area
+        camera.tile = CGRect(
+            x: area.minX + cell.minX, y: area.minY + cell.minY - track.offset, width: cell.width, height: cell.height
+        )
+        camera.pose(1)
+    }
+
+    /// The pages brought back to the work kept while the phone turned.
+    private func settle(at index: Int) async {
+        guard works.indices.contains(index) else {
+            turningTo = nil
+            return
+        }
+        let id = works[index].id
+        for _ in 0 ..< 40 where !(flow.tall >= CGFloat(index + 1) * area.height - 1) {
+            try? await Task.sleep(for: .milliseconds(25))
+        }
+        var asked = 0
+        for _ in 0 ..< 20 where !lies(at: id) || position != id {
+            // The same id set twice is no change, and no scroll: by way of
+            // a work beside it.
+            let beside = index > 0 ? index - 1 : min(index + 1, works.count - 1)
+            if position == id, beside != index { withTransaction(Self.quiet) { position = works[beside].id } }
+            try? await Task.sleep(for: .milliseconds(16))
+            withTransaction(Self.quiet) { position = id }
+            asked += 1
+            try? await Task.sleep(for: .milliseconds(30))
+        }
+        run.reset(at: index)
+        recamera()
+        turningTo = nil
+        steady = id
+        GalleryLog.note("turned: at \(index) again, asked \(asked) times" + (lies(at: id) ? "" : ", not there"))
+    }
+
+    /// The phone turned: Galeria on its side (`Turning`).
+    private var turned: Bool { GalleryPage.turned(area.size) }
+
     /// The screen's own edges (the status bar, the home indicator),
     /// whatever bars are shown: the pages are laid out by these, so nothing
     /// on them moves when the tab bar comes or goes.
@@ -166,20 +245,29 @@ struct GalleryView: View {
         let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
         let window = scenes.first?.keyWindow ?? scenes.first?.windows.first
         guard let insets = window?.safeAreaInsets else { return EdgeInsets(top: 59, leading: 0, bottom: 34, trailing: 0) }
-        return EdgeInsets(top: insets.top, leading: 0, bottom: insets.bottom, trailing: 0)
+        // The sides too: turned, the Dynamic Island is at one of them.
+        return EdgeInsets(top: insets.top, leading: insets.left, bottom: insets.bottom, trailing: insets.right)
     }
 
     var body: some View {
         NavigationStack(path: $path) {
             ZStack {
+                // The grid over the black, not beside it in the stack: laid
+                // out as wide as the screen it was made for, it held the
+                // stack that wide, and turned upright from the grid Galeria
+                // stayed 874 by 874 (the probe's runs of 2026-12-02).
                 Color.black
-                if grid { wall }
+                    .overlay(alignment: .topLeading) {
+                        if grid { wall }
+                    }
                 pages
             }
             // All of it on the whole screen, set before the safe area is
             // let go of: set after it, a shape is only as large as the safe
             // area (Mateusz 2026-11-24 17:23: "Czarne paski od góry i dołu").
-            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { area = $0 }
+            .onGeometryChange(for: CGRect.self) {
+                CGRect(origin: $0.frame(in: .global).origin, size: $0.size)
+            } action: { resized(to: $0) }
             .ignoresSafeArea()
             .overlay(alignment: .topTrailing) {
                 // Its own for each work: swiped to a work given a heart
@@ -211,6 +299,9 @@ struct GalleryView: View {
         // first (Mateusz 2026-11-27: "Miniaturki okładek playlist i w
         // odkrywaj wczytują się wolniej").
         .onAppear { ImageLoader.holdAhead(false); onScreen = true; cutAhead() }
+        // It turns with the phone while nothing is over it: its card and
+        // what is pushed from it stand upright (`Turning`).
+        .onChange(of: onScreen && path.isEmpty, initial: true) { _, up in Turning.galleryUp = up }
         .onDisappear { ImageLoader.holdAhead(true); onScreen = false }
         .task {
             // Those kept from the last launch: their thumbnails too.
@@ -281,6 +372,12 @@ struct GalleryView: View {
         .onChange(of: scenePhase) { _, now in if now == .background { sendLooks(all: true) } }
         .onDisappear { sendLooks(all: true) }
         .onChange(of: position) { _, id in
+            // Turning, the pages pass other works on their way back.
+            guard turningTo == nil, Self.screenSize == nil || Self.screenSize == area.size else { return }
+            steady = id
+        }
+        .onChange(of: position) { _, id in
+            guard turningTo == nil else { return }
             guard let id, let index = works.firstIndex(where: { $0.id == id }) else { return }
             if begun { remember() }
             if begun, !grid {
@@ -756,6 +853,8 @@ struct GalleryView: View {
         // these (Mateusz 2026-11-27 18:47: "nie jest płynna. Odrobinę
         // skacze?").
         GalleryLog.trace("pages at \(String(format: "%.1f", y))")
+        // The phone turning moves the pages, no finger: no swipe.
+        guard turningTo == nil else { return }
         if returning != nil { showWindow() }
         guard !grid, hand == .idle, peek == nil, path.isEmpty, !joke.shown else { return }
         guard let index = run.scrolled(to: y, height: area.height), works.indices.contains(index) else { return }
@@ -1110,7 +1209,7 @@ struct GalleryView: View {
         let made = Dictionary(jobs.map { ($0.0, kept.made[$0.0] ?? 0) }) { first, _ in first }
         let pixel = Self.gridPixel
         Task(priority: .utility) {
-            await withTaskGroup(of: (String, UIImage?, UnitPoint).self) { group in
+            await withTaskGroup(of: (String, UIImage?, Aim).self) { group in
                 var next = jobs.makeIterator()
                 for _ in 0 ..< 6 {
                     if case let (id, request)? = next.next() { group.addTask { await Self.fetch(id, request, pixel) } }
@@ -1131,14 +1230,14 @@ struct GalleryView: View {
     /// (found on it once, kept under its address for the page too).
     nonisolated private static func fetch(
         _ id: String, _ request: URLRequest, _ pixel: CGFloat
-    ) async -> (String, UIImage?, UnitPoint) {
+    ) async -> (String, UIImage?, Aim) {
         guard let image = try? await ImageLoader.shared.image(for: request, maxPixel: pixel, priority: .ahead) else {
             return (id, nil, .center)
         }
         // After the pictures on the screen, and waited for: the stock keeps
         // the point the page will cut it about, never a guess.
-        let focus = await SubjectFocus.shared.point(
-            in: image, key: ImageLoader.pictureKey(request), subject: true, patience: 30, ahead: false
+        let focus = await SubjectFocus.shared.aim(
+            in: image, key: ImageLoader.pictureKey(request), patience: 30, ahead: false
         )
         return (id, image, focus)
     }
@@ -1158,7 +1257,7 @@ struct GalleryView: View {
         pulling = true
         engaged = false
         pull.up = 0
-        pull.signless = false
+        pull.signless = turned
         withAnimation(GalleryPage.toWhole) { peek = shown.id }
         GalleryLog.note("held")
         if meter.held(shown.id) { putAlike(shown.id) }
@@ -1172,7 +1271,8 @@ struct GalleryView: View {
     /// under it (18:51: "po przytrzymaniu … pociągnięcie w górę otwiera
     /// płynnie kartę dzieła").
     private func held(_ up: CGFloat) {
-        guard let id = peek, !engaged else { return }
+        // Turned, no card: held, the whole work only.
+        guard let id = peek, !engaged, !turned else { return }
         pull.up = max(up, 0)
         guard up > Self.cardPull, let work = works.first(where: { $0.id == id }) else { return }
         engaged = true
@@ -1695,14 +1795,14 @@ private struct GalleryPage: View {
     @State private var polish: PolishText?
     /// The card's head under the whole work, as tall as it is.
     @State private var headHeight = Whole.headGuess
-    @State private var focus: UnitPoint?
+    @State private var focus: Aim?
     /// The full picture over the thumbnail, 1 once it is in.
     @State private var fullShown: Double = 1
     /// A picture of another shape than the one that came after it (the
     /// museum's whole photograph, the work cut down since), with the point
     /// it was cut about: it fades under the new one, each laid out as
     /// itself, never drawn to the other's shape (`arrived`).
-    @State private var stale: (picture: UIImage, focus: UnitPoint)?
+    @State private var stale: (picture: UIImage, focus: Aim)?
     /// Which picture of the work this page has (`Item.pictureVersion`),
     /// and the times it has had another since.
     @State private var had: String?
@@ -1754,6 +1854,11 @@ private struct GalleryPage: View {
     static let cardPixel: CGFloat = 700
     static let fullPixel: CGFloat = 2800
 
+    /// The phone turned (Galeria on its side): the work cut to the wide
+    /// screen, held the whole of it, but no card under it, nor a pull up to
+    /// one; the card is had upright.
+    static func turned(_ box: CGSize) -> Bool { box.width > box.height }
+
     /// Where the whole work lies on the screen, for its card to take it
     /// from there (`CardArrival`).
     @MainActor static var spots: [String: CGRect] = [:]
@@ -1762,7 +1867,7 @@ private struct GalleryPage: View {
         GeometryReader { geo in
             ZStack {
                 if let shown = full ?? thumb, let focus {
-                    let layout = Fill(picture: shown.size, box: geo.size, focus: focus)
+                    let layout = Fill(picture: shown.size, box: geo.size, focus: focus.on(geo.size))
                     let place = Whole(picture: shown.size, box: geo.size, insets: insets, head: headHeight)
                     // One picture, drawn back from the screen it is cut
                     // to till the whole of it is seen, and closer again
@@ -1790,7 +1895,7 @@ private struct GalleryPage: View {
                 }
             }
             .frame(width: geo.size.width, height: geo.size.height)
-            .task(id: Drift(current: current, still: still, sized: geo.size.width > 0)) { await drawBack(geo.size) }
+            .task(id: Drift(current: current, still: still, sized: geo.size.width > 0, wide: geo.size.width > geo.size.height)) { await drawBack(geo.size) }
         }
         .background {
             GeometryReader { geo in
@@ -1878,6 +1983,8 @@ private struct GalleryPage: View {
         let current: Bool
         let still: Bool
         let sized: Bool
+        /// The phone turned: the drift starts again within the new cut.
+        let wide: Bool
     }
 
     /// The glow is made of the picture the page has, again of another.
@@ -1926,7 +2033,7 @@ private struct GalleryPage: View {
         let sink = sunk ? Self.pressedIn(geo.size) : 1
         return ZStack {
             if let stale {
-                let own = Fill(picture: stale.picture.size, box: geo.size, focus: stale.focus)
+                let own = Fill(picture: stale.picture.size, box: geo.size, focus: stale.focus.on(geo.size))
                 picture(stale.picture, size: own.size, offset: own.offset)
                     .scaleEffect(zoom, anchor: own.anchor)
                     .offset(x: pan)
@@ -2038,7 +2145,7 @@ private struct GalleryPage: View {
     private func headLayer(_ place: Whole, _ geo: GeometryProxy) -> some View {
         let lies = spot(place, geo)
         return ZStack {
-            if current {
+            if current, !Self.turned(geo.size) {
                 sign(place, geo)
                 head(place, geo)
             }
@@ -2066,8 +2173,10 @@ private struct GalleryPage: View {
     /// The title and the artist, low on the cut work, on a shade (Mateusz
     /// 2026-11-23 18:20: "Na pełnym ekranie pokazuj także tytuł i autora").
     private func caption(_ geo: GeometryProxy) -> some View {
-        GalleryCaption(work: work, polish: polish)
-            .padding(.bottom, max(insets.bottom, 34))
+        // Turned, clear of the Dynamic Island at its side; its shade still
+        // from edge to edge.
+        GalleryCaption(work: work, polish: polish, sides: (insets.leading, insets.trailing))
+            .padding(.bottom, max(insets.bottom, Self.turned(geo.size) ? 20 : 34))
             .frame(width: geo.size.width, height: geo.size.height, alignment: .bottom)
     }
 
@@ -2291,7 +2400,7 @@ private struct GalleryPage: View {
     /// 2026-11-25). Off the screen the thumbnail simply goes; looked at,
     /// it fades under the new one, each as itself.
     private func arrived(_ image: UIImage, over under: UIImage, key: String) async {
-        let point = await SubjectFocus.shared.point(in: image, key: key, subject: true)
+        let point = await SubjectFocus.shared.aim(in: image, key: key)
         guard !Task.isCancelled else { return }
         GalleryLog.note("page \(work.id): its full picture is of another shape than its thumbnail")
         stock.drop(work.id)
@@ -2321,7 +2430,7 @@ private struct GalleryPage: View {
 
     /// The page's pictures given way to others at once: the work's
     /// picture as it is now.
-    private func put(thumb small: UIImage? = nil, full large: UIImage? = nil, about point: UnitPoint) {
+    private func put(thumb small: UIImage? = nil, full large: UIImage? = nil, about point: Aim) {
         var quiet = Transaction(animation: nil)
         quiet.disablesAnimations = true
         // The same picture given again (the page back from under a card):
@@ -2343,9 +2452,9 @@ private struct GalleryPage: View {
     /// comes first, and kept for the other; its tile's, where that was
     /// found meanwhile. `anew`: of the work's new picture, whatever the
     /// page had.
-    private func cutPoint(of image: UIImage, key: String, anew: Bool) async -> UnitPoint {
+    private func cutPoint(of image: UIImage, key: String, anew: Bool) async -> Aim {
         if !anew, let focus { return focus }
-        let found = await SubjectFocus.shared.point(in: image, key: key, subject: true)
+        let found = await SubjectFocus.shared.aim(in: image, key: key)
         if !anew, let focus { return focus }
         let point = stock.focus[work.id] ?? found
         stock.focus[work.id] = point
@@ -2382,8 +2491,14 @@ private struct GalleryPage: View {
             try? await Task.sleep(for: .milliseconds(100))
         }
         guard !Task.isCancelled, let shown = full ?? thumb, let focus else { return }
-        let layout = Fill(picture: shown.size, box: box, focus: focus)
+        let layout = Fill(picture: shown.size, box: box, focus: focus.on(box))
         let low = -layout.room.width - layout.offset.width, high = layout.room.width - layout.offset.width
+        // Turned, a drift past the new cut's edges is brought in at once.
+        if pan < low || pan > high {
+            var quiet = Transaction(animation: nil)
+            quiet.disablesAnimations = true
+            withTransaction(quiet) { pan = min(max(pan, low), high) }
+        }
         let way: CGFloat = Bool.random() ? 1 : -1
         let to = min(max(way * Self.drift, low), high)
         withAnimation(.easeInOut(duration: Self.drawBack)) { pan = to }
@@ -2749,10 +2864,13 @@ private struct Whole {
     static let lower: CGFloat = 0.45
 
     init(picture: CGSize, box: CGSize, insets: EdgeInsets, head: CGFloat) {
+        // Turned, the work alone: its card is had upright (`GalleryPage.turned`).
+        let turned = box.width > box.height
         let top = max(insets.top, 20) + Self.gap
-        let bottom = max(insets.bottom, 20) + Self.foot + head + Self.head
+        let bottom = max(insets.bottom, 20) + Self.foot + (turned ? 0 : head + Self.head)
         let free = max(box.height - top - bottom, 1)
-        let room = CGSize(width: max(box.width - Self.side * 2, 1), height: min(free, Self.tallest))
+        let side = max(Self.side, insets.leading, insets.trailing)
+        let room = CGSize(width: max(box.width - side * 2, 1), height: min(free, Self.tallest))
         let scale = min(room.width / max(picture.width, 1), room.height / max(picture.height, 1))
         size = CGSize(width: picture.width * scale, height: picture.height * scale)
         let y = top + (free - size.height) * Self.lower
@@ -2991,11 +3109,12 @@ private struct GalleryCaption: View {
     let work: RemoteItem
     /// Its Polish texts, once the page has them.
     let polish: PolishText?
+    var sides: (leading: CGFloat, trailing: CGFloat) = (0, 0)
 
     private var item: Item { work.item }
 
     var body: some View {
-        GalleryCaptionText(title: title, artist: item.artist)
+        GalleryCaptionText(title: title, artist: item.artist, sides: sides)
     }
 
     private var title: String {
@@ -3092,6 +3211,8 @@ private struct GalleryWaiting: View {
 struct GalleryCaptionText: View {
     let title: String
     let artist: String
+    /// The screen's sides it keeps clear of (the phone turned).
+    var sides: (leading: CGFloat, trailing: CGFloat) = (0, 0)
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -3109,6 +3230,8 @@ struct GalleryCaptionText: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, Theme.gutter + 2)
+        .padding(.leading, sides.leading)
+        .padding(.trailing, sides.trailing)
         .padding(.top, 70)
         .padding(.bottom, 12)
         .background(alignment: .bottom) {

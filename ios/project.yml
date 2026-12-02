@@ -49,8 +49,12 @@ targets:
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         CFBundleDevelopmentRegion: pl
         UILaunchScreen: {}
+        # Galeria alone turns with the phone; the rest stays upright
+        # (`Turning`, the app delegate's mask).
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
         NSLocalNetworkUsageDescription: Frame łączy się z serwerem ramki w Twojej sieci domowej.
         # "Zapisz w Zdjęciach" on a work's screen: add-only, Frame never reads the library.
         NSPhotoLibraryAddUsageDescription: Frame zapisuje wybrane dzieła w Twoich Zdjęciach.
