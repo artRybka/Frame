@@ -60,7 +60,8 @@ READINGS: dict[str, str] = {
     # the maker from agents' names and contributors, people before firms;
     # 7: a provider's id for the maker ("250_person") is no name; 8: nor
     # its code ("MTB-PE-394", the Thyssen's), and an agent alone is the maker.
-    "europeana": "8",
+    # 9: a museum is no maker ("Statens Museum for Kunst", SMK's agent).
+    "europeana": "9",
     # 2026-11-10: one type asked by its field ("Painting"), an artist by
     # the author's (Monet's caricatures under Malarstwo, Mateusz); 3:
     # posters by their classification, typed "Poster" (Monet's oils under

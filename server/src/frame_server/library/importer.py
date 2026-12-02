@@ -45,6 +45,7 @@ from .museums import (
     asked_by,
     available,
     client,
+    institution,
     museum,
     reachable,
     walled_off,
@@ -263,10 +264,11 @@ def _untold(item: Item) -> bool:
     """``item`` is worth reading again from its museum (:meth:`Importer.
     read_again`): Europeana's only for a maker kept as the provider's id
     ("250_person", Michael Ancher's at SMK; reading 7; the Thyssen's
-    "MTB-PE-394", Jongkind's, reading 8) or for none (the Rijksmuseum's
-    painters given as agents only)."""
+    "MTB-PE-394", Jongkind's, reading 8), for none (the Rijksmuseum's
+    painters given as agents only) or for a museum ("Statens Museum for
+    Kunst", reading 9)."""
     if item.source == "europeana":
-        return not item.artist.strip() or _reference(item.artist)
+        return not item.artist.strip() or _reference(item.artist) or institution(item.artist)
     if item.source in READ_ALWAYS:
         return not item.medium.strip()
     return MISREAD in (item.artist, item.classification) or not type_tells(item)
@@ -285,7 +287,7 @@ def _read_anew(item: Item, fresh: Item | None) -> dict[str, str]:
     told = fresh.classification if fresh is not None else ""
     if told != item.classification and (told or item.classification == MISREAD):
         fixes["classification"] = told
-    if item.artist == MISREAD or _reference(item.artist):
+    if item.artist == MISREAD or _reference(item.artist) or institution(item.artist):
         fixes["artist"] = fresh.artist if fresh is not None else ""
     elif not item.artist.strip() and fresh is not None and fresh.artist:
         fixes["artist"] = fresh.artist

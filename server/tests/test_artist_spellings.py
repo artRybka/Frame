@@ -143,6 +143,17 @@ def test_europeana_s_maker_from_its_agents_and_contributors() -> None:
     assert artist(portrait) == ""
     # A contributor in another role is no author.
     assert artist(_europeana(dcContributor=["Musée X (Leihgeber)"])) == ""
+    # SMK's own name, its records' only agent, is no maker either (132
+    # works by "Statens Museum for Kunst", 2026-12-02).
+    museum_only = _europeana(
+        dcCreator=["1033_person"],
+        edmAgentLabelLangAware={"def": ["Statens Museum for Kunst"]},
+    )
+    assert artist(museum_only) == ""
+    from frame_server.library.museums import institution
+
+    assert institution("Statens Museum for Kunst") and institution("Rijksmuseum Amsterdam")
+    assert not institution("Kunst, Jan") and not institution("Gerhard Richter")
 
 
 def _two_spellings() -> None:

@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.145.497
+
+- Europeana: nazwa muzeum, biblioteki czy archiwum nie jest już brana za
+  autora dzieła (132 dzieła z SMK miały „Statens Museum for Kunst”).
+  Zapisane dzieła z taką nazwą są czytane ponownie i dostają prawdziwego
+  autora albo żadnego.
+
 ## 1.145.496
 
 - Strażnik katalogu pyta o 5000 dzieł w rundzie zamiast 1000, żeby zdjąć
