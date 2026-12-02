@@ -248,7 +248,8 @@ actor DemoBackend: FrameBackend {
     private static func matches(_ item: Item, _ rules: PlaylistRules, listed: Set<String> = []) -> Bool {
         if item.excluded || item.look != nil || rules.excludeIds.contains(item.id) { return false }
         if rules.favoritesOnly && !item.favorite { return false }
-        let mine = rules.terms.filter { MineTerm.named($0) != nil }
+        // "Nowe w katalogu" is the whole catalogue, the latest first.
+        let mine = rules.terms.filter { MineTerm.named($0) != nil && $0 != MineTerm.new.key }
         if !mine.isEmpty,
            !(mine.contains(MineTerm.favorites.key) && item.favorite),
            !(mine.contains(MineTerm.playlists.key) && listed.contains(item.id)) {

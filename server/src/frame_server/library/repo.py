@@ -33,6 +33,7 @@ from .images import said_side
 from .models import (
     MINE,
     MINE_FAVORITES,
+    MINE_NEW,
     MINE_PLAYLISTS,
     SWATCH,
     AlbumSync,
@@ -2011,7 +2012,11 @@ class Library:
         asked for stands for a work); looked for each time, nothing kept."""
         rules = rules or PlaylistRules()
         user = user or viewer_id()
-        if sort in ("relevance", "suitability") and paged and _filters_only(rules):
+        if MINE_NEW in rules.terms and sort in ("relevance", "suitability", "good"):
+            # "Nowe w katalogu": the latest added first, whatever else is
+            # asked with it (Mateusz 2026-12-02).
+            sort = "recent"
+        elif sort in ("relevance", "suitability") and paged and _filters_only(rules):
             # Szukaj's choices with nothing typed: "Trafność" has nothing to
             # tell its works apart by but the A-Z of their artists, the
             # nameless first (Malarstwo opened with the Met's antique
