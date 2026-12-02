@@ -185,7 +185,10 @@ struct GalleryView: View {
         guard let keep, let at = works.firstIndex(where: { $0.id == keep }) else { return }
         turningTo = keep
         recamera()
-        GalleryLog.note("turned \(GalleryPage.turned(now.size) ? "on its side" : "upright") at \(at), \(keep)")
+        GalleryLog.note(
+            "turned \(GalleryPage.turned(now.size) ? "on its side" : "upright") at \(at), \(keep), "
+                + "\(Int(now.width))×\(Int(now.height)), window \(Self.screenSize.map { "\(Int($0.width))×\(Int($0.height))" } ?? "-")"
+        )
         Task { await settle(at: at) }
     }
 
