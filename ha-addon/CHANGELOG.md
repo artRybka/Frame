@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.145.504
+
+- Karta dzieła w poziomie: w Galerii obróconej na bok przytrzymanie
+  i pociągnięcie w górę otwiera kartę w dwóch kolumnach. Dzieło stoi
+  po lewej, a tekst karty wjeżdża z prawej i przewija się obok dzieła.
+- W poziomie przy przytrzymaniu nie ma już czarnych pasków po bokach
+  dzieła. Pociągnięte w górę dzieło zatrzymuje się przy górnej krawędzi
+  ekranu.
+- Obrót siatki zostawia na ekranie te same dzieła, także przewiniętej
+  w dół.
+
 ## 1.145.503
 
 - Galeria obraca się z telefonem. Po obróceniu dzieła są kadrowane do
