@@ -361,15 +361,19 @@ jobs:
       # while the screen is filmed; the film, what the app did and when and
       # a screenshot of each step come back with the screenshots.
       - name: Gallery probe
-        if: contains(inputs.only, 'gallery-probe')
+        if: contains(inputs.only, 'gallery-probe') || contains(inputs.only, 'gallery-turn')
         env:
           UDID: ${{ steps.sim.outputs.udid }}
+          ONLY: ${{ inputs.only }}
         run: |
           mkdir -p shots /tmp/frame-gallery
+          # `gallery-turn` alone: only the phone turned (testTheTurns).
+          parts="testTheWaysBetweenTheTwoViews testTheSweepByItself testAThumbnailOfAnotherShape testTheSwipeOutToDiscover testTheTurns"
+          if [[ "$ONLY" == *gallery-turn* && "$ONLY" != *gallery-probe* ]]; then parts="testTheTurns"; fi
           xcodebuild build-for-testing -project Frame.xcodeproj -scheme FramePull \
             -destination "id=$UDID" -derivedDataPath build \
             CODE_SIGNING_ALLOWED=NO | tail -5
-          for part in testTheWaysBetweenTheTwoViews testTheSweepByItself testAThumbnailOfAnotherShape testTheSwipeOutToDiscover; do
+          for part in $parts; do
             xcrun simctl io "$UDID" recordVideo --codec=h264 --force "shots/gallery-probe-$part.mov" &
             film=$!
             sleep 2

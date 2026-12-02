@@ -69,8 +69,18 @@ actor SubjectFocus {
         let operation = BlockOperation {
             // Asked for twice (a tile, and the stock fetched ahead): found once.
             if let known = Self.found.point(key) { return job.finish(known) }
-            let point = near.map { Self.find(in: image, near: $0) }
-                ?? (subject ? Self.findSubject(in: image) : Self.find(in: image))
+            let point: UnitPoint
+            if let near {
+                point = Self.find(in: image, near: near)
+            } else if subject {
+                // Both screens' at once, from one look of Vision: the
+                // phone turned finds the other one there (`aim`).
+                let both = Self.findSubject(in: image)
+                Self.found.remember(both.wide, for: Self.wideKey(key))
+                point = both.tall
+            } else {
+                point = Self.find(in: image)
+            }
             Self.found.remember(point, for: key)
             job.finish(point)
         }
@@ -88,6 +98,24 @@ actor SubjectFocus {
             job.finish(fallback)
         }
     }
+
+    /// Where a work is cut in Galeria, on the screen upright and turned
+    /// (Mateusz 2026-12-02: "dzieła kadrowane byłyby w poziomie"; 21:39,
+    /// variant A: always about the subject, tall works too). Found by one
+    /// look of Vision; with no wide point remembered (a tall one from
+    /// before), the tall one for both.
+    func aim(in image: UIImage, key: String, patience: Double = 2.5, ahead: Bool = true) async -> Aim {
+        let tall = await point(in: image, key: key, subject: true, patience: patience, ahead: ahead)
+        return Aim(tall: tall, wide: Self.found.point(Self.wideKey(key + "|subject")) ?? tall)
+    }
+
+    /// The aim already worked out for the picture under `key`, if any.
+    nonisolated static func knownAim(_ key: String) -> Aim? {
+        guard let tall = found.point(key + "|subject") else { return nil }
+        return Aim(tall: tall, wide: found.point(wideKey(key + "|subject")) ?? tall)
+    }
+
+    private nonisolated static func wideKey(_ key: String) -> String { key + "|wide" }
 
     /// Where a point found near Claude's is remembered: apart from the
     /// picture's own (the same picture cropped elsewhere without it).
@@ -158,7 +186,7 @@ actor SubjectFocus {
         return .center
     }
 
-    private static func findSubject(in image: UIImage) -> UnitPoint {
+    private static func findSubject(in image: UIImage) -> Aim {
         guard let cgImage = image.cgImage else { return .center }
         let faces = VNDetectFaceRectanglesRequest()
         let people = VNDetectHumanRectanglesRequest()
@@ -171,10 +199,13 @@ actor SubjectFocus {
         let salient = (attention.results?.first?.salientObjects ?? [])
             .filter { $0.confidence > 0.3 }
             .map { (box: topLeft($0.boundingBox), weight: CGFloat($0.confidence)) }
-        return subject(
-            faces: faceBoxes, figures: figures, salient: salient,
-            heat: (attention.results?.first).flatMap { Heat($0.pixelBuffer) },
-            shape: CGFloat(cgImage.width) / CGFloat(max(cgImage.height, 1))
+        let heat = (attention.results?.first).flatMap { Heat($0.pixelBuffer) }
+        let shape = CGFloat(cgImage.width) / CGFloat(max(cgImage.height, 1))
+        return Aim(
+            tall: subject(faces: faceBoxes, figures: figures, salient: salient, heat: heat, shape: shape),
+            wide: subject(
+                faces: faceBoxes, figures: figures, salient: salient, heat: heat, shape: shape, screen: wideScreen
+            )
         )
     }
 
@@ -227,6 +258,8 @@ actor SubjectFocus {
     /// The shape of the screen a work fills in Galeria (and of its tile in
     /// the grid), width to height.
     static let screen: CGFloat = 0.46
+    /// The same screen turned (Galeria on its side).
+    static let wideScreen: CGFloat = 1 / screen
     /// The part of a subject the cut moves to holds this much more of what
     /// draws the eye than the part about its middle; less, and the work is
     /// cut as it was.
@@ -236,7 +269,7 @@ actor SubjectFocus {
 
     /// How much of a picture of `shape` (width to height) a screen filled
     /// by it shows, and whether it is the picture's width that is cut.
-    static func seen(of shape: CGFloat) -> (share: CGFloat, sideways: Bool) {
+    static func seen(of shape: CGFloat, on screen: CGFloat = screen) -> (share: CGFloat, sideways: Bool) {
         shape > screen ? (screen / max(shape, 0.01), true) : (max(shape, 0.01) / screen, false)
     }
 
@@ -244,8 +277,8 @@ actor SubjectFocus {
     /// (the middle of what draws the eye), unless another part of the
     /// picture holds clearly more of it than a screen about `point` does.
     /// Then the middle of that part, and across it where its heat is.
-    static func telling(_ heat: Heat, shape: CGFloat, from point: UnitPoint) -> UnitPoint {
-        let (share, sideways) = seen(of: shape)
+    static func telling(_ heat: Heat, shape: CGFloat, from point: UnitPoint, screen: CGFloat = screen) -> UnitPoint {
+        let (share, sideways) = seen(of: shape, on: screen)
         guard share < 0.95 else { return point }
         let sums = heat.sums(columns: sideways)
         let count = CGFloat(sums.count)
@@ -291,8 +324,8 @@ actor SubjectFocus {
     /// The largest of `faces` and those that are on one screen with it
     /// (larger ones first), as one box: of faces too far apart for one
     /// screen their middle is the empty wall between them.
-    static func together(_ faces: [CGRect], shape: CGFloat) -> CGRect? {
-        let (share, sideways) = seen(of: shape)
+    static func together(_ faces: [CGRect], shape: CGFloat, screen: CGFloat = screen) -> CGRect? {
+        let (share, sideways) = seen(of: shape, on: screen)
         guard share < 0.95 else { return union(faces) }
         let room = share * facesFill
         var box: CGRect?
@@ -315,18 +348,18 @@ actor SubjectFocus {
     /// origin top-left; `shape` is the picture's, width to height.
     static func subject(
         faces: [CGRect], figures: [CGRect], salient: [(box: CGRect, weight: CGFloat)],
-        heat: Heat? = nil, shape: CGFloat = SubjectFocus.screen
+        heat: Heat? = nil, shape: CGFloat = SubjectFocus.screen, screen: CGFloat = SubjectFocus.screen
     ) -> UnitPoint {
         let largest = faces.map(\.area).max() ?? 0
-        if let box = together(faces.filter { $0.area >= largest * 0.4 }, shape: shape) {
+        if let box = together(faces.filter { $0.area >= largest * 0.4 }, shape: shape, screen: screen) {
             return UnitPoint(x: box.midX, y: box.midY)
         }
         if let figure = figures.filter({ $0.height >= figureLeast }).max(by: { $0.area < $1.area }) {
             let head = UnitPoint(x: figure.midX, y: figure.minY + figure.height * headInFigure)
             // Lying down, wider than the screen: its head is not over its
             // middle, and the eye's map says where it is.
-            let (share, sideways) = seen(of: shape)
-            if let heat, sideways, figure.width > share { return telling(heat, shape: shape, from: head) }
+            let (share, sideways) = seen(of: shape, on: screen)
+            if let heat, sideways, figure.width > share { return telling(heat, shape: shape, from: head, screen: screen) }
             return head
         }
         // The heaviest single place, by how sure Vision is and how much of
@@ -334,7 +367,7 @@ actor SubjectFocus {
         // for its size alone).
         if let best = salient.max(by: { $0.weight * $0.box.area.squareRoot() < $1.weight * $1.box.area.squareRoot() }) {
             let middle = UnitPoint(x: best.box.midX, y: best.box.midY)
-            return heat.map { telling($0, shape: shape, from: middle) } ?? middle
+            return heat.map { telling($0, shape: shape, from: middle, screen: screen) } ?? middle
         }
         return .center
     }
@@ -422,4 +455,25 @@ struct FocusedFill: View {
     static func shift(_ focus: CGFloat, length: CGFloat, box: CGFloat) -> CGFloat {
         min(0, max(box - length, box / 2 - focus * length))
     }
+}
+
+/// Where a work is cut on the screen upright (`tall`) and turned (`wide`).
+struct Aim: Equatable, Sendable {
+    var tall: UnitPoint
+    var wide: UnitPoint
+
+    static let center = Aim(tall: .center, wide: .center)
+
+    init(tall: UnitPoint, wide: UnitPoint) {
+        self.tall = tall
+        self.wide = wide
+    }
+
+    /// One point for both (a guess, or from before both were found).
+    init(_ point: UnitPoint) {
+        self.init(tall: point, wide: point)
+    }
+
+    /// The one for a box of this shape.
+    func on(_ box: CGSize) -> UnitPoint { box.width > box.height ? wide : tall }
 }

@@ -227,4 +227,44 @@ final class SubjectFocusTests: XCTestCase {
         let upright = SubjectFocus.subject(faces: [], figures: [standing], salient: [], heat: lying, shape: 1.8)
         XCTAssertEqual(upright.x, standing.midX, accuracy: 0.001)
     }
+
+    /// Galeria turned (Mateusz 2026-12-02, variant A): a tall picture on the
+    /// wide screen is cut along its height where it tells, as a wide one
+    /// is cut along its width on the screen upright.
+    func testTallPictureOnTheTurnedScreenIsCutWhereItTells() {
+        let portrait = heat(
+            wide: 30, tall: 40, body: CGRect(x: 2, y: 2, width: 26, height: 36), hot: CGRect(x: 10, y: 6, width: 8, height: 6)
+        )
+        let (share, sideways) = SubjectFocus.seen(of: 0.75, on: SubjectFocus.wideScreen)
+        XCTAssertFalse(sideways)
+        XCTAssertEqual(share, 0.75 / SubjectFocus.wideScreen, accuracy: 0.001)
+        let point = SubjectFocus.telling(
+            portrait, shape: 0.75, from: UnitPoint(x: 0.5, y: 0.5), screen: SubjectFocus.wideScreen
+        )
+        // The whole hot place is on the turned screen.
+        XCTAssertLessThanOrEqual(point.y - share / 2, 6.0 / 40 + 0.001)
+        XCTAssertGreaterThanOrEqual(point.y + share / 2, 12.0 / 40 - 0.001)
+        // Upright, the same picture is cut along its width: nothing to choose there.
+        XCTAssertTrue(SubjectFocus.seen(of: 0.75).sideways)
+    }
+
+    /// Two faces one above the other: both on the screen upright, too far
+    /// apart for the turned one, where the larger is kept.
+    func testFacesApartOnlyOnTheTurnedScreen() {
+        let large = CGRect(x: 0.4, y: 0.1, width: 0.2, height: 0.15)
+        let below = CGRect(x: 0.42, y: 0.7, width: 0.15, height: 0.12)
+        let upright = SubjectFocus.subject(faces: [large, below], figures: [], salient: [], shape: 0.8)
+        XCTAssertEqual(upright.y, large.union(below).midY, accuracy: 0.001)
+        let turned = SubjectFocus.subject(
+            faces: [large, below], figures: [], salient: [], shape: 0.8, screen: SubjectFocus.wideScreen
+        )
+        XCTAssertEqual(turned.y, large.midY, accuracy: 0.001)
+    }
+
+    /// Each screen's own point.
+    func testAimPicksTheScreensPoint() {
+        let aim = Aim(tall: UnitPoint(x: 0.2, y: 0.5), wide: UnitPoint(x: 0.5, y: 0.3))
+        XCTAssertEqual(aim.on(CGSize(width: 402, height: 874)), aim.tall)
+        XCTAssertEqual(aim.on(CGSize(width: 874, height: 402)), aim.wide)
+    }
 }
