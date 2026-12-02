@@ -540,10 +540,14 @@ struct MuseumSearchView: View {
             // overlay was laid out at its size (no width), the leaving tiles
             // squeezed into its corner.
             ZStack(alignment: .top) {
-                worksGrid(
-                    outdated ? [] : search.shownCatalogue, outdated ? [] : search.shownFromMuseums,
-                    moving: arriving
-                )
+                if byDay {
+                    addedDays(outdated ? [] : search.shownCatalogue, moving: arriving)
+                } else {
+                    worksGrid(
+                        outdated ? [] : search.shownCatalogue, outdated ? [] : search.shownFromMuseums,
+                        moving: arriving
+                    )
+                }
                 if let leaving {
                     worksGrid(leaving.known, leaving.remotes, moving: leaving.since, leaving: true)
                         .allowsHitTesting(false)
@@ -609,6 +613,24 @@ struct MuseumSearchView: View {
             }
             .overlay(alignment: .topTrailing) { heart(summary) }
             .modifier(FallTile(id: summary.id, since: since, leaving: leaving))
+        }
+    }
+
+    /// "Nowe w katalogu": its works in their days (no museum is asked).
+    private var byDay: Bool { rules.terms.contains(MineTerm.new.key) }
+
+    /// The works in groups of the day each came in on, a header over each:
+    /// "Dziś, 2 grudnia", and how many once the day is all in.
+    private func addedDays(_ known: [ItemSummary], moving since: Date?) -> some View {
+        VStack(alignment: .leading, spacing: 22) {
+            ForEach(AddedDay.groups(known, more: search.more)) { group in
+                VStack(alignment: .leading, spacing: 12) {
+                    if let title = group.title() {
+                        AddedDayHeader(title: title, count: group.complete ? group.items.count : nil)
+                    }
+                    worksGrid(group.items, [], moving: since)
+                }
+            }
         }
     }
 
@@ -804,5 +826,34 @@ enum PullProbe {
             FileManager.default.createFile(atPath: path, contents: data)
         }
         #endif
+    }
+}
+
+/// Over a day's works in "Nowe w katalogu": the day in small capitals and,
+/// once all its works are in, how many came.
+private struct AddedDayHeader: View {
+    let title: String
+    let count: Int?
+
+    var body: some View {
+        VStack(spacing: 6) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(bound: title.uppercased(with: Locale(identifier: "pl_PL")))
+                    .font(.caption.weight(.semibold))
+                    .tracking(1.6)
+                    .foregroundStyle(Theme.inkSoft)
+                Spacer(minLength: 8)
+                if let count {
+                    Text(bound: Names.works(count))
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(Theme.inkSoft)
+                }
+            }
+            Rectangle()
+                .fill(Theme.ink.opacity(0.1))
+                .frame(height: 1)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
     }
 }

@@ -175,6 +175,9 @@ final class TermLookup {
         let words = trimmed
         guard !words.isEmpty else { return nil }
         if let artist = namedArtist { return artist }
+        // "katalog", "nowe": "Nowe w katalogu", which the server suggests
+        // only for such words, and to the owner (Mateusz 2026-12-02).
+        if let new = hits.first(where: { $0.key == MineTerm.new.key }) { return new.token }
         // A work's title typed ("gwiaździsta noc"): its works.
         if let title = Self.typedTitle(in: hits) { return title }
         return SearchToken(kind: "word", key: words, name: words)
@@ -659,6 +662,8 @@ struct TermSuggestions: View {
             kind: titled ? "Dzieło" : hit.token.kindName,
             detail: fromMuseums ? "" : titled ? Names.artist(hit.detail) : hit.detail,
             count: fromMuseums || titled || lookup.uncounted.contains(hit.id) ? nil : hit.count,
+            // "Nowe w katalogu": how many came in today, not how many it has.
+            countText: hit.key == MineTerm.new.key ? (hit.count > 0 ? "+\(hit.count) dziś" : "") : nil,
             // "Słowa" find what the works show too: more than the words
             // count (Mateusz 2026-11-19: "9+ zamiast samego 9").
             countMore: hit.kind == "word" && lookup.looks,
@@ -669,7 +674,7 @@ struct TermSuggestions: View {
 
     private func row(
         mark tokenKind: String, icon: String, title: String, kind: String, detail: String, count: Int?,
-        countMore: Bool = false, thumb: String? = nil, chosen: Bool = false, action: @escaping () -> Void
+        countText: String? = nil, countMore: Bool = false, thumb: String? = nil, chosen: Bool = false, action: @escaping () -> Void
     ) -> some View {
         Button(action: action) {
             HStack(spacing: 10) {
@@ -703,7 +708,13 @@ struct TermSuggestions: View {
                         .lineLimit(1)
                 }
                 Spacer()
-                if let count, count > 0 || !countMore {
+                if let countText {
+                    if !countText.isEmpty {
+                        Text(countText)
+                            .font(.footnote.monospacedDigit())
+                            .foregroundStyle(Theme.inkSoft)
+                    }
+                } else if let count, count > 0 || !countMore {
                     Text(count == 0 ? (lookup.playlist == nil ? "brak w bazie" : "brak tutaj") : countMore ? "\(count)+" : "\(count)")
                         .font(.footnote.monospacedDigit())
                         .foregroundStyle(Theme.inkSoft)
@@ -736,6 +747,7 @@ struct TermSuggestions: View {
     static func ordered(_ hits: [TermHit], typed: String) -> [TermHit] {
         func rank(_ hit: TermHit) -> Int {
             switch hit.kind {
+            case "mine": -1  // "Nowe w katalogu": asked for by its words
             case "word": hit.key == typed ? 0 : 3
             case "artist": 1
             case SearchToken.titleKind: 2

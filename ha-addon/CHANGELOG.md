@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.145.501
+
+- Szukaj: wpisz „katalog”, „nowe” albo „dodane”, a pierwszą podpowiedzią
+  będzie „Nowe w katalogu” (tylko dla właściciela), z liczbą dzieł, które
+  doszły dziś. Wyniki idą od ostatnio dodanych, z nagłówkiem nad każdym
+  dniem; żeton łączy się z innymi (np. z Malarstwem) i da się z niego
+  zrobić playlistę.
+
 ## 1.145.500
 
 - Twórca, do którego partia doboru nie zdążyła dojść przed końcem czasu,
