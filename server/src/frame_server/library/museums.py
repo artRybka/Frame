@@ -1615,6 +1615,29 @@ _LOCAL_ID = re.compile(r"^[\w.:#-]*\d[\w.:#-]*_(?:person|agent|actor|creator)\w*
 _CODE = re.compile(r"^[A-Z0-9][A-Z0-9._:/-]*\d[A-Z0-9._:/-]*$")
 
 
+#: A museum, a library or an archive where a maker would be: SMK's records
+#: through Europeana name "Statens Museum for Kunst" as their only agent
+#: (132 works, 2026-12-02).
+_INSTITUTION = re.compile(
+    r"\b(\w*(museum|museet|museo|musée|muzeum)\w*|kunst(halle|museum|sammlung)"
+    r"|galer(y|ie|ia)|gallery|collection|sammlung|library|bibliot\w*|archiv\w*"
+    r"|instituut|institut\w*|stiftung"
+    r"|foundation|fondation|rijksdienst)\b",
+    re.I,
+)
+
+
+def institution(name: str) -> bool:
+    """``name`` is of a museum, a library, an archive: no maker."""
+    return bool(_INSTITUTION.search(name)) and not is_person_like(name)
+
+
+def is_person_like(name: str) -> bool:
+    """A name a person has ("Kunst, Jan", "Gallery, John"): comma-led
+    family names are people's."""
+    return bool(re.match(r"^[^,]+, [A-ZÀ-Ž][a-zà-ž]", name.strip()))
+
+
 def _reference(name: str) -> bool:
     """An address or an id where a name would be."""
     name = name.strip()
@@ -1848,7 +1871,7 @@ class Europeana(Museum):
         creator ("Imprimerie Chaix") gives way to the designer."""
         from .artists import is_artist
 
-        creators = self._labels(d, "dcCreator")
+        creators = [c for c in self._labels(d, "dcCreator") if not institution(c)]
         linked = any(_reference(str(c)) for c in d.get("dcCreator") or [])
         if not creators and (linked or not d.get("dcCreator")) and not self._depicted(d):
             # The maker by the agent's name: a creator given by an address
@@ -1859,7 +1882,7 @@ class Europeana(Museum):
             names = [
                 str(n) for lang in ("en", "def", "pl", *agents) for n in agents.get(lang) or []
             ]
-            names = list(dict.fromkeys(names))
+            names = [n for n in dict.fromkeys(names) if not institution(n)]
             creators = [n for n in names if is_artist(_person(n))][:1] or names[:1]
         authors = [c for c in self._labels(d, "dcContributor") if self._AUTHOR_ROLE.search(c)]
         found = list(dict.fromkeys([*creators, *authors]))
