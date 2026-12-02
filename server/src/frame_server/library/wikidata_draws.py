@@ -36,7 +36,8 @@ import httpx
 from .models import Item
 from .museums import Discovery, Kind
 from .places import known_places
-from .wikidata_places import WikidataPlaces
+from .wikidata import API
+from .wikidata_places import WikidataPlaces, statements
 
 log = logging.getLogger(__name__)
 
@@ -56,6 +57,8 @@ POSTERS = 6000
 SHIPPED = Path(__file__).parent.parent / "data" / "wikidata_draws.tsv.gz"
 #: Works brought from Commons at once.
 PAGE = 24
+#: Paintings of one painter asked of Wikidata's search, at most.
+ARTIST_MOST = 200
 #: Times a query is asked before it is left out, and the wait between.
 TRIES = 3
 WAIT = 5.0
@@ -165,3 +168,37 @@ class WikidataDraws(WikidataPlaces):
             items = self._works(works[start : start + PAGE])
             rng.shuffle(items)
             yield from items
+
+    def by_artist(self, qid: str, rng: random.Random) -> Iterator[Item]:
+        """The paintings of the painter ``qid`` with a picture on Commons,
+        in random order of their pages (``artist_gaps``)."""
+        words = " ".join(
+            [
+                statements("P170", (qid,)),
+                statements("P31", (TYPES["painting"],)),
+                "haswbstatement:P18",
+            ]
+        )
+        offset = 0
+        qids: list[str] = []
+        while offset < ARTIST_MOST:
+            resp = self.http.get(
+                API,
+                params={
+                    "action": "query",
+                    "list": "search",
+                    "srsearch": words,
+                    "srnamespace": 0,
+                    "srlimit": 50,
+                    "sroffset": offset,
+                    "srprop": "",
+                    "format": "json",
+                },
+            )
+            resp.raise_for_status()
+            body = resp.json()
+            qids += [str(h["title"]) for h in body.get("query", {}).get("search") or []]
+            offset = int((body.get("continue") or {}).get("sroffset") or ARTIST_MOST)
+        rng.shuffle(qids)
+        for start in range(0, len(qids), PAGE):
+            yield from self._works(qids[start : start + PAGE])

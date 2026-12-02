@@ -37,6 +37,7 @@ from .library import (
     Playlist,
     PlaylistKind,
     PlaylistRules,
+    artist_gaps,
     day_picks,
 )
 from .library.artists import is_artist
@@ -1739,6 +1740,15 @@ class Player:
             items = self.library.all_items()
             rng = random.Random()
             yields = Yields(self.library.get_state(YIELDS_KEY))
+            # The painters it has too few works of, by name (Mateusz
+            # 2026-12-02: „szukać od razu tego czego chcemy”).
+            asked = dict(self.library.get_state(artist_gaps.ASKED_KEY) or {})
+            gaps = artist_gaps.wanted(items, asked, local.today())
+            for painter in gaps:
+                asked[painter.qid] = local.today().isoformat()
+            self.library.set_state(artist_gaps.ASKED_KEY, asked)
+            if gaps:
+                log.info("catalogue: painters asked for %s", ", ".join(p.name for p in gaps))
             tally = importer.collect(
                 count,
                 job,
@@ -1748,6 +1758,7 @@ class Player:
                 shares=shares(items),
                 yields=yields,
                 limits=Limits(items, rng),
+                gaps=[(p.qid, p.name) for p in gaps],
             )
             yields.learn(tally)
             self.library.set_state(YIELDS_KEY, yields.kept())
