@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.145.496
+
+- Strażnik katalogu pyta o 5000 dzieł w rundzie zamiast 1000, żeby zdjąć
+  zaległość po przestoju (ponad 32 tys. dzieł): jedno uruchomienie
+  „Selekcji” albo jedna noc to około 10 tysięcy dzieł, więc całość zejdzie
+  w trzy, cztery przebiegi zamiast miesiąca. Koszt łączny bez zmian (około
+  0,007 centa za dzieło, razem około 2,30 USD). Gdy zaległość zniknie,
+  strażnik pyta tylko o to, co przyszło, czyli dużo mniej.
+- Runda idzie jako kilka zamówień Batch po 1000 dzieł, wysyłanych jedno po
+  drugim: pytanie niesie zdjęcie dzieła, a jedno zamówienie na 5000 dzieł
+  przekroczyłoby limit wielkości Batch API. Odpowiedzi są wpisywane, gdy
+  przyjdą wszystkie zamówienia rundy.
+- Strażnik pamięta do 150 tysięcy dzieł, o które już pytał (było 60
+  tysięcy), żeby po zdjęciu zaległości nie pytał o najstarsze od nowa.
+
 ## 1.145.495
 
 - Katalog szuka malarzy, których ma za mało. Z serwerem przychodzi lista

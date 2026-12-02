@@ -306,9 +306,12 @@ class Gatekeeper(CriticNight):
     switch = SWITCH
     version = max(ADDED)
     #: About 0.007 cent a work through the Batch API (Haiku 5.5, measured
-    #: 2026-11-14): 1000 a night is at most some 2 USD a month, until the
-    #: catalogue's backlog (the museums' bound objects among it) is through.
-    per_night = 1000
+    #: 2026-11-14). 5000 a round since 2026-12-02 (Mateusz: "Podnieś."): it
+    #: had stood for weeks on his NAS and 32 252 works waited, a month of
+    #: nights at 1000; a run asks about some ten thousand now, in batches of
+    #: ``chunk``. Once the backlog is through a night asks only about what
+    #: came in, far fewer.
+    per_night = 5000
     #: Works set aside as a cover whose look-alikes are asked too, newest.
     ALIKE_SEEDS = 200
     #: Look-alikes asked of each.

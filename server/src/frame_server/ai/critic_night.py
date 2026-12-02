@@ -35,12 +35,26 @@ TASKS = {"gatekeeper": "tidy", "crops": "crops"}
 
 #: The rank of a work nobody cares about (``cared``).
 REST = 2
-#: Works remembered as asked, the newest.
-JUDGED_MAX = 60_000
+#: Works remembered as asked, the newest: more than the works of the
+#: gathering sources there are, or the oldest would be asked again and again
+#: (60 000 until the backlog of 2026-12-02 was to be asked five times as fast).
+JUDGED_MAX = 150_000
+#: Works in one batch of a round. A question carries its picture (some
+#: 40-90 KB as it is sent) and the Batch API takes 256 MB in one batch, so a
+#: round of thousands goes as several batches, one made and sent after
+#: another: the NAS holds one batch's pictures at a time.
+CHUNK = 1000
 #: What was written (or found), the newest, for the app's list.
 WRITTEN_MAX = 500
 #: The state's key of what the month's rest pays for (``leftover``).
 EXTRA = "extra"
+
+
+def plural_batches(batches: list[str]) -> str:
+    """ "batch msgbatch_1" or "3 batches, msgbatch_1 …", for the log."""
+    if len(batches) == 1:
+        return f"batch {batches[0]}"
+    return f"{len(batches)} batches, {batches[0]} …"
 
 
 class CriticNight(CheckedNight):
@@ -53,8 +67,11 @@ class CriticNight(CheckedNight):
     switch: str
     #: Changes when the question changes: works asked before are asked again.
     version: int = 1
-    #: Works asked about in one night at most.
+    #: Works asked about in one round at most (a night's own step is up to
+    #: :meth:`rounds` of them).
     per_night: int = 200
+    #: Works in one batch of a round (:data:`CHUNK`).
+    chunk: int = CHUNK
     judge_model = HAIKU
     critic_model = HAIKU
 
@@ -251,19 +268,42 @@ class CriticNight(CheckedNight):
         critic, round_ = self._round(state, only)
         if not round_:
             return False
-        requests: list[dict[str, Any]] = []
         ids: dict[str, str] = {}
+        batches: list[str] = []
         broken: list[str] = []
-        for n, (item, claim) in enumerate(round_):
-            try:
-                params = self.critic_question(item, claim) if critic else self.question(item)
-            except Exception as err:  # a thumbnail gone: no opinion, not asked again
-                log.info("%s: %s not asked (%s)", self.kind, item.id, err)
-                broken.append(item.id)
+        sent: list[tuple[Item, dict[str, Any]]] = []
+        for start in range(0, len(round_), max(self.chunk, 1)):
+            part = round_[start : start + max(self.chunk, 1)]
+            requests: list[dict[str, Any]] = []
+            part_ids: dict[str, str] = {}
+            for n, (item, claim) in enumerate(part, start):
+                try:
+                    params = self.critic_question(item, claim) if critic else self.question(item)
+                except Exception as err:  # a thumbnail gone: no opinion, not asked again
+                    log.info("%s: %s not asked (%s)", self.kind, item.id, err)
+                    broken.append(item.id)
+                    continue
+                custom = f"w{n}"
+                requests.append({"custom_id": custom, "params": params})
+                part_ids[custom] = item.id
+            if not requests:
                 continue
-            custom = f"w{n}"
-            requests.append({"custom_id": custom, "params": params})
-            ids[custom] = item.id
+            batch = self.send(requests)
+            if batch is None:
+                break  # what was sent stands; the rest waits for the next round
+            batches.append(batch)
+            ids.update(part_ids)
+            sent.extend(part)
+            # Kept batch by batch: one sent and not written down would be
+            # paid for and never read.
+            state = self.state()
+            state["order"] = {
+                "batch": batches[0],
+                "more": batches[1:],
+                "critic": critic,
+                "ids": dict(ids),
+            }
+            self._save(state)
         if broken:
             state = self.state()
             asked = state.get("asked") or {}
@@ -273,21 +313,15 @@ class CriticNight(CheckedNight):
                 claims.pop(item_id, None)
             state["asked"], state["claims"] = asked, claims
             self._save(state)
-        if not requests:
+        if not batches:
             return False
-        batch = self.send(requests)
-        if batch is None:
-            return False
-        state = self.state()
-        state["order"] = {"batch": batch, "critic": critic, "ids": ids}
-        self._save(state)
-        self._extra_used(critic, self.asked_in(round_, critic))
+        self._extra_used(critic, self.asked_in(sent, critic))
         log.info(
-            "%s: %d works ordered for the %s (batch %s)",
+            "%s: %d works ordered for the %s (%s)",
             self.kind,
             len(ids),
             "critic" if critic else "judge",
-            batch,
+            plural_batches(batches),
         )
         return True
 
@@ -306,9 +340,13 @@ class CriticNight(CheckedNight):
         order = state.get("order")
         if not order:
             return None
-        results = self.answers(order["batch"])
-        if results is None:
-            return False
+        # Every batch of the round, or none: a round is put in whole.
+        results: list[tuple[str, Any]] = []
+        for batch in (order["batch"], *(order.get("more") or [])):
+            part = self.answers(batch)
+            if part is None:
+                return False
+            results.extend(part)
         critic = bool(order.get("critic"))
         model = self.critic_model if critic else self.judge_model
         state = self.state()

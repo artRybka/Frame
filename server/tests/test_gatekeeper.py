@@ -151,6 +151,70 @@ def test_a_claim_about_a_work_gone_since_does_not_stop_the_gatekeeper(
     assert set(keeper.state()["claims"]) == {"europeana:5"}
 
 
+def test_a_round_of_thousands_goes_as_several_batches(
+    service: FrameService,
+    fake: FakeAnthropic,  # noqa: F811
+    monkeypatch: Any,
+) -> None:
+    # Mateusz 2026-12-02: "Podnieś." A round asks about 5000 works, and a
+    # question carries its picture: one batch of them all would be over what
+    # the Batch API takes (256 MB), so the round is sent a thousand at a time.
+    for n in range(1, 6):
+        _work(service, f"europeana:{n}", title=f"Pejzaż {n}", pooled=True)
+    keeper = service.gatekeeper
+    assert keeper.per_night == 5000 and keeper.chunk == 1000
+    keeper.chunk = 2
+    assert keeper.order()
+    assert [len(b) for b in fake.batches.values()] == [2, 2, 1]
+    order = keeper.state()["order"]
+    assert [order["batch"], *order["more"]] == list(fake.batches)
+    assert len(set(order["ids"])) == 5 and len(set(order["ids"].values())) == 5
+    assert not keeper.order()  # one round at a time
+    # The round is put in whole, once every batch of it ended.
+    ended = {"batch_1"}
+    monkeypatch.setattr(
+        fake.messages.batches,
+        "retrieve",
+        lambda batch_id: SimpleNamespace(
+            processing_status="ended" if batch_id in ended else "in_progress",
+            request_counts=SimpleNamespace(succeeded=0, errored=0, canceled=0, expired=0),
+        ),
+    )
+    _answer(fake, NOTHING)
+    assert keeper.collect() is False and not keeper.state().get("asked")
+    ended.update(fake.batches)
+    assert keeper.collect() is True
+    assert len(keeper.asked()) == 5 and keeper.tally["nothing"] == 5
+    assert not keeper.state().get("order")
+
+
+def test_a_batch_that_could_not_go_leaves_the_rest_for_the_next_round(
+    service: FrameService,
+    fake: FakeAnthropic,  # noqa: F811
+    monkeypatch: Any,
+) -> None:
+    for n in range(1, 6):
+        _work(service, f"europeana:{n}", title=f"Pejzaż {n}", pooled=True)
+    keeper = service.gatekeeper
+    keeper.chunk = 2
+    send = keeper.send
+    went: list[int] = []
+
+    def second_fails(requests: list[dict[str, Any]]) -> str | None:
+        went.append(len(requests))
+        return None if len(went) == 2 else send(requests)
+
+    monkeypatch.setattr(keeper, "send", second_fails)
+    assert keeper.order()
+    order = keeper.state()["order"]
+    assert went == [2, 2] and order["more"] == [] and len(order["ids"]) == 2
+    fake.ended = True
+    _answer(fake, NOTHING)
+    assert keeper.collect() is True and len(keeper.asked()) == 2
+    assert keeper.order()  # the other three
+    assert len(keeper.state()["order"]["ids"]) == 3
+
+
 def test_new_works_are_asked_about_along_the_way(
     service: FrameService,
     fake: FakeAnthropic,  # noqa: F811
