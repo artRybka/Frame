@@ -14,6 +14,7 @@ from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
 from concurrent.futures import wait as wait_for
 from dataclasses import dataclass, field, replace
+from functools import partial
 from itertools import chain, zip_longest
 from typing import Any, cast
 
@@ -318,6 +319,13 @@ def _dated(stream: Iterator[Item], spec: Discovery) -> Iterator[Item]:
         misses += 1
         if misses >= DATED_MISSES:
             return
+
+
+def _first(stream: Iterator[Item], told: Callable[[], None]) -> Iterator[Item]:
+    """``stream``, ``told`` once it is first asked for a work: an artist the
+    batch's time ran out before is not noted as asked (``artist_gaps.mark``)."""
+    told()
+    yield from stream
 
 
 def _made_by(stream: Iterator[Item], creator: artist_gaps.Creator) -> Iterator[Item]:
@@ -1289,6 +1297,7 @@ class Importer:
         yields: Yields | None = None,
         limits: Limits | None = None,
         gaps: Sequence[tuple[Share, artist_gaps.Creator]] = (),
+        reached: Callable[[Share, artist_gaps.Creator], None] | None = None,
     ) -> dict[str, tuple[int, int]]:
         """Add ``count`` works the server picks (``pooled``), taking turns
         between works by ``artists``, the museum searches ``queries`` (e.g.
@@ -1297,7 +1306,8 @@ class Importer:
         ``kinds``: each share's draws, from the museums ``yields`` picks,
         take its part of the batch (``draw_plan.py``); ``limits`` keeps
         artists and works by nobody known in bounds. ``gaps``: the artists
-        each share asks for by name (``artist_gaps.wanted``): a share with
+        each share asks for by name (``artist_gaps.wanted``), ``reached``
+        told of each once its works are first asked for: a share with
         some takes :data:`artist_gaps.NAMED` of its works from them, the rest
         from its draws. Returns the shares' (drawn, taken) for each
         "share@museum"."""
@@ -1345,7 +1355,8 @@ class Importer:
             # The artists the catalogue lacks, by name (Mateusz 2026-12-02).
             for share, creator in gaps:
                 into = named.get(share.key)
-                for key, stream in self._by_name(http, share, creator, draw, yields, rng):
+                for key, found in self._by_name(http, share, creator, draw, yields, rng):
+                    stream = _first(found, partial(reached, share, creator)) if reached else found
                     if shared is not None and into is not None:
                         shared.add(stream, into, key)
                     streams.append(stream)

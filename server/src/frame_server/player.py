@@ -51,7 +51,7 @@ from .library.colors import (
     with_blue,
 )
 from .library.contour import CONTOUR_VERSION, contour
-from .library.draw_plan import YIELDS_KEY, Limits, Yields, shares
+from .library.draw_plan import YIELDS_KEY, Limits, Share, Yields, shares
 from .library.hosts import ASKED_NOW, as_asked, purpose
 from .library.icloud import only_copy
 from .library.images import Unavailable
@@ -1750,8 +1750,9 @@ class Player:
             )
             asked = dict(self.library.get_state(artist_gaps.ASKED_KEY) or {})
             gaps = artist_gaps.wanted(have, asked, today, planned, count)
-            artist_gaps.mark(asked, gaps, today)
-            self.library.set_state(artist_gaps.ASKED_KEY, asked)
+            # Noted as asked once their works are asked for: those the
+            # batch's time ran out before are asked for the next time.
+            reached: list[tuple[Share, artist_gaps.Creator]] = []
             if gaps:
                 by_share: dict[str, list[str]] = {}
                 for share, creator in gaps:
@@ -1772,9 +1773,12 @@ class Player:
                     yields=yields,
                     limits=limits,
                     gaps=gaps,
+                    reached=lambda share, creator: reached.append((share, creator)),
                 )
             finally:
                 self.library.set_state(artist_gaps.HAVE_KEY, have.kept())
+                artist_gaps.mark(asked, reached, today)
+                self.library.set_state(artist_gaps.ASKED_KEY, asked)
             yields.learn(tally)
             self.library.set_state(YIELDS_KEY, yields.kept())
             took: Counter[str] = Counter()
