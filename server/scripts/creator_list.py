@@ -40,11 +40,10 @@ TYPES = {
     "poster": ("Q429785",),
 }
 #: Occupations (P106) that put an artist on a kind's list, and the
-#: Wikipedias that must write of them (draughtsman, printmaker, engraver,
-#: lithographer, poster artist).
+#: Wikipedias that must write of them: poster artists alone (Wikidata has
+#: few posters). Draughtsmen and printmakers by occupation brought Goethe,
+#: Sylvia Plath and Frank Gehry to the drawings (night of 2026-12-03).
 OCCUPATIONS = {
-    "drawing": (("Q15296811",), 25),
-    "print": (("Q11569986", "Q329439", "Q16947657"), 25),
     "poster": (("Q739437",), 5),
 }
 #: "Anonymous" and "unknown" are no artists to ask for.

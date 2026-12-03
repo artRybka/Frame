@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.145.507
+
+- Lista twórców do doboru: rysownicy i graficy tylko ci, których rysunki
+  lub grafiki są w Wikidacie (z listy wypadło 466 rysowników i 278 grafików
+  wziętych z samego zawodu, np. Goethe, Sylvia Plath, Frank Gehry).
+  Plakaciści z zawodu zostają.
+
 ## 1.145.506
 
 - Karta dzieła w poziomie: przełącznik Oryginał / Na ramce leży na dolnej
