@@ -497,11 +497,10 @@ extension View {
         tokens: Binding<[SearchToken]>,
         focused: FocusState<Bool>.Binding,
         overKeyboard: CGFloat = TermFacetBar.overField,
-        leading: CGFloat = 0,
         pickedFromMuseums: @escaping () -> Void = {}
     ) -> some View {
         modifier(SuggestionsPanel(
-            lookup: lookup, tokens: tokens, focused: focused, overKeyboard: overKeyboard, leading: leading,
+            lookup: lookup, tokens: tokens, focused: focused, overKeyboard: overKeyboard,
             pickedFromMuseums: pickedFromMuseums
         ))
     }
@@ -520,9 +519,6 @@ private struct SuggestionsPanel: ViewModifier {
     /// right on it where there is no bar (a playlist's page, Mateusz
     /// 2026-11-20: "Teraz jest na środku, kompletnie bez ładu i składu").
     let overKeyboard: CGFloat
-    /// Room left of it: on its side Szukaj's groups and field are in the
-    /// right half, and so are the suggestions over them.
-    let leading: CGFloat
     let pickedFromMuseums: () -> Void
     /// The suggestions' own height: the panel is as tall, up to the room
     /// over the field, and scrolls beyond it.
@@ -563,7 +559,6 @@ private struct SuggestionsPanel: ViewModifier {
                         .layoutPriority(1)
                     }
                     .padding(.horizontal, Theme.gutter)
-                    .padding(.leading, leading)
                     // Where the groups' bar ends over the keyboard.
                     .padding(.bottom, overKeyboard)
                     .transition(.opacity.combined(with: .offset(y: 12)))

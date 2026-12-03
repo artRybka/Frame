@@ -16,11 +16,13 @@ import UIKit
 struct MuseumSearchView: View {
     @Environment(AppModel.self) private var model
     /// On its side (the phone turned, `Turning.everywhere`): the results in
-    /// the left half, the groups and the field in the right one, as they are
-    /// at the foot of the screen upright (Mateusz 2026-12-03 11:43, option B,
-    /// "kapsuły jak w pionie").
+    /// four columns across the whole width, the six groups in one row at the
+    /// foot, going while the results scroll as they do upright; the field is
+    /// at the top, where the system puts it (Mateusz 2026-12-03 17:39:
+    /// "Grupy w 1 wierszu nad paskiem szukaj, wyniki w 4 kolumnach").
     @Environment(\.verticalSizeClass) private var vertical
-    /// The screen's width, for the halves on its side.
+    /// The page's width: "Utwórz playlistę" is two of the four columns wide
+    /// on its side.
     @State private var width: CGFloat = 400
     /// What is asked for, as playlist rules (a playlist can be made from it).
     @State private var rules = PlaylistRules()
@@ -131,8 +133,7 @@ struct MuseumSearchView: View {
             // Full width also while only the suggestions' spinner is there:
             // the scrolled content alone made the page a narrow strip.
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.leading, Theme.gutter)
-            .padding(.trailing, onSide ? Theme.gutter + sideHalf + Self.halvesGap : Theme.gutter)
+            .padding(.horizontal, Theme.gutter)
             .padding(.bottom, SearchView.bottomPadding)
             .coordinateSpace(.named(SearchView.content))
         }
@@ -193,19 +194,9 @@ struct MuseumSearchView: View {
             // Hidden, the groups keep their room: the results' end (and the
             // squares there) stays above them when they come back. (Taken
             // out, they gave it up, and coming back covered the end.)
-            if !onSide {
-                groupsBar
-                    // While typing the suggestions take their place (keeping the room).
-                    .shownAsGroups(groups, suggesting: lookup.suggesting(fieldFocused))
-            }
-        }
-        // On its side the groups have the right half to themselves: over
-        // the page, not taking the results' room at the foot, never hidden
-        // by a scroll; while typing the suggestions take their place.
-        .overlay(alignment: .bottomTrailing) {
-            if onSide {
-                groupsBar.opacity(lookup.suggesting(fieldFocused) ? 0 : 1)
-            }
+            groupsBar
+                // While typing the suggestions take their place (keeping the room).
+                .shownAsGroups(groups, suggesting: lookup.suggesting(fieldFocused))
         }
         // Measured outside the groups' inset: an open group grows it.
         .onGeometryChange(for: CGSize.self) { $0.size } action: { size in
@@ -214,7 +205,11 @@ struct MuseumSearchView: View {
         }
         // "Szukaj wyglądem" a chip in the field, its works in these
         // results, the groups narrowing them (Mateusz 2026-11-13).
-        .termSuggestions(lookup, tokens: tokens, focused: $fieldFocused, leading: onSide ? sideHalf + Self.halvesGap : 0)
+        .termSuggestions(
+            lookup, tokens: tokens, focused: $fieldFocused,
+            // On its side the field is at the top, not over the keyboard.
+            overKeyboard: onSide ? TermFacetBar.underNothing : TermFacetBar.overField
+        )
         .task {
             guard let status = try? await model.backend.looksStatus() else { return }
             looksReady = status.enabled && status.ready
@@ -418,24 +413,25 @@ struct MuseumSearchView: View {
     /// The phone on its side (`Turning.everywhere`).
     private var onSide: Bool { vertical == .compact }
 
-    /// Between the results' half and the groups' half.
-    private static let halvesGap: CGFloat = 16
+    /// The results' columns: four on its side.
+    private var columns: Int { onSide ? 4 : 2 }
 
-    /// The groups' half on its side: as wide as the results', each the
-    /// width of two portrait columns.
-    private var sideHalf: CGFloat { max((width - 2 * Theme.gutter - Self.halvesGap) / 2, 0) }
+    /// Two of the four columns on its side ("Utwórz playlistę"): a bar
+    /// across the whole screen was too long a button.
+    private var twoColumns: CGFloat {
+        onSide ? max((width - 2 * Theme.gutter - 16) / 2, 0) : .infinity
+    }
 
-    /// Technika, Epoka, Styl / Kolor, Temat, Muzeum: across the foot of the
-    /// screen upright (going while the results scroll, `groups`), in the
-    /// right half on its side, where they stay.
+    /// Technika, Epoka, Styl / Kolor, Temat, Muzeum across the foot of the
+    /// screen, going while the results scroll (`groups`); on its side all six
+    /// in one row.
     private var groupsBar: some View {
         TermFacetBar(
             tokens: tokens, lookup: lookup, colors: ColorTag.families + ColorTag.moods,
-            focus: $fieldFocused, panelHeight: height * TermFacetBar.panelShare
+            focus: $fieldFocused, panelHeight: height * TermFacetBar.panelShare,
+            oneRow: onSide, fieldUnder: !onSide
         )
-        .frame(width: onSide ? sideHalf : nil)
-        .padding(.horizontal, onSide ? 0 : Theme.gutter)
-        .padding(.trailing, onSide ? Theme.gutter : 0)
+        .padding(.horizontal, Theme.gutter)
     }
 
     // MARK: Nothing asked yet
@@ -573,6 +569,7 @@ struct MuseumSearchView: View {
                     Label("Utwórz playlistę z tego wyszukiwania", systemImage: "text.badge.plus")
                 }
                 .buttonStyle(PrimaryButtonStyle())
+                .frame(maxWidth: twoColumns, alignment: .leading)
                 .onScrollVisibilityChange(threshold: 0.3) { shown in
                     if playlistAway.away == shown { withAnimation(.snappy) { playlistAway.away = !shown } }
                 }
@@ -645,7 +642,7 @@ struct MuseumSearchView: View {
         _ known: [ItemSummary], _ remotes: [RemoteItem], moving since: Date? = nil, leaving: Bool = false
     ) -> some View {
         let thumbs = Dictionary(remotes.map { ($0.id, $0.thumb) }, uniquingKeysWith: { first, _ in first })
-        return MasonryGrid(items: known + remotes.map(\.summary)) { summary in
+        return MasonryGrid(items: known + remotes.map(\.summary), columns: columns) { summary in
             NavigationLink(value: summary.id) {
                 ArtCard(item: summary, ref: thumbs[summary.id], showsFavorite: false)
             }
