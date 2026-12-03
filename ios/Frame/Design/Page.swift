@@ -84,15 +84,19 @@ struct PaperGlowBackground: View {
     let swatches: [ColorSwatch]
     var lift: CGFloat = 0
 
+    /// The glow over the paper, never beside it: as a second layer of a
+    /// ZStack its 520 points made the paper as tall on a phone turned on
+    /// its side (402), and Teraz's whole page with it, a third of it above
+    /// the screen (run 22 on the Mac).
     var body: some View {
-        ZStack(alignment: .top) {
-            Theme.paper
-            PageGlowLayer(swatches: swatches)
-                .frame(height: PageGlow.height)
-                .offset(y: -max(0, lift))
-                .animation(.easeInOut(duration: 0.8), value: swatches)
-        }
-        .ignoresSafeArea()
+        Theme.paper
+            .overlay(alignment: .top) {
+                PageGlowLayer(swatches: swatches)
+                    .frame(height: PageGlow.height)
+                    .offset(y: -max(0, lift))
+                    .animation(.easeInOut(duration: 0.8), value: swatches)
+            }
+            .ignoresSafeArea()
     }
 }
 

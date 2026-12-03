@@ -417,10 +417,18 @@ final class GalleryProbeTests: XCTestCase {
                 // On the screen by its frame: asked whether it is hittable,
                 // a cell scrolled away failed the test (run 18).
                 // Its top in sight under the bar, the rest may run below.
+                // A playlist is a button as big as its cover (run 22: the
+                // first cell found opened nothing).
                 let room = window.frame
-                let tiles = app.collectionViews.cells.allElementsBoundByIndex.filter {
+                let inSight: (XCUIElement) -> Bool = {
                     $0.frame.minY > room.minY + 60 && $0.frame.minY < room.maxY - 120
                 }
+                let covers = app.buttons.allElementsBoundByIndex.filter {
+                    $0.frame.height > 80 && $0.frame.width > 80 && inSight($0)
+                }
+                let tiles = covers.isEmpty ? app.collectionViews.cells.allElementsBoundByIndex.filter(inSight) : covers
+                let aim = tiles.first.map { String(describing: $0.frame) + " " + $0.label } ?? "a place"
+                mark(app, "tabs: \(covers.count) covers in sight, tapping \(aim)")
                 if let tile = tiles.first {
                     tile.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2)).tap()
                 } else {
@@ -444,8 +452,12 @@ final class GalleryProbeTests: XCTestCase {
                     sleep(3)
                     mark(app, "tabs: Szukaj typed, field \(field.frame)")
                     shot("t\(n)c-szukaj-typed")
-                    at(0.25, 0.3).tap()  // the page: the keyboard away
-                    sleep(2)
+                    // Searched: the keyboard away, the results on its side
+                    // (run 22: a tap on the page left the keyboard up).
+                    field.typeText("\n")
+                    sleep(4)
+                    mark(app, "tabs: Szukaj searched, keyboard \(app.keyboards.firstMatch.exists ? "up" : "away")")
+                    shot("t\(n)c2-szukaj-results")
                 }
                 let colour = app.buttons["Kolor"]
                 if colour.exists {
