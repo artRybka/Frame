@@ -28,8 +28,10 @@ struct NowView: View {
     /// Cropping's frame has left the preview (`CropScreen.onOpen`): only
     /// then is the preview hidden under it.
     @State private var cropAway = false
-    /// Where the frame's preview is on the screen, for cropping to fly from ("pop").
-    @State private var cropHome: CGRect?
+    /// Where the frame's preview is on the screen, for cropping to fly from
+    /// ("pop"). Kept aside, not in the page's state: it changed with every
+    /// layout and laid the page (and its bar's buttons) out again each time.
+    @State private var cropHome = CropHome()
     /// Held open, the preview had grown a touch: the frame starts that size.
     @State private var cropGrow: CGFloat = 1
     @State private var sending = false
@@ -62,6 +64,9 @@ struct NowView: View {
     /// title, seems to give the page little or none there (runs 19–21 on
     /// the Mac: the cards began behind the buttons).
     @State private var sideTop: CGFloat = 0
+    /// The two measures above, held when they keep changing (`Settle`).
+    @State private var sideRoomSettle = Settle("Ramka: wymiary")
+    @State private var sideTopSettle = Settle("Ramka: wcięcie")
 
     enum Intro {
         case waiting, revealing
@@ -204,7 +209,12 @@ struct NowView: View {
                     width: proxy.size.width,
                     height: proxy.size.height + proxy.safeAreaInsets.top + proxy.safeAreaInsets.bottom
                 )
-            } action: { sideRoom = $0 }
+            } action: { room in
+                guard abs(room.width - sideRoom.width) > 0.5 || abs(room.height - sideRoom.height) > 0.5,
+                      sideRoomSettle.allows()
+                else { return }
+                sideRoom = room
+            }
             .toolbar {
                 // All three on the right, sending a single photo first
                 // (Mateusz 2026-11-25: "Ustawienia i trybik - na prawą
@@ -282,7 +292,7 @@ struct NowView: View {
                         aspectRatio: model.isPortrait ? 9.0 / 16.0 : 16.0 / 9.0,
                         placeholder: selectedItem?.placeholderColor ?? browsed?.summary.placeholderColor ?? Theme.mat,
                         onFrame: offset == 0,
-                        draft: $draft, save: saveCrop, home: cropHome, previewLoaded: loadedHero,
+                        draft: $draft, save: saveCrop, home: cropHome.frame, previewLoaded: loadedHero,
                         onOpen: { cropAway = true }, onClose: { cropping = false }, homeGrow: cropGrow
                     )
                     .standsUpright()
@@ -379,6 +389,7 @@ struct NowView: View {
             .animation(.easeInOut(duration: 0.4), value: model.player == nil)
         }
         .onScrollGeometryChange(for: CGFloat.self) { $0.contentInsets.top } action: { _, top in
+            guard abs(top - sideTop) > 0.5, sideTopSettle.allows() else { return }
             sideTop = top
             GalleryLog.note("ramka: top inset \(top), on its side \(onSide)")
         }
@@ -584,7 +595,7 @@ struct NowView: View {
             }
             // Cropping's frame comes out of it and goes back onto it. Out here,
             // so the place is the preview's own, not grown by the press.
-            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { cropHome = $0 }
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { cropHome.frame = $0 }
             .accessibilityAddTraits(canCrop ? .isButton : [])
             .accessibilityHint(Text(canCrop ? "Otwiera kadrowanie na całym ekranie" : ""))
             .accessibilityValue(Text(bound: redrawing ? "Ramka zmienia obraz" : ""))
@@ -1081,6 +1092,12 @@ struct NowView: View {
 }
 
 /// What the frame still shows while the picture above did not reach it.
+/// Where the frame's preview lies on the screen (`NowView.cropHome`).
+@MainActor
+final class CropHome {
+    var frame: CGRect?
+}
+
 struct OnFrameNote: View {
     let showing: NowShowing
 
