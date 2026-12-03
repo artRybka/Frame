@@ -1,267 +1,230 @@
 import SwiftUI
-import UIKit
 
-/// Behind the empty Szukaj, the glows of works drifting into one another,
-/// in the colours Galeria glows with behind a whole work: three at a time,
-/// each giving way to the next work's in turn. Once the works found are
-/// there, they fade out under them (Mateusz 2026-12-03 08:49: "przenikające
-/// się delikatnie łuny … muszą delikatnie zanikać gdy pojawiają się
-/// wyniki"; 08:56: "Łuny w kolorach jak za dziełami w galerii w trybie
-/// całego dzieła. Mogą zmieniać i się przenikać. Gdy schodzą, to muszą być
-/// za a nie na dziełach"; the sketch kept at 09:10).
-///
-/// The works are those waiting in Galeria (`GalleryView.ahead`), else the
-/// study of the day and the studies. Each glow is only its work's edges, as
-/// Galeria's (`Glow`): drawn outwards and in from every side, nothing of
-/// the middle. On paper they are lightened, keeping their hue: an old
-/// painting's dark edges greyed the page.
+/// Behind the empty Szukaj, soft glows that come and go on their own: each
+/// is born somewhere, swells, wanders and changes its shape (a few slowly
+/// turning lobes), and fades again after some ten seconds, so two to five
+/// are lit at a time. Their colours are a few palettes passing into one
+/// another. Once works are found the glows take the colours of the works
+/// coming in and fade under them over ten seconds (Mateusz 2026-12-03:
+/// "przenikające się delikatnie łuny … muszą delikatnie zanikać gdy
+/// pojawiają się wyniki"; 10:35, after 1.145.510 glowed with works'
+/// edges: "słabsze, zdecydowanie bardziej rozlane … przygotować kilka
+/// palet które będą się przenikać", "zdecydowanie wolniej zanikające";
+/// 11:07: "muszą się zmieniać, wyglądać naturalniej i organicznie. Raz 3,
+/// potem dochodzą 2 kolejne … środek nie musi być zawsze aż tak pusty";
+/// 11:28, the sketch kept: "niech gasną przez 10 sekund. Mogą wtedy też
+/// brać kolory z miniatur które przychodzą").
 struct SearchGlow: View {
     /// Nothing found is on the screen yet.
     let shown: Bool
+    /// The colours of the works found, as they come (hex).
+    var found: [String] = []
 
-    @Environment(AppModel.self) private var model
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var patches: [Patch] = []
-    @State private var start = Date.now
+    /// Some time back, so the glows are already on their way when it opens.
+    @State private var start = Date.now.addingTimeInterval(-20)
+    /// When the works came, for the glows to turn to their colours.
+    @State private var foundAt: Date?
+    /// Faded out all the way: nothing is drawn till it shows again.
+    @State private var resting = false
 
-    /// How many works' glows go round.
-    static let works = 6
-    /// Glows on the screen at once.
-    static let slots = 3
-    /// Seconds a work's glow stays before the next one's takes its place,
-    /// and the share of that the two take to cross.
-    static let period = 8.0
-    static let crossing = 0.38
-    /// How long the glows take to go once the works are there, and to
-    /// come back.
-    static let fade = 0.9
-    /// A work's longer side, as a share of the screen's width.
-    static let size = 0.42
-    /// How much of the paper one glow covers where it is whole.
-    static let strength = 0.7
+    /// Seconds the glows take to go under the works found, and to come back.
+    static let fadeOut = 10.0
+    static let fadeIn = 1.5
+    /// Seconds the glows take to turn to the colours of the works found.
+    static let turning = 3.0
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: reduceMotion || !shown || patches.isEmpty)) { context in
-            let time = context.date.timeIntervalSince(start)
+        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: reduceMotion || resting)) { context in
+            let now = context.date
             Canvas { canvas, size in
-                draw(at: time, in: &canvas, size: size)
+                draw(at: now.timeIntervalSince(start), turned: turned(at: now), in: &canvas, size: size)
             }
         }
-        .opacity(shown && !patches.isEmpty ? 1 : 0)
-        .animation(.easeInOut(duration: Self.fade), value: shown)
-        .animation(.easeIn(duration: Self.fade), value: patches.isEmpty)
+        .opacity(shown ? 1 : 0)
+        .animation(.easeInOut(duration: shown ? Self.fadeIn : Self.fadeOut), value: shown)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
-        .task { await load() }
+        .task(id: shown) {
+            if shown {
+                resting = false
+                foundAt = nil
+            } else {
+                if foundAt == nil { foundAt = .now }
+                try? await Task.sleep(for: .seconds(Self.fadeOut + 0.5))
+                if !Task.isCancelled { resting = true }
+            }
+        }
     }
 
-    private func draw(at time: Double, in canvas: inout GraphicsContext, size: CGSize) {
-        guard !patches.isEmpty, size.width > 0 else { return }
+    /// How far the glows have turned to the works' colours (0 to 1).
+    private func turned(at now: Date) -> Double {
+        guard let foundAt, !found.isEmpty else { return 0 }
+        let x = min(max(now.timeIntervalSince(foundAt) / Self.turning, 0), 1)
+        return x * x * (3 - 2 * x)
+    }
+
+    private func draw(at time: Double, turned: Double, in canvas: inout GraphicsContext, size: CGSize) {
+        guard size.width > 0 else { return }
         let light = scheme == .light
-        // The patches are small: smooth them where they are drawn large.
-        canvas.addFilter(.blur(radius: size.width * 0.05))
-        for slot in 0 ..< Self.slots {
-            let s = Double(slot)
-            // Each slot changes its work in turn, a third of a period apart.
-            let phase = time / Self.period - s / Double(Self.slots)
-            let turn = Int(phase.rounded(.down))
-            let into = max(0, (phase - Double(turn) - (1 - Self.crossing)) / Self.crossing)
-            let eased = into * into * (3 - 2 * into)
-            // Each its own slow way, none in step.
-            let a = time * (0.07 + 0.02 * s) + s * 2.1
-            let centre = CGPoint(
-                x: size.width * (0.5 + 0.26 * cos(a) * (slot == 1 ? -1 : 1)),
-                y: size.height * (0.2 + 0.3 * s + 0.06 * sin(a * 0.8))
-            )
-            for (which, level) in [(turn, 1 - eased), (turn + 1, eased)] where level > 0.001 {
-                let count = patches.count
-                let patch = patches[((which * Self.slots + slot) % count + count) % count]
-                let image = light ? patch.light : patch.dark
-                let scale = size.width * Self.size / patch.long
-                let rect = CGRect(
-                    x: centre.x - CGFloat(image.width) * scale / 2,
-                    y: centre.y - CGFloat(image.height) * scale / 2,
-                    width: CGFloat(image.width) * scale, height: CGFloat(image.height) * scale
-                )
-                var layer = canvas
-                layer.opacity = Self.strength * level
-                layer.draw(Image(decorative: image, scale: 1), in: rect)
+        let works = found.compactMap(Self.rgb).map { light ? Self.onPaper($0) : $0 }
+        canvas.addFilter(.blur(radius: size.width * Self.blur))
+        for life in Life.around(time) {
+            let level = life.level(at: time)
+            guard level > 0 else { continue }
+            var colour = Palettes.colour(life.index, born: life.born)
+            if turned > 0, !works.isEmpty {
+                colour += (works[life.index % works.count] - colour) * turned
             }
+            if !light { colour *= Self.dimmed }
+            let shape = life.shape(at: time, level: level, in: size)
+            var layer = canvas
+            layer.opacity = level * (light ? Self.strength : Self.strengthDark) * shape.calm
+            layer.fill(
+                shape.path,
+                with: .color(Color(.sRGB, red: colour.x, green: colour.y, blue: colour.z))
+            )
         }
     }
 
-    private func load() async {
-        guard patches.isEmpty else { return }
-        var works = GalleryView.ahead(Self.works * 2)
-        if works.count < Self.slots {
-            works += [model.daily?.item].compactMap { $0 } + (model.studyList ?? []).map(\.item)
-        }
-        var seen = Set<String>()
-        works = works.filter { $0.item.kind == .artwork && seen.insert($0.id).inserted }
-        var made: [Patch] = []
-        for work in works {
-            guard made.count < Self.works,
-                  let request = GalleryView.thumb(of: work.item, model.backend),
-                  let image = try? await ImageLoader.shared.image(for: request, maxPixel: 120),
-                  let cg = image.cgImage
-            else { continue }
-            if let patch = await Task.detached(priority: .utility, operation: { Patch.make(of: cg) }).value {
-                made.append(patch)
-            }
-            // The first glows as soon as they are made, the rest after.
-            if made.count == Self.slots || made.count == Self.works { patches = made }
-        }
-        if patches.count != made.count { patches = made }
+    /// The blur, as a share of the screen's width.
+    static let blur = 0.12
+    /// How much of the paper a glow covers where it is whole.
+    static let strength = 0.38
+    static let strengthDark = 0.5
+    /// In the dark the palettes' colours, dimmed.
+    static let dimmed = 0.42
+
+    /// "#aabbcc" as 0 to 1.
+    static func rgb(_ hex: String) -> SIMD3<Double>? {
+        let digits = hex.hasPrefix("#") ? String(hex.dropFirst()) : hex
+        guard digits.count == 6, let value = UInt32(digits, radix: 16) else { return nil }
+        let r = Double((value >> 16) & 0xFF) / 255
+        let g = Double((value >> 8) & 0xFF) / 255
+        let b = Double(value & 0xFF) / 255
+        return SIMD3<Double>(r, g, b)
+    }
+
+    /// A work's colour as a glow on paper: its hue kept, a little livelier,
+    /// its darkness lifted (an old painting's browns greyed the page).
+    static func onPaper(_ c: SIMD3<Double>) -> SIMD3<Double> {
+        let top = max(c.x, c.y, c.z), bottom = min(c.x, c.y, c.z)
+        let v = 0.72 + 0.28 * top
+        guard top > bottom else { return SIMD3<Double>(repeating: v) }
+        let s = min(1, (top - bottom) / top * 1.35)
+        let place: SIMD3<Double> = (c - SIMD3<Double>(repeating: bottom)) / (top - bottom)
+        let low: Double = v * (1 - s)
+        return SIMD3<Double>(repeating: low) + place * (v - low)
     }
 }
 
 extension SearchGlow {
-    /// One work's glow, small: its edges' colours flowing out and in, fading
-    /// out all round, for the paper and for the dark.
-    struct Patch: @unchecked Sendable {
-        let light: CGImage
-        let dark: CGImage
-        /// The work's longer side in the patch's pixels.
-        let long: CGFloat
+    /// A few colours that go together, one palette passing into the next.
+    enum Palettes {
+        static let all: [[SIMD3<Double>]] = [
+            // Water lilies.
+            [rgb(176, 150, 214), rgb(120, 170, 210), rgb(232, 160, 170), rgb(150, 200, 190), rgb(238, 200, 150)],
+            // A sunset.
+            [rgb(240, 190, 110), rgb(232, 140, 100), rgb(250, 214, 150), rgb(200, 160, 120), rgb(236, 170, 150)],
+            // Blue and ochre.
+            [rgb(90, 130, 200), rgb(230, 196, 110), rgb(150, 180, 220), rgb(210, 170, 120), rgb(120, 160, 170)],
+            // A garden.
+            [rgb(120, 180, 150), rgb(220, 200, 120), rgb(170, 200, 140), rgb(230, 170, 140), rgb(110, 160, 190)],
+            // Pastels.
+            [rgb(230, 130, 130), rgb(110, 170, 190), rgb(240, 190, 140), rgb(190, 140, 200), rgb(150, 200, 170)],
+        ]
+        /// Seconds a palette lasts; the next comes in over its second half.
+        static let period = 14.0
 
-        /// The work's longer side, in pixels: a glow this wide needs no more.
-        static let side = 16
-        /// How far out the glow reaches past the work, as a share of its
-        /// longer side.
-        static let reach = 1.0
+        static func rgb(_ r: Double, _ g: Double, _ b: Double) -> SIMD3<Double> { SIMD3<Double>(r, g, b) / 255 }
 
-        static func make(of picture: CGImage) -> Patch? {
-            let n = side
-            let wide = picture.width >= picture.height
-            let ratio = Double(min(picture.width, picture.height)) / Double(max(picture.width, picture.height, 1))
-            let short = max(3, Int((Double(n) * ratio).rounded()))
-            let (tw, th) = wide ? (n, short) : (short, n)
-            guard let work = pixels(of: picture, width: tw, height: th) else { return nil }
-            let pad = Int(Double(n) * reach)
-            let w = tw + 2 * pad, h = th + 2 * pad
-            // The work's edges drawn outwards (the nearest edge pixel's colour).
-            var field = [SIMD3<Double>](repeating: .zero, count: w * h)
-            var known = [Bool](repeating: true, count: w * h)
-            for y in 0 ..< h {
-                for x in 0 ..< w {
-                    let wx = min(max(x - pad, 0), tw - 1), wy = min(max(y - pad, 0), th - 1)
-                    field[y * w + x] = work[wy * tw + wx]
-                    // Inside, only the edge's ring is the work's own.
-                    let inside = x - pad > 0 && x - pad < tw - 1 && y - pad > 0 && y - pad < th - 1
-                    if inside { known[y * w + x] = false }
-                }
-            }
-            // The middle from the edges alone: each pixel the mean of its
-            // neighbours, till it settles.
-            for _ in 0 ..< 120 {
-                for y in 1 ..< h - 1 {
-                    for x in 1 ..< w - 1 where !known[y * w + x] {
-                        let i = y * w + x
-                        let across: SIMD3<Double> = field[i - 1] + field[i + 1]
-                        let along: SIMD3<Double> = field[i - w] + field[i + w]
-                        field[i] = (across + along) * 0.25
-                    }
-                }
-            }
-            field = smoothed(field, w, h, passes: 3)
-            // Whole near the work, gone `reach` out.
-            var alpha = [Double](repeating: 0, count: w * h)
-            for y in 0 ..< h {
-                for x in 0 ..< w {
-                    let dx = max(0, abs(Double(x) + 0.5 - Double(w) / 2) - Double(tw) / 2)
-                    let dy = max(0, abs(Double(y) + 0.5 - Double(h) / 2) - Double(th) / 2)
-                    let d = min(1, (dx * dx + dy * dy).squareRoot() / Double(pad))
-                    let t = max(0, (d - 0.15) / 0.85)
-                    alpha[y * w + x] = 1 - t * t * (3 - 2 * t)
-                }
-            }
-            guard let light = image(field, alpha, w, h, saturation: 1.35, floor: 0.72, keep: 0.28),
-                  let dark = image(field, alpha, w, h, saturation: 1.2, floor: 0.14, keep: 0.5)
-            else { return nil }
-            return Patch(light: light, dark: dark, long: CGFloat(n))
+        /// The colour of the glow born at `born`, the `index`th.
+        static func colour(_ index: Int, born: Double) -> SIMD3<Double> {
+            let p = max(born, 0) / period
+            let n = Int(p.rounded(.down))
+            let k0 = max(0, (p - Double(n) - 0.5) / 0.5)
+            let k = k0 * k0 * (3 - 2 * k0)
+            let a = all[n % all.count][index % 5]
+            let b = all[(n + 1) % all.count][index % 5]
+            return a + (b - a) * k
+        }
+    }
+
+    /// One glow's life: when it is born, how long it lives, where it is and
+    /// how it moves, all from its number (the same every time).
+    struct Life {
+        let index: Int
+        let born: Double
+        let span: Double
+        let angle: Double
+        let distance: Double
+        let size: Double
+        let drift: Double
+        let speed: Double
+        let seed: Double
+
+        /// Seconds between births on average; each one is up to `jitter`
+        /// earlier or later.
+        static let gap = 3.25
+        static let jitter = 1.6
+        /// The longest a glow lives.
+        static let longest = 16.0
+
+        init(_ index: Int) {
+            self.index = index
+            let i = Double(index)
+            born = i * Self.gap + (Self.random(i, 1) * 2 - 1) * Self.jitter
+            span = 9 + 7 * Self.random(i, 2)
+            angle = Self.random(i, 3) * 2 * .pi
+            distance = 0.35 + 0.45 * Self.random(i, 4)
+            size = 0.26 + 0.16 * Self.random(i, 5)
+            drift = Self.random(i, 6) * 2 * .pi
+            speed = 0.01 + 0.015 * Self.random(i, 7)
+            seed = Self.random(i, 8) * 100
         }
 
-        /// The picture's colours at this size, 0 to 1.
-        private static func pixels(of picture: CGImage, width: Int, height: Int) -> [SIMD3<Double>]? {
-            var bytes = [UInt8](repeating: 0, count: width * height * 4)
-            let drawn = bytes.withUnsafeMutableBytes { raw -> Bool in
-                guard let context = CGContext(
-                    data: raw.baseAddress, width: width, height: height, bitsPerComponent: 8,
-                    bytesPerRow: width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
-                    bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue
-                ) else { return false }
-                context.interpolationQuality = .medium
-                context.draw(picture, in: CGRect(x: 0, y: 0, width: width, height: height))
-                return true
-            }
-            guard drawn else { return nil }
-            var colours = [SIMD3<Double>](repeating: .zero, count: width * height)
-            for i in 0 ..< width * height {
-                let r = Double(bytes[i * 4]) / 255
-                let g = Double(bytes[i * 4 + 1]) / 255
-                let b = Double(bytes[i * 4 + 2]) / 255
-                colours[i] = SIMD3<Double>(r, g, b)
-            }
-            return colours
+        /// The glows that may be lit at `time`.
+        static func around(_ time: Double) -> [Life] {
+            let last = Int(((time + jitter) / gap).rounded(.up))
+            let first = max(0, Int(((time - longest - jitter) / gap).rounded(.down)))
+            return (first ... max(first, last)).map(Life.init)
         }
 
-        private static func smoothed(_ field: [SIMD3<Double>], _ w: Int, _ h: Int, passes: Int) -> [SIMD3<Double>] {
-            var out = field
-            for _ in 0 ..< passes {
-                let was = out
-                for y in 0 ..< h {
-                    for x in 0 ..< w {
-                        var sum = SIMD3<Double>.zero
-                        for dy in -1 ... 1 {
-                            for dx in -1 ... 1 {
-                                let sx = min(max(x + dx, 0), w - 1), sy = min(max(y + dy, 0), h - 1)
-                                sum += was[sy * w + sx]
-                            }
-                        }
-                        out[y * w + x] = sum / 9.0
-                    }
-                }
-            }
-            return out
+        /// 0 to 1: swelling over its first 30%, fading over its last 35%.
+        func level(at time: Double) -> Double {
+            let x = (time - born) / span
+            guard x > 0, x < 1 else { return 0 }
+            let v = min(1, x / 0.3, (1 - x) / 0.35)
+            return v * v * (3 - 2 * v)
         }
 
-        /// The glow's colours livelier by `saturation`, their brightness
-        /// `floor + keep × brightness`: on paper light, in the dark dim.
-        private static func image(
-            _ field: [SIMD3<Double>], _ alpha: [Double], _ w: Int, _ h: Int,
-            saturation: Double, floor: Double, keep: Double
-        ) -> CGImage? {
-            var bytes = [UInt8](repeating: 0, count: w * h * 4)
-            for i in 0 ..< w * h {
-                let c = toned(field[i], saturation: saturation, floor: floor, keep: keep)
-                let a = alpha[i]
-                // Premultiplied.
-                bytes[i * 4] = UInt8((c.x * a * 255).rounded())
-                bytes[i * 4 + 1] = UInt8((c.y * a * 255).rounded())
-                bytes[i * 4 + 2] = UInt8((c.z * a * 255).rounded())
-                bytes[i * 4 + 3] = UInt8((a * 255).rounded())
+        /// Its lobes as one path, and how much calmer it is near the
+        /// screen's middle.
+        func shape(at time: Double, level: Double, in size: CGSize) -> (path: Path, calm: Double) {
+            let age = time - born
+            let a = angle + 0.25 * sin(age * 0.07 + seed)
+            let d = distance + age * speed * cos(drift)
+            let cx = size.width * (0.5 + 0.55 * d * cos(a))
+            let cy = size.height * (0.5 + 0.55 * d * sin(a))
+            let r0 = size.width * self.size * (0.75 + 0.25 * level)
+            var path = Path()
+            for j in 0 ..< 3 {
+                let jj = Double(j)
+                let turn = seed + jj * 2.1 + age * (0.05 + 0.02 * jj)
+                let ox = cos(turn) * r0 * 0.35
+                let oy = sin(turn * 1.3) * r0 * 0.45
+                let rr = r0 * (0.55 + 0.15 * sin(age * 0.11 + jj * 1.7 + seed))
+                path.addEllipse(in: CGRect(x: cx + ox - rr, y: cy + oy - rr * 1.2, width: rr * 2, height: rr * 2.4))
             }
-            return bytes.withUnsafeMutableBytes { raw in
-                CGContext(
-                    data: raw.baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
-                    space: CGColorSpace(name: CGColorSpace.sRGB)!,
-                    bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-                )?.makeImage()
-            }
+            let fromMiddle = min(1, abs(1.1 * d) / 0.8)
+            return (path, 0.55 + 0.45 * fromMiddle)
         }
 
-        /// The colour's hue kept, in HSV.
-        static func toned(_ c: SIMD3<Double>, saturation: Double, floor: Double, keep: Double) -> SIMD3<Double> {
-            let top = max(c.x, c.y, c.z), bottom = min(c.x, c.y, c.z)
-            let s = top > 0 ? (top - bottom) / top : 0
-            let v = floor + keep * top
-            let s2 = min(1, s * saturation)
-            guard top > 0, top > bottom else { return SIMD3(repeating: v) }
-            // The same hue: each channel's place between the lowest and the highest.
-            let place: SIMD3<Double> = (c - SIMD3<Double>(repeating: bottom)) / (top - bottom)
-            let low: Double = v * (1 - s2)
-            return SIMD3<Double>(repeating: low) + place * (v - low)
+        /// A number from 0 to 1 for this glow and this property.
+        static func random(_ i: Double, _ salt: Double) -> Double {
+            let x = sin(i * 12.9898 + salt * 78.233) * 43758.5453
+            return x - x.rounded(.down)
         }
     }
 }
