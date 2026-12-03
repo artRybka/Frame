@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.145.525
+
+- Galeria: nowy film żartu (Rembrandt), mniejszy plik.
+
 ## 1.145.524
 
 - Poziomo (próba): Szukaj znów jest systemową kartą szukania także w
