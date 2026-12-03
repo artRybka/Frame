@@ -234,4 +234,33 @@ final class TermLookupTests: XCTestCase {
         XCTAssertEqual(TermLookup.fold("Łódź"), "lodz")
         XCTAssertEqual(TermLookup.fold("Chełmoński"), "chelmonski")
     }
+
+    /// "katalog": the owner's "Nowe w katalogu" first at once, Return
+    /// picks it, not after the server's count of the words (Mateusz
+    /// 2026-12-03); nobody else's, never in a playlist.
+    func testNewInCatalogueIsSuggestedAtOnce() async {
+        for words in ["katalog", "Kat", "nowe", "nowe w katalogu", "ostatnio dodane", "Nowości", "dod"] {
+            XCTAssertTrue(TermLookup.asksNew(words), words)
+        }
+        for words in ["ka", "w", "do", "nowy jork", "monet", "katarzyna", "", "dom"] {
+            XCTAssertFalse(TermLookup.asksNew(words), words)
+        }
+        let lookup = TermLookup()
+        lookup.owner = true
+        lookup.text = "katalog"
+        let asking = Task { await lookup.lookUp(DemoBackend(), vocabulary: DemoDiscover.terms) }
+        await until { !lookup.hits.isEmpty }
+        XCTAssertEqual(lookup.hits.first?.key, MineTerm.new.key)
+        XCTAssertEqual(lookup.chosen?.key, MineTerm.new.key)
+        asking.cancel()
+        await asking.value
+
+        let guest = TermLookup()
+        guest.text = "katalog"
+        let other = Task { await guest.lookUp(DemoBackend(), vocabulary: DemoDiscover.terms) }
+        await until { !guest.hits.isEmpty }
+        XCTAssertFalse(guest.hits.contains { $0.key == MineTerm.new.key })
+        other.cancel()
+        await other.value
+    }
 }

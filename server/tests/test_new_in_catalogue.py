@@ -15,7 +15,7 @@ from frame_server.config import Settings
 from frame_server.library import ItemKind
 from frame_server.library.models import MINE_NEW
 from frame_server.web import create_app
-from frame_server.web.discover_api import asks_new
+from frame_server.web.discover_api import NEW_WORDS, asks_new
 
 OWNER = {"Authorization": "Bearer secret"}
 
@@ -29,6 +29,15 @@ def _app(tmp_path: Path):
         api_token="secret",
     )
     return create_app(settings)
+
+
+def test_the_app_knows_the_same_words() -> None:
+    """The app shows the suggestion itself at once (Mateusz 2026-12-03),
+    by the same words (`TermLookup.newWords`)."""
+    swift = Path(__file__).parents[2] / "ios/Frame/Views/Discover/TermSearch.swift"
+    text = swift.read_text(encoding="utf-8")
+    listed = text.split("static let newWords = [", 1)[1].split("]", 1)[0]
+    assert tuple(w.strip().strip('"') for w in listed.split(",") if w.strip()) == NEW_WORDS
 
 
 def test_the_words_that_ask_for_it() -> None:
