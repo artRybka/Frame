@@ -14,6 +14,7 @@ import SwiftUI
 struct NowView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.verticalSizeClass) private var vertical
     @State private var showingSend = LaunchRoute.screen == "send"
     @State private var path = NavigationPath()
     /// The picture browsed to; nil is the one on the frame.
@@ -160,86 +161,34 @@ struct NowView: View {
             ZStack {
                 // Stays put while the texts below scroll: it belongs to the hero.
                 PaperGlowBackground(swatches: Array((shownItem?.colors ?? browsed?.summary.colors ?? []).prefix(3)))
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 22) {
-                        hero
-                        if intro == .waiting, model.player == nil, !connectionFailed {
-                            Greeting()
-                                .transition(.opacity)
+                if onSide {
+                    // On its side (the phone turned, `Turning.everywhere`): the
+                    // frame's picture stands still in the middle of the
+                    // screen's height at the left, the rest scrolls at the
+                    // right (Mateusz 2026-12-03 11:15: "podgląd ramki zawsze
+                    // na środku ekranu (góra-dół) teraz 'fruwa'"; 11:44 "ramka - ok").
+                    GeometryReader { geo in
+                        HStack(alignment: .center, spacing: 24) {
+                            hero
+                                .frame(width: sideHeroWidth(geo.size))
+                                .frame(maxHeight: .infinity)
+                            scroller(withHero: false)
                         }
-                        if let progress = model.displayProgress {
-                            DisplayProgressBar(progress: progress, picture: onTheWayPicture(progress),
-                                               title: onTheWayTitle(progress))
-                                .frame(maxWidth: model.isPortrait ? 420 : .infinity)
-                                .frame(maxWidth: .infinity)
-                                .transition(.opacity.combined(with: .move(edge: .top)))
-                        }
-                        if !inFlight {
-                            controls
-                        }
-                        if !inFlight, let onFrame = undelivered?.onFrame {
-                            OnFrameNote(showing: onFrame)
-                                .transition(.opacity)
-                        }
-                        if offset == 0, undelivered == nil, let device = model.status?.device,
-                           device.powerState == "deep_sleep" {
-                            FrameAsleepNote(
-                                off: device.switchedOff == true,
-                                // Asleep for the economy mode, not "Głęboki sen" or unplugged.
-                                economy: model.settings?.isEconomy == true && device.restUntil == nil
-                                    && device.wifiLost != true
-                            )
-                                .transition(.opacity)
-                        }
-                        if offset == 0, let device = model.status?.device, let pending = modePendingText(device) {
-                            NoticeRow(icon: "clock.arrow.circlepath", color: Theme.inkSoft, text: pending)
-                        }
-                        if let shownItem {
-                            ArtworkInfo(
-                                item: shownItem, polish: offset == 0 ? textShowing?.polish : nil,
-                                open: { path.append(shownItem.id) }
-                            )
-                                .id(shownItem.id)
-                        } else if offset == 0, let current = textShowing {
-                            Card {
-                                Text(bound: current.title.isEmpty ? "Bez tytułu" : current.title)
-                                    .font(.serif(26, weight: .semibold))
-                                if !current.description.isEmpty {
-                                    Text(bound: current.description).foregroundStyle(Theme.inkSoft)
-                                }
-                            }
-                        }
-                        if !upcoming.isEmpty {
-                            Strip(
-                                title: "Następne", items: upcoming,
-                                queued: Set(player?.queued ?? []), nextQueued: player?.queued?.first
-                            )
-                        }
-                        if !history.isEmpty {
-                            Strip(title: "Ostatnio na ramce", items: history, marks: player?.historyMarks ?? [:])
-                        }
+                        .padding(.leading, Theme.gutter)
                     }
-                    .pageWidth()
-                    .padding(.horizontal, Theme.gutter)
-                    .padding(.top, 4)
-                    .padding(.bottom, 40)
-                    .animation(.easeInOut, value: model.displayProgress == nil)
-                    .animation(.easeInOut(duration: 0.4), value: model.player == nil)
-                }
-                .refreshable { await Task { await model.refreshAll() }.value }
-                // CI screenshots: `-screen history` shows "Ostatnio na ramce".
-                .defaultScrollAnchor(LaunchRoute.screen == "history" ? .bottom : .top)
-                .scrollPosition($scroll)
-                // Teraz tapped again in the tab bar: back to the picture on
-                // the frame, at the top, like the "Teraz" button.
-                .onChange(of: model.nowTabTapped) {
-                    withAnimation(.easeInOut(duration: 0.25)) {
-                        browsed = nil
-                        scroll.scrollTo(edge: .top)
-                    }
+                } else {
+                    scroller(withHero: true)
                 }
             }
             .toolbar {
+                // On its side, when the frame changes next sits on the
+                // buttons' line, at the left (the sketch he took, 11:44).
+                if onSide, offset == 0, undelivered == nil {
+                    ToolbarItem(placement: .topBarLeading) {
+                        TimelineView(.everyMinute) { _ in schedule }
+                    }
+                    .sharedBackgroundVisibility(.hidden)
+                }
                 // All three on the right, sending a single photo first
                 // (Mateusz 2026-11-25: "Ustawienia i trybik - na prawą
                 // stronę. Wysyłka pojedynczych - obok nich, jako pierwsze").
@@ -390,6 +339,108 @@ struct NowView: View {
             }
         }
         .opensStudies(on: $path)
+    }
+
+    /// The page's scroll view: the frame's picture on top (upright), then
+    /// what it shows, the notes, the work's card and the strips.
+    private func scroller(withHero: Bool) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 22) {
+                if withHero { hero }
+                belowHero
+            }
+            .pageWidth()
+            .padding(.leading, withHero ? Theme.gutter : 0)
+            .padding(.trailing, Theme.gutter)
+            .padding(.top, 4)
+            .padding(.bottom, 40)
+            .animation(.easeInOut, value: model.displayProgress == nil)
+            .animation(.easeInOut(duration: 0.4), value: model.player == nil)
+        }
+        .refreshable { await Task { await model.refreshAll() }.value }
+        // CI screenshots: `-screen history` shows "Ostatnio na ramce".
+        .defaultScrollAnchor(LaunchRoute.screen == "history" ? .bottom : .top)
+        .scrollPosition($scroll)
+        // Teraz tapped again in the tab bar: back to the picture on
+        // the frame, at the top, like the "Teraz" button.
+        .onChange(of: model.nowTabTapped) {
+            withAnimation(.easeInOut(duration: 0.25)) {
+                browsed = nil
+                scroll.scrollTo(edge: .top)
+            }
+        }
+    }
+
+    /// Everything under the frame's picture.
+    @ViewBuilder
+    private var belowHero: some View {
+        if intro == .waiting, model.player == nil, !connectionFailed {
+            Greeting()
+                .transition(.opacity)
+        }
+        if let progress = model.displayProgress {
+            DisplayProgressBar(progress: progress, picture: onTheWayPicture(progress),
+                               title: onTheWayTitle(progress))
+                .frame(maxWidth: model.isPortrait ? 420 : .infinity)
+                .frame(maxWidth: .infinity)
+                .transition(.opacity.combined(with: .move(edge: .top)))
+        }
+        if !inFlight {
+            controls
+        }
+        if !inFlight, let onFrame = undelivered?.onFrame {
+            OnFrameNote(showing: onFrame)
+                .transition(.opacity)
+        }
+        if offset == 0, undelivered == nil, let device = model.status?.device,
+           device.powerState == "deep_sleep" {
+            FrameAsleepNote(
+                off: device.switchedOff == true,
+                // Asleep for the economy mode, not "Głęboki sen" or unplugged.
+                economy: model.settings?.isEconomy == true && device.restUntil == nil
+                    && device.wifiLost != true
+            )
+                .transition(.opacity)
+        }
+        if offset == 0, let device = model.status?.device, let pending = modePendingText(device) {
+            NoticeRow(icon: "clock.arrow.circlepath", color: Theme.inkSoft, text: pending)
+        }
+        if let shownItem {
+            ArtworkInfo(
+                item: shownItem, polish: offset == 0 ? textShowing?.polish : nil,
+                open: { path.append(shownItem.id) }
+            )
+                .id(shownItem.id)
+        } else if offset == 0, let current = textShowing {
+            Card {
+                Text(bound: current.title.isEmpty ? "Bez tytułu" : current.title)
+                    .font(.serif(26, weight: .semibold))
+                if !current.description.isEmpty {
+                    Text(bound: current.description).foregroundStyle(Theme.inkSoft)
+                }
+            }
+        }
+        if !upcoming.isEmpty {
+            Strip(
+                title: "Następne", items: upcoming,
+                queued: Set(player?.queued ?? []), nextQueued: player?.queued?.first
+            )
+        }
+        if !history.isEmpty {
+            Strip(title: "Ostatnio na ramce", items: history, marks: player?.historyMarks ?? [:])
+        }
+    }
+
+    /// The phone on its side (`Turning.everywhere`).
+    private var onSide: Bool { vertical == .compact }
+
+    /// The frame's picture on its side: a frame lying down takes about half
+    /// the width, one standing up as tall as the room; either is no taller
+    /// than the room between the bars.
+    private func sideHeroWidth(_ room: CGSize) -> CGFloat {
+        let tall = max(room.height - 24, 120)
+        if model.isPortrait { return min(tall * 9 / 16, room.width * 0.4) }
+        return min(room.width * 0.55, tall * 16 / 9)
     }
 
     // MARK: Hero
@@ -614,8 +665,8 @@ struct NowView: View {
                             .font(.caption)
                             .foregroundStyle(Theme.inkSoft)
                             .multilineTextAlignment(.center)
-                    } else if offset == 0 {
-                        schedule
+                    } else if offset == 0, !onSide {
+                        schedule  // on its side, on the buttons' line (`toolbar`)
                     }
                 }
                 .contentTransition(.opacity)
@@ -652,7 +703,7 @@ struct NowView: View {
             }
         }
         .frame(maxWidth: .infinity)
-        .padding(.top, -12)  // the caption close under the frame
+        .padding(.top, onSide ? 0 : -12)  // the caption close under the frame
         .sensoryFeedback(.impact(weight: .medium), trigger: sending) { _, now in now }
     }
 

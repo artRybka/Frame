@@ -17,7 +17,7 @@ enum GridCard: Hashable, Sendable {
     }
 }
 
-/// The cards of Playlisty, two to a row, in a collection view of UIKit's
+/// The cards of Playlisty, two to a row (four on its side), in a collection view of UIKit's
 /// own (Mateusz 2026-11-23: moving the cards jumped, showed the card twice,
 /// a big one and a small one, vanished oddly when let go, and a card just
 /// moved could not be held again). SwiftUI's drag and drop could do none of
@@ -72,17 +72,28 @@ struct CardsGrid: UIViewRepresentable {
 
     func sizeThatFits(_ proposal: ProposedViewSize, uiView: UICollectionView, context: Context) -> CGSize? {
         guard let width = proposal.width, width > 0 else { return nil }
-        let rows = (items.count + 1) / 2
+        let count = Self.columns(width: width)
+        let rows = (items.count + count - 1) / count
         let height = CGFloat(rows) * Self.cellHeight(width: width)
             + CGFloat(max(rows - 1, 0)) * Self.rowSpacing
         return CGSize(width: width, height: height)
     }
 
+    /// Two cards to a row upright, four on its side (the phone turned,
+    /// `Turning.everywhere`; Mateusz 2026-12-03 10:29, "playlisty - ok",
+    /// the sketch of playlists four to a row): the same card's size.
+    static func columns(width: CGFloat) -> Int { width >= 560 ? 4 : 2 }
+
+    /// A card's width in a grid this wide.
+    static func side(width: CGFloat) -> CGFloat {
+        let count = CGFloat(columns(width: width))
+        return (width - columnSpacing * (count - 1)) / count
+    }
+
     /// A card: its square cover, 10 pt, and the caption, as tall in every
     /// card (`CardCaption`).
     static func cellHeight(width: CGFloat) -> CGFloat {
-        let side = (width - columnSpacing) / 2
-        return (side + 10 + Caption.height).rounded(.up)
+        (side(width: width) + 10 + Caption.height).rounded(.up)
     }
 
     private static func layout() -> UICollectionViewCompositionalLayout {
@@ -90,11 +101,11 @@ struct CardsGrid: UIViewRepresentable {
             let width = environment.container.effectiveContentSize.width
             let height = cellHeight(width: width)
             let item = NSCollectionLayoutItem(layoutSize: .init(
-                widthDimension: .absolute((width - columnSpacing) / 2), heightDimension: .absolute(height)
+                widthDimension: .absolute(side(width: width)), heightDimension: .absolute(height)
             ))
             let group = NSCollectionLayoutGroup.horizontal(
                 layoutSize: .init(widthDimension: .fractionalWidth(1), heightDimension: .absolute(height)),
-                subitems: [item, item]
+                subitems: Array(repeating: item, count: columns(width: width))
             )
             group.interItemSpacing = .fixed(columnSpacing)
             let section = NSCollectionLayoutSection(group: group)
