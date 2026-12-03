@@ -205,6 +205,12 @@ struct MuseumSearchView: View {
         // once the list is scrolled (Mateusz 2026-11-19: "Nie widzę
         // okrągłego przycisku playlisty").
         .termSearch(lookup, tokens: tokens, focused: $fieldFocused, keepsNavigationBar: true)
+        // On its side the system puts the field at the top (run 17 on the
+        // Mac): asked for at the foot, as upright and in the sketch he took
+        // (11:43, "B").
+        .toolbar {
+            if onSide { DefaultToolbarItem(kind: .search, placement: .bottomBar) }
+        }
         // The camera at the field's end, while nothing is typed or picked.
         .looksCamera(shown: looksReady && !asked && lookup.text.isEmpty && path.isEmpty) { picture in
             searchPhoto(picture)

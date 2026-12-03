@@ -474,6 +474,7 @@ struct SettingsPageView: View {
         switch page {
         case .display:
             ViewerSection()
+            TurningSection()
             FunSection()
             if model.isOwner { GalleryJokeSection() }
             if let settings = model.settings {

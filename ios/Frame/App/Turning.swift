@@ -61,10 +61,15 @@ import UIKit
     /// The whole app turns with the phone (Mateusz 2026-12-03 08:34:
     /// "Skoro efekt poziomu jest tak dobry, spróbujmy wprowadzić go w całej
     /// aplikacji, tj. całe odkrywaj, playlisty, ramka i szukaj"), but for
-    /// the screens that stand upright. Only with `-turnEverywhere YES`
-    /// (the probe, the sketches) until he has seen every tab on its side
-    /// (08:37: "Dla każdego z modułów … szkic do mojej opinii").
-    static let everywhere = UserDefaults.standard.bool(forKey: "turnEverywhere")
+    /// the screens that stand upright. Off until he has seen every tab on
+    /// its side live: a switch in Konfiguracja → Wyświetlanie
+    /// (`TurningSection`; 12:00: "muszę to zobaczyć na żywo"), or
+    /// `-turnEverywhere YES` (the probe).
+    static var everywhere: Bool { UserDefaults.standard.bool(forKey: everywhereKey) }
+    static let everywhereKey = "turnEverywhere"
+
+    /// The switch moved: the screen shown may now turn, or stands up again.
+    static func everywhereSwitched() { changed() }
 
     private static var turns: Bool {
         if everywhere { return (uprightsUp == 0 && !coverUp) || viewersUp > 0 }

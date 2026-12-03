@@ -48,6 +48,9 @@ struct PlaylistDetailView: View {
     /// How many works were shown when a page brought nothing new: not
     /// asked again until that changes.
     @State private var pagedOut: Int?
+    /// On its side, a work tapped shows at the right of the grid
+    /// (`QuickPreview`; Mateusz 2026-12-03 11:15).
+    @State private var preview = QuickPreview()
 
     /// The next page is asked for this far before the grid's end.
     private static let pageAhead: CGFloat = 2400
@@ -118,6 +121,7 @@ struct PlaylistDetailView: View {
             }
             // Full width from the first frame, also with nothing loaded yet.
             .frame(maxWidth: .infinity, alignment: .leading)
+            .besidePreview(preview)
             .padding(.horizontal, Theme.gutter)
             .padding(.bottom, 40)
             .animation(.easeOut(duration: 0.3), value: detail == nil)
@@ -131,6 +135,7 @@ struct PlaylistDetailView: View {
         }
         // Its cover's four works glow at the top, as its card does in Playlisty.
         .paperPage(glow: summary?.coverColors ?? [], lift: scrolled, colours: 4)
+        .modifier(QuickPreviewing(preview: preview, onSide: onSide && !removingItems))
         .modifier(PlaylistSearchField(
             active: searching, lookup: lookup, tokens: $tokens, focused: $fieldFocused
         ) {
@@ -230,8 +235,11 @@ struct PlaylistDetailView: View {
         }
     }
 
-    /// Two columns upright, four on its side.
-    private var gridColumns: Int { vertical == .compact ? 4 : 2 }
+    /// The phone on its side (`Turning.everywhere`).
+    private var onSide: Bool { vertical == .compact }
+
+    /// Two columns upright, four on its side, two beside a work previewed.
+    private var gridColumns: Int { preview.columns(onSide: onSide) }
 
     @ViewBuilder
     private func works(_ detail: PlaylistDetail) -> some View {
@@ -240,7 +248,7 @@ struct PlaylistDetailView: View {
                 SearchWaiting()
                 // What was found for the words before, until the answer.
                 if let found = foundShown, !found.items.isEmpty {
-                    MasonryGrid(items: found.items, columns: gridColumns) { item in card(item) }
+                    MasonryGrid(items: found.items, columns: gridColumns, closed: preview.closed) { item in card(item) }
                         .opacity(0.35)
                         .allowsHitTesting(false)
                 }
@@ -258,7 +266,7 @@ struct PlaylistDetailView: View {
             )
         } else if let found = foundShown {
             VStack(spacing: 22) {
-                MasonryGrid(items: found.items, columns: gridColumns) { item in card(item) }
+                MasonryGrid(items: found.items, columns: gridColumns, closed: preview.closed) { item in card(item) }
                     .framePositionProbe("grid")
                 // More found than came: the next ones as the end nears.
                 if found.items.count < found.total, pagedOut != found.items.count {
@@ -267,7 +275,7 @@ struct PlaylistDetailView: View {
             }
         } else if !detail.items.isEmpty {
             VStack(spacing: 22) {
-                MasonryGrid(items: detail.items, columns: gridColumns) { item in card(item) }
+                MasonryGrid(items: detail.items, columns: gridColumns, closed: preview.closed) { item in card(item) }
                     .framePositionProbe("grid")
                 // A large playlist's next works, as the end nears.
                 if detail.items.count < detail.playlist.itemCount, pagedOut != detail.items.count {
@@ -301,6 +309,18 @@ struct PlaylistDetailView: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Usuń z playlisty: \(item.title)")
+        } else if onSide {
+            // A tap shows the work beside the grid; there a tap opens its card.
+            ArtCard(item: item, showsFavorite: false, empty: preview.empty(item))
+                .previews(item, in: preview, thumb: .thumb(item.id), picture: Self.picture(item))
+                .contextMenu {
+                    WorkMenu(item: item)
+                    Button("Usuń z playlisty", systemImage: "minus.circle", role: .destructive) { remove(item) }
+                }
+                .overlay(alignment: .topTrailing) {
+                    if hearts, !preview.empty(item) { LikeHeart(item: item) }
+                }
+                .id(item.id)
         } else {
             NavigationLink(value: item.id) { ArtCard(item: item, showsFavorite: false) }
                 .buttonStyle(.plain)
@@ -314,10 +334,17 @@ struct PlaylistDetailView: View {
         }
     }
 
+    /// The display-size picture of a work in the catalogue, by its copy.
+    static func picture(_ item: ItemSummary) -> ImageRef {
+        let version = item.pictureVersion ?? ""
+        return version.isEmpty ? .image(item.id) : .original(item.id, version: version)
+    }
+
     private func header(_ playlist: PlaylistSummary) -> some View {
         VStack(alignment: .leading, spacing: 14) {
             Collage(itemIDs: playlist.coverItemIds, title: playlist.name, spacing: 3, opensWorks: true)
-                .aspectRatio(1.6, contentMode: .fit)
+                // Lower on its side: a screen's height, not more.
+                .aspectRatio(onSide && preview.item == nil ? 2.6 : 1.6, contentMode: .fit)
                 .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
                 .shadow(color: .black.opacity(0.15), radius: 18, y: 10)
                 .framePositionProbe("collage")
@@ -423,7 +450,8 @@ struct PlaylistDetailView: View {
                 .foregroundStyle(Theme.ink)
                 .contentTransition(.numericText())
             Spacer(minLength: 0)
-            if playlist.kind != .album, let sort = playlist.sort, let label = sort.shortCaption {
+            // Not beside a preview: the grid is narrow, the work at its right.
+            if preview.item == nil, playlist.kind != .album, let sort = playlist.sort, let label = sort.shortCaption {
                 if playlist.isMine {
                     Menu {
                         sortOptions(sort)

@@ -412,8 +412,10 @@ final class GalleryProbeTests: XCTestCase {
                 shot("t\(n)d-back-on-odkrywaj")
             }
             if name == "Playlisty" {
-                // A playlist's inside, four columns wide.
-                at(0.3, 0.45).tap()
+                // A playlist's inside, four columns wide: its tile, not a
+                // place on the screen (run 17 tapped between the tiles).
+                let tiles = app.collectionViews.cells.allElementsBoundByIndex.filter(\.isHittable)
+                if let tile = tiles.first { tile.tap() } else { at(0.3, 0.45).tap() }
                 sleep(3)
                 mark(app, "tabs: a playlist's inside on its side")
                 shot("t\(n)c-playlist-inside")
@@ -450,6 +452,63 @@ final class GalleryProbeTests: XCTestCase {
         sleep(3)
         mark(app, "tabs: upright again")
         shot("t9-upright-again")
+    }
+
+    /// The quick preview in a playlist's inside on its side, both ways a
+    /// work leaves the grid (Mateusz 2026-12-03 12:00: "muszę to zobaczyć
+    /// na żywo"): a work tapped, another, its card from the preview and
+    /// back, the preview closed.
+    func testQuickPreviewOnItsSide() throws {
+        try? FileManager.default.createDirectory(atPath: Self.folder, withIntermediateDirectories: true)
+        let device = XCUIDevice.shared
+        defer { device.orientation = .portrait }
+        for leaves in ["slot", "closes"] {
+            let app = XCUIApplication()
+            app.launchArguments = [
+                "-demo", "YES", "-screen", "playlist", "-turnEverywhere", "YES", "-previewLeaves", leaves,
+            ]
+            device.orientation = .portrait
+            app.launch()
+            sleep(6)
+            device.orientation = .landscapeLeft
+            sleep(3)
+            let window = app.windows.firstMatch
+            func at(_ x: CGFloat, _ y: CGFloat) -> XCUICoordinate {
+                window.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y))
+            }
+            mark(app, "preview \(leaves): the inside on its side")
+            shot("p-\(leaves)-0-inside")
+            for _ in 0..<2 {
+                at(0.6, 0.8).press(forDuration: 0.05, thenDragTo: at(0.6, 0.3), withVelocity: .slow, thenHoldForDuration: 0.3)
+                sleep(2)
+            }
+            shot("p-\(leaves)-1-grid")
+            at(0.42, 0.5).tap()
+            sleep(3)
+            mark(app, "preview \(leaves): a work tapped")
+            shot("p-\(leaves)-2-preview")
+            at(0.12, 0.45).tap()
+            sleep(3)
+            mark(app, "preview \(leaves): another work tapped")
+            shot("p-\(leaves)-3-another")
+            at(0.6, 0.45).tap()
+            sleep(3)
+            mark(app, "preview \(leaves): its card from the preview")
+            shot("p-\(leaves)-4-card")
+            let back = app.navigationBars.buttons.firstMatch
+            if back.exists { back.tap() }
+            sleep(3)
+            mark(app, "preview \(leaves): back to the preview")
+            shot("p-\(leaves)-5-back")
+            let close = app.buttons["Zamknij podgląd"]
+            mark(app, "preview \(leaves): close \(close.exists ? "found" : "missing")")
+            if close.exists { close.tap() }
+            sleep(3)
+            shot("p-\(leaves)-6-closed")
+            device.orientation = .portrait
+            sleep(2)
+            app.terminate()
+        }
     }
 
     private func shot(_ name: String) {

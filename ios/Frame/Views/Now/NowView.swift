@@ -185,7 +185,7 @@ struct NowView: View {
                 // buttons' line, at the left (the sketch he took, 11:44).
                 if onSide, offset == 0, undelivered == nil {
                     ToolbarItem(placement: .topBarLeading) {
-                        TimelineView(.everyMinute) { _ in schedule }
+                        TimelineView(.everyMinute) { _ in scheduleOnBar }
                     }
                     .sharedBackgroundVisibility(.hidden)
                 }
@@ -667,6 +667,12 @@ struct NowView: View {
                             .multilineTextAlignment(.center)
                     } else if offset == 0, !onSide {
                         schedule  // on its side, on the buttons' line (`toolbar`)
+                    } else if offset == 0, let wakeLine {
+                        // The frame's alarm stays here, under the picture's caption.
+                        Text(bound: wakeLine)
+                            .font(.footnote)
+                            .foregroundStyle(Theme.inkSoft)
+                            .multilineTextAlignment(.center)
                     }
                 }
                 .contentTransition(.opacity)
@@ -705,6 +711,23 @@ struct NowView: View {
         .frame(maxWidth: .infinity)
         .padding(.top, onSide ? 0 : -12)  // the caption close under the frame
         .sensoryFeedback(.impact(weight: .medium), trigger: sending) { _, now in now }
+    }
+
+    /// `schedule` on the buttons' line, on its side: one line at its own
+    /// width: squeezed by the bar, two lines broke inside a word ("Nastę /
+    /// pna…").
+    private var scheduleOnBar: some View {
+        HStack(spacing: 8) {
+            Text(bound: scheduleLine)
+            if player?.hold != nil {
+                Button("Odepnij") { Task { await model.releaseHold() } }
+                    .fontWeight(.semibold)
+            }
+        }
+        .font(.footnote)
+        .foregroundStyle(Theme.inkSoft)
+        .lineLimit(1)
+        .fixedSize()
     }
 
     /// When the frame changes next, or how long the picture is pinned.
