@@ -37,8 +37,9 @@ struct MuseumSearchView: View {
     @State private var arriving: Date?
     @State private var lookup = TermLookup()
     @FocusState private var fieldFocused: Bool
-    /// The groups over the field: hidden while scrolling the results.
-    @State private var groupsShown = true
+    /// The groups over the field: hidden while scrolling the results (out
+    /// of this page's sight, `GroupsShown`).
+    @State private var groups = GroupsShown()
     /// The screen's height, for how tall an open group may be.
     @State private var height: CGFloat = 760
     /// Where the squares start, from the top of the scrolled content.
@@ -127,7 +128,7 @@ struct MuseumSearchView: View {
         }
         .scrollPosition($position)
         .scrollDismissesKeyboard(.immediately)
-        .hidesOnScroll($groupsShown)
+        .hidesOnScroll(groups)
         // Before the end shows, so the next works are mostly there already.
         .onScrollGeometryChange(for: Bool.self) { geometry in
             geometry.contentSize.height - geometry.visibleRect.maxY < geometry.containerSize.height
@@ -178,10 +179,7 @@ struct MuseumSearchView: View {
             )
             .padding(.horizontal, Theme.gutter)
             // While typing the suggestions take their place (keeping the room).
-            .opacity(groupsShown && !lookup.suggesting(fieldFocused) ? 1 : 0)
-            .offset(y: groupsShown ? 0 : 48)
-            .allowsHitTesting(groupsShown)
-            .accessibilityHidden(!groupsShown)
+            .shownAsGroups(groups, suggesting: lookup.suggesting(fieldFocused))
         }
         // Measured outside the groups' inset: an open group grows it.
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
@@ -204,10 +202,10 @@ struct MuseumSearchView: View {
         }
         // Tapping the field brings the groups back, as does asking nothing.
         .onChange(of: fieldFocused) { _, focused in
-            if focused, !groupsShown { withAnimation(.snappy) { groupsShown = true } }
+            if focused { groups.comeBack() }
         }
         .onChange(of: asked) { _, asked in
-            if !asked, !groupsShown { withAnimation(.snappy) { groupsShown = true } }
+            if !asked { groups.comeBack() }
         }
         .task {
             await model.loadVocabulary()

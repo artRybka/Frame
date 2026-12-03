@@ -29,8 +29,9 @@ struct PlaylistEditorView: View {
     @State private var lookup = TermLookup()
     @FocusState private var fieldFocused: Bool
     @FocusState private var descriptionFocused: Bool
-    /// The groups over the field: hidden while scrolling the works.
-    @State private var groupsShown = true
+    /// The groups over the field: hidden while scrolling the works (out of
+    /// this page's sight, `GroupsShown`).
+    @State private var groups = GroupsShown()
     /// "Wybrane · N" was tapped: up to the playlist's works.
     @State private var showChosen = 0
     /// Where the squares start, from the top of the scrolled content.
@@ -161,7 +162,7 @@ struct PlaylistEditorView: View {
                     .coordinateSpace(.named(Self.content))
                 }
                 .scrollDismissesKeyboard(.immediately)
-                .hidesOnScroll($groupsShown)
+                .hidesOnScroll(groups)
                 // As in Szukaj: the museums' next pages before the end shows.
                 .onScrollGeometryChange(for: Bool.self) { geometry in
                     geometry.contentSize.height - geometry.visibleRect.maxY < geometry.containerSize.height
@@ -174,17 +175,18 @@ struct PlaylistEditorView: View {
                     lookup: lookup,
                     tokens: tokens,
                     focused: $fieldFocused,
-                    groupsShown: groupsShown && !nameFocused && !descriptionFocused
+                    groups: groups,
+                    typing: nameFocused || descriptionFocused
                 ))
                 .onChange(of: showChosen) {
                     withAnimation(.snappy) { scroller.scrollTo(Self.chosenID, anchor: .top) }
                 }
                 // Tapping the field brings the groups back, as does asking nothing.
                 .onChange(of: fieldFocused) { _, focused in
-                    if focused, !groupsShown { withAnimation(.snappy) { groupsShown = true } }
+                    if focused { groups.comeBack() }
                 }
                 .onChange(of: asked) { _, asked in
-                    if !asked, !groupsShown { withAnimation(.snappy) { groupsShown = true } }
+                    if !asked { groups.comeBack() }
                 }
                 .navigationTitle(playlist.id == nil ? "Nowa playlista" : "Edycja playlisty")
                 .navigationBarTitleDisplayMode(.inline)
@@ -904,8 +906,10 @@ private struct EditorSearch: ViewModifier {
     let lookup: TermLookup
     let tokens: Binding<[SearchToken]>
     let focused: FocusState<Bool>.Binding
+    /// Hidden while the works scroll.
+    let groups: GroupsShown
     /// Not while the name or description is being typed.
-    let groupsShown: Bool
+    let typing: Bool
     /// The sheet's height, for how tall an open group may be.
     @State private var height: CGFloat = 700
 
@@ -914,7 +918,7 @@ private struct EditorSearch: ViewModifier {
         if enabled {
             content
                 .safeAreaInset(edge: .bottom, spacing: 0) {
-                    if groupsShown {
+                    if groups.shown, !typing {
                         TermFacetBar(
                             tokens: tokens, lookup: lookup, colors: ColorTag.families + ColorTag.moods,
                             focus: focused, panelHeight: height * TermFacetBar.panelShare

@@ -820,14 +820,51 @@ extension View {
     /// when it flings the list on, smoothly in between (Mateusz: "płynną
     /// zależność czasu od puszczenia palca połączoną z prędkością lecącej
     /// listy"). Tapping the field or asking nothing any more brings them
-    /// back too, as `shown` says.
-    func hidesOnScroll(_ shown: Binding<Bool>) -> some View {
-        modifier(HidesOnScroll(shown: shown))
+    /// back too, as `groups` says.
+    func hidesOnScroll(_ groups: GroupsShown) -> some View {
+        modifier(HidesOnScroll(groups: groups))
+    }
+
+    /// The groups faded and lowered while `groups` says they are away.
+    /// Read here only, so hiding them redraws the groups alone.
+    func shownAsGroups(_ groups: GroupsShown, suggesting: Bool = false) -> some View {
+        modifier(GroupsFade(groups: groups, suggesting: suggesting))
+    }
+}
+
+/// Whether the glass groups over the search field show. A box the page
+/// itself never reads: hiding the groups as the finger starts a scroll
+/// once redrew the whole page with every work on it, and the scroll stood
+/// still a few frames and then jumped (Mateusz 2026-12-03: "przy
+/// przewijaniu w szukaj coś wyraźnie skacze"). Only the groups' own
+/// modifiers read it.
+@Observable
+@MainActor
+final class GroupsShown {
+    var shown = true
+
+    /// Back, eased, unless already there.
+    func comeBack() {
+        if !shown { withAnimation(.snappy) { shown = true } }
+    }
+}
+
+private struct GroupsFade: ViewModifier {
+    let groups: GroupsShown
+    /// While typing the suggestions take their place (keeping the room).
+    let suggesting: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .opacity(groups.shown && !suggesting ? 1 : 0)
+            .offset(y: groups.shown ? 0 : 48)
+            .allowsHitTesting(groups.shown)
+            .accessibilityHidden(!groups.shown)
     }
 }
 
 private struct HidesOnScroll: ViewModifier {
-    @Binding var shown: Bool
+    let groups: GroupsShown
     /// The finger is on the page and moves it.
     @State private var dragging = false
     /// How fast the page moves, kept out of SwiftUI's sight: it changes
@@ -862,8 +899,8 @@ private struct HidesOnScroll: ViewModifier {
                 geometry.contentOffset.y + geometry.contentInsets.top
             } action: { old, new in
                 speed.measure(new)
-                guard dragging, shown, new > Self.top, abs(new - old) > 1 else { return }
-                withAnimation(.snappy) { shown = false }
+                guard dragging, groups.shown, new > Self.top, abs(new - old) > 1 else { return }
+                withAnimation(.snappy) { groups.shown = false }
             }
     }
 
@@ -872,8 +909,8 @@ private struct HidesOnScroll: ViewModifier {
         comeBack?.cancel()
         comeBack = Task {
             try? await Task.sleep(for: pause)
-            guard !Task.isCancelled, !dragging, !shown else { return }
-            withAnimation(.snappy) { shown = true }
+            guard !Task.isCancelled, !dragging else { return }
+            groups.comeBack()
         }
     }
 }
