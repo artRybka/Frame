@@ -360,6 +360,61 @@ final class GalleryProbeTests: XCTestCase {
         shot("29-discover-upright")
     }
 
+    /// Every tab on its side (Mateusz 2026-12-03 08:34: "spróbujmy
+    /// wprowadzić go w całej aplikacji"): each page, scrolled, a card
+    /// opened from Odkrywaj and closed again, the way back filmed.
+    func testTheTabsOnTheirSide() throws {
+        try? FileManager.default.createDirectory(atPath: Self.folder, withIntermediateDirectories: true)
+        let app = XCUIApplication()
+        app.launchArguments = ["-demo", "YES", "-screen", "gallery", "-galleryLog", "\(Self.folder)/gallery-tabs.log"]
+        let device = XCUIDevice.shared
+        device.orientation = .portrait
+        defer { device.orientation = .portrait }
+        app.launch()
+        sleep(8)
+        let window = app.windows.firstMatch
+        func at(_ x: CGFloat, _ y: CGFloat) -> XCUICoordinate {
+            window.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y))
+        }
+        func scroll() {
+            at(0.6, 0.8).press(forDuration: 0.05, thenDragTo: at(0.6, 0.25), withVelocity: .fast, thenHoldForDuration: 0)
+            sleep(2)
+        }
+        // Back to the grid, where the tab bar is.
+        window.pinch(withScale: 0.45, velocity: -1.2)
+        sleep(3)
+        for (n, name) in ["Odkrywaj", "Playlisty", "Ramka", "Szukaj"].enumerated() {
+            device.orientation = .portrait
+            sleep(2)
+            let button = app.tabBars.buttons[name]
+            if button.exists { button.tap() } else { mark(app, "tabs: no \(name)") }
+            sleep(3)
+            device.orientation = .landscapeLeft
+            sleep(3)
+            mark(app, "tabs: \(name) on its side")
+            shot("t\(n)a-\(name)-on-its-side")
+            scroll()
+            mark(app, "tabs: \(name) scrolled on its side")
+            shot("t\(n)b-\(name)-scrolled")
+            if name == "Odkrywaj" {
+                // A card from here on its side, and back.
+                at(0.3, 0.5).tap()
+                sleep(3)
+                mark(app, "tabs: a card from Odkrywaj on its side")
+                shot("t\(n)c-card-from-odkrywaj")
+                let back = app.navigationBars.buttons.firstMatch
+                if back.exists { back.tap() } else { at(0.02, 0.5).press(forDuration: 0.05, thenDragTo: at(0.9, 0.5)) }
+                sleep(3)
+                mark(app, "tabs: back on Odkrywaj on its side")
+                shot("t\(n)d-back-on-odkrywaj")
+            }
+        }
+        device.orientation = .portrait
+        sleep(3)
+        mark(app, "tabs: upright again")
+        shot("t9-upright-again")
+    }
+
     private func shot(_ name: String) {
         let png = XCUIScreen.main.screenshot().pngRepresentation
         FileManager.default.createFile(atPath: "\(Self.folder)/gallery-probe-\(name).png", contents: png)

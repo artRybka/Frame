@@ -286,12 +286,10 @@ struct GalleryView: View {
             .animation(.easeInOut(duration: 0.2), value: shown?.id)
             .sensoryFeedback(.impact(weight: .medium), trigger: ticks)
             .toolbarVisibility(.hidden, for: .navigationBar)
-            // Not over the card on its side: the work's column wants the
-            // screen's height (Mateusz 2026-12-03 00:40: "dopracuj poziomy
-            // ekran karty dzieła").
+            // Over the card on its side too, with icons alone (Mateusz
+            // 2026-12-03 08:34: "zostają guziki. Nie wygląda to źle").
             .toolbarVisibility(
-                (bars || !path.isEmpty) && !joke.shown && !(GalleryPage.turned(area.size) && !path.isEmpty)
-                    ? .visible : .hidden,
+                (bars || !path.isEmpty) && !joke.shown ? .visible : .hidden,
                 for: .tabBar
             )
             .statusBarHidden(!bars)

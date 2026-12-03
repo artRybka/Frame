@@ -319,6 +319,7 @@ struct NowView: View {
                         draft: $draft, save: saveCrop, home: cropHome, previewLoaded: loadedHero,
                         onOpen: { cropAway = true }, onClose: { cropping = false }, homeGrow: cropGrow
                     )
+                    .standsUpright()
                 }
             }
             .onChange(of: canCrop) { _, can in

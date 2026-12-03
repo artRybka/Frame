@@ -302,9 +302,6 @@ struct ItemDetailView: View {
             if cardTurns { Turning.cardsUp += 1 }
         }
         .onDisappear { if cardTurns { Turning.cardsUp = max(Turning.cardsUp - 1, 0) } }
-        // On its side the card has the whole height (the tab bar cannot go
-        // to the right: it is the system's).
-        .toolbarVisibility(sides.on ? .hidden : .automatic, for: .tabBar)
         .task(id: itemID) { await makeEdgeGlow() }
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { cardToolbar }
@@ -1885,6 +1882,7 @@ struct ItemDetailView: View {
                     draft: $draft, save: saveFromCropScreen, home: cropHome, previewLoaded: loadedPreview,
                     onOpen: { cropAway = true }, onClose: { opened = nil }, homeGrow: cropGrow
                 )
+                .standsUpright()
             }
         }
     }
@@ -2676,6 +2674,7 @@ struct CardColumns<Picture: View, Rest: View>: View {
     var aspect: CGFloat = 4.0 / 3.0
     let picture: Picture
     let rest: Rest
+    @State private var span = CardColumns<EmptyView, EmptyView>.spanNow
 
     init(
         sides: CardSides, aspect: CGFloat, @ViewBuilder picture: () -> Picture, @ViewBuilder rest: () -> Rest
@@ -2693,13 +2692,27 @@ struct CardColumns<Picture: View, Rest: View>: View {
     /// width, "Dodaj do kolejki" ran out of its box), and never more than
     /// half (Mateusz 2026-12-03 00:50: "Dzieło pokazywane z lewej powinno
     /// być możliwie największe").
-    static var restLeast: CGFloat { 400 }
+    /// The text's column, no narrower than "POKAŻ NA RAMCE" and "DODAJ DO
+    /// KOLEJKI" side by side in full (Mateusz 2026-12-03 08:34: "ograniczmy
+    /// podział … tak, żeby guziki zawsze miały pełny tekst").
+    static var restLeast: CGFloat { 380 }
     /// A tall work's column is as narrow as the work, and the text has the
     /// rest (the reviewer's note of 2026-12-03: a fixed column left a
     /// portrait work an empty column round it).
+    /// `width` is the two columns' own, between the card's margins (the
+    /// scroll view's was wider by the safe area: the text had 240 points of
+    /// a Pro Max on its side and its buttons were cut, 2026-12-03).
     static func column(of width: CGFloat, aspect: CGFloat, tallest: CGFloat) -> CGFloat {
-        let most = min(max(width - restLeast - gap, width * 0.38), width * 0.55)
+        let most = max(min(width - restLeast - gap, width * 0.6), width * 0.3)
         return min(max(aspect * tallest, width * 0.3), most)
+    }
+
+    /// The two columns' width before they are laid out: the window's, less
+    /// its safe area and the card's margins.
+    @MainActor static var spanNow: CGFloat {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        guard let window = scenes.first?.keyWindow ?? scenes.first?.windows.first else { return 0 }
+        return window.bounds.width - window.safeAreaInsets.left - window.safeAreaInsets.right - 40
     }
 
     var body: some View {
@@ -2710,9 +2723,7 @@ struct CardColumns<Picture: View, Rest: View>: View {
                 // In the middle of the height seen, standing still.
                 VStack(spacing: 0) { picture }
                     .frame(minHeight: max(sides.room - 16, 0), alignment: .center)
-                    .containerRelativeFrame(.horizontal) { width, _ in
-                        Self.column(of: width, aspect: max(aspect, 0.1), tallest: sides.pictureMost)
-                    }
+                    .frame(width: Self.column(of: span, aspect: max(aspect, 0.1), tallest: sides.pictureMost))
                     // The work's own shape known once it is here: the column
                     // goes to it, not jumps (the film of 02a6ed4f).
                     .animation(.easeInOut(duration: 0.3), value: aspect)
@@ -2722,6 +2733,7 @@ struct CardColumns<Picture: View, Rest: View>: View {
                     .padding(.top, 8)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { span = $0 }
         } else {
             VStack(alignment: .leading, spacing: 24) {
                 picture

@@ -271,6 +271,7 @@ struct DailyView: View {
                     draft: $draft, save: saveCrop, home: cropHome, previewLoaded: loadedPreview,
                     onOpen: { cropAway = true }, onClose: { cropping = false }, homeGrow: cropGrow
                 )
+                .standsUpright()
             }
         }
         .task(id: cropKey) { await loadFraming() }

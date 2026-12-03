@@ -61,6 +61,7 @@ enum LaunchRoute {
 struct RootView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.verticalSizeClass) private var vertical
     @State private var tab = Screen.initial
 
     enum Screen: Hashable {
@@ -105,6 +106,16 @@ struct RootView: View {
         )
     }
 
+    /// A tab's icon, and its name only while the phone stands upright.
+    @ViewBuilder
+    private func tabLabel(_ name: String, _ icon: String) -> some View {
+        if vertical == .compact {
+            Image(systemName: icon).accessibilityLabel(Text(name))
+        } else {
+            Label(name, systemImage: icon)
+        }
+    }
+
     var body: some View {
         // Szukaj is the system search tab: on its own at the bottom, the
         // other tabs fold into one as its glass field opens.
@@ -113,14 +124,19 @@ struct RootView: View {
             // tab once called "Teraz", the frame's settings pushed on it. A
             // guest never touches the frame: no "Ramka" (2026-11-19).
             // The order Mateusz chose 2026-11-23 15:15.
-            Tab("Galeria", systemImage: "rectangle.portrait.on.rectangle.portrait.angled", value: Screen.gallery) {
+            // On its side the bar has its icons alone (Mateusz 2026-12-03
+            // 08:34: "zostawmy je także w innych sytuacjach, ale bez tekstów
+            // (same ikony)").
+            Tab(value: Screen.gallery) {
                 // A swipe to the left on a work there: Odkrywaj.
                 GalleryView { tab = .discover }
+            } label: {
+                tabLabel("Galeria", "rectangle.portrait.on.rectangle.portrait.angled")
             }
-            Tab("Odkrywaj", systemImage: "square.grid.2x2", value: Screen.discover) { DiscoverView() }
-            Tab("Playlisty", systemImage: "rectangle.stack", value: Screen.playlists) { PlaylistsView() }
+            Tab(value: Screen.discover) { DiscoverView() } label: { tabLabel("Odkrywaj", "square.grid.2x2") }
+            Tab(value: Screen.playlists) { PlaylistsView() } label: { tabLabel("Playlisty", "rectangle.stack") }
             if !model.isGuest {
-                Tab("Ramka", systemImage: "photo.fill", value: Screen.now) { NowView() }
+                Tab(value: Screen.now) { NowView() } label: { tabLabel("Ramka", "photo.fill") }
             }
             Tab("Szukaj", systemImage: "magnifyingglass", value: Screen.search, role: .search) { SearchView() }
         }
