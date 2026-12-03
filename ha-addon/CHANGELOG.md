@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.145.505
+
+- Galeria w poziomie, trzecia runda. Obrót siatki jest płynny: kafle
+  przechodzą w nowy układ w tym samym ruchu, a środkowy wiersz zostaje
+  na środku, także na samym dole siatki.
+- Karta dzieła w poziomie: dzieło po lewej jest tak duże, jak pozwala
+  wysokość ekranu, a kolumna ma jego kształt (wąska dla portretu,
+  szeroka dla pejzażu), stoi na środku i nie przewija się z tekstem.
+  Pasek kart znika na karcie w poziomie.
+- Całe dzieło na pełnym ekranie (z karty, z każdej zakładki) obraca się
+  z telefonem i zostaje w tym samym miejscu i powiększeniu.
+
 ## 1.145.504
 
 - Karta dzieła w poziomie: w Galerii obróconej na bok przytrzymanie

@@ -88,8 +88,25 @@ struct GalleryGrid: View, Equatable {
     private var cells: Int { lead + works.count + Self.waiting }
 
     /// The cells of the rows about the screen.
+    /// The phone just turned, the grid not scrolled for it yet: where it
+    /// is to be scrolled, so that the row at the middle stays there.
+    private var turning: CGFloat? {
+        guard let middle, middle.pitch != metrics.pitch, metrics.pitch > 0 else { return nil }
+        return place(middle.row, pitch: metrics.pitch)
+    }
+
+    /// Where the grid is scrolled to have `row` at the middle, never past
+    /// its foot (the last rows turned stay at the bottom, not lifted).
+    private func place(_ row: CGFloat, pitch: CGFloat) -> CGFloat {
+        let rows = CGFloat((cells + GridMetrics.columns - 1) / GridMetrics.columns)
+        let most = max(rows * pitch + Self.foot - metrics.area.height, 0)
+        return min(max(row * pitch - metrics.area.height / 2, 0), most)
+    }
+
     private var shown: [Cell] {
         let columns = GridMetrics.columns
+        // Turning: the rows about the place it goes to, laid at once.
+        let row = turning.map { Int($0 / metrics.pitch) } ?? row
         let below = Int((metrics.area.height / max(metrics.pitch, 1)).rounded(.up)) + 1
         let first = max(row - GridMetrics.rowsAbove - 1, 0) * columns
         let last = min((row + below + 1) * columns, cells)
@@ -112,6 +129,13 @@ struct GalleryGrid: View, Equatable {
                 width: metrics.area.width, height: above + CGFloat(rows) * metrics.pitch + Self.foot,
                 alignment: .topLeading
             )
+            // The phone turned: in the same layout as the new tiles, they
+            // lie where the grid scrolled for them shows them (the scroll
+            // comes a moment later, `onChange(of: metrics.pitch)`, and
+            // takes this away). Laid at the scroll as it was, the grid went
+            // one way with the turn and jumped back (Mateusz 2026-12-03
+            // 00:40: "Obrót ekranu gdy pokazana jest siatka skacze").
+            .offset(y: turning.map { track.offset - $0 } ?? 0)
         }
         .scrollPosition($scroll)
         .scrollIndicators(.hidden)
@@ -153,7 +177,7 @@ struct GalleryGrid: View, Equatable {
         .onDisappear { track.scroll = nil }
         .onChange(of: metrics.pitch) { _, pitch in
             guard let middle, middle.pitch != pitch, pitch > 0 else { return }
-            let y = max(middle.row * pitch - metrics.area.height / 2, 0)
+            let y = place(middle.row, pitch: pitch)
             var quiet = Transaction(animation: nil)
             quiet.disablesAnimations = true
             withTransaction(quiet) { scroll.scrollTo(y: y) }

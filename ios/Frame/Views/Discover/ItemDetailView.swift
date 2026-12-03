@@ -127,7 +127,7 @@ struct ItemDetailView: View {
     /// On its side (Galeria turned): two columns, the work at the left,
     /// staying where it is while the rest scrolls at the right (Mateusz
     /// 2026-12-03 00:10: "na pewno trzeba dorobić kartę w 2 kolumnach").
-    @State private var sides = CardSides()
+    @State private var sides = CardSides.now
     /// The work's fragments, or its whole work's on a fragment's card
     /// (`FragmentStrip`); nil until asked, none for most works.
     @State private var fragments: FragmentsView?
@@ -575,7 +575,7 @@ struct ItemDetailView: View {
     }
 
     private func loaded(_ item: Item) -> some View {
-        CardColumns(sides: sides) {
+        CardColumns(sides: sides, aspect: CGFloat(aspect(item))) {
             picture(item)
         } rest: {
             Group {
@@ -692,7 +692,7 @@ struct ItemDetailView: View {
     /// laid out as the card will be, so the work fades in over them.
     private var loading: some View {
         let peek = ItemPeeks.tiles[itemID]
-        return CardColumns(sides: sides) {
+        return CardColumns(sides: sides, aspect: CGFloat(peek?.summary.aspectRatio ?? 4.0 / 3.0)) {
             VStack(spacing: 12) {
                 Color.clear
                     .aspectRatio(CGFloat(peek?.summary.aspectRatio ?? 4.0 / 3.0), contentMode: .fit)
@@ -2473,9 +2473,12 @@ private struct CardScroll: ViewModifier {
         scroll(content)
             .onChange(of: covered, initial: true) { _, up in Turning.coverUp = up }
             .onScrollGeometryChange(for: CardSides.self) { geometry in
+                // The container is the height seen already, between the
+                // bars (less its insets again, the work had some 160 points
+                // of a 402 high screen: the probe's film of 2026-12-03).
                 CardSides(
                     on: geometry.containerSize.width > geometry.containerSize.height,
-                    room: geometry.containerSize.height - geometry.contentInsets.top - geometry.contentInsets.bottom,
+                    room: geometry.containerSize.height,
                     down: geometry.contentOffset.y + geometry.contentInsets.top
                 )
             } action: { _, now in
@@ -2537,7 +2540,21 @@ struct CardSides: Equatable {
     /// side as tall as the room leaves it over the switch under it (the
     /// padding over the work, the switch and the gap to it, a margin).
     var pictureMost: CGFloat {
-        on ? max(room - 8 - 32 - 12 - 20, 160) : 460
+        on ? max(room - 8 - 32 - 12 - 4, 160) : 460
+    }
+
+    /// As the screen is now, before the scroll view has said: the card
+    /// opened on its side is laid in two columns from its first frame, and
+    /// its work goes straight to its place there (its first place was the
+    /// one of a card upright, far above the screen: the probe's log of
+    /// 2026-12-03, "its work's place known, at -193").
+    @MainActor static var now: CardSides {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        guard let window = scenes.first?.keyWindow ?? scenes.first?.windows.first else { return CardSides() }
+        let size = window.bounds.size, safe = window.safeAreaInsets
+        guard size.width > size.height else { return CardSides() }
+        // The bar at the top, small on its side.
+        return CardSides(on: true, room: size.height - safe.top - safe.bottom - 44)
     }
 
     /// How far down the work's column goes to stay where it is.
@@ -2550,27 +2567,48 @@ struct CardSides: Equatable {
 /// dorobić kartę w 2 kolumnach").
 struct CardColumns<Picture: View, Rest: View>: View {
     let sides: CardSides
+    /// The work's shape (width over height): its column is as wide as the
+    /// work is at the column's height.
+    var aspect: CGFloat = 4.0 / 3.0
     let picture: Picture
     let rest: Rest
 
-    init(sides: CardSides, @ViewBuilder picture: () -> Picture, @ViewBuilder rest: () -> Rest) {
+    init(
+        sides: CardSides, aspect: CGFloat, @ViewBuilder picture: () -> Picture, @ViewBuilder rest: () -> Rest
+    ) {
         self.sides = sides
+        self.aspect = aspect
         self.picture = picture()
         self.rest = rest()
     }
 
     /// Between the two columns.
     static var gap: CGFloat { 28 }
-    /// The work's column, of the card's width.
-    static var share: CGFloat { 0.4 }
+    /// The work's column: as wide as the rest leaves it, the rest no
+    /// narrower than its buttons want (at half of a 402 point phone's
+    /// width, "Dodaj do kolejki" ran out of its box), and never more than
+    /// half (Mateusz 2026-12-03 00:50: "Dzieło pokazywane z lewej powinno
+    /// być możliwie największe").
+    static var restLeast: CGFloat { 400 }
+    /// A tall work's column is as narrow as the work, and the text has the
+    /// rest (the reviewer's note of 2026-12-03: a fixed column left a
+    /// portrait work an empty column round it).
+    static func column(of width: CGFloat, aspect: CGFloat, tallest: CGFloat) -> CGFloat {
+        let most = min(max(width - restLeast - gap, width * 0.38), width * 0.55)
+        return min(max(aspect * tallest, width * 0.3), most)
+    }
 
     var body: some View {
         if sides.on {
             HStack(alignment: .top, spacing: Self.gap) {
                 // Less than half: the card's buttons want the room (the
                 // probe's run 6: "Dodaj do kolejki" ran out of its box).
+                // In the middle of the height seen, standing still.
                 VStack(spacing: 0) { picture }
-                    .containerRelativeFrame(.horizontal) { width, _ in width * Self.share }
+                    .frame(minHeight: max(sides.room - 16, 0), alignment: .center)
+                    .containerRelativeFrame(.horizontal) { width, _ in
+                        Self.column(of: width, aspect: max(aspect, 0.1), tallest: sides.pictureMost)
+                    }
                     .offset(y: sides.pinned)
                     .zIndex(1)
                 VStack(alignment: .leading, spacing: 24) { rest }
