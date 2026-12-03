@@ -88,8 +88,17 @@ struct GalleryGrid: View, Equatable {
     private var cells: Int { lead + works.count + Self.waiting }
 
     /// The cells of the rows about the screen.
+    /// The phone just turned, the grid not scrolled for it yet: where it
+    /// is to be scrolled, so that the row at the middle stays there.
+    private var turning: CGFloat? {
+        guard let middle, middle.pitch != metrics.pitch, metrics.pitch > 0 else { return nil }
+        return max(middle.row * metrics.pitch - metrics.area.height / 2, 0)
+    }
+
     private var shown: [Cell] {
         let columns = GridMetrics.columns
+        // Turning: the rows about the place it goes to, laid at once.
+        let row = turning.map { Int($0 / metrics.pitch) } ?? row
         let below = Int((metrics.area.height / max(metrics.pitch, 1)).rounded(.up)) + 1
         let first = max(row - GridMetrics.rowsAbove - 1, 0) * columns
         let last = min((row + below + 1) * columns, cells)
@@ -112,6 +121,13 @@ struct GalleryGrid: View, Equatable {
                 width: metrics.area.width, height: above + CGFloat(rows) * metrics.pitch + Self.foot,
                 alignment: .topLeading
             )
+            // The phone turned: in the same layout as the new tiles, they
+            // lie where the grid scrolled for them shows them (the scroll
+            // comes a moment later, `onChange(of: metrics.pitch)`, and
+            // takes this away). Laid at the scroll as it was, the grid went
+            // one way with the turn and jumped back (Mateusz 2026-12-03
+            // 00:40: "Obrót ekranu gdy pokazana jest siatka skacze").
+            .offset(y: turning.map { track.offset - $0 } ?? 0)
         }
         .scrollPosition($scroll)
         .scrollIndicators(.hidden)

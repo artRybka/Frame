@@ -127,7 +127,7 @@ struct ItemDetailView: View {
     /// On its side (Galeria turned): two columns, the work at the left,
     /// staying where it is while the rest scrolls at the right (Mateusz
     /// 2026-12-03 00:10: "na pewno trzeba dorobić kartę w 2 kolumnach").
-    @State private var sides = CardSides()
+    @State private var sides = CardSides.now
     /// The work's fragments, or its whole work's on a fragment's card
     /// (`FragmentStrip`); nil until asked, none for most works.
     @State private var fragments: FragmentsView?
@@ -2537,7 +2537,21 @@ struct CardSides: Equatable {
     /// side as tall as the room leaves it over the switch under it (the
     /// padding over the work, the switch and the gap to it, a margin).
     var pictureMost: CGFloat {
-        on ? max(room - 8 - 32 - 12 - 20, 160) : 460
+        on ? max(room - 8 - 32 - 12 - 12, 160) : 460
+    }
+
+    /// As the screen is now, before the scroll view has said: the card
+    /// opened on its side is laid in two columns from its first frame, and
+    /// its work goes straight to its place there (its first place was the
+    /// one of a card upright, far above the screen: the probe's log of
+    /// 2026-12-03, "its work's place known, at -193").
+    @MainActor static var now: CardSides {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        guard let window = scenes.first?.keyWindow ?? scenes.first?.windows.first else { return CardSides() }
+        let size = window.bounds.size, safe = window.safeAreaInsets
+        guard size.width > size.height else { return CardSides() }
+        // The bar at the top, small on its side.
+        return CardSides(on: true, room: size.height - safe.top - safe.bottom - 32)
     }
 
     /// How far down the work's column goes to stay where it is.
