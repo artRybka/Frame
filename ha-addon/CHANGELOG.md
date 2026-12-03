@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.145.515
+
+- Szukaj: łuny pod wynikami są słabsze w trybie jasnym. Przy przewijaniu
+  odpływają z zanikiem i wracają, gdy lista się zatrzyma.
+
 ## 1.145.514
 
 - Cała aplikacja w poziomie, na próbę: w Konfiguracja → Wyświetlanie →
