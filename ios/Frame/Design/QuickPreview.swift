@@ -22,6 +22,8 @@ import SwiftUI
     static let gridWidth: CGFloat = 2 * column + 16
     /// Between the grid and the preview.
     static let gap: CGFloat = 16
+    /// About how long the tab bar takes to go or come back (seconds).
+    static let barWay = 0.4
 
     /// The work previewed.
     private(set) var item: ItemSummary?
@@ -174,8 +176,15 @@ struct QuickPreviewing: ViewModifier {
                 }
                 .onChange(of: preview.keep) { _, keep in
                     guard let keep else { return }
-                    // Once the grid is laid out anew.
+                    // Once the grid is laid out anew, and again once the tab
+                    // bar has gone or come back (its room changes the
+                    // room's height: run 26 on the Mac, the tile came 88
+                    // points low with the one scroll). Hidden till then.
                     DispatchQueue.main.async {
+                        guard preview.keep == keep else { return }
+                        proxy.scrollTo(keep.id, anchor: preview.anchor(of: keep))
+                    }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + QuickPreview.barWay) {
                         guard preview.keep == keep else { return }
                         proxy.scrollTo(keep.id, anchor: preview.anchor(of: keep))
                         withAnimation(.easeOut(duration: 0.25)) { preview.settling = false }
@@ -265,6 +274,9 @@ struct QuickPreviewPane: View {
     var body: some View {
         GeometryReader { geo in
             let place = layout(in: geo.frame(in: .global), insets: geo.safeAreaInsets)
+            // Placed from the reader's own corner: within the safe area the
+            // stack began 62 points in, and the picture lay that much right
+            // of its place (run 26 on the Mac).
             ZStack(alignment: .topLeading) {
                 NavigationLink(value: item.id) {
                     shown
@@ -280,6 +292,7 @@ struct QuickPreviewPane: View {
                     .offset(x: place.words.minX, y: place.words.minY)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .ignoresSafeArea()
         }
         // The screen's whole height; across, the safe area's insets as they
         // are (with all of them ignored the proxy reads none, and the picture
