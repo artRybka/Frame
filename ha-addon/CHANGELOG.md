@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.145.508
+
+- Karta dzieła obraca się z telefonem wszędzie, nie tylko w Galerii.
+  W poziomie pasek kart chowa się, a dzieło zajmuje całą wysokość.
+- Gdy na guzikach karty nie mieści się tekst (szerokie dzieła w poziomie),
+  guziki pokazują same ikonki.
+- Łuna dzieła w poziomie gaśnie przed prawą kolumną i nie zachodzi już
+  na tekst.
+
 ## 1.145.507
 
 - Lista twórców do doboru: rysownicy i graficy tylko ci, których rysunki

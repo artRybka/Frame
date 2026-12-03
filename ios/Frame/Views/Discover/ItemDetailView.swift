@@ -296,7 +296,12 @@ struct ItemDetailView: View {
         .onAppear {
             if CardArrival.pending[itemID] != nil { GalleryLog.note("card: appeared") }
             CardArrival.pending[itemID] = nil
+            Turning.cardsUp += 1
         }
+        .onDisappear { Turning.cardsUp = max(Turning.cardsUp - 1, 0) }
+        // On its side the card has the whole height (the tab bar cannot go
+        // to the right: it is the system's).
+        .toolbarVisibility(sides.on ? .hidden : .automatic, for: .tabBar)
         .task(id: itemID) { await makeEdgeGlow() }
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { cardToolbar }
@@ -721,14 +726,15 @@ struct ItemDetailView: View {
                     .background { farGlowBehind }
                     .modifier(arriving)
                     .pictureBox(maxHeight: sides.pictureMost)
-                Picker("Widok", selection: .constant(ViewMode.original)) {
-                    ForEach(ViewMode.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-                }
-                .pickerStyle(.segmented)
-                .frame(maxWidth: 260)
-                .disabled(true)
-                .modifier(LeftBehind(leave: leave))
-                .modifier(restOfCard)
+                    .overlay(alignment: .bottom) {
+                        if sides.on {
+                            waitingSwitcher
+                                .padding(6)
+                                .glassEffect(.regular, in: Capsule())
+                                .padding(.bottom, 10)
+                        }
+                    }
+                if !sides.on { waitingSwitcher }
             }
             .padding(.top, 8)
         } rest: {
@@ -738,13 +744,12 @@ struct ItemDetailView: View {
             } else {
                 TitleSkeleton()
             }
-            HStack(spacing: 12) {
+            FittingActions {
                 Button {} label: { Label("Pokaż na ramce", systemImage: "photo.fill") }
                     .buttonStyle(ActionButtonStyle(prominent: true))
                 Button {} label: { Label("Dodaj do kolejki", systemImage: QueueButton.symbol) }
                     .buttonStyle(ActionButtonStyle())
             }
-            .labelStyle(ActionLabelStyle())
             .disabled(true)
             .opacity(0.45)
             .modifier(LeftBehind(leave: leave))
@@ -1719,6 +1724,18 @@ struct ItemDetailView: View {
 
     // MARK: Sections
 
+    /// The switch while the work is on its way.
+    private var waitingSwitcher: some View {
+        Picker("Widok", selection: .constant(ViewMode.original)) {
+            ForEach(ViewMode.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+        }
+        .pickerStyle(.segmented)
+        .frame(maxWidth: 260)
+        .disabled(true)
+        .modifier(LeftBehind(leave: leave))
+        .modifier(restOfCard)
+    }
+
     /// "Oryginał" / "Na ramce", and the frame's switch beside it.
     private func switcher(_ item: Item) -> some View {
         HStack(spacing: 12) {
@@ -2069,7 +2086,7 @@ struct ItemDetailView: View {
     private func actions(_ item: Item) -> some View {
         VStack(spacing: 12) {
             if !model.isGuest {  // a guest sends nothing to the frame
-                HStack(spacing: 12) {
+                FittingActions {
                     showButton
                     queueButton(item)
                 }
@@ -2582,6 +2599,22 @@ struct CardSides: Equatable {
     var pinned: CGFloat { on ? max(down, 0) : 0 }
 }
 
+/// The card's two actions side by side, with only their icons where their
+/// words do not fit (Mateusz 2026-12-03 07:15: "przy szerokich dziełach
+/// tekst na guzikach się nie mieści. Dajmy wtedy same ikonki").
+struct FittingActions<Content: View>: View {
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 12) { content() }
+                .labelStyle(ActionLabelStyle())
+            HStack(spacing: 12) { content() }
+                .labelStyle(ActionLabelStyle(iconOnly: true))
+        }
+    }
+}
+
 /// The card's work and the rest of it: one under the other, or on its side
 /// two columns, the work at the left standing still while the rest is
 /// scrolled at the right (Mateusz 2026-12-03 00:10: "na pewno trzeba
@@ -2629,6 +2662,19 @@ struct CardColumns<Picture: View, Rest: View>: View {
                     .frame(minHeight: max(sides.room - 16, 0), alignment: .center)
                     .containerRelativeFrame(.horizontal) { width, _ in
                         Self.column(of: width, aspect: max(aspect, 0.1), tallest: sides.pictureMost)
+                    }
+                    // The work's glow fades out in the gap, before the text
+                    // (Mateusz 2026-12-03 07:15: "gradient łuny nachodzi na
+                    // teksty w prawej kolumnie").
+                    .mask {
+                        HStack(spacing: 0) {
+                            Color.black
+                            LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing)
+                                .frame(width: Self.gap)
+                        }
+                        .padding(.leading, -600)
+                        .padding(.vertical, -600)
+                        .padding(.trailing, -Self.gap)
                     }
                     .offset(y: sides.pinned)
                     .zIndex(1)
