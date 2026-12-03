@@ -631,8 +631,10 @@ final class GalleryProbeTests: XCTestCase {
     private func away(_ app: XCUIApplication, _ what: String) {
         XCUIDevice.shared.press(.home)
         sleep(12)
+        // Only a process gone counts: the simulator says it runs in the
+        // foreground while the home screen is shown (run 27).
         let state = app.state
-        let kept = state == .runningBackgroundSuspended || state == .runningBackground
+        let kept = state != .notRunning
         let start = Date()
         app.activate()
         _ = app.tabBars.firstMatch.exists
