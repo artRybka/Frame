@@ -253,13 +253,30 @@ final class GalleryProbeTests: XCTestCase {
     /// shown stays, on the pages and in the grid, and another tab stands
     /// the app upright again.
     @MainActor
-    func testTheTurns() throws {
+    func testTheTurns() throws { turns(everywhere: false) }
+
+    /// The same with the whole app turning (Mateusz 2026-12-03 15:00: "w
+    /// 515 zawiesza się pozioma galeria - aplikacja się crashuje"): its
+    /// shots begin with "e", and every step notes how long the app took to
+    /// go idle.
+    func testTheTurnsEverywhere() throws { turns(everywhere: true) }
+
+    private func turns(everywhere: Bool) {
         try? FileManager.default.createDirectory(atPath: Self.folder, withIntermediateDirectories: true)
         let app = XCUIApplication()
+        let log = everywhere ? "gallery-turn-everywhere.log" : "gallery-turn.log"
         app.launchArguments = [
             "-demo", "YES", "-screen", "gallery",
-            "-galleryLog", "\(Self.folder)/gallery-turn.log", "-galleryTrace", "YES",
+            "-galleryLog", "\(Self.folder)/\(log)", "-galleryTrace", "YES",
+            "-turnEverywhere", everywhere ? "YES" : "NO",
         ]
+        let p = everywhere ? "e" : ""
+        func mark(_ app: XCUIApplication, _ what: String) {
+            let start = Date()
+            _ = app.tabBars.firstMatch.exists
+            let idle = Date().timeIntervalSince(start)
+            self.mark(app, String(format: "%@%@, idle after %.1f s, app %@", p, what, idle, app.state == .runningForeground ? "running" : "NOT RUNNING"))
+        }
         let device = XCUIDevice.shared
         device.orientation = .portrait
         defer { device.orientation = .portrait }
@@ -275,37 +292,37 @@ final class GalleryProbeTests: XCTestCase {
             sleep(2)
         }
         up()
-        shot("20-upright")
+        shot("\(p)20-upright")
         mark(app, "turn: to the left begins")
         device.orientation = .landscapeLeft
         sleep(3)
         mark(app, "turn: on its side")
-        shot("21-on-its-side")
+        shot("\(p)21-on-its-side")
         up()
         mark(app, "turn: swiped up on its side")
-        shot("22-next-on-its-side")
+        shot("\(p)22-next-on-its-side")
         at(0.5, 0.5).press(forDuration: 1.6)
         sleep(1)
         mark(app, "turn: held on its side")
-        shot("23-held-on-its-side")
+        shot("\(p)23-held-on-its-side")
         // The card on its side: two columns, the work at the left.
         at(0.5, 0.5).press(forDuration: 1.2, thenDragTo: at(0.5, 0.05), withVelocity: .slow, thenHoldForDuration: 0.1)
         sleep(3)
         mark(app, "turn: the card on its side")
-        shot("23b-card-on-its-side")
+        shot("\(p)23b-card-on-its-side")
         at(0.75, 0.8).press(forDuration: 0.05, thenDragTo: at(0.75, 0.3), withVelocity: .fast, thenHoldForDuration: 0)
         sleep(2)
         mark(app, "turn: the card scrolled on its side")
-        shot("23c-card-scrolled-on-its-side")
+        shot("\(p)23c-card-scrolled-on-its-side")
         // The work on the whole screen from the card, turning with it.
         at(0.25, 0.35).tap()
         sleep(3)
         mark(app, "turn: the whole screen on its side")
-        shot("23f-viewer-on-its-side")
+        shot("\(p)23f-viewer-on-its-side")
         device.orientation = .portrait
         sleep(3)
         mark(app, "turn: the whole screen upright")
-        shot("23g-viewer-upright")
+        shot("\(p)23g-viewer-upright")
         device.orientation = .landscapeLeft
         sleep(3)
         let shut = app.buttons["Zamknij"]
@@ -315,39 +332,39 @@ final class GalleryProbeTests: XCTestCase {
         device.orientation = .portrait
         sleep(3)
         mark(app, "turn: the card upright")
-        shot("23d-card-upright")
+        shot("\(p)23d-card-upright")
         device.orientation = .landscapeLeft
         sleep(3)
         let back = app.navigationBars.buttons["Wróć"]
         if back.exists { back.tap() } else { mark(app, "turn: no way back from the card") }
         sleep(3)
         mark(app, "turn: back from the card on its side")
-        shot("23e-back-on-its-side")
+        shot("\(p)23e-back-on-its-side")
         at(0.5, 0.14).press(forDuration: 0.05, thenDragTo: at(0.5, 0.6), withVelocity: .fast, thenHoldForDuration: 0)
         sleep(3)
         mark(app, "turn: the grid on its side")
-        shot("24-grid-on-its-side")
+        shot("\(p)24-grid-on-its-side")
         // Scrolled down a few rows first: turned, the same works stay.
         at(0.5, 0.75).press(forDuration: 0.05, thenDragTo: at(0.5, 0.25), withVelocity: .slow, thenHoldForDuration: 0.3)
         sleep(2)
         mark(app, "turn: the grid scrolled on its side")
-        shot("24b-grid-scrolled-on-its-side")
+        shot("\(p)24b-grid-scrolled-on-its-side")
         device.orientation = .portrait
         sleep(3)
         mark(app, "turn: the grid upright")
-        shot("25-grid-upright")
+        shot("\(p)25-grid-upright")
         device.orientation = .landscapeRight
         sleep(3)
         mark(app, "turn: the grid on its other side")
-        shot("26-grid-other-side")
+        shot("\(p)26-grid-other-side")
         at(0.5, 0.3).tap()
         sleep(3)
         mark(app, "turn: a tile on its side")
-        shot("27-from-a-tile-on-its-side")
+        shot("\(p)27-from-a-tile-on-its-side")
         device.orientation = .portrait
         sleep(3)
         mark(app, "turn: upright again")
-        shot("28-upright-again")
+        shot("\(p)28-upright-again")
         device.orientation = .landscapeLeft
         sleep(2)
         window.pinch(withScale: 0.45, velocity: -1.2)
@@ -357,7 +374,7 @@ final class GalleryProbeTests: XCTestCase {
         if discover.exists { discover.tap() }
         sleep(3)
         mark(app, "turn: Odkrywaj, upright")
-        shot("29-discover-upright")
+        shot("\(p)29-discover-upright")
     }
 
     /// Every tab on its side (Mateusz 2026-12-03 08:34: "spróbujmy
