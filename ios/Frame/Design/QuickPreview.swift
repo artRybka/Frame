@@ -59,9 +59,14 @@ import SwiftUI
     /// Mac: brought to the middle, the page's head went under the bar).
     private var back: Keep?
 
+    /// Where a tile's top is to lie (from the room's top) and how tall it
+    /// is then: made an anchor only as the scroll view is moved, of the room
+    /// it has by then (the tab bar steps away as a preview opens and comes
+    /// back as it closes, and the room's height with it).
     struct Keep: Equatable {
         let id: String
-        let anchor: UnitPoint
+        let top: CGFloat
+        let height: CGFloat
         let serial: Int
     }
 
@@ -92,19 +97,18 @@ import SwiftUI
         let top = frame.map { $0.minY - room.top } ?? room.height / 2
         let height = frame?.height ?? 0
         let after = Self.narrower(height, from: frame?.width ?? Self.column)
-        back = Keep(id: tile.id, anchor: anchor(top: top, height: height), serial: 0)
-        let to = anchor(top: top, height: after)
-        GalleryLog.note("preview: \(tile.id) top \(top) height \(height) to \(after), room \(room.top) \(room.height), anchor \(to.y)")
-        settle(on: tile.id, at: to)
+        back = Keep(id: tile.id, top: top, height: height, serial: 0)
+        GalleryLog.note("preview: \(tile.id) top \(top) height \(height) to \(after), room \(room.top) \(room.height)")
+        settle(on: tile.id, top: top, height: after)
     }
 
     /// Back to the four columns, the page where it was when the preview opened.
     func close() {
         guard let id = item?.id else { return }
         item = nil
-        let back = back ?? Keep(id: id, anchor: .center, serial: 0)
+        let back = back ?? Keep(id: id, top: room.height / 2, height: 0, serial: 0)
         self.back = nil
-        settle(on: back.id, at: back.anchor)
+        settle(on: back.id, top: back.top, height: back.height)
     }
 
     /// `ScrollViewProxy.scrollTo` lays the anchor's point of the view on
@@ -113,10 +117,12 @@ import SwiftUI
     /// Not kept within 0…1: a tile running below the screen's foot needs a
     /// point under it (run 21: held to the bottom edge, a tall tile rose
     /// 42 points and the page closed 62 off).
-    private func anchor(top: CGFloat, height: CGFloat) -> UnitPoint {
-        var free = room.height - height
+    fileprivate func anchor(of keep: Keep) -> UnitPoint {
+        var free = room.height - keep.height
         if abs(free) < 1 { free = free < 0 ? -1 : 1 }
-        return UnitPoint(x: 0.5, y: min(max(top / free, -8), 8))
+        let anchor = UnitPoint(x: 0.5, y: min(max(keep.top / free, -8), 8))
+        GalleryLog.note("preview: \(keep.id) to \(keep.top) in room \(room.top) \(room.height), anchor \(anchor.y)")
+        return anchor
     }
 
     /// A tile's height in a column of `column` points, from its height in
@@ -134,10 +140,10 @@ import SwiftUI
         back = nil
     }
 
-    private func settle(on id: String, at anchor: UnitPoint) {
+    private func settle(on id: String, top: CGFloat, height: CGFloat) {
         settling = true
         serial += 1
-        keep = Keep(id: id, anchor: anchor, serial: serial)
+        keep = Keep(id: id, top: top, height: height, serial: serial)
     }
 }
 
@@ -171,7 +177,7 @@ struct QuickPreviewing: ViewModifier {
                     // Once the grid is laid out anew.
                     DispatchQueue.main.async {
                         guard preview.keep == keep else { return }
-                        proxy.scrollTo(keep.id, anchor: keep.anchor)
+                        proxy.scrollTo(keep.id, anchor: preview.anchor(of: keep))
                         withAnimation(.easeOut(duration: 0.25)) { preview.settling = false }
                     }
                 }
@@ -179,6 +185,10 @@ struct QuickPreviewing: ViewModifier {
                     if !onSide { preview.drop() }
                 }
                 .navigationBarBackButtonHidden(preview.item != nil)
+                // The work nearly the screen's height, nothing over its foot
+                // (run 25 on the Mac: the tab bar lay in the middle of the
+                // foot, over the picture); back closes the preview.
+                .toolbarVisibility(onSide && preview.item != nil ? .hidden : .automatic, for: .tabBar)
                 .toolbar {
                     if preview.item != nil {
                         ToolbarItem(placement: .topBarLeading) {
@@ -215,7 +225,7 @@ extension View {
             }
         }
         .opacity(preview.dimmed(tile) ? 0.7 : 1)
-        .accessibilityAddTraits(.isButton)
+        .accessibilityAddTraits(preview.chosen(tile) ? [.isButton, .isSelected] : .isButton)
         .accessibilityHint(Text(bound: "Pokazuje dzieło obok siatki"))
         .accessibilityAction { preview.tap(tile, thumb: thumb, picture: picture, frame: nil) }
     }
@@ -227,8 +237,8 @@ extension View {
 /// the middle of it when it is lower. Its words beside it, under the
 /// buttons' line and at least `wordsMin` wide, or under a wide one,
 /// whichever leaves the picture larger. No buttons: a tap opens the card.
-/// Laid out on the whole screen (the bars are beside it, not over it: the
-/// tab bar at the left, under the grid, with its icons alone).
+/// Laid out on the screen's whole height: the tab bar steps away while a
+/// work is previewed on its side (`QuickPreviewing`).
 struct QuickPreviewPane: View {
     let item: ItemSummary
     let thumb: ImageRef
@@ -271,7 +281,10 @@ struct QuickPreviewPane: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
-        .ignoresSafeArea()
+        // The screen's whole height; across, the safe area's insets as they
+        // are (with all of them ignored the proxy reads none, and the picture
+        // lay 62 points left, over the grid's room: run 25 on the Mac).
+        .ignoresSafeArea(edges: .vertical)
     }
 
     /// The sketch's rule: beside if that leaves the picture larger, else

@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.145.517
+
+- Poziom w całej aplikacji, poprawki po pierwszej próbie: pasek kart
+  w poziomie pokazuje same ikony, także Szukaj.
+- Wnętrze playlisty w poziomie bez kolażu czterech dzieł u góry.
+- „Teraz prezentowane” w poziomie: dzieło zajmuje dwie trzecie szerokości
+  karty.
+- Szybki podgląd: dzieło zostaje na swoim miejscu w siatce, obwiedzione
+  cynobrem. Duże dzieło z prawej ma prawie całą wysokość ekranu (pasek
+  kart chowa się na czas podglądu, kolumny siatki są węższe). Wybór
+  wariantu w Konfiguracji zniknął.
+
 ## 1.145.516
 
 - Szukaj kolorem: nowa mieszanka barw nie przegląda już całego katalogu.

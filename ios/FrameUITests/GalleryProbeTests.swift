@@ -580,9 +580,11 @@ final class GalleryProbeTests: XCTestCase {
             }
             // A tile may read as one button with its words (run 20 found
             // no words alone).
+            // Not the ringed one (run 25: tapped, it closed the preview).
             let tile = app.buttons.allElementsBoundByIndex.first {
                 $0.frame.maxX < room.minX + room.width * 0.42 && $0.frame.height > 80
                     && $0.frame.minY > below - 20 && $0.frame.minY < room.maxY - 60 && !previewed.contains($0.label)
+                    && !$0.isSelected
             }
             mark(app, "preview \(leaves): another is \(other?.label ?? tile.map { "tile \($0.label)" } ?? "missing")")
             if let other {

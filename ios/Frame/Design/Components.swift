@@ -227,7 +227,7 @@ struct ArtCard: View {
                         RoundedRectangle(cornerRadius: 9, style: .continuous)
                             .strokeBorder(Theme.vermilion, lineWidth: 2.5)
                             .padding(-5)
-                            .accessibilityLabel("W podglądzie obok")
+                            .accessibilityHidden(true)
                     }
                 }
                 .overlay(alignment: .topTrailing) {

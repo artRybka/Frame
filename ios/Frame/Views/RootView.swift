@@ -135,7 +135,7 @@ struct RootView: View {
             if !model.isGuest {
                 Tab(tabName("Ramka"), systemImage: "photo.fill", value: Screen.now) { NowView() }
             }
-            Tab("Szukaj", systemImage: "magnifyingglass", value: Screen.search, role: .search) { SearchView() }
+            Tab(tabName("Szukaj"), systemImage: "magnifyingglass", value: Screen.search, role: .search) { SearchView() }
         }
         // Cards and the send bar, in a window above the app (over sheets too).
         .background { NoticeWindowInstaller(model: model) }
