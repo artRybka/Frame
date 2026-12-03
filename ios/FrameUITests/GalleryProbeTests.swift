@@ -545,8 +545,20 @@ final class GalleryProbeTests: XCTestCase {
                     && $0.frame.maxY < room.maxY - 8 && !$0.label.isEmpty && !previewed.contains($0.label)
                     && !$0.label.hasSuffix("dzieł")
             }
-            mark(app, "preview \(leaves): another is \(other?.label ?? "missing")")
-            if let other { other.tap() } else { at(0.12, 0.45).tap() }
+            // A tile may read as one button with its words (run 20 found
+            // no words alone).
+            let tile = app.buttons.allElementsBoundByIndex.first {
+                $0.frame.maxX < room.minX + room.width * 0.42 && $0.frame.height > 80
+                    && $0.frame.minY > below - 20 && $0.frame.minY < room.maxY - 60 && !previewed.contains($0.label)
+            }
+            mark(app, "preview \(leaves): another is \(other?.label ?? tile.map { "tile \($0.label)" } ?? "missing")")
+            if let other {
+                other.tap()
+            } else if let tile {
+                tile.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)).tap()
+            } else {
+                at(0.12, 0.45).tap()
+            }
             sleep(3)
             mark(app, "preview \(leaves): another work tapped")
             shot("p-\(leaves)-3-another")
