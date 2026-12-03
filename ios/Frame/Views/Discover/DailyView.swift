@@ -256,7 +256,7 @@ struct DailyView: View {
         }
         .paperPage(glow: glow, lift: scrolled)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { pageWidth = $0 }
-        .navigationTitle("Studium dzieła")
+        .titleUpright("Studium dzieła")
         .navigationBarTitleDisplayMode(.inline)
         // No title in the bar, only its buttons over the page (Mateusz
         // 2026-11-03); the title stays for the back button's menu and VoiceOver.

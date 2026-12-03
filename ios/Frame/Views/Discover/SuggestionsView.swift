@@ -381,16 +381,24 @@ struct StudiesRoute: Hashable {}
 /// first; each opens its page.
 struct StudiesGridView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.verticalSizeClass) private var vertical
 
-    private let columns = [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)]
+    /// Two to a row, four on its side.
+    private var columns: [GridItem] {
+        Array(repeating: GridItem(.flexible(), spacing: 12), count: vertical == .compact ? 4 : 2)
+    }
 
     var body: some View {
         let studies = model.studyList ?? []
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                Text(bound: "Codzienne i zamówione studia dzieł")
-                    .font(.serif(17))
-                    .foregroundStyle(Theme.inkSoft)
+                if vertical == .compact {
+                    SideHeading(title: "Studia dzieł", description: "Codzienne i zamówione studia dzieł")
+                } else {
+                    Text(bound: "Codzienne i zamówione studia dzieł")
+                        .font(.serif(17))
+                        .foregroundStyle(Theme.inkSoft)
+                }
                 LazyVGrid(columns: columns, alignment: .leading, spacing: 12) {
                     ForEach(studies) { study in
                         NavigationLink(value: study.route) { StudyCard(study: study) }
@@ -411,7 +419,7 @@ struct StudiesGridView: View {
             .padding(.bottom, 32)
         }
         .paperPage()
-        .navigationTitle("Studia dzieł")
+        .titleUpright("Studia dzieł")
         .navigationBarTitleDisplayMode(.inline)
         .refreshable { await model.loadStudyList(model.backend) }
     }
@@ -699,10 +707,21 @@ struct ThemeView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                Text(bound: theme.description)
-                    .font(.serif(17))
-                    .foregroundStyle(Theme.inkSoft)
-                actions
+                if onSide {
+                    // Its name on the page as a playlist's, the buttons
+                    // beside it (`SideHeading`).
+                    SideHeading(eyebrow: theme.group, title: Names.theme(theme), description: theme.description) {
+                        VStack(spacing: 12) { actionButtons }
+                            .disabled(busy)
+                    }
+                    .padding(.bottom, 6)
+                } else {
+                    Text(bound: theme.description)
+                        .font(.serif(17))
+                        .foregroundStyle(Theme.inkSoft)
+                    HStack(spacing: 10) { actionButtons }
+                        .disabled(busy)
+                }
                 MasonryGrid(
                     items: items.map(\.summary), columns: onSide ? 4 : 2
                 ) { summary in
@@ -753,7 +772,7 @@ struct ThemeView: View {
             moreIfNeeded()
         }
         .paperPage()
-        .navigationTitle(Names.theme(theme))
+        .titleUpright(Names.theme(theme))
         .navigationBarTitleDisplayMode(.inline)
         .task { playlistID = theme.playlistId }
         .onAppear {
@@ -787,40 +806,40 @@ struct ThemeView: View {
 
     private var items: [RemoteItem] { weave.shown }
 
-    private var actions: some View {
-        HStack(spacing: 10) {
-            if !model.isGuest {  // a guest sends nothing to the frame
-                Button {
-                    Task { await make(play: true) }
-                } label: {
-                    Label {
-                        Text("Pokaż na ramce")
-                    } icon: {
-                        if playing {
-                            ProgressView().tint(Theme.paper)
-                        } else {
-                            Image(systemName: "photo.fill")
-                        }
+    /// "Pokaż na ramce" and "Utwórz playlistę": side by side upright, one
+    /// over the other beside the name on its side.
+    @ViewBuilder
+    private var actionButtons: some View {
+        if !model.isGuest {  // a guest sends nothing to the frame
+            Button {
+                Task { await make(play: true) }
+            } label: {
+                Label {
+                    Text("Pokaż na ramce")
+                } icon: {
+                    if playing {
+                        ProgressView().tint(Theme.paper)
+                    } else {
+                        Image(systemName: "photo.fill")
                     }
                 }
-                .buttonStyle(PrimaryButtonStyle())
-                .sensoryFeedback(.impact(weight: .medium), trigger: playing) { _, now in now }
             }
-            if playlistID == nil {
-                Button {
-                    Task { await make(play: false) }
-                } label: {
-                    Label("Utwórz playlistę", systemImage: "plus")
-                }
-                .buttonStyle(SecondaryButtonStyle())
-            } else {
-                Label("Masz tę playlistę", systemImage: "checkmark")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(Theme.good)
-                    .frame(maxWidth: .infinity)
-            }
+            .buttonStyle(PrimaryButtonStyle())
+            .sensoryFeedback(.impact(weight: .medium), trigger: playing) { _, now in now }
         }
-        .disabled(busy)
+        if playlistID == nil {
+            Button {
+                Task { await make(play: false) }
+            } label: {
+                Label("Utwórz playlistę", systemImage: "plus")
+            }
+            .buttonStyle(SecondaryButtonStyle())
+        } else {
+            Label("Masz tę playlistę", systemImage: "checkmark")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(Theme.good)
+                .frame(maxWidth: .infinity)
+        }
     }
 
     private func make(play: Bool) async {

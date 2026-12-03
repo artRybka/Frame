@@ -235,9 +235,13 @@ final class TermFacetTests: XCTestCase {
         XCTAssertEqual(ColorTag.name("cream@clear"), "Beż · obecny")
         XCTAssertEqual(ColorTag.name("cream@most"), "Beż · główny")
         XCTAssertEqual(ColorTag.rows(["cream", "accent:white"]), [["cream"], ["accent:white"], []])
-        // Seven to a row in the Kolor sheet, Tonacja's groups on three of them.
+        // Seven to a row in the Kolor sheet, Tonacja's groups on three of them;
+        // wide (on its side) all thirteen in a row, the four groups in one.
         XCTAssertEqual(ColorTag.families.count, 13)
-        XCTAssertEqual(ToneRow.groupWidth(in: 7 * 40 + 6 * ToneGroup.columnGap), 3 * 40 + 2 * ToneGroup.columnGap, accuracy: 0.001)
+        XCTAssertEqual(ToneRow().groupWidth(in: 7 * 40 + 6 * ToneGroup.columnGap), 3 * 40 + 2 * ToneGroup.columnGap, accuracy: 0.001)
+        XCTAssertEqual(ToneRow.wide.grid, ColorTag.families.count)
+        XCTAssertEqual(ToneRow.wide.starts.count, ColorTag.toneGroups.count)
+        XCTAssertEqual(ToneRow.wide.starts.last.map { $0 + ToneRow.span }, ToneRow.wide.grid)
         let tokens = [
             SearchToken(kind: "color", key: "blue@much", name: "Błękit · wyraźny"),
             SearchToken(kind: "color", key: "tone:warm", name: "Ciepłe"),

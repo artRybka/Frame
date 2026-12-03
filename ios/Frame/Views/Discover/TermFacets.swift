@@ -671,8 +671,17 @@ struct TermFacetPanel: View {
     @State private var leaveOut = false
     /// How tall the group's content is.
     @State private var height: CGFloat = 280
+    /// How wide it is: on its side the panel is the whole row wide, and
+    /// what it holds goes in more columns, closer (Mateusz 2026-12-03
+    /// 21:33: "Układ zawartości w kartach grup trzeba dostosować do
+    /// szerokości - np. więcej kolumn, gęściej").
+    @State private var width: CGFloat = 0
 
     private static let header: CGFloat = 52
+    /// From this width the panel is a wide one.
+    static let wideFrom: CGFloat = 600
+
+    private var wide: Bool { width >= Self.wideFrom }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -701,7 +710,10 @@ struct TermFacetPanel: View {
                 }
                 .padding(.horizontal, 18)
                 .padding(.bottom, 18)
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+                .onGeometryChange(for: CGSize.self) { $0.size } action: { size in
+                    height = size.height
+                    width = size.width
+                }
             }
             .scrollBounceBehavior(.basedOnSize)
             .scrollDismissesKeyboard(.interactively)
@@ -797,7 +809,7 @@ struct TermFacetPanel: View {
     }
 
     /// Temat as a list (PLAN 3.3zzz64): the subjects in five groups, two
-    /// columns of rows with their drawings in watercolour. A subject the
+    /// columns of rows with their drawings in watercolour (four wide). A subject the
     /// app has no drawing for (a new one on the server) and older
     /// playlists' values are chips under them.
     private func subjectList(_ shown: [TermInfo]) -> some View {
@@ -807,7 +819,7 @@ struct TermFacetPanel: View {
         }
         let grouped = Set(TopicArt.groups.flatMap { $0.keys })
         let rest = shown.filter { !grouped.contains(TopicArt.bare($0.key)) }
-        let columns = [GridItem(.flexible(), spacing: 14, alignment: .top), GridItem(.flexible(), alignment: .top)]
+        let columns = Array(repeating: GridItem(.flexible(), spacing: 14, alignment: .top), count: wide ? 4 : 2)
         return VStack(alignment: .leading, spacing: 4) {
             ForEach(groups, id: \.title) { group in
                 Eyebrow(group.title)
@@ -941,7 +953,7 @@ struct TermFacetPanel: View {
     // MARK: Techniques
 
     /// The Technika sheet (PLAN 3.3zzz4): a work in a circle for each
-    /// technique, four to a row; first the pictures, then the other things
+    /// technique, four to a row (eight wide); first the pictures, then the other things
     /// (manuscripts, photographs, sculpture, crafts), which the search leaves
     /// out unless picked. A technique the app has no work for is a chip.
     private var techniques: some View {
@@ -977,7 +989,7 @@ struct TermFacetPanel: View {
     }
 
     private func techniqueGrid(_ terms: [TermInfo]) -> some View {
-        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 2), count: 4), alignment: .center, spacing: 8) {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 2), count: wide ? 8 : 4), alignment: .center, spacing: 8) {
             ForEach(terms) { term in
                 if let asset = TechniqueArt.asset(term.key) {
                     TechniqueSwatch(name: term.name, asset: asset, picked: picked(term.kind, term.key)) {
@@ -1056,7 +1068,7 @@ struct TermFacetPanel: View {
     private var colourGrid: some View {
         let families = ColorTag.families.filter { colors.contains($0) || pickedLevel($0) != nil }
         let full = pickedFamilies.count >= ColorTag.maxLevels
-        let columns = Array(repeating: GridItem(.flexible(), spacing: ToneGroup.columnGap), count: ToneRow.columns)
+        let columns = Array(repeating: GridItem(.flexible(), spacing: ToneGroup.columnGap), count: toneRow.grid)
         return LazyVGrid(columns: columns, spacing: 10) {
             ForEach(families, id: \.self) { family in
                 let level = pickedLevel(family)
@@ -1124,14 +1136,20 @@ struct TermFacetPanel: View {
     /// on Błękit; Mateusz 2026-11-05 23:32, seven columns since Beż).
     private var toneGrid: some View {
         let groups = ColorTag.toneGroups
+        let row = toneRow
+        let each = row.starts.count
         return VStack(spacing: 10) {
-            ForEach(Array(stride(from: 0, to: groups.count, by: 2)), id: \.self) { start in
-                ToneRow {
-                    ForEach(groups[start..<min(start + 2, groups.count)], id: \.self) { group in toneGroup(group) }
+            ForEach(Array(stride(from: 0, to: groups.count, by: each)), id: \.self) { start in
+                row {
+                    ForEach(groups[start..<min(start + each, groups.count)], id: \.self) { group in toneGroup(group) }
                 }
             }
         }
     }
+
+    /// Kolorystyka's columns and Tonacja's rows on them: wide, all the
+    /// colours in one row and the four groups in one.
+    private var toneRow: ToneRow { wide ? .wide : ToneRow() }
 
     private func toneGroup(_ group: [String]) -> some View {
         ToneGroup(moods: group, picked: tonePicked) { mood in
@@ -1174,7 +1192,7 @@ struct TermFacetPanel: View {
             .pickerStyle(.segmented)
             // Bands with the museums' works, on the panel's glass (szkic 4;
             // no counts nor notes under them, Mateusz 2026-11-08).
-            PlaceBands(tokens: $tokens, out: out, filter: filter)
+            PlaceBands(tokens: $tokens, out: out, filter: filter, columns: wide ? 3 : 1)
         }
     }
 }
@@ -1915,31 +1933,40 @@ struct LevelSwatch: View {
 /// the first three of them, its second on the last three, the middle
 /// column between them empty.
 struct ToneRow: Layout {
-    /// Kolorystyka's swatches in a row.
-    static let columns = 7
     /// The columns a group holds.
     static let span = 3
+    /// Kolorystyka's swatches in a row.
+    var grid = 7
+    /// The column each group starts on: the first three and the last three.
+    var starts = [0, 4]
+
+    /// A wide panel (on its side): all thirteen colours in a row, the four
+    /// groups on it two by two either side of the middle column, each
+    /// middle dot on a colour (Pomarańcz, Turkus, Brąz, Szarości).
+    static let wide = ToneRow(grid: 13, starts: [0, 3, 7, 10])
+
+    private func column(in width: CGFloat) -> CGFloat {
+        (width - ToneGroup.columnGap * CGFloat(grid - 1)) / CGFloat(grid)
+    }
 
     /// How wide a group is in a row ``width`` wide.
-    static func groupWidth(in width: CGFloat) -> CGFloat {
-        let gap = ToneGroup.columnGap
-        let column = (width - gap * CGFloat(columns - 1)) / CGFloat(columns)
-        return max(column * CGFloat(span) + gap * CGFloat(span - 1), 0)
+    func groupWidth(in width: CGFloat) -> CGFloat {
+        max(column(in: width) * CGFloat(Self.span) + ToneGroup.columnGap * CGFloat(Self.span - 1), 0)
     }
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let width = proposal.replacingUnspecifiedDimensions().width
-        let each = ProposedViewSize(width: Self.groupWidth(in: width), height: proposal.height)
+        let each = ProposedViewSize(width: groupWidth(in: width), height: proposal.height)
         let height = subviews.map { $0.sizeThatFits(each).height }.max() ?? 0
         return CGSize(width: width, height: height)
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        let width = Self.groupWidth(in: bounds.width)
+        let width = groupWidth(in: bounds.width)
+        let step = column(in: bounds.width) + ToneGroup.columnGap
         let each = ProposedViewSize(width: width, height: bounds.height)
-        for (index, subview) in subviews.enumerated() {
-            // The first from the leading edge, the others from the trailing one.
-            let x = index == 0 ? bounds.minX : bounds.maxX - width
+        for (index, subview) in subviews.enumerated() where index < starts.count {
+            let x = bounds.minX + CGFloat(starts[index]) * step
             subview.place(at: CGPoint(x: x, y: bounds.minY), anchor: .topLeading, proposal: each)
         }
     }

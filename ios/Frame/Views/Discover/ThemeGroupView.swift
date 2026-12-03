@@ -35,6 +35,7 @@ struct SeeAllHeader: View {
 /// Every theme of a group, two cards to a row.
 struct ThemeGroupView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.verticalSizeClass) private var vertical
     let name: String
 
     private var themes: [ArtTheme] {
@@ -42,7 +43,10 @@ struct ThemeGroupView: View {
             .filter { ($0.group ?? "Motywy") == name }
     }
 
-    private let columns = [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)]
+    /// Two to a row, four on its side.
+    private var columns: [GridItem] {
+        Array(repeating: GridItem(.flexible(), spacing: 12), count: vertical == .compact ? 4 : 2)
+    }
 
     /// The group's parts in the server's order ("Epoki": antiquity first);
     /// one part without a name for groups that have none.
@@ -62,6 +66,11 @@ struct ThemeGroupView: View {
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 12) {
+                // On its side its name on the page, not in the bar.
+                if vertical == .compact {
+                    SideHeading(title: name)
+                        .padding(.bottom, 6)
+                }
                 ForEach(sections) { section in
                     if !section.name.isEmpty {
                         HStack(alignment: .firstTextBaseline) {
@@ -104,7 +113,7 @@ struct ThemeGroupView: View {
             }
         }
         .paperPage()
-        .navigationTitle(name)
+        .titleUpright(name)
         .refreshable { await model.refreshDiscover(force: true) }
     }
 }
@@ -120,18 +129,26 @@ private struct ThemeSection: Identifiable {
 /// A suggestion row's works as a grid, for rows that have no theme to browse.
 struct SuggestionRowGridView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.verticalSizeClass) private var vertical
     let key: String
 
     private var row: SuggestionRow? { model.suggestionRows?.first { $0.key == key } }
     private var zoom: Bool { key == DiscoverLayout.zoom }
     private var subtitle: String? { zoom ? ZoomRow.subtitle : row?.subtitle }
-    private let columns = [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)]
+    private var onSide: Bool { vertical == .compact }
+    /// Two to a row, four on its side.
+    private var columns: [GridItem] {
+        Array(repeating: GridItem(.flexible(), spacing: 12), count: onSide ? 4 : 2)
+    }
 
     var body: some View {
         let items = row?.items ?? []
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                if let subtitle, !subtitle.isEmpty {
+                if onSide {
+                    // Its name on the page, not in the bar.
+                    SideHeading(title: row?.title ?? "Propozycje", description: subtitle)
+                } else if let subtitle, !subtitle.isEmpty {
                     Text(bound: subtitle)
                         .font(.serif(17))
                         .foregroundStyle(Theme.inkSoft)
@@ -142,7 +159,7 @@ struct SuggestionRowGridView: View {
                         ForEach(items) { ZoomWorkCard(remote: $0) }
                     }
                 } else {
-                    MasonryGrid(items: items.map(\.summary)) { summary in
+                    MasonryGrid(items: items.map(\.summary), columns: onSide ? 4 : 2) { summary in
                         NavigationLink(value: summary.id) {
                             ArtCard(item: summary, ref: items.first { $0.id == summary.id }?.thumb, showsFavorite: false)
                         }
@@ -164,7 +181,7 @@ struct SuggestionRowGridView: View {
             .padding(.bottom, 32)
         }
         .paperPage()
-        .navigationTitle(row?.title ?? "Propozycje")
+        .titleUpright(row?.title ?? "Propozycje")
         .navigationBarTitleDisplayMode(.inline)
         .refreshable { await model.refreshDiscover(force: true) }
     }
