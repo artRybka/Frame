@@ -11,8 +11,9 @@
 - Wejście z Odkrywaj w motyw albo listę w poziomie już nie przeskakuje:
   strona od początku stoi tam, gdzie zostanie, zamiast na koniec opadać.
 - Ramka w poziomie, ramka w pionie: podgląd ramki jest większy, prawie na
-  całą wysokość ekranu. Informacje o ramce (kiedy pojawi się obraz, co
-  jest na ramce nadal, tryb oszczędny) są pod białą kartą dzieła.
+  całą wysokość ekranu. Informacje o ramce (następna zmiana, kiedy pojawi
+  się obraz, co jest na ramce nadal, tryb oszczędny) są pod białą kartą
+  dzieła.
 
 ## 1.145.523
 

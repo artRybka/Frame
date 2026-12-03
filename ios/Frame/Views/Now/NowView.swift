@@ -204,7 +204,8 @@ struct NowView: View {
                 // with one the bar and the page laid each other out again
                 // and again, the app never idle (run 21 on the Mac: two ways
                 // in the bar stalled, out of it none did).
-                if onSide, offset == 0, undelivered == nil {
+                // A frame standing up has it under the work's card (`sideLines`).
+                if onSide, !model.isPortrait, offset == 0, undelivered == nil {
                     TimelineView(.everyMinute) { _ in scheduleOnBar }
                         .padding(.leading, Theme.gutter)
                         .padding(.top, Self.sideLineTop)
@@ -524,16 +525,18 @@ struct NowView: View {
     /// What the bars take of the whole height on its side, and a margin:
     /// the picture is no taller than the room between them.
     private static let sideBars: CGFloat = 155
-    /// A frame standing up, on its side: from just under "Następna zmiana"
-    /// (on the buttons' line at the left) to 20 points over the screen's
-    /// foot, at the left, where neither the bar's buttons (at the right)
-    /// nor the tab bar (in the middle, from some 300 points on the 18 Pro
-    /// Max) are (Mateusz 2026-12-03 22:53: "zwiększ wizualizacje ramki";
-    /// it was as tall as the room between the bars, 298 points, now 360).
-    /// Over the cards' column the line had the cards scroll through it
-    /// (run 44).
-    private static let sideStandingTop: CGFloat = 60
-    private static let sideStandingMargins: CGFloat = sideStandingTop + 20
+    /// A frame standing up, on its side: in the middle of the screen's
+    /// whole height, 38 points from its top and its foot, at the left,
+    /// where neither the bar's buttons (at the right) nor the tab bar (in
+    /// the middle, from some 300 points on the 18 Pro Max) are (Mateusz
+    /// 2026-12-03 22:53: "zwiększ wizualizacje ramki"; it was as tall as
+    /// the room between the bars, 298 points, now 364). "Następna zmiana"
+    /// goes under the work's card with the other words about the frame
+    /// ("zaznaczone informacje przesuń pod białą kartkę"): over the picture
+    /// it took its room, beside it the cards scrolled through it (runs
+    /// 44–45).
+    private static let sideStandingTop: CGFloat = 38
+    private static let sideStandingMargins: CGFloat = 2 * sideStandingTop
 
     /// The frame's picture on its side: a frame lying down takes about half
     /// the width, one standing up as tall as the room; either is no taller
@@ -804,8 +807,9 @@ struct NowView: View {
                         .font(.caption)
                         .foregroundStyle(Theme.inkSoft)
                         .multilineTextAlignment(.center)
-                } else if offset == 0, !onSide {
-                    schedule  // on its side, on the buttons' line (`toolbar`)
+                } else if offset == 0, !onSide || model.isPortrait {
+                    // On its side, the frame lying, on the buttons' line.
+                    schedule
                 } else if offset == 0, let wakeLine {
                     // The frame's alarm stays here, under the picture's caption.
                     Text(bound: wakeLine)
