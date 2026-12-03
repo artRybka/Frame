@@ -30,12 +30,14 @@ struct MuseumSearchView: View {
     /// on its side.
     @State private var width: CGFloat = 400
     /// What is asked for, as playlist rules (a playlist can be made from it).
-    @State private var rules = PlaylistRules()
+    /// Kept by `SearchView`, as the search and the words: its stack is
+    /// built anew when the phone is turned upright.
+    @Binding var rules: PlaylistRules
     /// Keys of the museums to ask; none means all of them.
-    @State private var sources: [String] = []
+    @Binding var sources: [String]
     /// The catalogue's and the museums' works for what is asked: the same
     /// search as the playlist editor's.
-    @State private var search = WorkSearch()
+    let search: WorkSearch
     /// Works whose heart the server is still taking.
     @State private var liking: Set<String> = []
     @State private var editing: Playlist?
@@ -49,7 +51,7 @@ struct MuseumSearchView: View {
     @State private var leaving: LeavingWorks?
     /// When the changed search's works came, to appear in their places.
     @State private var arriving: Date?
-    @State private var lookup = TermLookup()
+    let lookup: TermLookup
     @FocusState private var fieldFocused: Bool
     /// The groups over the field: hidden while scrolling the results (out
     /// of this page's sight, `GroupsShown`).
