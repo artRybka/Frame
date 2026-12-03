@@ -727,17 +727,13 @@ struct ItemDetailView: View {
                         }
                     }
                     .background { farGlowBehind }
+                    // On the work, going with it on its way in.
+                    .overlay(alignment: .bottom) {
+                        if sides.on { onTheWork(waitingSwitcher(onWork: true)) }
+                    }
                     .modifier(arriving)
                     .pictureBox(maxHeight: sides.pictureMost)
-                    .overlay(alignment: .bottom) {
-                        if sides.on {
-                            waitingSwitcher
-                                .padding(6)
-                                .glassEffect(.regular, in: Capsule())
-                                .padding(.bottom, 10)
-                        }
-                    }
-                if !sides.on { waitingSwitcher }
+                if !sides.on { waitingSwitcher(onWork: false) }
             }
             .padding(.top, 8)
         } rest: {
@@ -1728,26 +1724,40 @@ struct ItemDetailView: View {
 
     // MARK: Sections
 
+    /// The switch on the work's lower edge, small, on glass.
+    private func onTheWork(_ switcher: some View) -> some View {
+        switcher
+            .controlSize(.small)
+            .padding(5)
+            .glassEffect(.regular, in: Capsule())
+            .padding(.bottom, 8)
+    }
+
+    /// On the work it only fades in: the work brings it.
+    private var restOnWork: RestOfCard {
+        RestOfCard(shown: arrived, animation: arrival.map(CardArrival.rest) ?? .default, leave: leave)
+    }
+
     /// The switch while the work is on its way.
-    private var waitingSwitcher: some View {
+    private func waitingSwitcher(onWork: Bool) -> some View {
         Picker("Widok", selection: .constant(ViewMode.original)) {
             ForEach(ViewMode.allCases, id: \.self) { Text($0.rawValue).tag($0) }
         }
         .pickerStyle(.segmented)
-        .frame(maxWidth: 260)
+        .frame(maxWidth: onWork ? 200 : 260)
         .disabled(true)
         .modifier(LeftBehind(leave: leave))
-        .modifier(restOfCard)
+        .modifier(onWork ? restOnWork : restOfCard)
     }
 
     /// "Oryginał" / "Na ramce", and the frame's switch beside it.
-    private func switcher(_ item: Item) -> some View {
+    private func switcher(_ item: Item, onWork: Bool) -> some View {
         HStack(spacing: 12) {
             Picker("Widok", selection: $view.animation(.easeInOut)) {
                 ForEach(ViewMode.allCases, id: \.self) { Text($0.rawValue).tag($0) }
             }
             .pickerStyle(.segmented)
-            .frame(maxWidth: 260)
+            .frame(maxWidth: onWork ? 200 : 260)
             // Beside it, only where there is a frame to show (variant C).
             if view == .original, let look = item.framed {
                 FrameToggle(look: look, on: wide) { toggleFrame(item) }
@@ -1755,7 +1765,7 @@ struct ItemDetailView: View {
             }
         }
         .modifier(LeftBehind(leave: leave))
-        .modifier(restOfCard)
+        .modifier(onWork ? restOnWork : restOfCard)
     }
 
     private func picture(_ item: Item) -> some View {
@@ -1829,22 +1839,19 @@ struct ItemDetailView: View {
                 }
             }
             .background { farGlowBehind }
+            // On its side the switch lies on the work's lower edge: the work
+            // is as tall as the screen leaves it (the reviewer's note of
+            // 2026-12-03 on Mateusz's "możliwie największe"). Before the
+            // work's way in, so that it comes with the work, not waiting
+            // beside it (the probe's film of 02a6ed4f).
+            .overlay(alignment: .bottom) {
+                if sides.on { onTheWork(switcher(item, onWork: true)) }
+            }
             .modifier(arriving)
             .pictureBox(maxHeight: sides.pictureMost)
             .layoutProbe("group")
-            // On its side the switch lies on the work's lower edge: the work
-            // is as tall as the screen leaves it (the reviewer's note of
-            // 2026-12-03 on Mateusz's "możliwie największe").
-            .overlay(alignment: .bottom) {
-                if sides.on {
-                    switcher(item)
-                        .padding(6)
-                        .glassEffect(.regular, in: Capsule())
-                        .padding(.bottom, 10)
-                }
-            }
             if !sides.on {
-                switcher(item)
+                switcher(item, onWork: false)
             }
             if view == .frame {
                 Text(bound: frameHint)
@@ -2644,10 +2651,12 @@ struct GlowStopsRight: ViewModifier {
             HStack(spacing: 0) {
                 Color.black
                 LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing)
-                    .frame(width: on ? 72 : 0)
+                    .frame(width: on ? 140 : 0)
             }
             .padding(.leading, -2000)
             .padding(.vertical, -2000)
+            // From well inside the work, where the work hides it, to the
+            // gap: no seam (the reviewer's note on the film of 02a6ed4f).
             .padding(.trailing, on ? -24 : -2000)
         }
     }
@@ -2701,6 +2710,9 @@ struct CardColumns<Picture: View, Rest: View>: View {
                     .containerRelativeFrame(.horizontal) { width, _ in
                         Self.column(of: width, aspect: max(aspect, 0.1), tallest: sides.pictureMost)
                     }
+                    // The work's own shape known once it is here: the column
+                    // goes to it, not jumps (the film of 02a6ed4f).
+                    .animation(.easeInOut(duration: 0.3), value: aspect)
                     .offset(y: sides.pinned)
                     .zIndex(1)
                 VStack(alignment: .leading, spacing: 24) { rest }
