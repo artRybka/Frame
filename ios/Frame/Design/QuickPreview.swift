@@ -55,9 +55,10 @@ import SwiftUI
     /// The work the scroll view is to bring in sight, and where.
     fileprivate var keep: Keep?
     private var serial = 0
-    /// Where in the scroll view's height the last tile was tapped: closing
-    /// brings its work back there, so the page is about where it was.
-    private var share: CGFloat = 0.5
+    /// The work the preview opened with, and where its tile lay: closing
+    /// lays it there again, so the page is where it was (run 18 on the
+    /// Mac: brought to the middle, the page's head went under the bar).
+    private var back: Keep?
 
     struct Keep: Equatable {
         let id: String
@@ -77,34 +78,55 @@ import SwiftUI
     /// The other tiles step back while a work is previewed.
     func dimmed(_ tile: ItemSummary) -> Bool { item != nil && item?.id != tile.id }
 
-    /// A tile tapped at `point` (on the screen).
-    func tap(_ tile: ItemSummary, thumb: ImageRef, picture: ImageRef?, at point: CGPoint?) {
+    /// A tile tapped, lying at `frame` on the screen (nil: VoiceOver).
+    func tap(_ tile: ItemSummary, thumb: ImageRef, picture: ImageRef?, frame: CGRect?) {
         if item?.id == tile.id {
             close()
             return
         }
-        if item == nil { leaves = Leaves.chosen }
+        let opening = item == nil
+        if opening { leaves = Leaves.chosen }
         // The grid is laid anew: four columns become two, or a column
         // closes up under another work.
-        let regrid = item == nil || leaves == .closes
+        let regrid = opening || leaves == .closes
         // Not animated: the grid is hidden while it is laid anew, and the
         // preview fades on its own (`QuickPreviewing`).
         item = tile
         self.thumb = thumb
         self.picture = picture
         guard regrid else { return }
-        // The work stays about where the finger was.
-        let tapped = point.map { ($0.y - viewport.minY) / max(viewport.height, 1) } ?? 0.5
-        share = min(max(tapped, 0.15), 0.85)
-        settle(on: tile.id, at: UnitPoint(x: 0.5, y: share))
+        // The tile's top stays where it was: in its narrower column, or
+        // closed up to nothing.
+        let top = (frame?.minY ?? viewport.midY) - viewport.minY
+        let height = frame?.height ?? 0
+        let after = leaves == .closes ? 0 : Self.narrower(height, from: frame?.width ?? Self.column)
+        if opening { back = Keep(id: tile.id, anchor: anchor(top: top, height: height), serial: 0) }
+        settle(on: tile.id, at: anchor(top: top, height: after))
     }
 
-    /// Back to the four columns, the work where it was tapped (run 18 on
-    /// the Mac: brought to the middle, the page's head went under the bar).
+    /// Back to the four columns, the page where it was when the preview opened.
     func close() {
         guard let id = item?.id else { return }
         item = nil
-        settle(on: id, at: UnitPoint(x: 0.5, y: share))
+        let back = back ?? Keep(id: id, anchor: .center, serial: 0)
+        self.back = nil
+        settle(on: back.id, at: back.anchor)
+    }
+
+    /// `ScrollViewProxy.scrollTo` lays the anchor's point of the view on
+    /// the same point of the scroll view: the top of a view `height` tall
+    /// lands at `top` (from the scroll view's top).
+    private func anchor(top: CGFloat, height: CGFloat) -> UnitPoint {
+        let room = viewport.height - height
+        guard room > 1 else { return UnitPoint(x: 0.5, y: 0) }
+        return UnitPoint(x: 0.5, y: min(max(top / room, 0), 1))
+    }
+
+    /// A tile's height in a column of `column` points, from its height in
+    /// one `width` wide: the picture to scale, its words about as they were.
+    static func narrower(_ height: CGFloat, from width: CGFloat) -> CGFloat {
+        let words: CGFloat = 48
+        return max(height - words, 0) * column / max(width, 1) + words
     }
 
     /// Gone at once: the phone stood up.
@@ -112,6 +134,7 @@ import SwiftUI
         item = nil
         settling = false
         keep = nil
+        back = nil
     }
 
     private func settle(on id: String, at anchor: UnitPoint) {
@@ -178,14 +201,21 @@ extension View {
     func previews(
         _ tile: ItemSummary, in preview: QuickPreview, thumb: ImageRef, picture: ImageRef?
     ) -> some View {
-        contentShape(Rectangle())
-            .onTapGesture(coordinateSpace: .global) { point in
-                preview.tap(tile, thumb: thumb, picture: picture, at: point)
+        // Where the tile lies is read as it is tapped (the grid keeps it
+        // there as it is laid anew), not followed while scrolling.
+        overlay {
+            GeometryReader { geo in
+                Color.clear
+                    .contentShape(Rectangle())
+                    .onTapGesture {
+                        preview.tap(tile, thumb: thumb, picture: picture, frame: geo.frame(in: .global))
+                    }
             }
-            .opacity(preview.dimmed(tile) ? 0.7 : 1)
-            .accessibilityAddTraits(.isButton)
-            .accessibilityHint(Text(bound: "Pokazuje dzieło obok siatki"))
-            .accessibilityAction { preview.tap(tile, thumb: thumb, picture: picture, at: nil) }
+        }
+        .opacity(preview.dimmed(tile) ? 0.7 : 1)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityHint(Text(bound: "Pokazuje dzieło obok siatki"))
+        .accessibilityAction { preview.tap(tile, thumb: thumb, picture: picture, frame: nil) }
     }
 }
 

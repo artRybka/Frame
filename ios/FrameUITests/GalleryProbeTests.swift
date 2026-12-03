@@ -416,11 +416,16 @@ final class GalleryProbeTests: XCTestCase {
                 // place on the screen (run 17 tapped between the tiles).
                 // On the screen by its frame: asked whether it is hittable,
                 // a cell scrolled away failed the test (run 18).
+                // Its top in sight under the bar, the rest may run below.
                 let room = window.frame
                 let tiles = app.collectionViews.cells.allElementsBoundByIndex.filter {
-                    $0.frame.minY > room.minY + 60 && $0.frame.maxY < room.maxY - 40
+                    $0.frame.minY > room.minY + 60 && $0.frame.minY < room.maxY - 120
                 }
-                if let tile = tiles.first { tile.tap() } else { at(0.3, 0.45).tap() }
+                if let tile = tiles.first {
+                    tile.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2)).tap()
+                } else {
+                    at(0.3, 0.45).tap()
+                }
                 sleep(3)
                 mark(app, "tabs: a playlist's inside on its side")
                 shot("t\(n)c-playlist-inside")
@@ -492,15 +497,18 @@ final class GalleryProbeTests: XCTestCase {
             sleep(3)
             mark(app, "preview \(leaves): a work tapped")
             shot("p-\(leaves)-2-preview")
-            // Another work: a title in the grid at the left that is not
-            // the one in the preview (a fixed point missed the tiles, run 18).
+            // Another work: a tile's words in the grid at the left that are
+            // not the preview's (a fixed point missed the tiles, run 18; the
+            // page's head is no tile, run 19).
             let room = window.frame
             let texts = app.staticTexts.allElementsBoundByIndex
             let previewed = Set(texts.filter { $0.frame.minX > room.minX + room.width * 0.45 }.map(\.label))
-            // The lowest: a tile's words, not the page's head.
-            let other = texts.last {
-                $0.frame.maxX < room.minX + room.width * 0.42 && $0.frame.minY > room.minY + 70
-                    && $0.frame.maxY < room.maxY - 80 && !$0.label.isEmpty && !previewed.contains($0.label)
+            let head = texts.first { $0.label.hasSuffix("dzieł") || $0.label.hasSuffix("dzieła") }
+            let below = max(room.minY + 70, (head?.frame.maxY ?? 0) + 20)
+            let other = texts.first {
+                $0.frame.maxX < room.minX + room.width * 0.42 && $0.frame.minY > below
+                    && $0.frame.maxY < room.maxY - 8 && !$0.label.isEmpty && !previewed.contains($0.label)
+                    && !$0.label.hasSuffix("dzieł")
             }
             mark(app, "preview \(leaves): another is \(other?.label ?? "missing")")
             if let other { other.tap() } else { at(0.12, 0.45).tap() }

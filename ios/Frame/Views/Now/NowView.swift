@@ -55,6 +55,9 @@ struct NowView: View {
     @State private var swipeAxis: Axis?
     /// Scrolled back to the top when Teraz is tapped again in the tab bar.
     @State private var scroll = ScrollPosition()
+    /// The screen's width and whole height (safe area and all), for the
+    /// frame's picture on its side: steady while the bars change.
+    @State private var sideRoom = CGSize(width: 874, height: 402)
 
     enum Intro {
         case waiting, revealing
@@ -161,25 +164,30 @@ struct NowView: View {
             ZStack {
                 // Stays put while the texts below scroll: it belongs to the hero.
                 PaperGlowBackground(swatches: Array((shownItem?.colors ?? browsed?.summary.colors ?? []).prefix(3)))
-                if onSide {
-                    // On its side (the phone turned, `Turning.everywhere`): the
-                    // frame's picture stands still in the middle of the
-                    // screen's height at the left, the rest scrolls at the
-                    // right (Mateusz 2026-12-03 11:15: "podgląd ramki zawsze
-                    // na środku ekranu (góra-dół) teraz 'fruwa'"; 11:44 "ramka - ok").
-                    GeometryReader { geo in
-                        HStack(alignment: .center, spacing: 24) {
+                // On its side (the phone turned, `Turning.everywhere`): the
+                // frame's picture stands still in the middle of the screen's
+                // height at the left, the rest scrolls at the right (Mateusz
+                // 2026-12-03 11:15: "podgląd ramki zawsze na środku ekranu
+                // (góra-dół) teraz 'fruwa'"; 11:44 "ramka - ok"). The scroll
+                // view is the whole screen's, as upright, and the picture lies
+                // over it: a scroll view only as tall as the room between the
+                // bars kept the bar and the page laying each other out again
+                // (runs 17 and 19 on the Mac: never idle).
+                scroller(withHero: !onSide)
+                    .overlay(alignment: .leading) {
+                        if onSide {
                             hero
-                                .frame(width: sideHeroWidth(geo.size))
-                                .frame(maxHeight: .infinity)
-                            scroller(withHero: false)
+                                .frame(width: sideHeroWidth)
+                                .padding(.leading, Theme.gutter)
                         }
-                        .padding(.leading, Theme.gutter)
                     }
-                } else {
-                    scroller(withHero: true)
-                }
             }
+            .onGeometryChange(for: CGSize.self) { proxy in
+                CGSize(
+                    width: proxy.size.width,
+                    height: proxy.size.height + proxy.safeAreaInsets.top + proxy.safeAreaInsets.bottom
+                )
+            } action: { sideRoom = $0 }
             .toolbar {
                 // On its side, when the frame changes next sits on the
                 // buttons' line, at the left (the sketch he took, 11:44).
@@ -350,7 +358,8 @@ struct NowView: View {
                 belowHero
             }
             .pageWidth()
-            .padding(.leading, withHero ? Theme.gutter : 0)
+            // On its side the frame's picture lies at the left (`body`).
+            .padding(.leading, withHero ? Theme.gutter : Theme.gutter + sideHeroWidth + Self.sideGap)
             .padding(.trailing, Theme.gutter)
             .padding(.top, 4)
             .padding(.bottom, 40)
@@ -434,13 +443,20 @@ struct NowView: View {
     /// The phone on its side (`Turning.everywhere`).
     private var onSide: Bool { vertical == .compact }
 
+    /// Between the frame's picture and the rest, on its side.
+    private static let sideGap: CGFloat = 24
+    /// What the bars take of the whole height on its side, and a margin:
+    /// the picture is no taller than the room between them.
+    private static let sideBars: CGFloat = 155
+
     /// The frame's picture on its side: a frame lying down takes about half
     /// the width, one standing up as tall as the room; either is no taller
-    /// than the room between the bars.
-    private func sideHeroWidth(_ room: CGSize) -> CGFloat {
-        let tall = max(room.height - 24, 120)
-        if model.isPortrait { return min(tall * 9 / 16, room.width * 0.4) }
-        return min(room.width * 0.55, tall * 16 / 9)
+    /// than the room between the bars. Of the whole height, not the room the
+    /// bars leave at the moment, so it never changes with them.
+    private var sideHeroWidth: CGFloat {
+        let tall = max(sideRoom.height - Self.sideBars, 120)
+        if model.isPortrait { return min(tall * 9 / 16, sideRoom.width * 0.4) }
+        return min(sideRoom.width * 0.55, tall * 16 / 9)
     }
 
     // MARK: Hero
