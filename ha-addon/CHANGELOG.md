@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.145.516
+
+- Szukaj kolorem: nowa mieszanka barw nie przegląda już całego katalogu.
+  Serwer najpierw zawęża go do dzieł, które w ogóle mają wybrane barwy, i
+  dopiero je sprawdza dokładnie. Wyniki są te same, „Szukam…” znika szybciej.
+
 ## 1.145.515
 
 - Szukaj: łuny pod wynikami są słabsze w trybie jasnym. Przy przewijaniu
