@@ -28,7 +28,10 @@ struct SearchGlow: View {
     /// down, 0 at rest (13:40: "gdy przewijam niech odpływają z zanikiem i
     /// pojawiają się ponownie po zatrzymaniu. Teraz irytuje że stoją w
     /// miejscu").
-    var drifting: CGFloat = 0
+    /// Kept in a box of its own: changed at every scroll's start and end,
+    /// it must redraw only the glows, never the results' page (the rule of
+    /// `GroupsShown`).
+    let drift: GlowDrift
 
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -55,6 +58,8 @@ struct SearchGlow: View {
     static let goes = 0.7
     static let comesBack = 1.4
 
+    private var drifting: CGFloat { drift.way }
+
     var body: some View {
         TimelineView(.animation(
             minimumInterval: 1 / (amongWorks ? Self.rateAmongWorks : Self.rate),
@@ -79,7 +84,13 @@ struct SearchGlow: View {
         .allowsHitTesting(false)
         .accessibilityHidden(true)
         .onAppear { seen = true }
-        .onDisappear { seen = false }
+        // A scroll cut off by a work's card or another tab never says it
+        // stopped: the glows are back when the page is (Mateusz 16:21:
+        // "nie zawsze mam łuny w szukaj").
+        .onDisappear {
+            seen = false
+            drift.way = 0
+        }
         .onChange(of: amongWorks) { turnedAt = .now }
         .onChange(of: found, initial: true) { _, now in
             if !now.isEmpty { colours = now }
@@ -151,6 +162,14 @@ struct SearchGlow: View {
         let low: Double = v * (1 - s)
         return SIMD3<Double>(repeating: low) + place * (v - low)
     }
+}
+
+/// Which way the glows float off while the list moves: -1 up, 1 down, 0 at
+/// rest. Only `SearchGlow` reads it.
+@Observable
+@MainActor
+final class GlowDrift {
+    var way: CGFloat = 0
 }
 
 extension SearchGlow {
