@@ -102,7 +102,7 @@ struct PlaylistDetailView: View {
                             .padding(.bottom, -8)
                     }
                 } else {
-                    HeaderSkeleton()
+                    HeaderSkeleton(collage: !onSide)
                 }
                 if let detail {
                     works(detail)
@@ -248,7 +248,7 @@ struct PlaylistDetailView: View {
                 SearchWaiting()
                 // What was found for the words before, until the answer.
                 if let found = foundShown, !found.items.isEmpty {
-                    MasonryGrid(items: found.items, columns: gridColumns, closed: preview.closed) { item in card(item) }
+                    MasonryGrid(items: found.items, columns: gridColumns) { item in card(item) }
                         .opacity(0.35)
                         .allowsHitTesting(false)
                 }
@@ -266,7 +266,7 @@ struct PlaylistDetailView: View {
             )
         } else if let found = foundShown {
             VStack(spacing: 22) {
-                MasonryGrid(items: found.items, columns: gridColumns, closed: preview.closed) { item in card(item) }
+                MasonryGrid(items: found.items, columns: gridColumns) { item in card(item) }
                     .framePositionProbe("grid")
                 // More found than came: the next ones as the end nears.
                 if found.items.count < found.total, pagedOut != found.items.count {
@@ -275,7 +275,7 @@ struct PlaylistDetailView: View {
             }
         } else if !detail.items.isEmpty {
             VStack(spacing: 22) {
-                MasonryGrid(items: detail.items, columns: gridColumns, closed: preview.closed) { item in card(item) }
+                MasonryGrid(items: detail.items, columns: gridColumns) { item in card(item) }
                     .framePositionProbe("grid")
                 // A large playlist's next works, as the end nears.
                 if detail.items.count < detail.playlist.itemCount, pagedOut != detail.items.count {
@@ -311,14 +311,14 @@ struct PlaylistDetailView: View {
             .accessibilityLabel("Usuń z playlisty: \(item.title)")
         } else if onSide {
             // A tap shows the work beside the grid; there a tap opens its card.
-            ArtCard(item: item, showsFavorite: false, empty: preview.empty(item))
+            ArtCard(item: item, showsFavorite: false, chosen: preview.chosen(item))
                 .previews(item, in: preview, thumb: .thumb(item.id), picture: Self.picture(item))
                 .contextMenu {
                     WorkMenu(item: item)
                     Button("Usuń z playlisty", systemImage: "minus.circle", role: .destructive) { remove(item) }
                 }
                 .overlay(alignment: .topTrailing) {
-                    if hearts, !preview.empty(item) { LikeHeart(item: item) }
+                    if hearts { LikeHeart(item: item) }
                 }
                 .id(item.id)
         } else {
@@ -342,12 +342,16 @@ struct PlaylistDetailView: View {
 
     private func header(_ playlist: PlaylistSummary) -> some View {
         VStack(alignment: .leading, spacing: 14) {
-            Collage(itemIDs: playlist.coverItemIds, title: playlist.name, spacing: 3, opensWorks: true)
-                // Lower on its side: a screen's height, not more.
-                .aspectRatio(onSide && preview.item == nil ? 2.6 : 1.6, contentMode: .fit)
-                .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-                .shadow(color: .black.opacity(0.15), radius: 18, y: 10)
-                .framePositionProbe("collage")
+            // Not on its side: the works straight under the name (Mateusz
+            // 2026-12-03 15:00: "W trybie poziomym bez kafla nagłówka
+            // (kompozycji 4 dzieł)").
+            if !onSide {
+                Collage(itemIDs: playlist.coverItemIds, title: playlist.name, spacing: 3, opensWorks: true)
+                    .aspectRatio(1.6, contentMode: .fit)
+                    .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    .shadow(color: .black.opacity(0.15), radius: 18, y: 10)
+                    .framePositionProbe("collage")
+            }
             Eyebrow(Self.eyebrow(playlist.kind), color: Theme.vermilion)
             Text(bound: playlist.name)
                 .font(.serif(32, weight: .semibold))
@@ -825,11 +829,16 @@ private struct SortChip: View {
 
 /// Stand-in for a playlist's header when it opens before the list loaded.
 private struct HeaderSkeleton: View {
+    /// Upright only (`header`).
+    var collage = true
+
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .fill(Theme.mat)
-                .aspectRatio(1.6, contentMode: .fit)
+            if collage {
+                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    .fill(Theme.mat)
+                    .aspectRatio(1.6, contentMode: .fit)
+            }
             Capsule().fill(Theme.mat).frame(width: 120, height: 10)
             Capsule().fill(Theme.mat).frame(width: 220, height: 26)
         }

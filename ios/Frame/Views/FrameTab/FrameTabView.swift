@@ -1840,11 +1840,10 @@ struct ViewerSection: View {
 
 /// Konfiguracja → Wyświetlanie: the whole app on its side, a trial until
 /// he has seen it live (Mateusz 2026-12-03 12:00: "chyba muszę to zobaczyć
-/// na żywo i zdecydować czy jest ok"), with what a work previewed on its
-/// side leaves in the grid (`QuickPreview.Leaves`). Kept on this phone.
+/// na żywo i zdecydować czy jest ok"). Kept on this phone. The quick
+/// preview's two ways were chosen here until he chose the one (15:00).
 struct TurningSection: View {
     @AppStorage(Turning.everywhereKey) private var everywhere = false
-    @AppStorage(QuickPreview.Leaves.key) private var leaves = QuickPreview.Leaves.slot
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -1860,25 +1859,6 @@ struct TurningSection: View {
                 }
                 .tint(Theme.ink)
                 .onChange(of: everywhere) { Turning.everywhereSwitched() }
-                if everywhere {
-                    Divider()
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text(bound: "Szybki podgląd we wnętrzach playlist i motywów")
-                            .foregroundStyle(Theme.ink)
-                        Picker("Szybki podgląd", selection: $leaves) {
-                            ForEach(QuickPreview.Leaves.allCases) { leaves in
-                                Text(bound: leaves.title).tag(leaves)
-                            }
-                        }
-                        .pickerStyle(.segmented)
-                        .labelsHidden()
-                        Text(bound: leaves == .slot
-                            ? "Dzieło stuknięte w siatce zostawia puste miejsce z linią."
-                            : "Dzieło stuknięte znika z siatki, a jego kolumna się dosuwa.")
-                            .font(.caption)
-                            .foregroundStyle(Theme.inkSoft)
-                    }
-                }
             }
         }
     }

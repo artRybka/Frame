@@ -1,5 +1,25 @@
 # Changelog
 
+## 1.145.518
+
+- Szukaj: łuny nie znikają już na dobre, gdy przewijanie przerwie karta
+  dzieła, inna karta albo nowe szukanie.
+
+## 1.145.517
+
+- Poziom: aplikacja zostawiona w poziomie nie obraca się już w tle razem
+  z ekranem głównym. iOS zamykał ją wtedy po 10 sekundach układania
+  ekranu (crash z 1.145.515).
+- Poziom w całej aplikacji, poprawki po pierwszej próbie: pasek kart
+  w poziomie pokazuje same ikony, także Szukaj.
+- Wnętrze playlisty w poziomie bez kolażu czterech dzieł u góry.
+- „Teraz prezentowane” w poziomie: dzieło zajmuje dwie trzecie szerokości
+  karty.
+- Szybki podgląd: dzieło zostaje na swoim miejscu w siatce, obwiedzione
+  cynobrem. Duże dzieło z prawej ma prawie całą wysokość ekranu (pasek
+  kart chowa się na czas podglądu, kolumny siatki są węższe). Wybór
+  wariantu w Konfiguracji zniknął.
+
 ## 1.145.516
 
 - Szukaj kolorem: nowa mieszanka barw nie przegląda już całego katalogu.
