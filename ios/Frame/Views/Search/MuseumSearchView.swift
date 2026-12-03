@@ -37,8 +37,9 @@ struct MuseumSearchView: View {
     @State private var arriving: Date?
     @State private var lookup = TermLookup()
     @FocusState private var fieldFocused: Bool
-    /// The groups over the field: hidden while scrolling the results.
-    @State private var groupsShown = true
+    /// The groups over the field: hidden while scrolling the results (out
+    /// of this page's sight, `GroupsShown`).
+    @State private var groups = GroupsShown()
     /// The screen's height, for how tall an open group may be.
     @State private var height: CGFloat = 760
     /// Where the squares start, from the top of the scrolled content.
@@ -55,7 +56,7 @@ struct MuseumSearchView: View {
     @State private var photoAsking: Data?
     /// "Utwórz playlistę z tego wyszukiwania" scrolled away: a round one
     /// in the bar instead (Mateusz 2026-11-18).
-    @State private var playlistScrolledAway = false
+    @State private var playlistAway = PlaylistAway()
     /// How many of the squares at the end of "Podobne do" the pull past the
     /// end has lit (`PullForMore`); all of them, let go, ask the next step.
     @State private var pullLit = 0
@@ -127,7 +128,7 @@ struct MuseumSearchView: View {
         }
         .scrollPosition($position)
         .scrollDismissesKeyboard(.immediately)
-        .hidesOnScroll($groupsShown)
+        .hidesOnScroll(groups)
         // Before the end shows, so the next works are mostly there already.
         .onScrollGeometryChange(for: Bool.self) { geometry in
             geometry.contentSize.height - geometry.visibleRect.maxY < geometry.containerSize.height
@@ -180,10 +181,7 @@ struct MuseumSearchView: View {
             )
             .padding(.horizontal, Theme.gutter)
             // While typing the suggestions take their place (keeping the room).
-            .opacity(groupsShown && !lookup.suggesting(fieldFocused) ? 1 : 0)
-            .offset(y: groupsShown ? 0 : 48)
-            .allowsHitTesting(groupsShown)
-            .accessibilityHidden(!groupsShown)
+            .shownAsGroups(groups, suggesting: lookup.suggesting(fieldFocused))
         }
         // Measured outside the groups' inset: an open group grows it.
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
@@ -206,10 +204,10 @@ struct MuseumSearchView: View {
         }
         // Tapping the field brings the groups back, as does asking nothing.
         .onChange(of: fieldFocused) { _, focused in
-            if focused, !groupsShown { withAnimation(.snappy) { groupsShown = true } }
+            if focused { groups.comeBack() }
         }
         .onChange(of: asked) { _, asked in
-            if !asked, !groupsShown { withAnimation(.snappy) { groupsShown = true } }
+            if !asked { groups.comeBack() }
         }
         .task {
             await model.loadVocabulary()
@@ -379,16 +377,10 @@ struct MuseumSearchView: View {
         // The list scrolled past "Utwórz playlistę z tego wyszukiwania":
         // the same, round, in the bar's corner (Mateusz 2026-11-18: "w
         // zaznaczonym miejscu daj guzik tworzenia playlisty - okrągły").
-        .toolbar {
-            if playlistScrolledAway, asked, !nothingFound, path.isEmpty {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button(action: makePlaylist) {
-                        Image(systemName: "text.badge.plus")
-                    }
-                    .accessibilityLabel("Utwórz playlistę z tego wyszukiwania")
-                }
-            }
-        }
+        // Read only there: its coming once redrew the whole page mid-scroll.
+        .modifier(PlaylistCorner(
+            away: playlistAway, offered: asked && !nothingFound && path.isEmpty, make: makePlaylist
+        ))
         .sheet(item: $editing) { playlist in
             PlaylistEditorView(playlist: playlist)
         }
@@ -530,9 +522,9 @@ struct MuseumSearchView: View {
                 }
                 .buttonStyle(PrimaryButtonStyle())
                 .onScrollVisibilityChange(threshold: 0.3) { shown in
-                    withAnimation(.snappy) { playlistScrolledAway = !shown }
+                    if playlistAway.away == shown { withAnimation(.snappy) { playlistAway.away = !shown } }
                 }
-                .onDisappear { playlistScrolledAway = false }
+                .onDisappear { playlistAway.away = false }
             }
             // One grid: the server's works first, the museums' coming in
             // under them. Where a work comes from isn't shown.
@@ -862,5 +854,35 @@ private struct AddedDayHeader: View {
         }
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isHeader)
+    }
+}
+
+/// "Utwórz playlistę z tego wyszukiwania" scrolled away, out of the page's
+/// sight: only `PlaylistCorner` reads it, so the round button coming and
+/// going redraws the bar, not every work (Mateusz 2026-12-03).
+@Observable
+@MainActor
+final class PlaylistAway {
+    var away = false
+}
+
+/// The round "Utwórz playlistę" in the bar's corner while the big one is
+/// scrolled away (Mateusz 2026-11-18).
+private struct PlaylistCorner: ViewModifier {
+    let away: PlaylistAway
+    let offered: Bool
+    let make: () -> Void
+
+    func body(content: Content) -> some View {
+        content.toolbar {
+            if away.away, offered {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button(action: make) {
+                        Image(systemName: "text.badge.plus")
+                    }
+                    .accessibilityLabel("Utwórz playlistę z tego wyszukiwania")
+                }
+            }
+        }
     }
 }
