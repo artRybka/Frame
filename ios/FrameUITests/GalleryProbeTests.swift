@@ -411,6 +411,40 @@ final class GalleryProbeTests: XCTestCase {
                 mark(app, "tabs: back on Odkrywaj on its side")
                 shot("t\(n)d-back-on-odkrywaj")
             }
+            if name == "Playlisty" {
+                // A playlist's inside, four columns wide.
+                at(0.3, 0.45).tap()
+                sleep(3)
+                mark(app, "tabs: a playlist's inside on its side")
+                shot("t\(n)c-playlist-inside")
+                let back = app.navigationBars.buttons.firstMatch
+                if back.exists { back.tap() }
+                sleep(2)
+            }
+            if name == "Szukaj" {
+                // Where the field is on its side, typed into, and a group open.
+                let field = app.searchFields.firstMatch
+                mark(app, "tabs: Szukaj's field \(field.exists ? "\(field.frame)" : "missing")")
+                if field.exists {
+                    field.tap()
+                    sleep(1)
+                    field.typeText("hoku")
+                    sleep(3)
+                    mark(app, "tabs: Szukaj typed, field \(field.frame)")
+                    shot("t\(n)c-szukaj-typed")
+                    at(0.25, 0.3).tap()  // the page: the keyboard away
+                    sleep(2)
+                }
+                let colour = app.buttons["Kolor"]
+                if colour.exists {
+                    colour.tap()
+                    sleep(2)
+                    mark(app, "tabs: Kolor open on its side")
+                    shot("t\(n)d-szukaj-kolor")
+                    at(0.25, 0.3).tap()
+                    sleep(2)
+                }
+            }
         }
         device.orientation = .portrait
         sleep(3)
