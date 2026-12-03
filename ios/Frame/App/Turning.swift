@@ -38,7 +38,17 @@ import UIKit
         }
     }
 
-    private static var turns: Bool { (galleryUp && !coverUp) || viewersUp > 0 }
+    /// Cards on the screen, from whichever tab (Mateusz 2026-12-03 07:15:
+    /// "karta dzieła - skoro już tak dobrze działa, to pozwólmy na jej
+    /// obracanie wszędzie, nie tylko w trybie galerii").
+    static var cardsUp = 0 {
+        didSet {
+            guard (cardsUp > 0) != (oldValue > 0) else { return }
+            changed()
+        }
+    }
+
+    private static var turns: Bool { ((galleryUp || cardsUp > 0) && !coverUp) || viewersUp > 0 }
 
     static var mask: UIInterfaceOrientationMask { turns ? .allButUpsideDown : .portrait }
 

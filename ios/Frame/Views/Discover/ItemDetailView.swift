@@ -186,6 +186,9 @@ struct ItemDetailView: View {
     @State private var farGlow: UIImage?
     @Environment(\.colorScheme) private var scheme
 
+    /// Not in a sheet, whose list under the card has no side of its own.
+    @Environment(\.cardTurns) private var cardTurns
+
     init(itemID: String) {
         self.itemID = itemID
         let arrival = CardArrival.pending[itemID]
@@ -296,7 +299,12 @@ struct ItemDetailView: View {
         .onAppear {
             if CardArrival.pending[itemID] != nil { GalleryLog.note("card: appeared") }
             CardArrival.pending[itemID] = nil
+            if cardTurns { Turning.cardsUp += 1 }
         }
+        .onDisappear { if cardTurns { Turning.cardsUp = max(Turning.cardsUp - 1, 0) } }
+        // On its side the card has the whole height (the tab bar cannot go
+        // to the right: it is the system's).
+        .toolbarVisibility(sides.on ? .hidden : .automatic, for: .tabBar)
         .task(id: itemID) { await makeEdgeGlow() }
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { cardToolbar }
@@ -721,14 +729,15 @@ struct ItemDetailView: View {
                     .background { farGlowBehind }
                     .modifier(arriving)
                     .pictureBox(maxHeight: sides.pictureMost)
-                Picker("Widok", selection: .constant(ViewMode.original)) {
-                    ForEach(ViewMode.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-                }
-                .pickerStyle(.segmented)
-                .frame(maxWidth: 260)
-                .disabled(true)
-                .modifier(LeftBehind(leave: leave))
-                .modifier(restOfCard)
+                    .overlay(alignment: .bottom) {
+                        if sides.on {
+                            waitingSwitcher
+                                .padding(6)
+                                .glassEffect(.regular, in: Capsule())
+                                .padding(.bottom, 10)
+                        }
+                    }
+                if !sides.on { waitingSwitcher }
             }
             .padding(.top, 8)
         } rest: {
@@ -738,13 +747,12 @@ struct ItemDetailView: View {
             } else {
                 TitleSkeleton()
             }
-            HStack(spacing: 12) {
+            FittingActions {
                 Button {} label: { Label("Pokaż na ramce", systemImage: "photo.fill") }
                     .buttonStyle(ActionButtonStyle(prominent: true))
                 Button {} label: { Label("Dodaj do kolejki", systemImage: QueueButton.symbol) }
                     .buttonStyle(ActionButtonStyle())
             }
-            .labelStyle(ActionLabelStyle())
             .disabled(true)
             .opacity(0.45)
             .modifier(LeftBehind(leave: leave))
@@ -1665,6 +1673,7 @@ struct ItemDetailView: View {
                     .modifier(BroughtBack(leave: leave, shown: !arrived, strength: scheme == .light ? 0.62 : 1))
                     .frame(width: box.size.width, height: box.size.height)
             }
+            .modifier(GlowStopsRight(on: sides.on))
         }
     }
 
@@ -1718,6 +1727,18 @@ struct ItemDetailView: View {
     }
 
     // MARK: Sections
+
+    /// The switch while the work is on its way.
+    private var waitingSwitcher: some View {
+        Picker("Widok", selection: .constant(ViewMode.original)) {
+            ForEach(ViewMode.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+        }
+        .pickerStyle(.segmented)
+        .frame(maxWidth: 260)
+        .disabled(true)
+        .modifier(LeftBehind(leave: leave))
+        .modifier(restOfCard)
+    }
 
     /// "Oryginał" / "Na ramce", and the frame's switch beside it.
     private func switcher(_ item: Item) -> some View {
@@ -1803,6 +1824,7 @@ struct ItemDetailView: View {
                             .modifier(LeftBehind(leave: leave))
                             .frame(width: box.size.width, height: box.size.height)
                     }
+                    .modifier(GlowStopsRight(on: sides.on))
                     .transition(.opacity)
                 }
             }
@@ -2069,7 +2091,7 @@ struct ItemDetailView: View {
     private func actions(_ item: Item) -> some View {
         VStack(spacing: 12) {
             if !model.isGuest {  // a guest sends nothing to the frame
-                HStack(spacing: 12) {
+                FittingActions {
                     showButton
                     queueButton(item)
                 }
@@ -2580,6 +2602,55 @@ struct CardSides: Equatable {
 
     /// How far down the work's column goes to stay where it is.
     var pinned: CGFloat { on ? max(down, 0) : 0 }
+}
+
+/// The card's two actions side by side, with only their icons where their
+/// words do not fit (Mateusz 2026-12-03 07:15: "przy szerokich dziełach
+/// tekst na guzikach się nie mieści. Dajmy wtedy same ikonki").
+/// Chosen by the room, not by the words of the moment ("Wysyłam…",
+/// "Wysłano" would switch the row while it sends; the reviewer's note).
+struct FittingActions<Content: View>: View {
+    @ViewBuilder let content: () -> Content
+    @State private var narrow = false
+
+    /// What "POKAŻ NA RAMCE" and "DODAJ DO KOLEJKI" want side by side.
+    static var least: CGFloat { 330 }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Color.clear
+                .frame(height: 0)
+                .onGeometryChange(for: Bool.self) { $0.size.width < Self.least } action: { narrow = $0 }
+            HStack(spacing: 12) { content() }
+                .labelStyle(ActionLabelStyle(iconOnly: narrow))
+        }
+    }
+}
+
+extension EnvironmentValues {
+    /// A card shown here turns with the phone (`Turning.cardsUp`); not in a
+    /// sheet, whose list under it stands upright.
+    @Entry var cardTurns = true
+}
+
+/// The work's glow on its side fades out before the right column, where
+/// the text is (Mateusz 2026-12-03 07:15: "gradient łuny nachodzi na teksty
+/// w prawej kolumnie"); only the glow, never the work on its way.
+struct GlowStopsRight: ViewModifier {
+    let on: Bool
+
+    func body(content: Content) -> some View {
+        content.mask {
+            HStack(spacing: 0) {
+                Color.black
+                LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing)
+                    .frame(width: on ? 72 : 0)
+            }
+            .padding(.leading, -2000)
+            .padding(.vertical, -2000)
+            .padding(.trailing, on ? -24 : -2000)
+        }
+    }
 }
 
 /// The card's work and the rest of it: one under the other, or on its side

@@ -964,6 +964,8 @@ struct ActionLabelStyle: LabelStyle {
         if iconOnly {
             configuration.icon
                 .font(.subheadline.weight(.semibold))  // as tall as a title beside it
+                // Its words still said (VoiceOver: "Pokaż na ramce").
+                .accessibilityRepresentation { configuration.title }
         } else {
             HStack(spacing: 7) {
                 configuration.icon
