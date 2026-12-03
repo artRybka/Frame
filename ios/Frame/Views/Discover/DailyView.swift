@@ -1832,6 +1832,7 @@ struct StudySheet: View {
                 }
                 .navigationDestination(for: String.self) { id in
                     ItemDetailView(itemID: id)
+                        .environment(\.cardTurns, false)
                 }
                 .navigationDestination(for: DailyRoute.self) { route in
                     DailyView(route: route)

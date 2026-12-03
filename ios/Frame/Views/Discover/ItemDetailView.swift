@@ -186,6 +186,9 @@ struct ItemDetailView: View {
     @State private var farGlow: UIImage?
     @Environment(\.colorScheme) private var scheme
 
+    /// Not in a sheet, whose list under the card has no side of its own.
+    @Environment(\.cardTurns) private var cardTurns
+
     init(itemID: String) {
         self.itemID = itemID
         let arrival = CardArrival.pending[itemID]
@@ -296,9 +299,9 @@ struct ItemDetailView: View {
         .onAppear {
             if CardArrival.pending[itemID] != nil { GalleryLog.note("card: appeared") }
             CardArrival.pending[itemID] = nil
-            Turning.cardsUp += 1
+            if cardTurns { Turning.cardsUp += 1 }
         }
-        .onDisappear { Turning.cardsUp = max(Turning.cardsUp - 1, 0) }
+        .onDisappear { if cardTurns { Turning.cardsUp = max(Turning.cardsUp - 1, 0) } }
         // On its side the card has the whole height (the tab bar cannot go
         // to the right: it is the system's).
         .toolbarVisibility(sides.on ? .hidden : .automatic, for: .tabBar)
@@ -1670,6 +1673,7 @@ struct ItemDetailView: View {
                     .modifier(BroughtBack(leave: leave, shown: !arrived, strength: scheme == .light ? 0.62 : 1))
                     .frame(width: box.size.width, height: box.size.height)
             }
+            .modifier(GlowStopsRight(on: sides.on))
         }
     }
 
@@ -1820,6 +1824,7 @@ struct ItemDetailView: View {
                             .modifier(LeftBehind(leave: leave))
                             .frame(width: box.size.width, height: box.size.height)
                     }
+                    .modifier(GlowStopsRight(on: sides.on))
                     .transition(.opacity)
                 }
             }
@@ -2602,15 +2607,48 @@ struct CardSides: Equatable {
 /// The card's two actions side by side, with only their icons where their
 /// words do not fit (Mateusz 2026-12-03 07:15: "przy szerokich dziełach
 /// tekst na guzikach się nie mieści. Dajmy wtedy same ikonki").
+/// Chosen by the room, not by the words of the moment ("Wysyłam…",
+/// "Wysłano" would switch the row while it sends; the reviewer's note).
 struct FittingActions<Content: View>: View {
     @ViewBuilder let content: () -> Content
+    @State private var narrow = false
+
+    /// What "POKAŻ NA RAMCE" and "DODAJ DO KOLEJKI" want side by side.
+    static var least: CGFloat { 330 }
 
     var body: some View {
-        ViewThatFits(in: .horizontal) {
+        VStack(spacing: 0) {
+            Color.clear
+                .frame(height: 0)
+                .onGeometryChange(for: Bool.self) { $0.size.width < Self.least } action: { narrow = $0 }
             HStack(spacing: 12) { content() }
-                .labelStyle(ActionLabelStyle())
-            HStack(spacing: 12) { content() }
-                .labelStyle(ActionLabelStyle(iconOnly: true))
+                .labelStyle(ActionLabelStyle(iconOnly: narrow))
+        }
+    }
+}
+
+extension EnvironmentValues {
+    /// A card shown here turns with the phone (`Turning.cardsUp`); not in a
+    /// sheet, whose list under it stands upright.
+    @Entry var cardTurns = true
+}
+
+/// The work's glow on its side fades out before the right column, where
+/// the text is (Mateusz 2026-12-03 07:15: "gradient łuny nachodzi na teksty
+/// w prawej kolumnie"); only the glow, never the work on its way.
+struct GlowStopsRight: ViewModifier {
+    let on: Bool
+
+    func body(content: Content) -> some View {
+        content.mask {
+            HStack(spacing: 0) {
+                Color.black
+                LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing)
+                    .frame(width: on ? 72 : 0)
+            }
+            .padding(.leading, -2000)
+            .padding(.vertical, -2000)
+            .padding(.trailing, on ? -24 : -2000)
         }
     }
 }
@@ -2662,19 +2700,6 @@ struct CardColumns<Picture: View, Rest: View>: View {
                     .frame(minHeight: max(sides.room - 16, 0), alignment: .center)
                     .containerRelativeFrame(.horizontal) { width, _ in
                         Self.column(of: width, aspect: max(aspect, 0.1), tallest: sides.pictureMost)
-                    }
-                    // The work's glow fades out in the gap, before the text
-                    // (Mateusz 2026-12-03 07:15: "gradient łuny nachodzi na
-                    // teksty w prawej kolumnie").
-                    .mask {
-                        HStack(spacing: 0) {
-                            Color.black
-                            LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing)
-                                .frame(width: Self.gap)
-                        }
-                        .padding(.leading, -600)
-                        .padding(.vertical, -600)
-                        .padding(.trailing, -Self.gap)
                     }
                     .offset(y: sides.pinned)
                     .zIndex(1)
