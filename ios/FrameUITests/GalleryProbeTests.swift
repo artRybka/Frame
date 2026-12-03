@@ -496,8 +496,12 @@ final class GalleryProbeTests: XCTestCase {
                     sleep(2)
                     mark(app, "tabs: \(group) open on its side")
                     shot("t\(n)\(slug)")
-                    at(0.5, 0.25).tap()
+                    // On its side the panel covers the row and nearly the
+                    // whole page: its own "Gotowe" closes it.
+                    let done = app.buttons["Gotowe"]
+                    if done.exists { done.tap() } else { at(0.5, 0.25).tap() }
                     sleep(2)
+                    mark(app, "tabs: \(group) closed, \(app.buttons["Gotowe"].exists ? "STILL OPEN" : "gone")")
                 }
             }
         }
@@ -516,12 +520,14 @@ final class GalleryProbeTests: XCTestCase {
         let device = XCUIDevice.shared
         defer { device.orientation = .portrait }
         // "economy": the frame asleep in the economy mode, as his was when
-        // Ramka stopped answering on its side (Mateusz 2026-12-03 19:12).
-        for line in ["once", "again", "economy"] {
+        // Ramka stopped answering on its side (Mateusz 2026-12-03 19:12);
+        // "upright": his frame hangs upright, the demo's lies on its side.
+        for line in ["once", "economy", "upright", "upright-economy"] {
             let app = XCUIApplication()
             app.launchArguments = [
                 "-demo", "YES", "-screen", "now", "-turnEverywhere", "YES", "-galleryLog", "\(Self.folder)/gallery-ramka.log",
-            ] + (line == "economy" ? ["-demoPower", "economy"] : [])
+            ] + (line.hasSuffix("economy") ? ["-demoPower", "economy"] : [])
+                + (line.hasPrefix("upright") ? ["-demoOrientation", "portrait"] : [])
             device.orientation = .portrait
             app.launch()
             sleep(6)
@@ -545,6 +551,36 @@ final class GalleryProbeTests: XCTestCase {
             sleep(2)
             app.terminate()
         }
+    }
+
+    /// Propozycje dnia on its side (Mateusz 2026-12-03 19:27: "został
+    /// kafelek/kolaż u góry"; 19:35: "Przesuńmy guziki obok nazwy").
+    func testSuggestionsOnItsSide() throws {
+        try? FileManager.default.createDirectory(atPath: Self.folder, withIntermediateDirectories: true)
+        let device = XCUIDevice.shared
+        defer { device.orientation = .portrait }
+        let app = XCUIApplication()
+        app.launchArguments = [
+            "-demo", "YES", "-screen", "suggestions", "-turnEverywhere", "YES",
+            "-galleryLog", "\(Self.folder)/gallery-suggestions.log",
+        ]
+        device.orientation = .portrait
+        app.launch()
+        sleep(6)
+        shot("s-0-upright")
+        device.orientation = .landscapeLeft
+        sleep(3)
+        mark(app, "suggestions: on its side")
+        shot("s-1-side")
+        let window = app.windows.firstMatch
+        window.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.8))
+            .press(forDuration: 0.05, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.4)),
+                   withVelocity: .slow, thenHoldForDuration: 0.3)
+        sleep(2)
+        shot("s-2-side-scrolled")
+        device.orientation = .portrait
+        sleep(2)
+        app.terminate()
     }
 
     /// A playlist's inside on its side (Mateusz 2026-12-03 19:12: the quick
@@ -593,8 +629,11 @@ final class GalleryProbeTests: XCTestCase {
         shot("p-3-back")
         for side in ["on its side", "upright"] {
             if side == "upright" {
+                // Anew, whatever the search on its side left behind.
+                app.terminate()
                 device.orientation = .portrait
-                sleep(3)
+                app.launch()
+                sleep(6)
             }
             let magnifier = app.buttons["Szukaj w playliście"]
             mark(app, "playlist search \(side): magnifier \(magnifier.exists ? "\(magnifier.frame)" : "missing")")
@@ -623,6 +662,21 @@ final class GalleryProbeTests: XCTestCase {
                 mark(app, "playlist search \(side): after a second X, field \(app.searchFields.firstMatch.exists ? "STILL THERE" : "gone"), keyboard \(app.keyboards.firstMatch.exists ? "STILL UP" : "away")")
             }
         }
+        // "Prezentuj na ramce" beside the name on its side, an iCloud
+        // album's card with it (Mateusz 2026-12-03 19:35).
+        app.terminate()
+        app.launchArguments = [
+            "-demo", "YES", "-screen", "playlist", "-playlist", "9998", "-demoAlbum", "YES",
+            "-turnEverywhere", "YES", "-galleryLog", "\(Self.folder)/gallery-playlist.log",
+        ]
+        device.orientation = .portrait
+        app.launch()
+        sleep(6)
+        shot("p-6-album-upright")
+        device.orientation = .landscapeLeft
+        sleep(3)
+        mark(app, "playlist: an album on its side")
+        shot("p-7-album-side")
         device.orientation = .portrait
         sleep(2)
         app.terminate()

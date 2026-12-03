@@ -286,6 +286,11 @@ private struct TermSearch: ViewModifier {
     /// it focuses the field (also again a moment later), and that keyboard
     /// goes straight back down.
     @State private var quiet = false
+    /// `opensAtOnce` has opened it: the page coming back into view (on its
+    /// side the system re-hosts it as its search closes) opens it no more.
+    @State private var opened = false
+    /// For the probe's log (`GalleryLog`): which search a line is about.
+    @State private var instance = String(UUID().uuidString.prefix(4))
 
     /// Something is picked in the groups (not only in the field).
     private var grouped: Bool { tokens.contains { !TermFacet.inField($0) } }
@@ -314,14 +319,19 @@ private struct TermSearch: ViewModifier {
             }
             // The X: off with the words and every group's choices too.
             .onChange(of: presented) { _, presented in
+                GalleryLog.note("search \(instance): presented \(presented), focused \(focused.wrappedValue)")
                 if presented, quiet { putKeyboardAway() }
                 guard !presented else { return }
                 lookup.clear()
                 if !tokens.isEmpty { withAnimation(.snappy) { tokens = [] } }
                 if opensAtOnce { onClose() }
             }
+            .onAppear { GalleryLog.note("search \(instance): appears, presented \(presented), opened \(opened)") }
+            .onDisappear { GalleryLog.note("search \(instance): disappears") }
             .task {
-                guard opensAtOnce, !presented else { return }
+                guard opensAtOnce, !presented, !opened else { return }
+                GalleryLog.note("search \(instance): opens at once")
+                opened = true
                 presented = true
                 // The system focuses the field it presents a moment later.
                 try? await Task.sleep(for: .milliseconds(120))
@@ -343,6 +353,7 @@ private struct TermSearch: ViewModifier {
                 if !open { openForX() }
             }
             .onChange(of: focused.wrappedValue) { _, focused in
+                GalleryLog.note("search \(instance): focused \(focused), presented \(presented)")
                 guard focused, quiet else { return }
                 putKeyboardAway()
             }

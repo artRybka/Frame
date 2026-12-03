@@ -4,6 +4,9 @@ import SwiftUI
 /// plus `-fit description -mat black` to start the demo with that presentation.
 enum LaunchRoute {
     static let screen = UserDefaults.standard.string(forKey: "screen") ?? ""
+    /// `-screen playlist -playlist <id>`: that playlist, not the first.
+    static let playlist: Int? = UserDefaults.standard.object(forKey: "playlist") == nil
+        ? nil : UserDefaults.standard.integer(forKey: "playlist")
     static let fit = UserDefaults.standard.string(forKey: "fit")
     static let mat = UserDefaults.standard.string(forKey: "mat")
     /// "end", "author", "composition", "colour", "details", "size", "legacy",

@@ -164,6 +164,15 @@ actor DemoBackend: FrameBackend {
                 itemIds: loaded.items.filter { $0.kind != .own }.suffix(4).map(\.id)
             )
         }
+        // An iCloud album (`-demoAlbum YES`, `-playlist 9998`), for its card
+        // beside the name on its side (Mateusz 2026-12-03 19:35).
+        if UserDefaults.standard.bool(forKey: "demoAlbum") {
+            byID[Self.albumID] = Playlist(
+                id: Self.albumID, name: "Frame - test", kind: .album,
+                itemIds: loaded.items.filter { $0.kind != .own }.prefix(13).map(\.id),
+                album: AlbumSource(url: "https://www.icloud.com/sharedalbum/#demo")
+            )
+        }
         playlistsByID = byID
         imageURLs = Dictionary(
             uniqueKeysWithValues: loaded.items.map {
@@ -194,6 +203,10 @@ actor DemoBackend: FrameBackend {
         // wakes, as his was when Ramka stopped answering on its side
         // (Mateusz 2026-12-03 19:12).
         if Self.economyAsleep { settingsValue.powerMode = "economy" }
+        // `-demoOrientation portrait`: the frame hung upright, as his is.
+        if let orientation = UserDefaults.standard.string(forKey: "demoOrientation") {
+            settingsValue.orientation = orientation
+        }
         let first = byID[1].map { playlist in
             Self.sorted(loaded.items.filter { Self.matches($0, playlist.rules) }, by: "suitability")
         }
@@ -1185,6 +1198,7 @@ actor DemoBackend: FrameBackend {
     /// "Kolekcja prywatna" as the frame plays it, as the server keeps it:
     /// a playlist never among the cards.
     private static let ownWorksID = 9_999
+    private static let albumID = 9_998
 
     func playOwnWorks() async throws {
         guard items.contains(where: { $0.kind == .own }) else { throw BackendError.notFound }
