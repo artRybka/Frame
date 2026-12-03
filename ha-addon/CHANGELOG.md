@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.145.509
+
+- Wejście w kartę w poziomie: przełącznik Oryginał / Na ramce przyjeżdża
+  razem z dziełem i jest mniejszy, a kolumna dzieła płynnie dopasowuje się
+  do jego kształtu po wczytaniu. Łuna gaśnie łagodniej, bez widocznej
+  krawędzi.
+
 ## 1.145.508
 
 - Karta dzieła obraca się z telefonem wszędzie, nie tylko w Galerii.
