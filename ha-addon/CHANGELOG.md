@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.145.520
+
+- Szukaj: podpowiedź „Nowe w katalogu” pojawia się od razu po wpisaniu
+  słowa, bez czekania na serwer.
+
 ## 1.145.519
 
 - Szukaj w poziomie od nowa: sześć grup (Technika, Epoka, Styl, Kolor,
