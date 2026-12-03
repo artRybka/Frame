@@ -578,8 +578,7 @@ final class GalleryProbeTests: XCTestCase {
     /// searched, its X, turned upright and back; the groups' panels; with
     /// `-searchOnSide below` the groups at the very top as the phone has
     /// them; Playlisty's "Teraz prezentowane" from the top, tapped there;
-    /// the way into a theme from Odkrywaj, timed (`-pushTheme`), as now
-    /// and with no bar as 1.145.523 had it (`-sideBar hidden`).
+    /// the way into a theme from Odkrywaj, timed (`-pushTheme`).
     func testSzukajTappedOnItsSide() throws {
         try? FileManager.default.createDirectory(atPath: Self.folder, withIntermediateDirectories: true)
         let device = XCUIDevice.shared
@@ -632,34 +631,36 @@ final class GalleryProbeTests: XCTestCase {
                 if done.exists { done.tap() } else { at(0.5, 0.5).tap() }
                 sleep(2)
             }
-            guard way == "system", field.exists else {
+            guard way == "system" else {
                 app.terminate()
                 continue
             }
-            field.tap()
-            sleep(1)
-            field.typeText("hoku")
-            sleep(2)
-            mark(app, "q \(tag): typed, field \(field.frame)")
-            shot("q-\(tag)-b-typed")
-            field.typeText("\n")
-            sleep(4)
-            mark(app, "q \(tag): searched, field \(app.searchFields.firstMatch.frame), keyboard \(app.keyboards.firstMatch.exists ? "up" : "away")")
-            shot("q-\(tag)-c-results")
-            // Its X: the words and the keyboard go.
-            let words = app.searchFields.firstMatch
-            words.tap()
-            sleep(1)
-            let near = app.buttons.allElementsBoundByIndex.filter {
-                abs($0.frame.midY - words.frame.midY) < 40 && $0.frame.minX >= words.frame.maxX - 4
+            if field.exists, field.frame.height > 0 {
+                field.tap()
+                sleep(1)
+                field.typeText("hoku")
+                sleep(2)
+                mark(app, "q \(tag): typed, field \(field.frame)")
+                shot("q-\(tag)-b-typed")
+                field.typeText("\n")
+                sleep(4)
+                mark(app, "q \(tag): searched, field \(app.searchFields.firstMatch.frame), keyboard \(app.keyboards.firstMatch.exists ? "up" : "away")")
+                shot("q-\(tag)-c-results")
+                // Its X: the words and the keyboard go.
+                let words = app.searchFields.firstMatch
+                words.tap()
+                sleep(1)
+                let near = app.buttons.allElementsBoundByIndex.filter {
+                    abs($0.frame.midY - words.frame.midY) < 40 && $0.frame.minX >= words.frame.maxX - 4
+                }
+                let close = near.max { $0.frame.minX < $1.frame.minX }
+                mark(app, "q \(tag): X \(close.map { "'\($0.label)' \($0.frame)" } ?? "missing")")
+                close?.tap()
+                sleep(2)
+                let value = (app.searchFields.firstMatch.value as? String) ?? ""
+                mark(app, "q \(tag): after its X, field '\(value)' \(app.searchFields.firstMatch.frame), keyboard \(app.keyboards.firstMatch.exists ? "STILL UP" : "away")")
+                shot("q-\(tag)-d-closed")
             }
-            let close = near.max { $0.frame.minX < $1.frame.minX }
-            mark(app, "q \(tag): X \(close.map { "'\($0.label)' \($0.frame)" } ?? "missing")")
-            close?.tap()
-            sleep(2)
-            let value = (app.searchFields.firstMatch.value as? String) ?? ""
-            mark(app, "q \(tag): after its X, field '\(value)' \(app.searchFields.firstMatch.frame), keyboard \(app.keyboards.firstMatch.exists ? "STILL UP" : "away")")
-            shot("q-\(tag)-d-closed")
             // Upright again on Szukaj: its field back at the bottom.
             device.orientation = .portrait
             sleep(3)
@@ -673,6 +674,15 @@ final class GalleryProbeTests: XCTestCase {
             sleep(3)
             mark(app, "q \(tag): Szukaj upright the second time, field \(app.searchFields.firstMatch.frame)")
             shot("q-\(tag)-s-upright-2")
+            // Away to Odkrywaj and back: does the field find its place then?
+            let upright = tabs()
+            mark(app, "q \(tag): upright tabs \(upright.map { "'\($0.label)' \($0.frame)" })")
+            if upright.count > 1 { upright[1].tap() }
+            sleep(2)
+            if let search = tabs().last { search.tap() }
+            sleep(3)
+            mark(app, "q \(tag): Szukaj upright after Odkrywaj and back, field \(app.searchFields.firstMatch.frame)")
+            shot("q-\(tag)-s-upright-3")
             device.orientation = .landscapeLeft
             sleep(3)
             // Playlisty: "Teraz prezentowane" from the top, tapped near its top edge.
@@ -684,20 +694,29 @@ final class GalleryProbeTests: XCTestCase {
             shot("q-\(tag)-p-playlisty")
             at(0.4, 30 / max(window.frame.height, 1)).tap()
             sleep(3)
-            let back = app.navigationBars.buttons.firstMatch
-            mark(app, "q \(tag): Playlisty tapped 30 pt from the top, \(back.exists ? "opened (back '\(back.label)')" : "NOTHING OPENED")")
+            let barButtons = app.navigationBars.buttons.allElementsBoundByIndex.map { "'\($0.label)' \($0.frame)" }
+            mark(app, "q \(tag): Playlisty tapped 30 pt from the top, bar buttons \(barButtons)")
             shot("q-\(tag)-p-tapped-top")
+            // Back, and upright: the title big again.
+            let back = app.navigationBars.buttons.allElementsBoundByIndex.first { $0.frame.minX < 120 }
+            back?.tap()
+            sleep(2)
+            device.orientation = .portrait
+            sleep(3)
+            mark(app, "q \(tag): Playlisty upright again, bars \(app.navigationBars.allElementsBoundByIndex.map { "\($0.frame)" })")
+            shot("q-\(tag)-p-upright")
             app.terminate()
         }
-        // The way into a theme from Odkrywaj on its side, every frame in the log.
+        // The way into a theme from Odkrywaj on its side, every frame in the
+        // log (`SteadyUnderTheBar`), and Odkrywaj turned upright after.
         guard tag == "max" else { return }
-        for bar in ["under", "hidden"] {
+        for bar in ["under"] {
             let app = XCUIApplication()
             app.launchArguments = [
                 "-demo", "YES", "-screen", "discover", "-turnEverywhere", "YES",
                 "-galleryLog", "\(Self.folder)/gallery-jump-\(bar).log", "-galleryTrace", "YES",
                 "-pushTheme", "12",
-            ] + (bar == "hidden" ? ["-sideBar", "hidden"] : [])
+            ]
             device.orientation = .portrait
             app.launch()
             sleep(5)
@@ -715,7 +734,9 @@ final class GalleryProbeTests: XCTestCase {
             mark(app, "q jump \(bar): back")
             shot("q-jump-\(bar)-c-back")
             device.orientation = .portrait
-            sleep(2)
+            sleep(3)
+            mark(app, "q jump \(bar): upright again")
+            shot("q-jump-\(bar)-d-upright")
             app.terminate()
         }
     }

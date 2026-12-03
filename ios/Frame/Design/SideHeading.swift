@@ -65,6 +65,52 @@ private struct TitleUpright: ViewModifier {
     let title: String
 
     func body(content: Content) -> some View {
-        content.navigationTitle(vertical == .compact ? "" : title)
+        content
+            .steadyUnderTheBar()
+            .navigationTitle(vertical == .compact ? "" : title)
+    }
+}
+
+extension View {
+    /// A page opened on a stack, on its side: where the bar ends, also on
+    /// the way in.
+    func steadyUnderTheBar() -> some View {
+        modifier(SteadyUnderTheBar())
+    }
+}
+
+/// On its side the bar covers a page down to 78 points (the bar 24 points
+/// from the screen's top, 54 high), but while a page slides in the system
+/// gives it 54 and only at the end 78 (run 39 on the Mac: "side heading
+/// top" 78, 54, then 78 0.55 s later, with a bar on the page below or
+/// none): the page dropped as it arrived (Mateusz 2026-12-03 21:55:
+/// "nagle wszystko trochę opada w dół"). For a moment after it shows the
+/// page keeps the most the bar has covered, then goes by the system again
+/// (a search under the bar opening and closing moves it).
+private struct SteadyUnderTheBar: ViewModifier {
+    @Environment(\.verticalSizeClass) private var vertical
+    /// What the system gives the page under the bar now.
+    @State private var given: CGFloat = 0
+    /// What the page keeps.
+    @State private var kept: CGFloat = 0
+    /// Until when it keeps the most, after it shows.
+    @State private var holding = Date.distantPast
+
+    private static let hold: TimeInterval = 1.2
+
+    func body(content: Content) -> some View {
+        let side = vertical == .compact
+        content
+            .safeAreaPadding(.top, side ? max(kept - given, 0) : 0)
+            .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.top } action: { top in
+                given = top
+                kept = side && Date.now < holding ? max(kept, top) : top
+                GalleryLog.trace("steady top: given \(top), kept \(kept)")
+            }
+            .onAppear {
+                holding = .now.addingTimeInterval(Self.hold)
+                kept = given
+            }
+            .onChange(of: vertical) { kept = given }
     }
 }

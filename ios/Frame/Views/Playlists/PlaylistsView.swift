@@ -96,7 +96,7 @@ struct PlaylistsView: View {
             // On its side the "+" alone in the bar (Mateusz 2026-12-03
             // 21:33: "bez nagłówka").
             .titleUpright("Playlisty")
-            .navigationBarTitleDisplayMode(onSide ? .inline : .automatic)
+            .navigationBarTitleDisplayMode(onSide ? .inline : .large)
             .serverLinkBadge()
             .toolbar {
                 toolbar

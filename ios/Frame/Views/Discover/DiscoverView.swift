@@ -18,12 +18,6 @@ struct DiscoverView: View {
     /// the page from the screen's top, under its bar (`upUnderTheBar`).
     private var onSide: Bool { vertical == .compact }
 
-    /// 1.145.523's way, for the probe's comparison (`-sideBar hidden`): no
-    /// bar on its side while it had no button.
-    private var barless: Bool {
-        onSide && LaunchRoute.sideBar == "hidden" && !model.isGuest && model.serverLink == .online
-    }
-
     /// From the screen's top on its side.
     private static let sideTop: CGFloat = 20
 
@@ -41,7 +35,7 @@ struct DiscoverView: View {
                             GalleryLog.trace("odkrywaj top \(top)")
                         }
                 }
-                .upUnderTheBar(onSide && !barless)
+                .upUnderTheBar(onSide)
                 .glowLift($scrolled)
                 .onChange(of: model.studyList?.count) {
                     // CI screenshots: "studies", "zoom" ("Pod lupą").
@@ -57,8 +51,10 @@ struct DiscoverView: View {
             // The colours of the study of the day glow behind its card, as in "Teraz".
             .paperPage(glow: model.daily?.item.item.colors ?? [], lift: scrolled)
             .titleUpright("Odkrywaj")
-            .navigationBarTitleDisplayMode(onSide ? .inline : .automatic)
-            .toolbarVisibility(barless ? .hidden : .automatic, for: .navigationBar)
+            // Large upright, said so: after `.inline` on its side `.automatic`
+            // left the page under a small bar when turned back (run 39:
+            // its top at 116 points, not 168).
+            .navigationBarTitleDisplayMode(onSide ? .inline : .large)
             .serverLinkBadge()
             .toolbar {
                 if model.isGuest {

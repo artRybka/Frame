@@ -63,9 +63,6 @@ enum LaunchRoute {
     /// the tab bar, as the phone has it (`SearchFieldPlace`); the
     /// simulator puts it at the top.
     static let searchOnSide = UserDefaults.standard.string(forKey: "searchOnSide") ?? ""
-    /// `-sideBar hidden`: Odkrywaj on its side with no bar, as 1.145.523
-    /// had it (the probe's comparison of the way into a theme).
-    static let sideBar = UserDefaults.standard.string(forKey: "sideBar") ?? ""
     /// `-pushTheme <seconds>`: Odkrywaj opens its first theme by itself
     /// that long after it shows (the probe times the way in).
     static let pushTheme = UserDefaults.standard.double(forKey: "pushTheme")
