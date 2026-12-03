@@ -2541,7 +2541,7 @@ struct CardSides: Equatable {
     /// side as tall as the room leaves it over the switch under it (the
     /// padding over the work, the switch and the gap to it, a margin).
     var pictureMost: CGFloat {
-        on ? max(room - 8 - 32 - 12 - 12, 160) : 460
+        on ? max(room - 8 - 32 - 12 - 4, 160) : 460
     }
 
     /// As the screen is now, before the scroll view has said: the card
@@ -2579,8 +2579,15 @@ struct CardColumns<Picture: View, Rest: View>: View {
 
     /// Between the two columns.
     static var gap: CGFloat { 28 }
-    /// The work's column, of the card's width.
-    static var share: CGFloat { 0.42 }
+    /// The work's column: as wide as the rest leaves it, the rest no
+    /// narrower than its buttons want (at half of a 402 point phone's
+    /// width, "Dodaj do kolejki" ran out of its box), and never more than
+    /// half (Mateusz 2026-12-03 00:50: "Dzieło pokazywane z lewej powinno
+    /// być możliwie największe").
+    static var restLeast: CGFloat { 400 }
+    static func column(of width: CGFloat) -> CGFloat {
+        min(max(width - restLeast - gap, width * 0.38), width * 0.55)
+    }
 
     var body: some View {
         if sides.on {
@@ -2588,7 +2595,7 @@ struct CardColumns<Picture: View, Rest: View>: View {
                 // Less than half: the card's buttons want the room (the
                 // probe's run 6: "Dodaj do kolejki" ran out of its box).
                 VStack(spacing: 0) { picture }
-                    .containerRelativeFrame(.horizontal) { width, _ in width * Self.share }
+                    .containerRelativeFrame(.horizontal) { width, _ in Self.column(of: width) }
                     .offset(y: sides.pinned)
                     .zIndex(1)
                 VStack(alignment: .leading, spacing: 24) { rest }
