@@ -1170,6 +1170,46 @@ def at_levels(have: set[str], shares: dict[str, float], wanted: list[str]) -> bo
     return not most or _mostly(shares, most)
 
 
+def colour_needs(wanted: list[str]) -> list[tuple[str, str, float]]:
+    """What every picture :func:`has_colours` lets through for ``wanted``
+    has, whatever else it asks: ``("tag", tag, 0)``, that tag among its
+    colour tags; ``("share", family, floor)``, at least ``floor`` of that
+    colour (a share above 0 when ``floor`` is 0). Only the colours asked at
+    a level say anything. The search index narrows the catalogue by these
+    before :func:`has_colours` is asked of each work left (a new mix of
+    colours went through all 254 000 works, 3 s alone and 15-21 s beside
+    the next taps' searches on the NAS, 2026-12-03); held to it by
+    ``tests/test_colour_needs.py``."""
+    needs: list[tuple[str, str, float]] = []
+    levels = [w for w in wanted if LEVEL_MARK in w]
+    most = [w.partition(LEVEL_MARK)[0] for w in levels if w.partition(LEVEL_MARK)[2] == "most"]
+    for token in levels:
+        family, _, at = token.partition(LEVEL_MARK)
+        if at == "accent":
+            needs.append(("tag", ACCENT_TAG + family, 0.0))
+        elif at in ("clear", "much"):
+            needs.append(("share", family, LEVEL_CLEAR))
+        elif at == "most":
+            # Together they cover ``LEVEL_MOST_AREA`` of the picture and
+            # each ``LEVEL_MOST_EACH`` of a whole that holds them all; a
+            # colour named twice only above nothing.
+            # (A hair under it: the two sums are added up in other orders.)
+            alone = len(set(most)) == len(most)
+            floor = LEVEL_MOST_EACH * LEVEL_MOST_AREA * (1 - 1e-9) if alone else 0.0
+            needs.append(("share", family, floor))
+    return sorted(set(needs))
+
+
+def meets(need: tuple[str, str, float], tags: list[str], shares: dict[str, float]) -> bool:
+    """Whether a picture with ``tags`` and ``shares`` has ``need``
+    (:func:`colour_needs`)."""
+    kind, what, floor = need
+    if kind == "tag":
+        return what in tags
+    share = shares.get(what, 0.0)
+    return share >= floor if floor > 0 else share > 0
+
+
 def _mostly(shares: dict[str, float], families: list[str]) -> bool:
     """Whether ``families`` together make most of a picture: of its colours
     (``GROUNDS`` aside: white, grey, black and beige), or of all of it when
