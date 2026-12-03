@@ -515,11 +515,13 @@ final class GalleryProbeTests: XCTestCase {
         try? FileManager.default.createDirectory(atPath: Self.folder, withIntermediateDirectories: true)
         let device = XCUIDevice.shared
         defer { device.orientation = .portrait }
-        for line in ["once", "again"] {
+        // "economy": the frame asleep in the economy mode, as his was when
+        // Ramka stopped answering on its side (Mateusz 2026-12-03 19:12).
+        for line in ["once", "again", "economy"] {
             let app = XCUIApplication()
             app.launchArguments = [
                 "-demo", "YES", "-screen", "now", "-turnEverywhere", "YES", "-galleryLog", "\(Self.folder)/gallery-ramka.log",
-            ]
+            ] + (line == "economy" ? ["-demoPower", "economy"] : [])
             device.orientation = .portrait
             app.launch()
             sleep(6)
@@ -545,91 +547,85 @@ final class GalleryProbeTests: XCTestCase {
         }
     }
 
-    /// The quick preview in a playlist's inside on its side (Mateusz
-    /// 2026-12-03 12:00: "muszę to zobaczyć na żywo"; 15:00 the work stays
-    /// in its place, marked): a work tapped, another, its card from the
-    /// preview and back, the preview closed.
-    func testQuickPreviewOnItsSide() throws {
+    /// A playlist's inside on its side (Mateusz 2026-12-03 19:12: the quick
+    /// preview gone, "w trybie poziomym mamy 4 kolumny, a kliknięcie w
+    /// dzieło otwiera po prostu kartę dzieła"; "Szukania wewnątrz playlisty
+    /// nie da się zamknąć. Po kliknięciu w X klawiatura nie znika"): a work
+    /// tapped opens its card; the playlist's search opened and closed by its
+    /// X, on its side and upright.
+    func testPlaylistOnItsSide() throws {
         try? FileManager.default.createDirectory(atPath: Self.folder, withIntermediateDirectories: true)
         let device = XCUIDevice.shared
         defer { device.orientation = .portrait }
-        for leaves in ["chosen"] {
-            let app = XCUIApplication()
-            app.launchArguments = [
-                "-demo", "YES", "-screen", "playlist", "-turnEverywhere", "YES",
-                "-galleryLog", "\(Self.folder)/gallery-preview.log",
-            ]
-            device.orientation = .portrait
-            app.launch()
-            sleep(6)
-            device.orientation = .landscapeLeft
-            sleep(3)
-            let window = app.windows.firstMatch
-            func at(_ x: CGFloat, _ y: CGFloat) -> XCUICoordinate {
-                window.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y))
-            }
-            mark(app, "preview \(leaves): the inside on its side")
-            shot("p-\(leaves)-0-inside")
-            for _ in 0..<2 {
-                at(0.6, 0.8).press(forDuration: 0.05, thenDragTo: at(0.6, 0.3), withVelocity: .slow, thenHoldForDuration: 0.3)
-                sleep(2)
-            }
-            shot("p-\(leaves)-1-grid")
-            at(0.42, 0.5).tap()
-            sleep(3)
-            mark(app, "preview \(leaves): a work tapped")
-            shot("p-\(leaves)-2-preview")
-            away(app, "preview \(leaves): open on its side")
-            // Another work: a tile's words in the grid at the left that are
-            // not the preview's (a fixed point missed the tiles, run 18; the
-            // page's head is no tile, run 19).
-            let room = window.frame
-            let texts = app.staticTexts.allElementsBoundByIndex
-            let previewed = Set(texts.filter { $0.frame.minX > room.minX + room.width * 0.45 }.map(\.label))
-            let head = texts.first { $0.label.hasSuffix("dzieł") || $0.label.hasSuffix("dzieła") }
-            let below = max(room.minY + 70, (head?.frame.maxY ?? 0) + 20)
-            let other = texts.first {
-                $0.frame.maxX < room.minX + room.width * 0.42 && $0.frame.minY > below
-                    && $0.frame.maxY < room.maxY - 8 && !$0.label.isEmpty && !previewed.contains($0.label)
-                    && !$0.label.hasSuffix("dzieł")
-            }
-            // A tile may read as one button with its words (run 20 found
-            // no words alone).
-            // Not the ringed one (run 25: tapped, it closed the preview).
-            let tile = app.buttons.allElementsBoundByIndex.first {
-                $0.frame.maxX < room.minX + room.width * 0.42 && $0.frame.height > 80
-                    && $0.frame.minY > below - 20 && $0.frame.minY < room.maxY - 60 && !previewed.contains($0.label)
-                    && !$0.isSelected
-            }
-            mark(app, "preview \(leaves): another is \(other?.label ?? tile.map { "tile \($0.label)" } ?? "missing")")
-            if let other {
-                other.tap()
-            } else if let tile {
-                tile.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)).tap()
-            } else {
-                at(0.12, 0.45).tap()
-            }
-            sleep(3)
-            mark(app, "preview \(leaves): another work tapped")
-            shot("p-\(leaves)-3-another")
-            at(0.6, 0.45).tap()
-            sleep(3)
-            mark(app, "preview \(leaves): its card from the preview")
-            shot("p-\(leaves)-4-card")
-            let back = app.navigationBars.buttons.firstMatch
-            if back.exists { back.tap() }
-            sleep(3)
-            mark(app, "preview \(leaves): back to the preview")
-            shot("p-\(leaves)-5-back")
-            let close = app.buttons["Zamknij podgląd"]
-            mark(app, "preview \(leaves): close \(close.exists ? "found" : "missing")")
-            if close.exists { close.tap() }
-            sleep(3)
-            shot("p-\(leaves)-6-closed")
-            device.orientation = .portrait
-            sleep(2)
-            app.terminate()
+        let app = XCUIApplication()
+        app.launchArguments = [
+            "-demo", "YES", "-screen", "playlist", "-turnEverywhere", "YES",
+            "-galleryLog", "\(Self.folder)/gallery-playlist.log",
+        ]
+        device.orientation = .portrait
+        app.launch()
+        sleep(6)
+        device.orientation = .landscapeLeft
+        sleep(3)
+        let window = app.windows.firstMatch
+        func at(_ x: CGFloat, _ y: CGFloat) -> XCUICoordinate {
+            window.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y))
         }
+        mark(app, "playlist: the inside on its side")
+        shot("p-0-inside")
+        at(0.6, 0.8).press(forDuration: 0.05, thenDragTo: at(0.6, 0.3), withVelocity: .slow, thenHoldForDuration: 0.3)
+        sleep(2)
+        shot("p-1-grid")
+        // A tile: a button lower than the page's head, inside the screen.
+        let room = window.frame
+        let tile = app.buttons.allElementsBoundByIndex.first {
+            $0.frame.height > 80 && $0.frame.minY > room.minY + 90 && $0.frame.maxY < room.maxY - 20
+                && $0.frame.minX > room.minX + 40
+        }
+        mark(app, "playlist: tile \(tile.map { "\($0.label) \($0.frame)" } ?? "missing")")
+        if let tile { tile.tap() } else { at(0.3, 0.6).tap() }
+        sleep(3)
+        mark(app, "playlist: a work tapped, card \(app.navigationBars.buttons.firstMatch.exists ? "with a back button" : "?")")
+        shot("p-2-card")
+        let back = app.navigationBars.buttons.firstMatch
+        if back.exists { back.tap() }
+        sleep(3)
+        shot("p-3-back")
+        for side in ["on its side", "upright"] {
+            if side == "upright" {
+                device.orientation = .portrait
+                sleep(3)
+            }
+            let magnifier = app.buttons["Szukaj w playliście"]
+            mark(app, "playlist search \(side): magnifier \(magnifier.exists ? "\(magnifier.frame)" : "missing")")
+            guard magnifier.exists else { continue }
+            magnifier.tap()
+            sleep(2)
+            let field = app.searchFields.firstMatch
+            mark(app, "playlist search \(side): field \(field.exists ? "\(field.frame)" : "missing"), keyboard \(app.keyboards.firstMatch.exists ? "up" : "away")")
+            shot("p-4-search-\(side == "upright" ? "upright" : "side")")
+            // Every button near the field, to know which is its X.
+            let near = app.buttons.allElementsBoundByIndex.filter {
+                field.exists && abs($0.frame.midY - field.frame.midY) < 40 && $0.frame.minX >= field.frame.maxX - 4
+            }
+            for button in near {
+                mark(app, "playlist search \(side): beside the field '\(button.label)' id '\(button.identifier)' \(button.frame) hittable \(button.isHittable)")
+            }
+            let close = near.max { $0.frame.minX < $1.frame.minX }
+            if let close { close.tap() } else { mark(app, "playlist search \(side): NO X FOUND") }
+            sleep(2)
+            mark(app, "playlist search \(side): after the X, field \(app.searchFields.firstMatch.exists ? "STILL THERE" : "gone"), keyboard \(app.keyboards.firstMatch.exists ? "STILL UP" : "away"), magnifier \(app.buttons["Szukaj w playliście"].exists ? "back" : "missing")")
+            shot("p-5-closed-\(side == "upright" ? "upright" : "side")")
+            if app.keyboards.firstMatch.exists || app.searchFields.firstMatch.exists {
+                // Typed words and the X again: the field's own X clears them first.
+                close?.tap()
+                sleep(2)
+                mark(app, "playlist search \(side): after a second X, field \(app.searchFields.firstMatch.exists ? "STILL THERE" : "gone"), keyboard \(app.keyboards.firstMatch.exists ? "STILL UP" : "away")")
+            }
+        }
+        device.orientation = .portrait
+        sleep(2)
+        app.terminate()
     }
 
     /// To the home screen and back, as the phone left lying on its side

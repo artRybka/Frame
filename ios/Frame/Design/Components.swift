@@ -197,12 +197,6 @@ struct ArtCard: View {
     /// The heart in the corner of a favourite; off where a `TileHeart`
     /// takes its place.
     var showsFavorite = true
-    /// The work is in the quick preview beside the grid (`QuickPreview`):
-    /// it stays in its place, ringed in vermilion as the one chosen
-    /// (Mateusz 2026-12-03 15:00: "może zostawmy tam miniaturę, tylko z
-    /// jakimś efektem 'wybrania'/zaznaczenia?"; the empty place of 11:44
-    /// before: "źle wygląda to samo dzieło obok tego samego").
-    var chosen = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -222,14 +216,6 @@ struct ArtCard: View {
                 }
                 .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
                 .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-                .overlay {
-                    if chosen {
-                        RoundedRectangle(cornerRadius: 9, style: .continuous)
-                            .strokeBorder(Theme.vermilion, lineWidth: 2.5)
-                            .padding(-5)
-                            .accessibilityHidden(true)
-                    }
-                }
                 .overlay(alignment: .topTrailing) {
                     if showsFavorite, model.liked(item) {
                         HeartMark(on: true)

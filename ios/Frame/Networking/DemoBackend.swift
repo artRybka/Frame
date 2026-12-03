@@ -122,6 +122,8 @@ actor DemoBackend: FrameBackend {
         ]
     )
     private var demoAsleep = false
+    /// `-demoPower economy`: asleep with its Wi-Fi off in the economy mode.
+    private static var economyAsleep: Bool { UserDefaults.standard.string(forKey: "demoPower") == "economy" }
     /// The picture "on its way" to the pretend frame, for the progress bar.
     private var run: (title: String, itemID: String?, start: Date)?
     /// Demo stages: 14 s in all, where a real panel takes about a minute.
@@ -188,6 +190,10 @@ actor DemoBackend: FrameBackend {
         settingsValue.art.fit = "description"  // shows off the work's text and detail
         if let fit = LaunchRoute.fit { settingsValue.art.fit = fit }
         if let mat = LaunchRoute.mat { settingsValue.art.mat = mat }
+        // `-demoPower economy`: the frame asleep between the economy mode's
+        // wakes, as his was when Ramka stopped answering on its side
+        // (Mateusz 2026-12-03 19:12).
+        if Self.economyAsleep { settingsValue.powerMode = "economy" }
         let first = byID[1].map { playlist in
             Self.sorted(loaded.items.filter { Self.matches($0, playlist.rules) }, by: "suitability")
         }
@@ -428,7 +434,7 @@ actor DemoBackend: FrameBackend {
             configured: true, reachable: true, checkedAt: now, lastSeen: now, batteryLevel: 76,
             charging: false, powerSource: "battery", batteryRaw: nil, networkStandby: true,
             firmware: "S-RSEDWWC-1050.1", model: "EM32DX", serial: "DEMO0001", name: "Salon",
-            error: nil, lastPushAt: now, lastFetchAt: now, powerState: demoAsleep ? "standby" : "online",
+            error: nil, lastPushAt: now, lastFetchAt: now, powerState: Self.economyAsleep ? "deep_sleep" : demoAsleep ? "standby" : "online",
             panelApp: true,
             wifi: PanelWifi(
                 readAt: now, signal: 0.6, level: 3, ssid: "Frame_IoT", ip: "192.0.2.20",

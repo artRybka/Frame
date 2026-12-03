@@ -684,9 +684,6 @@ struct ThemeView: View {
     @State private var busy = false
     /// "Pokaż na ramce" on its way: a spinner on it.
     @State private var playing = false
-    /// On its side, a work tapped shows at the right of the grid
-    /// (`QuickPreview`, as in a playlist's inside).
-    @State private var preview = QuickPreview()
 
     private var onSide: Bool { vertical == .compact }
 
@@ -707,30 +704,15 @@ struct ThemeView: View {
                     .foregroundStyle(Theme.inkSoft)
                 actions
                 MasonryGrid(
-                    items: items.map(\.summary), columns: preview.columns(onSide: onSide)
+                    items: items.map(\.summary), columns: onSide ? 4 : 2
                 ) { summary in
                     let remote = items.first { $0.id == summary.id }
-                    if onSide {
-                        // A tap shows the work beside the grid; there a tap
-                        // opens its card.
-                        ArtCard(item: summary, ref: remote?.thumb, showsFavorite: false, chosen: preview.chosen(summary))
-                            .previews(
-                                summary, in: preview, thumb: remote?.thumb ?? .thumb(summary.id),
-                                picture: remote.flatMap { $0.inLibrary ? $0.item.originalRef : nil }
-                            )
-                            .contextMenu { WorkMenu(item: summary) }
-                            .overlay(alignment: .topTrailing) {
-                                LikeHeart(item: summary)
-                            }
-                            .id(summary.id)
-                    } else {
-                        NavigationLink(value: summary.id) {
-                            ArtCard(item: summary, ref: remote?.thumb, showsFavorite: false)
-                        }
-                        .buttonStyle(.plain)
-                        .contextMenu { WorkMenu(item: summary) }
-                        .overlay(alignment: .topTrailing) { LikeHeart(item: summary) }
+                    NavigationLink(value: summary.id) {
+                        ArtCard(item: summary, ref: remote?.thumb, showsFavorite: false)
                     }
+                    .buttonStyle(.plain)
+                    .contextMenu { WorkMenu(item: summary) }
+                    .overlay(alignment: .topTrailing) { LikeHeart(item: summary) }
                 }
                 if items.isEmpty && !more && !loading {
                     EmptyStateView(
@@ -760,7 +742,6 @@ struct ThemeView: View {
                 }
             }
             .pageWidth()
-            .besidePreview(preview)
             .padding(.horizontal, Theme.gutter)
             .padding(.bottom, 32)
         }
@@ -772,10 +753,7 @@ struct ThemeView: View {
             moreIfNeeded()
         }
         .paperPage()
-        .modifier(QuickPreviewing(preview: preview, onSide: onSide))
-        // Beside a preview the work may rise to the buttons' line, where
-        // the title stands.
-        .navigationTitle(preview.item == nil ? Names.theme(theme) : "")
+        .navigationTitle(Names.theme(theme))
         .navigationBarTitleDisplayMode(.inline)
         .task { playlistID = theme.playlistId }
         .onAppear {

@@ -16,10 +16,13 @@ import UIKit
 struct MuseumSearchView: View {
     @Environment(AppModel.self) private var model
     /// On its side (the phone turned, `Turning.everywhere`): the results in
-    /// four columns across the whole width, the six groups in one row at the
-    /// foot, going while the results scroll as they do upright; the field is
-    /// at the top, where the system puts it (Mateusz 2026-12-03 17:39:
-    /// "Grupy w 1 wierszu nad paskiem szukaj, wyniki w 4 kolumnach").
+    /// four columns across the whole width (Mateusz 2026-12-03 17:39:
+    /// "Grupy w 1 wierszu nad paskiem szukaj, wyniki w 4 kolumnach"), the
+    /// field at the top, where the system puts it, and the six groups in
+    /// one row right under it, staying there; an open group hangs down from
+    /// the row, the whole row wide (19:12: "jeżeli pasek szukaj jest na
+    /// górze, to grupy też tam musimy dać", "Karty pokazywane przez grupy
+    /// … muszą być szersze").
     @Environment(\.verticalSizeClass) private var vertical
     /// The page's width: "Utwórz playlistę" is two of the four columns wide
     /// on its side.
@@ -195,9 +198,21 @@ struct MuseumSearchView: View {
             // Hidden, the groups keep their room: the results' end (and the
             // squares there) stays above them when they come back. (Taken
             // out, they gave it up, and coming back covered the end.)
-            groupsBar
-                // While typing the suggestions take their place (keeping the room).
-                .shownAsGroups(groups, suggesting: lookup.suggesting(fieldFocused))
+            if !onSide {
+                groupsBar
+                    // While typing the suggestions take their place (keeping the room).
+                    .shownAsGroups(groups, suggesting: lookup.suggesting(fieldFocused))
+            }
+        }
+        // On its side under the field at the top, never going with a scroll
+        // (gone, they would leave a band there or move the page); while
+        // typing the suggestions are over the keyboard instead.
+        .safeAreaInset(edge: .top, spacing: 0) {
+            if onSide {
+                groupsBar
+                    .padding(.top, 6)
+                    .opacity(lookup.suggesting(fieldFocused) ? 0 : 1)
+            }
         }
         // Measured outside the groups' inset: an open group grows it.
         .onGeometryChange(for: CGSize.self) { $0.size } action: { size in
@@ -417,6 +432,9 @@ struct MuseumSearchView: View {
     /// The phone on its side (`Turning.everywhere`).
     private var onSide: Bool { vertical == .compact }
 
+    /// On its side, above the groups' row and over the tab bar.
+    private static let sideMargins: CGFloat = 22
+
     /// The results' columns: four on its side.
     private var columns: Int { onSide ? 4 : 2 }
 
@@ -428,11 +446,14 @@ struct MuseumSearchView: View {
 
     /// Technika, Epoka, Styl / Kolor, Temat, Muzeum across the foot of the
     /// screen, going while the results scroll (`groups`); on its side all six
-    /// in one row.
+    /// in one row under the field.
     private var groupsBar: some View {
         TermFacetBar(
             tokens: tokens, lookup: lookup, colors: ColorTag.families + ColorTag.moods,
-            focus: $fieldFocused, panelHeight: height * TermFacetBar.panelShare,
+            focus: $fieldFocused,
+            // On its side an open group hangs from the row (over it) down
+            // to the tab bar: the page's height less the margins.
+            panelHeight: (onSide ? max(height - Self.sideMargins, 160) : height) * TermFacetBar.panelShare,
             oneRow: onSide, fieldUnder: !onSide
         )
         .padding(.horizontal, Theme.gutter)
