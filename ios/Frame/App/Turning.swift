@@ -61,9 +61,15 @@ import UIKit
     /// The whole app turns with the phone (Mateusz 2026-12-03 08:34:
     /// "Skoro efekt poziomu jest tak dobry, spróbujmy wprowadzić go w całej
     /// aplikacji, tj. całe odkrywaj, playlisty, ramka i szukaj"), but for
-    /// the screens that stand upright. `galleryUp` and `cardsUp` are kept
-    /// for the logs and the probe.
-    private static var turns: Bool { (uprightsUp == 0 && !coverUp) || viewersUp > 0 }
+    /// the screens that stand upright. Only with `-turnEverywhere YES`
+    /// (the probe, the sketches) until he has seen every tab on its side
+    /// (08:37: "Dla każdego z modułów … szkic do mojej opinii").
+    static let everywhere = UserDefaults.standard.bool(forKey: "turnEverywhere")
+
+    private static var turns: Bool {
+        if everywhere { return (uprightsUp == 0 && !coverUp) || viewersUp > 0 }
+        return ((galleryUp || cardsUp > 0) && !coverUp) || viewersUp > 0
+    }
 
     static var mask: UIInterfaceOrientationMask { turns ? .allButUpsideDown : .portrait }
 

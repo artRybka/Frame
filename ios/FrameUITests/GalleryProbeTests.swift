@@ -366,7 +366,10 @@ final class GalleryProbeTests: XCTestCase {
     func testTheTabsOnTheirSide() throws {
         try? FileManager.default.createDirectory(atPath: Self.folder, withIntermediateDirectories: true)
         let app = XCUIApplication()
-        app.launchArguments = ["-demo", "YES", "-screen", "gallery", "-galleryLog", "\(Self.folder)/gallery-tabs.log"]
+        app.launchArguments = [
+            "-demo", "YES", "-screen", "gallery", "-galleryLog", "\(Self.folder)/gallery-tabs.log",
+            "-turnEverywhere", "YES",
+        ]
         let device = XCUIDevice.shared
         device.orientation = .portrait
         defer { device.orientation = .portrait }
