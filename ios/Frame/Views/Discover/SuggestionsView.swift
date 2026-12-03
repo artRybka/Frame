@@ -707,20 +707,20 @@ struct ThemeView: View {
                     .foregroundStyle(Theme.inkSoft)
                 actions
                 MasonryGrid(
-                    items: items.map(\.summary), columns: preview.columns(onSide: onSide), closed: preview.closed
+                    items: items.map(\.summary), columns: preview.columns(onSide: onSide)
                 ) { summary in
                     let remote = items.first { $0.id == summary.id }
                     if onSide {
                         // A tap shows the work beside the grid; there a tap
                         // opens its card.
-                        ArtCard(item: summary, ref: remote?.thumb, showsFavorite: false, empty: preview.empty(summary))
+                        ArtCard(item: summary, ref: remote?.thumb, showsFavorite: false, chosen: preview.chosen(summary))
                             .previews(
                                 summary, in: preview, thumb: remote?.thumb ?? .thumb(summary.id),
                                 picture: remote.flatMap { $0.inLibrary ? $0.item.originalRef : nil }
                             )
                             .contextMenu { WorkMenu(item: summary) }
                             .overlay(alignment: .topTrailing) {
-                                if !preview.empty(summary) { LikeHeart(item: summary) }
+                                LikeHeart(item: summary)
                             }
                             .id(summary.id)
                     } else {

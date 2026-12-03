@@ -7,33 +7,17 @@ import SwiftUI
 /// and shows the work at the right, as large as the room allows, its words
 /// beside it (under a wide one). A tap on the work there opens its card, a
 /// tap on another tile previews that one; back, or the tile tapped again,
-/// closes it. What the work leaves in the grid he chooses in Konfiguracja
-/// (`Leaves`) until he has seen both live (11:58: "może po wybraniu mogłoby
-/// znikać z siatki? (siatka się dosuwa i zapełnia brak?)"; 12:00: "muszę to
-/// zobaczyć na żywo").
+/// closes it. The work stays in its place in the grid, marked as the one
+/// shown (`ArtCard.chosen`): of the two ways tried live, its place kept
+/// was the better (Mateusz 2026-12-03 15:00: "lepiej zachowuje się puste
+/// miejsce - może zostawmy tam miniaturę, tylko z jakimś efektem
+/// 'wybrania'/zaznaczenia?"; the column closing up under it is gone).
 @MainActor @Observable final class QuickPreview {
-    enum Leaves: String, CaseIterable, Identifiable {
-        /// Its place, empty: a hairline where its picture was, its words under it.
-        case slot
-        /// Nothing: its column closes up under it.
-        case closes
-
-        var id: String { rawValue }
-
-        var title: String {
-            switch self {
-            case .slot: "Puste miejsce"
-            case .closes: "Kolumna się dosuwa"
-            }
-        }
-
-        static let key = "previewLeaves"
-        static var chosen: Leaves { Leaves(rawValue: UserDefaults.standard.string(forKey: key) ?? "") ?? .slot }
-    }
-
     /// The grid's columns beside a preview (the sketch he took): narrower
-    /// than upright, so the work at the right is larger.
-    static let column: CGFloat = 140
+    /// than upright, so the work at the right is larger; 120 rather than
+    /// 140, so a standing work fills the screen's height (15:00: "dzieło w
+    /// podglądzie, prawie na całą wysokość").
+    static let column: CGFloat = 120
     /// The grid beside a preview: two columns, `MasonryGrid`'s 16 pt apart.
     static let gridWidth: CGFloat = 2 * column + 16
     /// Between the grid and the preview.
@@ -45,8 +29,6 @@ import SwiftUI
     /// larger picture over it (none for a work the catalogue lacks).
     private(set) var thumb: ImageRef?
     private(set) var picture: ImageRef?
-    /// What the work leaves in the grid, as chosen when the preview opened.
-    private(set) var leaves = Leaves.chosen
     /// The grid laid anew and not yet scrolled back to the work: hidden for
     /// that moment, then faded in (`QuickPreviewing`).
     fileprivate(set) var settling = false
@@ -86,11 +68,8 @@ import SwiftUI
     /// Four columns on its side, two beside a preview and upright.
     func columns(onSide: Bool) -> Int { onSide && item == nil ? 4 : 2 }
 
-    /// The work whose column closes up under it (`MasonryGrid.closed`).
-    var closed: String? { leaves == .closes ? item?.id : nil }
-
-    /// The tile whose picture is in the preview: its place empty.
-    func empty(_ tile: ItemSummary) -> Bool { leaves == .slot && item?.id == tile.id }
+    /// The tile whose picture is in the preview: marked as the one shown.
+    func chosen(_ tile: ItemSummary) -> Bool { item?.id == tile.id }
 
     /// The other tiles step back while a work is previewed.
     func dimmed(_ tile: ItemSummary) -> Bool { item != nil && item?.id != tile.id }
@@ -102,22 +81,18 @@ import SwiftUI
             return
         }
         let opening = item == nil
-        if opening { leaves = Leaves.chosen }
-        // The grid is laid anew: four columns become two, or a column
-        // closes up under another work.
-        let regrid = opening || leaves == .closes
         // Not animated: the grid is hidden while it is laid anew, and the
         // preview fades on its own (`QuickPreviewing`).
         item = tile
         self.thumb = thumb
         self.picture = picture
-        guard regrid else { return }
-        // The tile's top stays where it was: in its narrower column, or
-        // closed up to nothing.
+        // The grid is laid anew only as the preview opens: four columns become two.
+        guard opening else { return }
+        // The tile's top stays where it was, in its narrower column.
         let top = frame.map { $0.minY - room.top } ?? room.height / 2
         let height = frame?.height ?? 0
-        let after = leaves == .closes ? 0 : Self.narrower(height, from: frame?.width ?? Self.column)
-        if opening { back = Keep(id: tile.id, anchor: anchor(top: top, height: height), serial: 0) }
+        let after = Self.narrower(height, from: frame?.width ?? Self.column)
+        back = Keep(id: tile.id, anchor: anchor(top: top, height: height), serial: 0)
         let to = anchor(top: top, height: after)
         GalleryLog.note("preview: \(tile.id) top \(top) height \(height) to \(after), room \(room.top) \(room.height), anchor \(to.y)")
         settle(on: tile.id, at: to)
@@ -247,9 +222,13 @@ extension View {
 }
 
 /// The work previewed, at the right of the grid: whole and as large as the
-/// room allows; a tall one may rise to the buttons' line, never under the
-/// tab bar. Its words beside it, at least `wordsMin` wide, or under a wide
-/// one, whichever leaves the picture larger. No buttons: a tap opens the card.
+/// room allows, a standing one nearly the screen's height (Mateusz
+/// 2026-12-03 15:00: "dzieło w podglądzie, prawie na całą wysokość"), in
+/// the middle of it when it is lower. Its words beside it, under the
+/// buttons' line and at least `wordsMin` wide, or under a wide one,
+/// whichever leaves the picture larger. No buttons: a tap opens the card.
+/// Laid out on the whole screen (the bars are beside it, not over it: the
+/// tab bar at the left, under the grid, with its icons alone).
 struct QuickPreviewPane: View {
     let item: ItemSummary
     let thumb: ImageRef
@@ -258,11 +237,15 @@ struct QuickPreviewPane: View {
     @State private var wordsHeight: CGFloat = 110
 
     /// The words beside the picture are at least this wide (a name on one line).
-    static let wordsMin: CGFloat = 166
-    /// A tall work may rise this far above the page, to the buttons' line.
-    static let rise: CGFloat = 44
-    /// Where the picture and the words start under the bar.
-    static let start: CGFloat = 6
+    static let wordsMin: CGFloat = 150
+    /// From the screen's top and foot to the picture: about the bars' own edges.
+    static let margin: CGFloat = 16
+    /// The words start under the buttons at the top right (their line ends
+    /// about 68 points down on its side).
+    static let wordsTop: CGFloat = 80
+    /// The buttons at the top right reach this far in from the screen's
+    /// right edge: a picture under its words keeps left of them.
+    static let buttons: CGFloat = 150
 
     private struct Place {
         var picture: CGRect
@@ -271,7 +254,7 @@ struct QuickPreviewPane: View {
 
     var body: some View {
         GeometryReader { geo in
-            let place = layout(in: geo.size, top: geo.frame(in: .global).minY)
+            let place = layout(in: geo.frame(in: .global), insets: geo.safeAreaInsets)
             ZStack(alignment: .topLeading) {
                 NavigationLink(value: item.id) {
                     shown
@@ -288,34 +271,41 @@ struct QuickPreviewPane: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
+        .ignoresSafeArea()
     }
 
-    /// The sketch's rule: beside if that leaves the picture larger, else under.
-    private func layout(in size: CGSize, top: CGFloat) -> Place {
-        let x0 = Theme.gutter + QuickPreview.gridWidth + QuickPreview.gap
-        let x1 = size.width - Theme.gutter
+    /// The sketch's rule: beside if that leaves the picture larger, else
+    /// under. In points of `frame` (the whole screen, or nearly), the
+    /// grid's room at the left by the safe area's inset.
+    private func layout(in frame: CGRect, insets: EdgeInsets) -> Place {
+        let x0 = insets.leading + Theme.gutter + QuickPreview.gridWidth + QuickPreview.gap
+        let x1 = frame.width - insets.trailing - Theme.gutter
         let width = max(x1 - x0, 60)
         let aspect = CGFloat(min(max(item.aspectRatio, 0.2), 5))
-        // Up to the buttons' line, never off the screen; down to the tab bar.
-        let high = -min(Self.rise, max(top - 12, 0))
-        let low = size.height - 8
-        let start = Self.start
-        let besideWidth = max(min(width - 16 - Self.wordsMin, aspect * (low - high)), 0)
+        // From the screen's top (if the frame does not reach it) to its
+        // foot (the frame's, with the safe area ignored).
+        let top = Self.margin - frame.minY
+        let bottom = frame.height - Self.margin
+        let tall = max(bottom - top, 120)
+        let wordsTop = Self.wordsTop - frame.minY
+        // Beside: in the middle of the height when lower than it.
+        let besideWidth = max(min(width - 16 - Self.wordsMin, aspect * tall), 0)
         let besideHeight = besideWidth / aspect
-        let underHeight = max(min(width / aspect, low - start - 14 - wordsHeight), 0)
+        // Under: left of the buttons at the top right, the words below.
+        let underRoom = min(x1, frame.width - insets.trailing - Self.buttons) - x0
+        let underHeight = max(min(max(underRoom, 60) / aspect, tall - 14 - wordsHeight), 0)
         let underWidth = underHeight * aspect
         if besideWidth * besideHeight >= underWidth * underHeight {
-            // From the page's top, risen only as far as it must.
-            let y = max(high, min(start, low - besideHeight))
+            let y = top + (tall - besideHeight) / 2
             let wordsX = x0 + besideWidth + 16
             return Place(
                 picture: CGRect(x: x0, y: y, width: besideWidth, height: besideHeight),
-                words: CGRect(x: wordsX, y: max(y, start) + 2, width: max(x1 - wordsX, 60), height: 0)
+                words: CGRect(x: wordsX, y: max(y, wordsTop) + 2, width: max(x1 - wordsX, 60), height: 0)
             )
         }
         return Place(
-            picture: CGRect(x: x0, y: start, width: underWidth, height: underHeight),
-            words: CGRect(x: x0, y: start + underHeight + 14, width: width, height: 0)
+            picture: CGRect(x: x0, y: top, width: underWidth, height: underHeight),
+            words: CGRect(x: x0, y: top + underHeight + 14, width: width, height: 0)
         )
     }
 

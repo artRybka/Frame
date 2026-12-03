@@ -106,16 +106,13 @@ struct RootView: View {
         )
     }
 
-    /// A tab's icon, and its name only while the phone stands upright.
-    /// The bar takes an image's accessibility label for the tab's title
-    /// (run 16 showed the names on its side), so the icon goes alone.
-    @ViewBuilder
-    private func tabLabel(_ name: String, _ icon: String) -> some View {
-        if vertical == .compact {
-            Image(systemName: icon)
-        } else {
-            Label(name, systemImage: icon)
-        }
+    /// A tab's name while the phone stands upright, none on its side, so
+    /// the bar has its icons alone. The name itself changes, in a label of
+    /// the same make: given an icon without a name, the bar kept the one it
+    /// had (TestFlight 1.145.515, Mateusz 2026-12-03 15:00: "czy menu może
+    /// być bez tekstów w poziomie? (same ikony)").
+    private func tabName(_ name: String) -> String {
+        vertical == .compact ? "" : name
     }
 
     var body: some View {
@@ -129,18 +126,16 @@ struct RootView: View {
             // On its side the bar has its icons alone (Mateusz 2026-12-03
             // 08:34: "zostawmy je także w innych sytuacjach, ale bez tekstów
             // (same ikony)").
-            Tab(value: Screen.gallery) {
+            Tab(tabName("Galeria"), systemImage: "rectangle.portrait.on.rectangle.portrait.angled", value: Screen.gallery) {
                 // A swipe to the left on a work there: Odkrywaj.
                 GalleryView { tab = .discover }
-            } label: {
-                tabLabel("Galeria", "rectangle.portrait.on.rectangle.portrait.angled")
             }
-            Tab(value: Screen.discover) { DiscoverView() } label: { tabLabel("Odkrywaj", "square.grid.2x2") }
-            Tab(value: Screen.playlists) { PlaylistsView() } label: { tabLabel("Playlisty", "rectangle.stack") }
+            Tab(tabName("Odkrywaj"), systemImage: "square.grid.2x2", value: Screen.discover) { DiscoverView() }
+            Tab(tabName("Playlisty"), systemImage: "rectangle.stack", value: Screen.playlists) { PlaylistsView() }
             if !model.isGuest {
-                Tab(value: Screen.now) { NowView() } label: { tabLabel("Ramka", "photo.fill") }
+                Tab(tabName("Ramka"), systemImage: "photo.fill", value: Screen.now) { NowView() }
             }
-            Tab(value: Screen.search, role: .search) { SearchView() } label: { tabLabel("Szukaj", "magnifyingglass") }
+            Tab("Szukaj", systemImage: "magnifyingglass", value: Screen.search, role: .search) { SearchView() }
         }
         // Cards and the send bar, in a window above the app (over sheets too).
         .background { NoticeWindowInstaller(model: model) }

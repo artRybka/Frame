@@ -198,10 +198,11 @@ struct ArtCard: View {
     /// takes its place.
     var showsFavorite = true
     /// The work is in the quick preview beside the grid (`QuickPreview`):
-    /// its place empty, a hairline where its picture was, its words under
-    /// it (Mateusz 2026-12-03 11:44: "źle wygląda to samo dzieło obok tego
-    /// samego").
-    var empty = false
+    /// it stays in its place, ringed in vermilion as the one chosen
+    /// (Mateusz 2026-12-03 15:00: "może zostawmy tam miniaturę, tylko z
+    /// jakimś efektem 'wybrania'/zaznaczenia?"; the empty place of 11:44
+    /// before: "źle wygląda to samo dzieło obok tego samego").
+    var chosen = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -210,35 +211,33 @@ struct ArtCard: View {
             Color.clear
                 .aspectRatio(aspects.clamp(item.aspectRatio), contentMode: .fit)
                 .overlay {
-                    if empty {
-                        RoundedRectangle(cornerRadius: 6, style: .continuous)
-                            .fill(Theme.ink.opacity(0.05))
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                    .strokeBorder(Theme.ink.opacity(0.35), lineWidth: 1)
-                            )
-                            .accessibilityLabel("W podglądzie obok")
-                    } else {
-                        ArtImage(
-                            ref: ref ?? .thumb(item.id),
-                            fallback: ref.flatMap { $0 == .thumb(item.id) ? nil : ImageRef.thumb(item.id) },
-                            placeholder: item.placeholderColor,
-                            maxPixel: 700,
-                            // Only a work the box crops: the rest show whole.
-                            subjectFocus: aspects.clamp(item.aspectRatio) != item.aspectRatio
-                        )
-                    }
+                    ArtImage(
+                        ref: ref ?? .thumb(item.id),
+                        fallback: ref.flatMap { $0 == .thumb(item.id) ? nil : ImageRef.thumb(item.id) },
+                        placeholder: item.placeholderColor,
+                        maxPixel: 700,
+                        // Only a work the box crops: the rest show whole.
+                        subjectFocus: aspects.clamp(item.aspectRatio) != item.aspectRatio
+                    )
                 }
                 .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
                 .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                .overlay {
+                    if chosen {
+                        RoundedRectangle(cornerRadius: 9, style: .continuous)
+                            .strokeBorder(Theme.vermilion, lineWidth: 2.5)
+                            .padding(-5)
+                            .accessibilityLabel("W podglądzie obok")
+                    }
+                }
                 .overlay(alignment: .topTrailing) {
-                    if showsFavorite, !empty, model.liked(item) {
+                    if showsFavorite, model.liked(item) {
                         HeartMark(on: true)
                             .padding(7)
                             .accessibilityLabel("W ulubionych")
                     }
                 }
-                .shadow(color: .black.opacity(empty ? 0 : 0.14), radius: 8, x: 0, y: 5)
+                .shadow(color: .black.opacity(0.14), radius: 8, x: 0, y: 5)
             if showsCaption {
                 VStack(alignment: .leading, spacing: 2) {
                     // "Pod lupą": a small magnifier right after the title, in
@@ -586,10 +585,6 @@ struct MasonryGrid<Content: View>: View {
     let items: [ItemSummary]
     var columns = 2
     var spacing: CGFloat = 16
-    /// A work taken out to the quick preview whose column closes up under
-    /// it (`QuickPreview.Leaves.closes`): it keeps its block, so the other
-    /// columns stay as they were, and an empty mark of its place to scroll to.
-    var closed: String?
     @ViewBuilder let content: (ItemSummary) -> Content
 
     /// From this width / height on a work spans the columns.
@@ -750,20 +745,13 @@ struct MasonryGrid<Content: View>: View {
 
     private var chunkViews: some View {
         ForEach(Self.chunks(Self.blocks(shown, columns: columns, columnWidth: columnWidth))) { chunk in
-            VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: spacing + 6) {
                 if !chunk.columns.isEmpty {
                     HStack(alignment: .top, spacing: spacing) {
                         ForEach(Array(chunk.columns.enumerated()), id: \.offset) { _, column in
-                            // Spaced by hand, so a closed work takes no room.
-                            let first = column.first(where: { $0.id != closed })?.id
-                            VStack(spacing: 0) {
+                            VStack(spacing: spacing + 6) {
                                 ForEach(column) { item in
-                                    if item.id == closed {
-                                        Color.clear.frame(height: 0).id(item.id)
-                                    } else {
-                                        content(item)
-                                            .padding(.top, item.id == first ? 0 : spacing + 6)
-                                    }
+                                    content(item)
                                 }
                             }
                             .frame(maxWidth: .infinity, alignment: .top)
@@ -771,15 +759,9 @@ struct MasonryGrid<Content: View>: View {
                     }
                     .environment(\.artCardAspects, 0.45...Self.wide)
                 }
-                let firstRow = chunk.columns.isEmpty ? chunk.rows.first(where: { $0.id != closed })?.id : nil
                 ForEach(chunk.rows) { item in
-                    if item.id == closed {
-                        Color.clear.frame(height: 0).id(item.id)
-                    } else {
-                        content(item)
-                            .environment(\.artCardAspects, Self.wide...Self.panorama)
-                            .padding(.top, item.id == firstRow ? 0 : spacing + 6)
-                    }
+                    content(item)
+                        .environment(\.artCardAspects, Self.wide...Self.panorama)
                 }
             }
         }

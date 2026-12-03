@@ -531,18 +531,18 @@ final class GalleryProbeTests: XCTestCase {
         }
     }
 
-    /// The quick preview in a playlist's inside on its side, both ways a
-    /// work leaves the grid (Mateusz 2026-12-03 12:00: "muszę to zobaczyć
-    /// na żywo"): a work tapped, another, its card from the preview and
-    /// back, the preview closed.
+    /// The quick preview in a playlist's inside on its side (Mateusz
+    /// 2026-12-03 12:00: "muszę to zobaczyć na żywo"; 15:00 the work stays
+    /// in its place, marked): a work tapped, another, its card from the
+    /// preview and back, the preview closed.
     func testQuickPreviewOnItsSide() throws {
         try? FileManager.default.createDirectory(atPath: Self.folder, withIntermediateDirectories: true)
         let device = XCUIDevice.shared
         defer { device.orientation = .portrait }
-        for leaves in ["slot", "closes"] {
+        for leaves in ["chosen"] {
             let app = XCUIApplication()
             app.launchArguments = [
-                "-demo", "YES", "-screen", "playlist", "-turnEverywhere", "YES", "-previewLeaves", leaves,
+                "-demo", "YES", "-screen", "playlist", "-turnEverywhere", "YES",
                 "-galleryLog", "\(Self.folder)/gallery-preview.log",
             ]
             device.orientation = .portrait

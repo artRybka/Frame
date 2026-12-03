@@ -537,15 +537,16 @@ struct NowPlayingCard<Cover: View>: View {
     var opens = true
     @ViewBuilder let cover: Cover
     /// On its side (the phone turned, `Turning.everywhere`): lower, its
-    /// cover wider than tall, and no row of the playlist's next works
-    /// (Mateusz 2026-12-03 10:29: "przy teraz prezentowane bez rzędu miniatur").
+    /// cover two thirds of the card wide, and no row of the playlist's next
+    /// works (Mateusz 2026-12-03 10:29: "przy teraz prezentowane bez rzędu
+    /// miniatur"; 15:00: "dzieło na 2/3 szerokości, a nie jak teraz 1/3").
     @Environment(\.verticalSizeClass) private var vertical
 
     private static var shape: RoundedRectangle { RoundedRectangle(cornerRadius: 14, style: .continuous) }
 
-    /// The card's height on its side, and how much wider its cover is than tall.
+    /// The card's height on its side, and how much of its width the cover takes.
     static var sideHeight: CGFloat { 176 }
-    static var sideCover: CGFloat { 1.55 }
+    static var sideCover: CGFloat { 2.0 / 3.0 }
 
     var body: some View {
         let side = vertical == .compact
@@ -555,7 +556,7 @@ struct NowPlayingCard<Cover: View>: View {
                     let height = geo.size.height
                     HStack(spacing: 0) {
                         cover
-                            .frame(width: side ? height * Self.sideCover : height, height: height)
+                            .frame(width: side ? geo.size.width * Self.sideCover : height, height: height)
                             .clipped()
                         text
                             .padding(.leading, 16)
