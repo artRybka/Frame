@@ -298,6 +298,7 @@ final class GalleryProbeTests: XCTestCase {
         sleep(3)
         mark(app, "turn: on its side")
         shot("\(p)21-on-its-side")
+        away(app, "\(p)turn: the whole work on its side")
         up()
         mark(app, "turn: swiped up on its side")
         shot("\(p)22-next-on-its-side")
@@ -310,6 +311,7 @@ final class GalleryProbeTests: XCTestCase {
         sleep(3)
         mark(app, "turn: the card on its side")
         shot("\(p)23b-card-on-its-side")
+        away(app, "\(p)turn: the card on its side")
         at(0.75, 0.8).press(forDuration: 0.05, thenDragTo: at(0.75, 0.3), withVelocity: .fast, thenHoldForDuration: 0)
         sleep(2)
         mark(app, "turn: the card scrolled on its side")
@@ -349,6 +351,7 @@ final class GalleryProbeTests: XCTestCase {
         sleep(2)
         mark(app, "turn: the grid scrolled on its side")
         shot("\(p)24b-grid-scrolled-on-its-side")
+        away(app, "\(p)turn: the grid on its side")
         device.orientation = .portrait
         sleep(3)
         mark(app, "turn: the grid upright")
@@ -416,6 +419,7 @@ final class GalleryProbeTests: XCTestCase {
             scroll()
             mark(app, "tabs: \(name) scrolled on its side")
             shot("t\(n)b-\(name)-scrolled")
+            away(app, "tabs: \(name) on its side")
             if name == "Odkrywaj" {
                 // A card from here on its side, and back.
                 at(0.3, 0.5).tap()
@@ -565,6 +569,7 @@ final class GalleryProbeTests: XCTestCase {
             sleep(3)
             mark(app, "preview \(leaves): a work tapped")
             shot("p-\(leaves)-2-preview")
+            away(app, "preview \(leaves): open on its side")
             // Another work: a tile's words in the grid at the left that are
             // not the preview's (a fixed point missed the tiles, run 18; the
             // page's head is no tile, run 19).
@@ -615,6 +620,27 @@ final class GalleryProbeTests: XCTestCase {
             sleep(2)
             app.terminate()
         }
+    }
+
+    /// To the home screen and back, as the phone left lying on its side
+    /// (TestFlight 1.145.515, Mateusz 2026-12-03 16:22: the system turned
+    /// the app in the background, for its snapshots, and killed it after
+    /// ten seconds of laying itself out, 0x8BADF00D "scene-update watchdog").
+    /// Notes whether it was still there when called back, and how long it
+    /// took to answer.
+    private func away(_ app: XCUIApplication, _ what: String) {
+        XCUIDevice.shared.press(.home)
+        sleep(12)
+        let state = app.state
+        let kept = state == .runningBackgroundSuspended || state == .runningBackground
+        let start = Date()
+        app.activate()
+        _ = app.tabBars.firstMatch.exists
+        mark(app, String(
+            format: "%@: away and back, %@ (state %d), answered after %.1f s",
+            what, kept ? "kept" : "KILLED IN THE BACKGROUND", state.rawValue, Date().timeIntervalSince(start)
+        ))
+        sleep(2)
     }
 
     private func shot(_ name: String) {
