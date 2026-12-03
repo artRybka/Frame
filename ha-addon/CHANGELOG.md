@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.145.518
+
+- Szukaj: łuny nie znikają już na dobre, gdy przewijanie przerwie karta
+  dzieła, inna karta albo nowe szukanie.
+
 ## 1.145.517
 
 - Poziom: aplikacja zostawiona w poziomie nie obraca się już w tle razem
