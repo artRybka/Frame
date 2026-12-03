@@ -14,9 +14,14 @@ struct DiscoverView: View {
     /// A guest's "Mój dostęp": they have no "Ramka" tab to find it on.
     @State private var showingAccess = false
 
-    /// On its side no title (Mateusz 2026-12-03 21:33, "bez nagłówka"):
-    /// the page from the screen's top, under its bar (`upUnderTheBar`).
     private var onSide: Bool { vertical == .compact }
+
+    /// On its side, with no button in the bar (a guest's "Mój dostęp", the
+    /// server's link lost): no bar, no title (Mateusz 2026-12-03 21:33,
+    /// "bez nagłówka"), the page from the screen's top (`upWithoutTheBar`).
+    private var barless: Bool {
+        onSide && !model.isGuest && model.serverLink == .online
+    }
 
     /// From the screen's top on its side.
     private static let sideTop: CGFloat = 20
@@ -29,13 +34,13 @@ struct DiscoverView: View {
                         .environment(\.parallaxLift, scrolled)
                         .pageWidth()
                         .padding(.horizontal, Theme.gutter)
-                        .padding(.top, onSide ? Self.sideTop : 8)
+                        .padding(.top, barless ? Self.sideTop : 8)
                         .padding(.bottom, 32)
                         .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { top in
                             GalleryLog.trace("odkrywaj top \(top)")
                         }
                 }
-                .upUnderTheBar(onSide, topAgain: true)
+                .upWithoutTheBar(barless)
                 .glowLift($scrolled)
                 .onChange(of: model.studyList?.count) {
                     // CI screenshots: "studies", "zoom" ("Pod lupą").
@@ -51,10 +56,6 @@ struct DiscoverView: View {
             // The colours of the study of the day glow behind its card, as in "Teraz".
             .paperPage(glow: model.daily?.item.item.colors ?? [], lift: scrolled)
             .titleUpright("Odkrywaj")
-            // Large upright, said so: after `.inline` on its side `.automatic`
-            // left the page under a small bar when turned back (run 39:
-            // its top at 116 points, not 168).
-            .navigationBarTitleDisplayMode(onSide ? .inline : .large)
             .serverLinkBadge()
             .toolbar {
                 if model.isGuest {

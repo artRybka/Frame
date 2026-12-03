@@ -7,7 +7,7 @@
   dół. W poziomie pole zostaje na dole w pasku kart, a grupy są na samej
   górze ekranu.
 - Playlisty w poziomie: „Teraz prezentowane” zaczyna się u góry ekranu,
-  tak jak studium dnia w Odkrywaj.
+  tak jak studium dnia w Odkrywaj; „+” jest szklanym przyciskiem w rogu.
 - Wejście z Odkrywaj w motyw albo listę w poziomie już nie przeskakuje:
   strona od początku stoi tam, gdzie zostanie, zamiast na koniec opadać.
 - Ramka w poziomie, ramka w pionie: podgląd ramki jest większy, prawie na

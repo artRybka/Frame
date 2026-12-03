@@ -226,7 +226,7 @@ struct MuseumSearchView: View {
                     .opacity(lookup.suggesting(fieldFocused) ? 0 : 1)
             }
         }
-        .upUnderTheBar(groupsUp)
+        .upWithoutTheBar(groupsUp)
         .background {
             SearchFieldPlace(typing: fieldFocused) { below in
                 guard LaunchRoute.searchOnSide != "below", below != fieldBelow else { return }
@@ -439,7 +439,8 @@ struct MuseumSearchView: View {
         // zaznaczonym miejscu daj guzik tworzenia playlisty - okrągły").
         // Read only there: its coming once redrew the whole page mid-scroll.
         .modifier(PlaylistCorner(
-            away: playlistAway, offered: asked && !nothingFound && path.isEmpty, make: makePlaylist
+            away: playlistAway, offered: asked && !nothingFound && path.isEmpty, barless: groupsUp,
+            make: makePlaylist
         ))
         .sheet(item: $editing) { playlist in
             PlaylistEditorView(playlist: playlist)
@@ -982,18 +983,36 @@ final class PlaylistAway {
 private struct PlaylistCorner: ViewModifier {
     let away: PlaylistAway
     let offered: Bool
+    /// On its side with no bar (`groupsUp`): over the page's top corner,
+    /// right of the groups' row, where the bar had it.
+    let barless: Bool
     let make: () -> Void
 
     func body(content: Content) -> some View {
-        content.toolbar {
-            if away.away, offered {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button(action: make) {
-                        Image(systemName: "text.badge.plus")
-                    }
-                    .accessibilityLabel("Utwórz playlistę z tego wyszukiwania")
+        content
+            .toolbar {
+                if away.away, offered, !barless {
+                    ToolbarItem(placement: .topBarTrailing) { button(nil) }
                 }
             }
+            .overlay {
+                if away.away, offered, barless {
+                    button(44)
+                        .glassEffect(.regular.interactive(), in: .circle)
+                        .padding(.top, 10)
+                        .padding(.trailing, 38)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+                        .ignoresSafeArea(.container, edges: [.top, .trailing])
+                }
+            }
+    }
+
+    private func button(_ size: CGFloat?) -> some View {
+        Button(action: make) {
+            Image(systemName: "text.badge.plus")
+                .frame(width: size, height: size)
+                .contentShape(Circle())
         }
+        .accessibilityLabel("Utwórz playlistę z tego wyszukiwania")
     }
 }
