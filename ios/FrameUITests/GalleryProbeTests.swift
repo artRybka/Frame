@@ -571,22 +571,28 @@ final class GalleryProbeTests: XCTestCase {
     }
 
     /// Szukaj tapped on its side (Mateusz 2026-12-03 21:33, 1.145.522:
-    /// "Szukaj - pasek jest na dole a nie na górze?"): turned while on
-    /// Szukaj its field went up (`testTheTabsOnTheirSide`), tapped on its
-    /// side it lay in the tab bar. Each way of the field there
-    /// (`-searchOnSide`): where it is, searched, its X; then, the way
-    /// chosen, the groups' panels on the whole width and the pages with no
-    /// title in the bar.
+    /// "Szukaj - pasek jest na dole a nie na górze?"; 21:55, 1.145.523: the
+    /// field stayed at the top when turned upright again, "grupy podjadą do
+    /// samej góry ekranu?"): the system's search tab, its field where the
+    /// system puts it (the app's log says where, `SearchFieldPlace`),
+    /// searched, its X, turned upright and back; the groups' panels; with
+    /// `-searchOnSide below` the groups at the very top as the phone has
+    /// them; Playlisty's "Teraz prezentowane" from the top, tapped there;
+    /// the way into a theme from Odkrywaj, timed (`-pushTheme`).
     func testSzukajTappedOnItsSide() throws {
         try? FileManager.default.createDirectory(atPath: Self.folder, withIntermediateDirectories: true)
         let device = XCUIDevice.shared
         defer { device.orientation = .portrait }
-        for way in ["plain", "drawer", "system"] {
+        // Two simulators, one folder: the shots say which.
+        let model = ProcessInfo.processInfo.environment["SIMULATOR_DEVICE_NAME"] ?? ""
+        let tag = model.contains("Max") ? "max" : "pro"
+        mark(XCUIApplication(), "q: on \(model)")
+        for way in ["system", "below"] {
             let app = XCUIApplication()
             app.launchArguments = [
                 "-demo", "YES", "-screen", "discover", "-turnEverywhere", "YES",
-                "-galleryLog", "\(Self.folder)/gallery-szukaj.log",
-            ] + (way == "plain" ? [] : ["-searchOnSide", way])
+                "-galleryLog", "\(Self.folder)/gallery-szukaj-\(tag).log",
+            ] + (way == "below" ? ["-searchOnSide", "below"] : [])
             device.orientation = .portrait
             app.launch()
             sleep(6)
@@ -601,111 +607,201 @@ final class GalleryProbeTests: XCTestCase {
                     .filter { $0.exists && $0.frame.width > 0 }
                     .sorted { $0.frame.minX < $1.frame.minX }
             }
-            if way == "plain" {
-                mark(app, "q: Odkrywaj on its side, bars \(app.navigationBars.allElementsBoundByIndex.map { "\($0.frame)" })")
-                shot("q-o-odkrywaj")
-                at(0.6, 0.8).press(forDuration: 0.05, thenDragTo: at(0.6, 0.35), withVelocity: .slow, thenHoldForDuration: 0.3)
-                sleep(2)
-                shot("q-o-odkrywaj-scrolled")
+            // Where the field is, if there is one (upright after a turn the
+            // system once left none).
+            func fieldAt() -> String {
+                let fields = app.searchFields.allElementsBoundByIndex.filter(\.exists)
+                return fields.isEmpty ? "NONE" : fields.map { "\($0.frame)" }.joined(separator: " ")
+            }
+            if way == "system" {
+                mark(app, "q \(tag): Odkrywaj on its side, bars \(app.navigationBars.allElementsBoundByIndex.map { "\($0.frame)" })")
+                shot("q-\(tag)-o-odkrywaj")
             }
             // Szukaj tapped on its side, as he does: the bar's right-most button.
             let shown = tabs()
-            mark(app, "q \(way): tab buttons \(shown.map { "'\($0.label)' \($0.frame)" })")
+            mark(app, "q \(tag) \(way): tab buttons \(shown.map { "'\($0.label)' \($0.frame)" })")
             if let search = shown.last { search.tap() } else { at(0.94, 0.9).tap() }
             sleep(3)
             let field = app.searchFields.firstMatch
-            mark(app, "q \(way): Szukaj tapped, field \(field.exists ? "\(field.frame)" : "missing"), window \(window.frame), tabs \(tabs().count)")
-            shot("q-\(way)-a-tapped")
-            guard field.exists else {
-                app.terminate()
-                continue
-            }
-            field.tap()
-            sleep(1)
-            field.typeText("hoku")
-            sleep(2)
-            mark(app, "q \(way): typed, field \(field.frame)")
-            shot("q-\(way)-b-typed")
-            field.typeText("\n")
-            sleep(4)
-            mark(app, "q \(way): searched, field \(app.searchFields.firstMatch.frame), keyboard \(app.keyboards.firstMatch.exists ? "up" : "away")")
-            shot("q-\(way)-c-results")
-            // Its X: the words and the keyboard go.
-            let words = app.searchFields.firstMatch
-            words.tap()
-            sleep(1)
-            let near = app.buttons.allElementsBoundByIndex.filter {
-                abs($0.frame.midY - words.frame.midY) < 40 && $0.frame.minX >= words.frame.maxX - 4
-            }
-            let close = near.max { $0.frame.minX < $1.frame.minX }
-            mark(app, "q \(way): X \(close.map { "'\($0.label)' \($0.frame)" } ?? "missing")")
-            close?.tap()
-            sleep(2)
-            let value = (app.searchFields.firstMatch.value as? String) ?? ""
-            mark(app, "q \(way): after its X, field '\(value)' \(app.searchFields.firstMatch.frame), keyboard \(app.keyboards.firstMatch.exists ? "STILL UP" : "away")")
-            shot("q-\(way)-d-closed")
-            guard way == "plain" else {
-                app.terminate()
-                continue
-            }
-            // The groups' panels on the whole width: more columns.
-            for (group, slug) in [("Temat", "temat"), ("Kolor", "kolor"), ("Technika", "technika"), ("Muzeum", "muzeum"), ("Styl", "styl")] {
-                let button = app.buttons[group]
-                mark(app, "q: \(group) \(button.exists ? "\(button.frame)" : "missing")")
-                guard button.exists else { continue }
-                button.tap()
+            mark(app, "q \(tag) \(way): Szukaj tapped, field \(field.exists ? "\(field.frame)" : "missing"), window \(window.frame), tabs \(tabs().count)")
+            shot("q-\(tag)-\(way)-a-tapped")
+            // The groups' row: where it lies and whether a tap there opens one.
+            let topic = app.buttons["Temat"]
+            mark(app, "q \(tag) \(way): Temat \(topic.exists ? "\(topic.frame)" : "missing")")
+            if topic.exists {
+                topic.tap()
                 sleep(3)
-                shot("q-g-\(slug)")
-                if group == "Kolor" {
-                    let tones = app.buttons["Tonacja"].firstMatch
-                    if tones.exists { tones.tap() }
-                    sleep(1)
-                    shot("q-g-kolor-tonacja")
-                }
+                shot("q-\(tag)-\(way)-g-temat")
                 let done = app.buttons["Gotowe"]
-                if done.exists { done.tap() } else { at(0.5, 0.05).tap() }
+                mark(app, "q \(tag) \(way): Temat tapped, panel \(done.exists ? "open" : "NOT OPEN")")
+                if done.exists { done.tap() } else { at(0.5, 0.5).tap() }
                 sleep(2)
             }
-            // Upright again on Szukaj: the system's search tab, its field below.
+            guard way == "system" else {
+                app.terminate()
+                continue
+            }
+            if field.exists, field.frame.height > 0 {
+                field.tap()
+                sleep(1)
+                field.typeText("hoku")
+                sleep(2)
+                mark(app, "q \(tag): typed, field \(field.frame)")
+                shot("q-\(tag)-b-typed")
+                field.typeText("\n")
+                sleep(4)
+                mark(app, "q \(tag): searched, field \(fieldAt()), keyboard \(app.keyboards.firstMatch.exists ? "up" : "away")")
+                shot("q-\(tag)-c-results")
+                // Its X: the words and the keyboard go.
+                let words = app.searchFields.firstMatch
+                words.tap()
+                sleep(1)
+                let near = app.buttons.allElementsBoundByIndex.filter {
+                    abs($0.frame.midY - words.frame.midY) < 40 && $0.frame.minX >= words.frame.maxX - 4
+                }
+                let close = near.max { $0.frame.minX < $1.frame.minX }
+                mark(app, "q \(tag): X \(close.map { "'\($0.label)' \($0.frame)" } ?? "missing")")
+                close?.tap()
+                sleep(2)
+                let value = app.searchFields.firstMatch.exists ? (app.searchFields.firstMatch.value as? String) ?? "" : ""
+                mark(app, "q \(tag): after its X, field '\(value)' \(fieldAt()), keyboard \(app.keyboards.firstMatch.exists ? "STILL UP" : "away")")
+                shot("q-\(tag)-d-closed")
+            }
+            // Upright again on Szukaj: its field back at the bottom.
             device.orientation = .portrait
             sleep(3)
-            mark(app, "q: Szukaj upright again, field \(app.searchFields.firstMatch.frame)")
-            shot("q-s-upright")
+            mark(app, "q \(tag): Szukaj upright again, field \(fieldAt()), window \(window.frame)")
+            shot("q-\(tag)-s-upright")
             device.orientation = .landscapeLeft
             sleep(3)
-            mark(app, "q: Szukaj turned back, field \(app.searchFields.firstMatch.frame)")
-            shot("q-s-turned-back")
-            // Playlisty: the "+" alone in the bar.
+            mark(app, "q \(tag): Szukaj turned back, field \(fieldAt())")
+            shot("q-\(tag)-s-turned-back")
+            device.orientation = .portrait
+            sleep(3)
+            mark(app, "q \(tag): Szukaj upright the second time, field \(fieldAt())")
+            shot("q-\(tag)-s-upright-2")
+            // Away to Odkrywaj and back: does the field find its place then?
+            let upright = tabs()
+            mark(app, "q \(tag): upright tabs \(upright.map { "'\($0.label)' \($0.frame)" })")
+            if upright.count > 1 { upright[1].tap() }
+            sleep(2)
+            if let search = tabs().last { search.tap() }
+            sleep(3)
+            mark(app, "q \(tag): Szukaj upright after Odkrywaj and back, field \(fieldAt())")
+            shot("q-\(tag)-s-upright-3")
+            device.orientation = .landscapeLeft
+            sleep(3)
+            // Playlisty: "Teraz prezentowane" from the top, tapped near its top edge.
             let again = tabs()
+            mark(app, "q \(tag): tabs before Playlisty \(again.map { "'\($0.label)' \($0.frame)" })")
             if again.count > 2 { again[2].tap() }
             sleep(3)
-            mark(app, "q: Playlisty, bars \(app.navigationBars.allElementsBoundByIndex.map { "\($0.frame)" })")
-            shot("q-p-playlisty")
+            mark(app, "q \(tag): Playlisty, bars \(app.navigationBars.allElementsBoundByIndex.map { "\($0.frame)" })")
+            shot("q-\(tag)-p-playlisty")
+            // Taps on the card under the bar (24–78 points) and below it:
+            // does the bar let them through?
+            func opened() -> XCUIElement? {
+                app.navigationBars.buttons.allElementsBoundByIndex.first { $0.exists && $0.frame.minX < 120 }
+            }
+            for (x, y) in [(0.4, 30.0), (0.15, 30.0), (0.75, 30.0), (0.4, 60.0), (0.4, 100.0)] {
+                at(x, y / max(window.frame.height, 1)).tap()
+                sleep(3)
+                let back = opened()
+                mark(app, "q \(tag): Playlisty tapped at \(x) of the width, \(y) pt from the top: \(back.map { "OPENED (back '\($0.label)')" } ?? "nothing")")
+                shot("q-\(tag)-p-tapped-\(Int(x * 100))-\(Int(y))")
+                if let back {
+                    back.tap()
+                    sleep(2)
+                }
+            }
+            device.orientation = .portrait
+            sleep(3)
+            mark(app, "q \(tag): Playlisty upright again, bars \(app.navigationBars.allElementsBoundByIndex.map { "\($0.frame)" })")
+            shot("q-\(tag)-p-upright")
             app.terminate()
         }
-        // A theme and a group of them from Odkrywaj, and Ramka asleep.
-        for (screen, slug, extra) in [
-            ("discover-theme", "theme", [String]()), ("discover-group", "group", []),
-            ("now", "ramka", ["-demoPower", "economy"]),
-        ] {
+        // Szukaj opened upright: where its field is before any turn, on
+        // its side, and upright again (`SearchView.built`).
+        do {
             let app = XCUIApplication()
             app.launchArguments = [
-                "-demo", "YES", "-screen", screen, "-turnEverywhere", "YES",
-                "-galleryLog", "\(Self.folder)/gallery-szukaj.log",
-            ] + extra
+                "-demo", "YES", "-screen", "search", "-turnEverywhere", "YES",
+                "-galleryLog", "\(Self.folder)/gallery-szukaj-\(tag).log",
+            ]
+            device.orientation = .portrait
+            app.launch()
+            sleep(6)
+            func fieldAt() -> String {
+                let fields = app.searchFields.allElementsBoundByIndex.filter(\.exists)
+                return fields.isEmpty ? "NONE" : fields.map { "\($0.frame)" }.joined(separator: " ")
+            }
+            mark(app, "q \(tag) opened upright: field \(fieldAt())")
+            shot("q-\(tag)-u-a-upright")
+            device.orientation = .landscapeLeft
+            sleep(3)
+            mark(app, "q \(tag) opened upright, turned: field \(fieldAt())")
+            shot("q-\(tag)-u-b-turned")
+            device.orientation = .portrait
+            sleep(3)
+            mark(app, "q \(tag) opened upright, upright again: field \(fieldAt())")
+            shot("q-\(tag)-u-c-upright-again")
+            app.terminate()
+        }
+        // The way into a theme from Odkrywaj on its side, every frame in the
+        // log (`SteadyUnderTheBar`), and Odkrywaj turned upright after.
+        guard tag == "max" else { return }
+        for bar in ["under"] {
+            let app = XCUIApplication()
+            app.launchArguments = [
+                "-demo", "YES", "-screen", "discover", "-turnEverywhere", "YES",
+                "-galleryLog", "\(Self.folder)/gallery-jump-\(bar).log", "-galleryTrace", "YES",
+                "-pushTheme", "12",
+            ]
+            device.orientation = .portrait
+            app.launch()
+            sleep(5)
+            device.orientation = .landscapeLeft
+            sleep(4)
+            mark(app, "q jump \(bar): before")
+            shot("q-jump-\(bar)-a-odkrywaj")
+            // Twelve seconds after Odkrywaj had its themes (or after the turn, laid out anew).
+            sleep(12)
+            mark(app, "q jump \(bar): after the push")
+            shot("q-jump-\(bar)-b-theme")
+            let back = app.navigationBars.buttons.firstMatch
+            if back.exists { back.tap() }
+            sleep(3)
+            mark(app, "q jump \(bar): back")
+            shot("q-jump-\(bar)-c-back")
+            device.orientation = .portrait
+            sleep(3)
+            mark(app, "q jump \(bar): upright again")
+            shot("q-jump-\(bar)-d-upright")
+            app.terminate()
+        }
+        // Ramka on its side, the frame standing up (his) and lying, asleep
+        // in the economy mode: the picture as tall as the screen lets it,
+        // the notes under the work's card (Mateusz 2026-12-03 22:53).
+        for orientation in ["portrait", "landscape"] {
+            let app = XCUIApplication()
+            app.launchArguments = [
+                "-demo", "YES", "-screen", "now", "-turnEverywhere", "YES",
+                "-demoPower", "economy", "-demoOrientation", orientation,
+                "-galleryLog", "\(Self.folder)/gallery-ramka.log",
+            ]
             device.orientation = .portrait
             app.launch()
             sleep(7)
             device.orientation = .landscapeLeft
-            sleep(3)
-            mark(app, "q: \(slug) on its side")
-            shot("q-x-\(slug)")
+            sleep(4)
+            mark(app, "q ramka \(orientation): on its side, tab bar \(app.tabBars.firstMatch.exists ? "\(app.tabBars.firstMatch.frame)" : "missing")")
+            shot("q-ramka-\(orientation)-a")
             let window = app.windows.firstMatch
             window.coordinate(withNormalizedOffset: CGVector(dx: 0.75, dy: 0.8))
-                .press(forDuration: 0.05, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.75, dy: 0.4)),
+                .press(forDuration: 0.05, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.75, dy: 0.35)),
                        withVelocity: .slow, thenHoldForDuration: 0.3)
             sleep(2)
-            shot("q-x-\(slug)-scrolled")
+            shot("q-ramka-\(orientation)-b-scrolled")
             device.orientation = .portrait
             sleep(2)
             app.terminate()

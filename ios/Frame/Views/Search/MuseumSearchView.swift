@@ -22,18 +22,22 @@ struct MuseumSearchView: View {
     /// one row right under it, staying there; an open group hangs down from
     /// the row, the whole row wide (19:12: "jeżeli pasek szukaj jest na
     /// górze, to grupy też tam musimy dać", "Karty pokazywane przez grupy
-    /// … muszą być szersze").
+    /// … muszą być szersze"). Where the system puts the field down in the
+    /// tab bar instead (his iPhone), the row at the very top of the screen
+    /// (21:55, `SearchFieldPlace`).
     @Environment(\.verticalSizeClass) private var vertical
     /// The page's width: "Utwórz playlistę" is two of the four columns wide
     /// on its side.
     @State private var width: CGFloat = 400
     /// What is asked for, as playlist rules (a playlist can be made from it).
-    @State private var rules = PlaylistRules()
+    /// Kept by `SearchView`, as the search and the words: its stack is
+    /// built anew when the phone is turned upright.
+    @Binding var rules: PlaylistRules
     /// Keys of the museums to ask; none means all of them.
-    @State private var sources: [String] = []
+    @Binding var sources: [String]
     /// The catalogue's and the museums' works for what is asked: the same
     /// search as the playlist editor's.
-    @State private var search = WorkSearch()
+    let search: WorkSearch
     /// Works whose heart the server is still taking.
     @State private var liking: Set<String> = []
     @State private var editing: Playlist?
@@ -47,13 +51,16 @@ struct MuseumSearchView: View {
     @State private var leaving: LeavingWorks?
     /// When the changed search's works came, to appear in their places.
     @State private var arriving: Date?
-    @State private var lookup = TermLookup()
+    let lookup: TermLookup
     @FocusState private var fieldFocused: Bool
     /// The groups over the field: hidden while scrolling the results (out
     /// of this page's sight, `GroupsShown`).
     @State private var groups = GroupsShown()
     /// The screen's height, for how tall an open group may be.
     @State private var height: CGFloat = 760
+    /// On its side the system put the field in the tab bar, at the bottom
+    /// (`SearchFieldPlace`; `-searchOnSide below` for the simulator).
+    @State private var fieldBelow = LaunchRoute.searchOnSide == "below"
     /// Where the squares start, from the top of the scrolled content.
     @State private var squaresTop: CGFloat = 0
     /// Where the results are scrolled to: back to the top for a new search.
@@ -210,12 +217,20 @@ struct MuseumSearchView: View {
         }
         // On its side under the field at the top, never going with a scroll
         // (gone, they would leave a band there or move the page); while
-        // typing the suggestions are over the keyboard instead.
+        // typing the suggestions are over the keyboard instead. With the
+        // field down in the tab bar, at the very top of the screen.
         .safeAreaInset(edge: .top, spacing: 0) {
             if onSide {
                 groupsBar
-                    .padding(.top, 6)
+                    .padding(.top, groupsUp ? Self.topUp : 6)
                     .opacity(lookup.suggesting(fieldFocused) ? 0 : 1)
+            }
+        }
+        .upWithoutTheBar(groupsUp)
+        .background {
+            SearchFieldPlace(typing: fieldFocused) { below in
+                guard LaunchRoute.searchOnSide != "below", below != fieldBelow else { return }
+                fieldBelow = below
             }
         }
         // Measured outside the groups' inset: an open group grows it.
@@ -424,7 +439,8 @@ struct MuseumSearchView: View {
         // zaznaczonym miejscu daj guzik tworzenia playlisty - okrągły").
         // Read only there: its coming once redrew the whole page mid-scroll.
         .modifier(PlaylistCorner(
-            away: playlistAway, offered: asked && !nothingFound && path.isEmpty, make: makePlaylist
+            away: playlistAway, offered: asked && !nothingFound && path.isEmpty, barless: groupsUp,
+            make: makePlaylist
         ))
         .sheet(item: $editing) { playlist in
             PlaylistEditorView(playlist: playlist)
@@ -438,6 +454,13 @@ struct MuseumSearchView: View {
 
     /// On its side, above the groups' row and over the tab bar.
     private static let sideMargins: CGFloat = 22
+
+    /// On its side with the field down in the tab bar: the groups' row at
+    /// the very top, under the (empty) navigation bar.
+    private var groupsUp: Bool { onSide && fieldBelow }
+
+    /// The groups' row from the screen's top, there.
+    private static let topUp: CGFloat = 10
 
     /// The results' columns: four on its side.
     private var columns: Int { onSide ? 4 : 2 }
@@ -960,18 +983,36 @@ final class PlaylistAway {
 private struct PlaylistCorner: ViewModifier {
     let away: PlaylistAway
     let offered: Bool
+    /// On its side with no bar (`groupsUp`): over the page's top corner,
+    /// right of the groups' row, where the bar had it.
+    let barless: Bool
     let make: () -> Void
 
     func body(content: Content) -> some View {
-        content.toolbar {
-            if away.away, offered {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button(action: make) {
-                        Image(systemName: "text.badge.plus")
-                    }
-                    .accessibilityLabel("Utwórz playlistę z tego wyszukiwania")
+        content
+            .toolbar {
+                if away.away, offered, !barless {
+                    ToolbarItem(placement: .topBarTrailing) { button(nil) }
                 }
             }
+            .overlay {
+                if away.away, offered, barless {
+                    button(44)
+                        .glassEffect(.regular.interactive(), in: .circle)
+                        .padding(.top, 10)
+                        .padding(.trailing, 38)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+                        .ignoresSafeArea(.container, edges: [.top, .trailing])
+                }
+            }
+    }
+
+    private func button(_ size: CGFloat?) -> some View {
+        Button(action: make) {
+            Image(systemName: "text.badge.plus")
+                .frame(width: size, height: size)
+                .contentShape(Circle())
         }
+        .accessibilityLabel("Utwórz playlistę z tego wyszukiwania")
     }
 }

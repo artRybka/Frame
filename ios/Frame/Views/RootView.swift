@@ -59,11 +59,13 @@ enum LaunchRoute {
     static let cropCheck = UserDefaults.standard.bool(forKey: "cropCheck")
     /// "Barwy" on beside them (`-likeColours YES`).
     static let likeColours = UserDefaults.standard.bool(forKey: "likeColours")
-    /// `-searchOnSide system|drawer`: Szukaj on its side as the probe
-    /// compares it, the system's search tab (its field where the system
-    /// puts it) or that tab with its field under the bar; by default an
-    /// ordinary tab there (`RootView.searchRole`).
+    /// `-searchOnSide below`: Szukaj on its side as if its field were in
+    /// the tab bar, as the phone has it (`SearchFieldPlace`); the
+    /// simulator puts it at the top.
     static let searchOnSide = UserDefaults.standard.string(forKey: "searchOnSide") ?? ""
+    /// `-pushTheme <seconds>`: Odkrywaj opens its first theme by itself
+    /// that long after it shows (the probe times the way in).
+    static let pushTheme = UserDefaults.standard.double(forKey: "pushTheme")
 }
 
 struct RootView: View {
@@ -123,21 +125,14 @@ struct RootView: View {
         vertical == .compact ? "" : name
     }
 
-    /// Szukaj is the system's search tab upright only. Tapped on its side,
-    /// that tab put its field down in the tab bar, the other tabs folded
-    /// into one (Mateusz 2026-12-03 21:33, TestFlight 1.145.522: "Szukaj -
-    /// pasek jest na dole a nie na górze? To trzeba uporządkować"); only
-    /// turned while open did it go up, where he chose it (17:24). An
-    /// ordinary tab there, its field at the top of its page.
-    private var searchRole: TabRole? {
-        guard vertical == .compact else { return .search }
-        return ["system", "drawer"].contains(LaunchRoute.searchOnSide) ? .search : nil
-    }
-
     var body: some View {
-        // Szukaj is the system search tab upright: on its own at the
-        // bottom, the other tabs fold into one as its glass field opens
-        // (on its side an ordinary tab, `searchRole`).
+        // Szukaj is the system search tab: on its own at the bottom, the
+        // other tabs fold into one as its glass field opens. On its side
+        // too: an ordinary tab there (1.145.523) kept its field at the top
+        // when the phone was turned upright again (Mateusz 2026-12-03
+        // 21:55: "Po przejściu z poziomu do pionu pasek szukaj nie ładuje
+        // tam gdzie trzeba, tylko zostaje u góry"); where the system puts
+        // the field there, the groups make way (`SearchFieldPlace`).
         TabView(selection: tabSelection) {
             // Galeria first for everyone (Mateusz 2026-11-23); "Ramka" is the
             // tab once called "Teraz", the frame's settings pushed on it. A
@@ -155,7 +150,7 @@ struct RootView: View {
             if !model.isGuest {
                 Tab(tabName("Ramka"), systemImage: "photo.fill", value: Screen.now) { NowView() }
             }
-            Tab(tabName("Szukaj"), systemImage: "magnifyingglass", value: Screen.search, role: searchRole) { SearchView() }
+            Tab(tabName("Szukaj"), systemImage: "magnifyingglass", value: Screen.search, role: .search) { SearchView() }
         }
         // Cards and the send bar, in a window above the app (over sheets too).
         .background { NoticeWindowInstaller(model: model) }

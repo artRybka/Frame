@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.145.524
+
+- Poziomo (próba): Szukaj znów jest systemową kartą szukania także w
+  poziomie, więc po obróceniu telefonu do pionu pole szukania wraca na
+  dół. W poziomie pole zostaje na dole w pasku kart, a grupy są na samej
+  górze ekranu.
+- Playlisty w poziomie: „Teraz prezentowane” zaczyna się u góry ekranu,
+  tak jak studium dnia w Odkrywaj; „+” jest szklanym przyciskiem w rogu.
+- Wejście z Odkrywaj w motyw albo listę w poziomie już nie przeskakuje:
+  strona od początku stoi tam, gdzie zostanie, zamiast na koniec opadać.
+- Ramka w poziomie, ramka w pionie: podgląd ramki jest większy, prawie na
+  całą wysokość ekranu. Informacje o ramce (następna zmiana, kiedy pojawi
+  się obraz, co jest na ramce nadal, tryb oszczędny) są pod białą kartą
+  dzieła.
+
 ## 1.145.523
 
 - Poziomo (próba): Szukaj stuknięte w poziomie ma pole szukania u góry,

@@ -5,6 +5,7 @@ import UniformTypeIdentifiers
 /// Playlists: what the frame presents now and all collections, smart and manual.
 struct PlaylistsView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.verticalSizeClass) private var vertical
     @State private var editing: Playlist?
     @State private var path = NavigationPath()
     /// The playlist whose deletion waits for a yes.
@@ -82,7 +83,23 @@ struct PlaylistsView: View {
                 .environment(\.parallaxLift, scrolled)
                 .pageWidth()
                 .padding(.horizontal, Theme.gutter)
+                // On its side "Teraz prezentowane" from the screen's top, as
+                // the study of the day in Odkrywaj (Mateusz 2026-12-03 21:55:
+                // "zaczyna się za nisko, podnieśmy go do góry").
+                .padding(.top, barless ? Self.sideTop : 0)
                 .padding(.bottom, 40)
+            }
+            .upWithoutTheBar(barless)
+            // With no bar, its "+" where the bar had it.
+            .overlay {
+                if barless {
+                    addMenu
+                        .glassEffect(.regular.interactive(), in: .circle)
+                        .padding(.top, Self.sidePlusTop)
+                        .padding(.trailing, Self.sidePlusTrailing)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+                        .ignoresSafeArea(.container, edges: [.top, .trailing])
+                }
             }
             .glowLift($scrolled)
             .onChange(of: scrolled) { _, value in lift.value = value }
@@ -243,39 +260,59 @@ struct PlaylistsView: View {
     /// The frame plays "Kolekcja prywatna".
     private var ownWorksActive: Bool { active?.ownWorks == true }
 
+    /// The phone on its side (`Turning.everywhere`).
+    private var onSide: Bool { vertical == .compact }
+
+    /// On its side, with the server's link (its badge would be in the
+    /// bar): no bar, the "+" over the page's corner (`addMenu`).
+    private var barless: Bool { onSide && model.serverLink == .online }
+
+    /// From the screen's top on its side, as Odkrywaj.
+    private static let sideTop: CGFloat = 20
+    /// The "+" with no bar: where the bar had it (run 41, 18 Pro Max).
+    private static let sidePlusTop: CGFloat = 24
+    private static let sidePlusTrailing: CGFloat = 38
+
     /// New playlists come from the "+" at the top only (Mateusz
     /// 2026-11-09: no "Nowa playlista" tile).
     @ToolbarContentBuilder
     private var toolbar: some ToolbarContent {
-        ToolbarItem(placement: .topBarTrailing) {
-            // A playlist, or a work of his own into the catalogue
-            // (Mateusz 2026-11-15, variant A).
-            Menu {
-                Button {
-                    editing = Playlist(name: "")
-                } label: {
-                    Label {
-                        Text(bound: "Nowa playlista")
-                        Text(bound: "Inteligentna, ręczna albo z albumu")
-                    } icon: {
-                        Image(systemName: "rectangle.stack.badge.plus")
-                    }
-                }
-                Button {
-                    addingOwn = true
-                } label: {
-                    Label {
-                        Text(bound: "Dodaj własne dzieło")
-                        Text(bound: "Zdjęcie obrazu, który masz w domu")
-                    } icon: {
-                        Image(systemName: "camera")
-                    }
-                }
-            } label: {
-                Image(systemName: "plus")
-            }
-            .accessibilityLabel("Dodaj")
+        if !barless {
+            ToolbarItem(placement: .topBarTrailing) { addMenu }
         }
+    }
+
+    /// A playlist, or a work of his own into the catalogue (Mateusz
+    /// 2026-11-15, variant A).
+    private var addMenu: some View {
+        Menu {
+            Button {
+                editing = Playlist(name: "")
+            } label: {
+                Label {
+                    Text(bound: "Nowa playlista")
+                    Text(bound: "Inteligentna, ręczna albo z albumu")
+                } icon: {
+                    Image(systemName: "rectangle.stack.badge.plus")
+                }
+            }
+            Button {
+                addingOwn = true
+            } label: {
+                Label {
+                    Text(bound: "Dodaj własne dzieło")
+                    Text(bound: "Zdjęcie obrazu, który masz w domu")
+                } icon: {
+                    Image(systemName: "camera")
+                }
+            }
+        } label: {
+            Image(systemName: "plus")
+                // With no bar, as big as the bar's round button.
+                .frame(width: barless ? 44 : nil, height: barless ? 44 : nil)
+                .contentShape(Circle())
+        }
+        .accessibilityLabel("Dodaj")
     }
 
     private func launchRoute(_ first: Int?) {
