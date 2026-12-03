@@ -534,7 +534,10 @@ struct TermFacetBar: View {
     private func close() {
         guard open != nil else { return }
         // Its "Gotowe" also ends the words typed for it.
-        if lookup.narrowing != nil { focus.wrappedValue = false }
+        if lookup.narrowing != nil {
+            SearchKeyboard.putAway()
+            focus.wrappedValue = false
+        }
         withAnimation(Self.motion) {
             grown = false
         } completion: {
@@ -548,6 +551,7 @@ struct TermFacetBar: View {
         let value = facet.value(tokens, periods: periods)
         let on = value != nil
         return Button {
+            SearchKeyboard.putAway()
             focus.wrappedValue = false
             open = facet
         } label: {

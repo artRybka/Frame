@@ -524,6 +524,7 @@ struct PlaylistDetailView: View {
         guard LaunchRoute.scroll == "found" else { return }
         try? await Task.sleep(for: .milliseconds(2500))
         if let chosen = lookup.chosen { lookup.pick(chosen, into: $tokens) }
+        SearchKeyboard.putAway()
         fieldFocused = false
         UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
     }

@@ -503,6 +503,23 @@ final class GalleryProbeTests: XCTestCase {
                     sleep(2)
                     mark(app, "tabs: \(group) closed, \(app.buttons["Gotowe"].exists ? "STILL OPEN" : "gone")")
                 }
+                // The field's X on its side: the words and the keyboard go
+                // (in a playlist it only took the focus for a moment).
+                let words = app.searchFields.firstMatch
+                if words.exists {
+                    words.tap()
+                    sleep(1)
+                    let near = app.buttons.allElementsBoundByIndex.filter {
+                        abs($0.frame.midY - words.frame.midY) < 40 && $0.frame.minX >= words.frame.maxX - 4
+                    }
+                    let close = near.max { $0.frame.minX < $1.frame.minX }
+                    mark(app, "tabs: Szukaj's X \(close.map { "'\($0.label)' \($0.frame)" } ?? "missing")")
+                    close?.tap()
+                    sleep(2)
+                    let value = (app.searchFields.firstMatch.value as? String) ?? ""
+                    mark(app, "tabs: Szukaj after its X, field '\(value)', keyboard \(app.keyboards.firstMatch.exists ? "STILL UP" : "away")")
+                    shot("t\(n)f-szukaj-closed")
+                }
             }
         }
         device.orientation = .portrait
