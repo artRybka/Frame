@@ -1859,6 +1859,14 @@ struct TurningSection: View {
                 }
                 .tint(Theme.ink)
                 .onChange(of: everywhere) { Turning.everywhereSwitched() }
+                // A page that kept laying itself out, stopped (`Settle`):
+                // which, to say when something stood still on its side.
+                if everywhere, let loops = LayoutLoops.summary {
+                    Divider()
+                    Text(bound: "Zatrzymane pętle układu: \(loops)")
+                        .font(.caption)
+                        .foregroundStyle(Theme.inkSoft)
+                }
             }
         }
     }

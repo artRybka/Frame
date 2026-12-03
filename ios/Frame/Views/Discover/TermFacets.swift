@@ -360,11 +360,12 @@ enum PeriodAxis {
 }
 
 /// The groups over the search field: six glass buttons, three to a row
-/// across the width (all six in one on its side, `oneRow`); a picked group
-/// turns blue and shows what it holds under its name. A tapped group grows
-/// into its glass panel in the same place, over the field (in one row over
-/// the half its button is in). The X next to the field (`termSearch`) takes
-/// every group's chips off along with the words.
+/// across the width (on its side all six in one, under the field at the
+/// top, `oneRow`); a picked group turns blue and shows what it holds under
+/// its name. A tapped group grows into its glass panel in the same place,
+/// over the field (in one row down from the row, the whole row wide). The X
+/// next to the field (`termSearch`) takes every group's chips off along with
+/// the words.
 struct TermFacetBar: View {
     @Environment(AppModel.self) private var model
     @Binding var tokens: [SearchToken]
@@ -377,7 +378,8 @@ struct TermFacetBar: View {
     var focus: FocusState<Bool>.Binding
     /// The tallest an open group may be.
     var panelHeight: CGFloat = 460
-    /// All the groups in one row (Szukaj on its side).
+    /// All the groups in one row, an open one hanging down from it (Szukaj
+    /// on its side, under the field at the top).
     var oneRow = false
     /// The system field is right under the bar, over the keyboard too
     /// (upright); on its side it is at the top of the screen.
@@ -390,8 +392,6 @@ struct TermFacetBar: View {
     /// The open group's glass has grown out of its button (false while it
     /// grows and shrinks back).
     @State private var grown = false
-    /// The bar's width: in one row an open group takes half of it.
-    @State private var width: CGFloat = 0
 
     /// Over the keyboard the system field floats above the bar's usual place
     /// (the keyboard's top): the bar rises over the field.
@@ -432,7 +432,9 @@ struct TermFacetBar: View {
     var body: some View {
         ZStack(alignment: .bottom) {
             GlassEffectContainer(spacing: 8) {
-                if !grown {
+                // In one row the buttons keep the row's room while a group
+                // is open under it: the page below stays where it is.
+                if !grown || oneRow {
                     Grid(horizontalSpacing: Self.spacing, verticalSpacing: Self.spacing) {
                         ForEach(Array(stride(from: 0, to: facets.count, by: perRow)), id: \.self) { start in
                             GridRow {
@@ -440,6 +442,8 @@ struct TermFacetBar: View {
                             }
                         }
                     }
+                    .opacity(oneRow && grown ? 0 : 1)
+                    .allowsHitTesting(!(oneRow && open != nil))
                 }
             }
             // The panel's glass is its own, outside the buttons' container:
@@ -447,33 +451,15 @@ struct TermFacetBar: View {
             // button ("Technika") whatever group it was, glassEffectID or
             // not. Here the glass itself stretches out of the tapped button
             // and back into it (PanelGlass).
-            if let open {
-                TermFacetPanel(
-                    facet: open, tokens: $tokens, colors: colors,
-                    filter: open.fieldPrompt == nil ? "" : lookup.trimmed,
-                    // Over the keyboard the bar stands higher: so much less room.
-                    maxHeight: (open == .period ? panelHeight * Self.periodGrowth : panelHeight)
-                        - (focus.wrappedValue && fieldUnder ? Self.overField : 0),
-                    close: close
-                )
-                // In one row: over the three buttons of its button's half.
-                .frame(width: oneRow ? max(width / 2 - Self.spacing / 2, 0) : nil)
-                // The words come in once the glass has grown, and go first.
-                .animation(grown ? .easeIn(duration: 0.22).delay(0.12) : .easeOut(duration: 0.1)) {
-                    $0.opacity(grown ? 1 : 0)
-                }
-                .background { PanelGlass(source: frames[open], grown: grown) }
-                // A tap between the chips stays in the panel, not outside it.
-                .contentShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
-                .allowsHitTesting(grown)
-                // Another group tapped while one shrinks: a new panel.
-                .id(open)
-                .onAppear { withAnimation(Self.motion) { grown = true } }
-                .frame(maxWidth: oneRow ? .infinity : nil, alignment: oneRow ? side(of: open) : .center)
-            }
+            if let open, !oneRow { panel(open) }
+        }
+        // In one row (Szukaj on its side, the row under the field at the
+        // top) the open group hangs down from the row, the whole row wide,
+        // over the page and not taking its room.
+        .overlay(alignment: .top) {
+            if let open, oneRow { panel(open).fixedSize(horizontal: false, vertical: true) }
         }
         .frame(maxWidth: .infinity, alignment: .trailing)
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         // A tap anywhere outside the open group is its "Gotowe". The layer
         // lies under the panel (which keeps its own taps, contentShape) and
         // reaches far past the bar, over the page above it; the system
@@ -517,10 +503,28 @@ struct TermFacetBar: View {
     /// under the bar.
     private var raised: CGFloat { fieldUnder ? Self.overField : Self.underNothing }
 
-    /// In one row, the half of the bar a group's button is in.
-    private func side(of facet: TermFacet) -> Alignment {
-        let at = facets.firstIndex(of: facet) ?? 0
-        return at < (facets.count + 1) / 2 ? .leading : .trailing
+    /// An open group: its glass grows out of its button and shrinks back.
+    private func panel(_ open: TermFacet) -> some View {
+        TermFacetPanel(
+            facet: open, tokens: $tokens, colors: colors,
+            filter: open.fieldPrompt == nil ? "" : lookup.trimmed,
+            // Over the keyboard the bar stands higher: so much less room.
+            // In one row every group may take all the room under the row.
+            maxHeight: (open == .period || oneRow ? panelHeight * Self.periodGrowth : panelHeight)
+                - (focus.wrappedValue && fieldUnder ? Self.overField : 0),
+            close: close
+        )
+        // The words come in once the glass has grown, and go first.
+        .animation(grown ? .easeIn(duration: 0.22).delay(0.12) : .easeOut(duration: 0.1)) {
+            $0.opacity(grown ? 1 : 0)
+        }
+        .background { PanelGlass(source: frames[open], grown: grown) }
+        // A tap between the chips stays in the panel, not outside it.
+        .contentShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
+        .allowsHitTesting(grown)
+        // Another group tapped while one shrinks: a new panel.
+        .id(open)
+        .onAppear { withAnimation(Self.motion) { grown = true } }
     }
 
     /// How the glass stretches: a little give at the end, like the system's.
@@ -530,7 +534,10 @@ struct TermFacetBar: View {
     private func close() {
         guard open != nil else { return }
         // Its "Gotowe" also ends the words typed for it.
-        if lookup.narrowing != nil { focus.wrappedValue = false }
+        if lookup.narrowing != nil {
+            SearchKeyboard.putAway()
+            focus.wrappedValue = false
+        }
         withAnimation(Self.motion) {
             grown = false
         } completion: {
@@ -544,6 +551,7 @@ struct TermFacetBar: View {
         let value = facet.value(tokens, periods: periods)
         let on = value != nil
         return Button {
+            SearchKeyboard.putAway()
             focus.wrappedValue = false
             open = facet
         } label: {

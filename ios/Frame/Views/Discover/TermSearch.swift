@@ -301,6 +301,7 @@ extension View {
 
 private struct TermSearch: ViewModifier {
     @Environment(AppModel.self) private var model
+    @Environment(\.verticalSizeClass) private var vertical
     @Bindable var lookup: TermLookup
     @Binding var tokens: [SearchToken]
     var focused: FocusState<Bool>.Binding
@@ -322,6 +323,27 @@ private struct TermSearch: ViewModifier {
     /// it focuses the field (also again a moment later), and that keyboard
     /// goes straight back down.
     @State private var quiet = false
+    /// `opensAtOnce` has opened it: the page coming back into view (on its
+    /// side the system re-hosts it as its search closes) opens it no more.
+    @State private var opened = false
+    /// For the probe's log (`GalleryLog`): which search a line is about.
+    @State private var instance = String(UUID().uuidString.prefix(4))
+    /// When the field lost its focus by itself, on its side: the system's
+    /// X there (the field at the bar's right end) does not close the
+    /// search (Mateusz 2026-12-03 19:12: "Szukania wewnątrz playlisty nie
+    /// da się zamknąć. Po kliknięciu w X klawiatura nie znika"; Szukaj the
+    /// same), it only takes the field's focus for 90–250 ms (runs 31–34 on
+    /// the Mac). Focus back that soon is that X: the search closes, as
+    /// upright.
+    @State private var lostAt: Date?
+
+    /// A search put on the page by a tap (a playlist's) lies under the bar
+    /// on its side, over the whole bar while it is open: its X there closes
+    /// it at the first tap (run 34; at the bar's right end the first tap
+    /// did nothing, not even take the focus). Upright as the system puts it.
+    private var placement: SearchFieldPlacement {
+        opensAtOnce && vertical == .compact ? .navigationBarDrawer(displayMode: .always) : .automatic
+    }
 
     /// Something is picked in the groups (not only in the field).
     private var grouped: Bool { tokens.contains { !TermFacet.inField($0) } }
@@ -340,7 +362,8 @@ private struct TermSearch: ViewModifier {
                 if keepsNavigationBar { NavigationBarProbe(keeper: bar) }
             }
             .searchable(
-                text: $lookup.text, tokens: fieldTokens, isPresented: $presented, prompt: Text(lookup.prompt(prompt))
+                text: $lookup.text, tokens: fieldTokens, isPresented: $presented, placement: placement,
+                prompt: Text(lookup.prompt(prompt))
             ) { token in
                 Label {
                     Text(bound: token.shownName)
@@ -350,14 +373,21 @@ private struct TermSearch: ViewModifier {
             }
             // The X: off with the words and every group's choices too.
             .onChange(of: presented) { _, presented in
+                GalleryLog.note("search \(instance): presented \(presented), focused \(focused.wrappedValue)")
                 if presented, quiet { putKeyboardAway() }
                 guard !presented else { return }
                 lookup.clear()
                 if !tokens.isEmpty { withAnimation(.snappy) { tokens = [] } }
                 if opensAtOnce { onClose() }
             }
+            .onAppear {
+                GalleryLog.note("search \(instance): appears, presented \(presented), opened \(opened)")
+            }
+            .onDisappear { GalleryLog.note("search \(instance): disappears") }
             .task {
-                guard opensAtOnce, !presented else { return }
+                guard opensAtOnce, !presented, !opened else { return }
+                GalleryLog.note("search \(instance): opens at once")
+                opened = true
                 presented = true
                 // The system focuses the field it presents a moment later.
                 try? await Task.sleep(for: .milliseconds(120))
@@ -379,6 +409,18 @@ private struct TermSearch: ViewModifier {
                 if !open { openForX() }
             }
             .onChange(of: focused.wrappedValue) { _, focused in
+                GalleryLog.note("search \(instance): focused \(focused), presented \(presented)")
+                if vertical == .compact, presented, !quiet {
+                    if !focused {
+                        lostAt = SearchKeyboard.putAwayLately ? nil : .now
+                    } else if let lost = lostAt, Date.now.timeIntervalSince(lost) < Self.xBounce {
+                        lostAt = nil
+                        GalleryLog.note("search \(instance): its X on its side, closing")
+                        putKeyboardAway()
+                        presented = false
+                        return
+                    }
+                }
                 guard focused, quiet else { return }
                 putKeyboardAway()
             }
@@ -389,6 +431,7 @@ private struct TermSearch: ViewModifier {
                 // A group's words: Return only puts the keyboard away, the
                 // narrowed list stays.
                 if lookup.narrowing != nil {
+                    SearchKeyboard.putAway()
                     focused.wrappedValue = false
                     return
                 }
@@ -396,6 +439,8 @@ private struct TermSearch: ViewModifier {
                 // by how works look, or the words as they are.
                 guard let chosen = lookup.chosen else { return }
                 let fromMuseums = chosen.kind == "word" && (lookup.typed()?.fromMuseums ?? false)
+                // A chip in the field: its focus may come and go with it.
+                SearchKeyboard.putAway()
                 lookup.pick(chosen, into: $tokens)
                 if fromMuseums { pickedFromMuseums() }
             }
@@ -426,12 +471,29 @@ private struct TermSearch: ViewModifier {
         }
     }
 
+    /// How soon the focus comes back after the X on its side (`lostAt`).
+    private static let xBounce: TimeInterval = 0.4
+
+
     /// The field's focus off, also where SwiftUI's focus alone doesn't
     /// take it (the system keeps the field it focused when opening).
     private func putKeyboardAway() {
+        SearchKeyboard.putAway()
         focused.wrappedValue = false
         UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
     }
+}
+
+/// The search field's keyboard put away on purpose (a suggestion picked,
+/// Return in a group's words): not the system's X on its side
+/// (`TermSearch.lostAt`).
+@MainActor
+enum SearchKeyboard {
+    private static var at: Date?
+
+    static func putAway() { at = .now }
+
+    static var putAwayLately: Bool { at.map { Date.now.timeIntervalSince($0) < 0.5 } ?? false }
 }
 
 /// UIKit's search controller hides the navigation bar while the search is
@@ -610,6 +672,7 @@ private struct SuggestionsPanel: ViewModifier {
     /// As in `TermSearch`: SwiftUI's focus alone doesn't always take the
     /// system field's keyboard.
     private func putKeyboardAway() {
+        SearchKeyboard.putAway()
         focused.wrappedValue = false
         UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
     }

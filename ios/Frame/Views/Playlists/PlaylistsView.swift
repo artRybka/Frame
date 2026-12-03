@@ -278,7 +278,7 @@ struct PlaylistsView: View {
 
     private func launchRoute(_ first: Int?) {
         if ["playlist", "playlist-search"].contains(LaunchRoute.screen), path.isEmpty, let first {
-            path.append(first)
+            path.append(LaunchRoute.playlist ?? first)
         }
         if LaunchRoute.screen == "suggestions", path.isEmpty { path.append(SuggestionsRoute()) }
         if LaunchRoute.screen == "own-works", path.isEmpty { path.append(OwnWorksRoute()) }
@@ -402,8 +402,15 @@ struct HiddenRoute: Hashable {}
 /// frame shows them, each whole in its own proportions.
 struct SuggestionsPage: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.verticalSizeClass) private var vertical
     @Binding var path: NavigationPath
     @State private var starting = false
+
+    /// On its side: no cover of four works at the top, as in a playlist's
+    /// inside (Mateusz 2026-12-03 19:27: "na playliście „propozycje dnia”
+    /// został kafelek/kolaż u góry w trybie poziomym"), and each four in
+    /// one row.
+    private var onSide: Bool { vertical == .compact }
 
     private var isActive: Bool { model.settings != nil && model.settings?.playlistId == nil }
 
@@ -440,51 +447,80 @@ struct SuggestionsPage: View {
 
     private var header: some View {
         VStack(alignment: .leading, spacing: 14) {
-            SuggestionsCover(works: model.suggestionCover)
-                .aspectRatio(1.6, contentMode: .fit)
-                .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-                .shadow(color: .black.opacity(0.15), radius: 18, y: 10)
-            Eyebrow("Dziś dla Ciebie", color: Theme.vermilion)
-            Text("Propozycje dnia")
-                .font(.serif(32, weight: .semibold))
-                .foregroundStyle(Theme.ink)
-            if !cardNames.isEmpty {
-                Text(bound: cardNames)
-                    .font(.serif(17))
-                    .foregroundStyle(Theme.inkSoft)
+            if !onSide {
+                SuggestionsCover(works: model.suggestionCover)
+                    .aspectRatio(1.6, contentMode: .fit)
+                    .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    .shadow(color: .black.opacity(0.15), radius: 18, y: 10)
             }
-            if model.isGuest {
-                // A guest sends nothing to the frame.
-            } else if isActive {
-                // A state, not a button: outlined in vermilion, like a label button.
-                Label("Teraz prezentowane na ramce", systemImage: "photo.fill")
-                    .labelStyle(ActionLabelStyle())
-                    .foregroundStyle(Theme.vermilion)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 15)
-                    .background(LabelButton.shape.strokeBorder(Theme.vermilion, lineWidth: 1))
-            } else {
-                Button {
-                    Task {
-                        starting = true
-                        defer { starting = false }
-                        await model.playSuggestions()
-                    }
-                } label: {
-                    Label {
-                        Text("Prezentuj na ramce")
-                    } icon: {
-                        if starting {
-                            ProgressView().tint(Theme.paper)
-                        } else {
-                            Image(systemName: "photo.fill")
+            // On its side "Prezentuj na ramce" beside the name, as on a
+            // playlist's page (Mateusz 2026-12-03 19:35).
+            if onSide {
+                HStack(alignment: .center, spacing: 24) {
+                    VStack(alignment: .leading, spacing: 14) {
+                        Eyebrow("Dziś dla Ciebie", color: Theme.vermilion)
+                        Text("Propozycje dnia")
+                            .font(.serif(32, weight: .semibold))
+                            .foregroundStyle(Theme.ink)
+                        if !cardNames.isEmpty {
+                            Text(bound: cardNames)
+                                .font(.serif(17))
+                                .foregroundStyle(Theme.inkSoft)
                         }
                     }
+                    Spacer(minLength: 0)
+                    presents
+                        .frame(width: PlaylistDetailView.sideColumn)
                 }
-                .buttonStyle(PrimaryButtonStyle())
-                .disabled(starting)
-                .sensoryFeedback(.impact(weight: .medium), trigger: starting) { _, now in now }
+            } else {
+                Eyebrow("Dziś dla Ciebie", color: Theme.vermilion)
+                Text("Propozycje dnia")
+                    .font(.serif(32, weight: .semibold))
+                    .foregroundStyle(Theme.ink)
+                if !cardNames.isEmpty {
+                    Text(bound: cardNames)
+                        .font(.serif(17))
+                        .foregroundStyle(Theme.inkSoft)
+                }
+                presents
             }
+        }
+    }
+
+    /// "Prezentuj na ramce", or the state when the picks are on the frame.
+    @ViewBuilder
+    private var presents: some View {
+        if model.isGuest {
+            // A guest sends nothing to the frame.
+        } else if isActive {
+            // A state, not a button: outlined in vermilion, like a label button.
+            Label("Teraz prezentowane na ramce", systemImage: "photo.fill")
+                .labelStyle(ActionLabelStyle())
+                .foregroundStyle(Theme.vermilion)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 15)
+                .background(LabelButton.shape.strokeBorder(Theme.vermilion, lineWidth: 1))
+        } else {
+            Button {
+                Task {
+                    starting = true
+                    defer { starting = false }
+                    await model.playSuggestions()
+                }
+            } label: {
+                Label {
+                    Text("Prezentuj na ramce")
+                } icon: {
+                    if starting {
+                        ProgressView().tint(Theme.paper)
+                    } else {
+                        Image(systemName: "photo.fill")
+                    }
+                }
+            }
+            .buttonStyle(PrimaryButtonStyle())
+            .disabled(starting)
+            .sensoryFeedback(.impact(weight: .medium), trigger: starting) { _, now in now }
         }
     }
 
@@ -495,7 +531,7 @@ struct SuggestionsPage: View {
     private func fours(_ picks: DayPicks) -> some View {
         LazyVStack(spacing: 34) {
             ForEach(Array(picks.fours.enumerated()), id: \.offset) { _, four in
-                MasonryGrid(items: four.map(\.summary)) { summary in
+                MasonryGrid(items: four.map(\.summary), columns: onSide ? 4 : 2) { summary in
                     NavigationLink(value: summary.id) { ArtCard(item: summary, showsFavorite: false) }
                         .buttonStyle(.plain)
                         .contextMenu { WorkMenu(item: summary) }

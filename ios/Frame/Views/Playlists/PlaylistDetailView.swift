@@ -48,9 +48,6 @@ struct PlaylistDetailView: View {
     /// How many works were shown when a page brought nothing new: not
     /// asked again until that changes.
     @State private var pagedOut: Int?
-    /// On its side, a work tapped shows at the right of the grid
-    /// (`QuickPreview`; Mateusz 2026-12-03 11:15).
-    @State private var preview = QuickPreview()
 
     /// The next page is asked for this far before the grid's end.
     private static let pageAhead: CGFloat = 2400
@@ -121,7 +118,6 @@ struct PlaylistDetailView: View {
             }
             // Full width from the first frame, also with nothing loaded yet.
             .frame(maxWidth: .infinity, alignment: .leading)
-            .besidePreview(preview)
             .padding(.horizontal, Theme.gutter)
             .padding(.bottom, 40)
             .animation(.easeOut(duration: 0.3), value: detail == nil)
@@ -135,7 +131,6 @@ struct PlaylistDetailView: View {
         }
         // Its cover's four works glow at the top, as its card does in Playlisty.
         .paperPage(glow: summary?.coverColors ?? [], lift: scrolled, colours: 4)
-        .modifier(QuickPreviewing(preview: preview, onSide: onSide && !removingItems))
         .modifier(PlaylistSearchField(
             active: searching, lookup: lookup, tokens: $tokens, focused: $fieldFocused
         ) {
@@ -145,6 +140,7 @@ struct PlaylistDetailView: View {
                 foundFor = nil
             }
         })
+        .onChange(of: searching) { _, now in GalleryLog.note("playlist: searching \(now)") }
         .task(id: searchQuery) { await find() }
         .task(id: searchQuery) {
             try? await Task.sleep(for: .milliseconds(350))
@@ -238,8 +234,11 @@ struct PlaylistDetailView: View {
     /// The phone on its side (`Turning.everywhere`).
     private var onSide: Bool { vertical == .compact }
 
-    /// Two columns upright, four on its side, two beside a work previewed.
-    private var gridColumns: Int { preview.columns(onSide: onSide) }
+    /// Two columns upright, four on its side; a tap opens the work's card
+    /// either way (the quick preview beside the grid is gone, Mateusz
+    /// 2026-12-03 19:12: "Rezygnujemy z podglądu na połowie ekranu w
+    /// liście").
+    private var gridColumns: Int { onSide ? 4 : 2 }
 
     @ViewBuilder
     private func works(_ detail: PlaylistDetail) -> some View {
@@ -309,18 +308,6 @@ struct PlaylistDetailView: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Usuń z playlisty: \(item.title)")
-        } else if onSide {
-            // A tap shows the work beside the grid; there a tap opens its card.
-            ArtCard(item: item, showsFavorite: false, chosen: preview.chosen(item))
-                .previews(item, in: preview, thumb: .thumb(item.id), picture: Self.picture(item))
-                .contextMenu {
-                    WorkMenu(item: item)
-                    Button("Usuń z playlisty", systemImage: "minus.circle", role: .destructive) { remove(item) }
-                }
-                .overlay(alignment: .topTrailing) {
-                    if hearts { LikeHeart(item: item) }
-                }
-                .id(item.id)
         } else {
             NavigationLink(value: item.id) { ArtCard(item: item, showsFavorite: false) }
                 .buttonStyle(.plain)
@@ -332,12 +319,6 @@ struct PlaylistDetailView: View {
                     if hearts { LikeHeart(item: item) }
                 }
         }
-    }
-
-    /// The display-size picture of a work in the catalogue, by its copy.
-    static func picture(_ item: ItemSummary) -> ImageRef {
-        let version = item.pictureVersion ?? ""
-        return version.isEmpty ? .image(item.id) : .original(item.id, version: version)
     }
 
     private func header(_ playlist: PlaylistSummary) -> some View {
@@ -352,21 +333,51 @@ struct PlaylistDetailView: View {
                     .shadow(color: .black.opacity(0.15), radius: 18, y: 10)
                     .framePositionProbe("collage")
             }
-            Eyebrow(Self.eyebrow(playlist.kind), color: Theme.vermilion)
-            Text(bound: playlist.name)
-                .font(.serif(32, weight: .semibold))
-                .foregroundStyle(Theme.ink)
-            if !playlist.description.isEmpty {
-                Text(bound: playlist.description)
-                    .font(.serif(17))
-                    .foregroundStyle(Theme.inkSoft)
+            // On its side "Prezentuj na ramce" beside the name, not under
+            // it across the page, and an album's card with it (Mateusz
+            // 2026-12-03 19:35: "W poziomie Przesuńmy guziki obok nazwy
+            // playlisty", "W przypadku iCloud razem z białym blokiem").
+            if onSide {
+                HStack(alignment: .center, spacing: 24) {
+                    VStack(alignment: .leading, spacing: 14) {
+                        Eyebrow(Self.eyebrow(playlist.kind), color: Theme.vermilion)
+                        Text(bound: playlist.name)
+                            .font(.serif(32, weight: .semibold))
+                            .foregroundStyle(Theme.ink)
+                        if !playlist.description.isEmpty {
+                            Text(bound: playlist.description)
+                                .font(.serif(17))
+                                .foregroundStyle(Theme.inkSoft)
+                        }
+                    }
+                    Spacer(minLength: 0)
+                    VStack(spacing: 14) {
+                        if let album = playlist.album {
+                            AlbumCard(album: album, sync: playlist.albumSync, syncing: syncing) { sync() }
+                        }
+                        if !removingItems {
+                            presents(playlist)
+                        }
+                    }
+                    .frame(width: Self.sideColumn)
+                }
+            } else {
+                Eyebrow(Self.eyebrow(playlist.kind), color: Theme.vermilion)
+                Text(bound: playlist.name)
+                    .font(.serif(32, weight: .semibold))
+                    .foregroundStyle(Theme.ink)
+                if !playlist.description.isEmpty {
+                    Text(bound: playlist.description)
+                        .font(.serif(17))
+                        .foregroundStyle(Theme.inkSoft)
+                }
             }
             // Only rules that say more than the name; the count and the
             // order head the grid below (Mateusz 2026-11-13, variant B).
             if playlist.kind == .smart && RulesSummary.hasChips(playlist.rules, name: playlist.name, names: model.termNames) {
                 RulesSummary(rules: playlist.rules, name: playlist.name)
             }
-            if let album = playlist.album {
+            if let album = playlist.album, !onSide {
                 AlbumCard(album: album, sync: playlist.albumSync, syncing: syncing) { sync() }
             }
             if removingItems {
@@ -379,39 +390,51 @@ struct PlaylistDetailView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(14)
                 .background(Theme.vermilion.opacity(0.1), in: RoundedRectangle(cornerRadius: 14))
-            } else if model.isGuest {
-                // A guest sends nothing to the frame.
-                EmptyView()
-            } else if isActive {
-                // A state, not a button: outlined in vermilion, like a label button.
-                Label("Teraz prezentowane na ramce", systemImage: "photo.fill")
-                    .labelStyle(ActionLabelStyle())
-                    .foregroundStyle(Theme.vermilion)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 15)
-                    .background(LabelButton.shape.strokeBorder(Theme.vermilion, lineWidth: 1))
-            } else {
-                Button {
-                    Task {
-                        starting = true
-                        defer { starting = false }
-                        await model.play(playlist)
-                    }
-                } label: {
-                    Label {
-                        Text("Prezentuj na ramce")
-                    } icon: {
-                        if starting {
-                            ProgressView().tint(Theme.paper)
-                        } else {
-                            Image(systemName: "photo.fill")
-                        }
+            } else if !onSide {
+                presents(playlist)
+            }
+        }
+    }
+
+    /// On its side: the width of "Prezentuj na ramce" (and an album's card
+    /// over it) beside the name.
+    static let sideColumn: CGFloat = 380
+
+    /// "Prezentuj na ramce", or the state when it is on the frame already.
+    @ViewBuilder
+    private func presents(_ playlist: PlaylistSummary) -> some View {
+        if model.isGuest {
+            // A guest sends nothing to the frame.
+            EmptyView()
+        } else if isActive {
+            // A state, not a button: outlined in vermilion, like a label button.
+            Label("Teraz prezentowane na ramce", systemImage: "photo.fill")
+                .labelStyle(ActionLabelStyle())
+                .foregroundStyle(Theme.vermilion)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 15)
+                .background(LabelButton.shape.strokeBorder(Theme.vermilion, lineWidth: 1))
+        } else {
+            Button {
+                Task {
+                    starting = true
+                    defer { starting = false }
+                    await model.play(playlist)
+                }
+            } label: {
+                Label {
+                    Text("Prezentuj na ramce")
+                } icon: {
+                    if starting {
+                        ProgressView().tint(Theme.paper)
+                    } else {
+                        Image(systemName: "photo.fill")
                     }
                 }
-                .buttonStyle(PrimaryButtonStyle())
-                .disabled(playlist.itemCount == 0 || starting)
-                .sensoryFeedback(.impact(weight: .medium), trigger: starting) { _, now in now }
             }
+            .buttonStyle(PrimaryButtonStyle())
+            .disabled(playlist.itemCount == 0 || starting)
+            .sensoryFeedback(.impact(weight: .medium), trigger: starting) { _, now in now }
         }
     }
 
@@ -454,8 +477,7 @@ struct PlaylistDetailView: View {
                 .foregroundStyle(Theme.ink)
                 .contentTransition(.numericText())
             Spacer(minLength: 0)
-            // Not beside a preview: the grid is narrow, the work at its right.
-            if preview.item == nil, playlist.kind != .album, let sort = playlist.sort, let label = sort.shortCaption {
+            if playlist.kind != .album, let sort = playlist.sort, let label = sort.shortCaption {
                 if playlist.isMine {
                     Menu {
                         sortOptions(sort)
@@ -502,6 +524,7 @@ struct PlaylistDetailView: View {
         guard LaunchRoute.scroll == "found" else { return }
         try? await Task.sleep(for: .milliseconds(2500))
         if let chosen = lookup.chosen { lookup.pick(chosen, into: $tokens) }
+        SearchKeyboard.putAway()
         fieldFocused = false
         UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
     }

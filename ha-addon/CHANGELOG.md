@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.145.522
+
+- Poziomo (próba): w playlistach i Propozycjach dnia nie ma już podglądu
+  na pół ekranu: cztery kolumny, a dotknięcie dzieła otwiera jego kartę.
+  Propozycje dnia bez kolażu u góry. „Prezentuj na ramce” stoi na prawo
+  od nazwy playlisty, w albumie iCloud razem z jego kartą.
+- Szukaj w poziomie: grupy w jednym rzędzie pod polem szukania, otwarta
+  grupa na całą szerokość rzędu.
+- Szukanie w playliście i w Szukaj w poziomie zamyka się krzyżykiem,
+  razem z klawiaturą. W playliście pole szukania leży w poziomie na
+  całej szerokości paska.
+- Ramka w poziomie: zabezpieczenie przed zawieszeniem przy obróceniu
+  telefonu (strona układała się bez końca, potem system zamykał
+  aplikację). Gdyby coś mimo to stanęło, pod przełącznikiem „Poziomo”
+  widać, która pętla została zatrzymana.
+
 ## 1.145.521
 
 - Szukaj: łuny są od razu po uruchomieniu aplikacji, bez machnięcia palcem
