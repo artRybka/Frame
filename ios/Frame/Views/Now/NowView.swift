@@ -58,6 +58,10 @@ struct NowView: View {
     /// The screen's width and whole height (safe area and all), for the
     /// frame's picture on its side: steady while the bars change.
     @State private var sideRoom = CGSize(width: 874, height: 402)
+    /// The scroll view's top inset on its side: Ramka's bar, with no
+    /// title, seems to give the page little or none there (runs 19–21 on
+    /// the Mac: the cards began behind the buttons).
+    @State private var sideTop: CGFloat = 0
 
     enum Intro {
         case waiting, revealing
@@ -181,6 +185,19 @@ struct NowView: View {
                                 .padding(.leading, Theme.gutter)
                         }
                     }
+                // When the frame changes next, on the buttons' line at the
+                // left (the sketch he took, 11:44). Not an item of the bar:
+                // with one the bar and the page laid each other out again
+                // and again, the app never idle (run 21 on the Mac: two ways
+                // in the bar stalled, out of it none did).
+                if onSide, offset == 0, undelivered == nil {
+                    TimelineView(.everyMinute) { _ in scheduleOnBar }
+                        .padding(.leading, Theme.gutter)
+                        .padding(.top, Self.sideLineTop)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                        .ignoresSafeArea(edges: .top)
+                        .allowsHitTesting(player?.hold != nil)
+                }
             }
             .onGeometryChange(for: CGSize.self) { proxy in
                 CGSize(
@@ -189,19 +206,6 @@ struct NowView: View {
                 )
             } action: { sideRoom = $0 }
             .toolbar {
-                // On its side, when the frame changes next sits on the
-                // buttons' line, at the left (the sketch he took, 11:44).
-                if onSide, offset == 0, undelivered == nil, Self.sideLine == "bar" {
-                    ToolbarItem(placement: .topBarLeading) {
-                        TimelineView(.everyMinute) { _ in scheduleOnBar }
-                    }
-                    .sharedBackgroundVisibility(.hidden)
-                }
-                if onSide, offset == 0, undelivered == nil, Self.sideLine == "plain" {
-                    ToolbarItem(placement: .topBarLeading) {
-                        TimelineView(.everyMinute) { _ in scheduleOnBar }
-                    }
-                }
                 // All three on the right, sending a single photo first
                 // (Mateusz 2026-11-25: "Ustawienia i trybik - na prawą
                 // stronę. Wysyłka pojedynczych - obok nich, jako pierwsze").
@@ -367,9 +371,16 @@ struct NowView: View {
             .padding(.leading, withHero ? Theme.gutter : Theme.gutter + sideHeroWidth + Self.sideGap)
             .padding(.trailing, Theme.gutter)
             .padding(.top, 4)
-            .padding(.bottom, 40)
+            // On its side, under the buttons' line and above the tab bar
+            // (`sideTop`).
+            .padding(.top, withHero ? 0 : max(Self.sideContentTop - sideTop, 0))
+            .padding(.bottom, withHero ? 40 : 100)
             .animation(.easeInOut, value: model.displayProgress == nil)
             .animation(.easeInOut(duration: 0.4), value: model.player == nil)
+        }
+        .onScrollGeometryChange(for: CGFloat.self) { $0.contentInsets.top } action: { _, top in
+            sideTop = top
+            GalleryLog.note("ramka: top inset \(top), on its side \(onSide)")
         }
         .refreshable { await Task { await model.refreshAll() }.value }
         // CI screenshots: `-screen history` shows "Ostatnio na ramce".
@@ -450,12 +461,10 @@ struct NowView: View {
 
     /// Between the frame's picture and the rest, on its side.
     private static let sideGap: CGFloat = 24
-    /// Where "Następna zmiana" goes on its side, while the probe looks for
-    /// what keeps Ramka laid out again and again (runs 17–20 on the Mac:
-    /// never idle, the bar and the page re-laying each other): on the
-    /// buttons' line ("bar", the sketch he took), the same without hiding
-    /// the item's glass ("plain"), or over the cards ("column").
-    private static let sideLine = UserDefaults.standard.string(forKey: "ramkaLine") ?? "bar"
+    /// On its side, from the screen's top: "Następna zmiana" on the
+    /// buttons' line (centred about 46 points down), the cards under it.
+    private static let sideLineTop: CGFloat = 38
+    private static let sideContentTop: CGFloat = 76
     /// What the bars take of the whole height on its side, and a margin:
     /// the picture is no taller than the room between them.
     private static let sideBars: CGFloat = 155
@@ -692,7 +701,7 @@ struct NowView: View {
                             .font(.caption)
                             .foregroundStyle(Theme.inkSoft)
                             .multilineTextAlignment(.center)
-                    } else if offset == 0, !onSide || Self.sideLine == "column" {
+                    } else if offset == 0, !onSide {
                         schedule  // on its side, on the buttons' line (`toolbar`)
                     } else if offset == 0, let wakeLine {
                         // The frame's alarm stays here, under the picture's caption.

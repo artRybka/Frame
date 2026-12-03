@@ -464,16 +464,19 @@ final class GalleryProbeTests: XCTestCase {
         shot("t9-upright-again")
     }
 
-    /// Ramka on its side with "Następna zmiana" in three places (runs
-    /// 17–20: Ramka never idle on its side): how long a query waits for
-    /// the app to go idle, before and after a scroll.
+    /// Ramka on its side (runs 17–21: with "Następna zmiana" an item of
+    /// the bar, never idle): how long a query waits for the app to go
+    /// idle, before and after a scroll; the scroll view's top inset in
+    /// gallery-ramka.log.
     func testRamkaOnItsSide() throws {
         try? FileManager.default.createDirectory(atPath: Self.folder, withIntermediateDirectories: true)
         let device = XCUIDevice.shared
         defer { device.orientation = .portrait }
-        for line in ["column", "plain", "bar"] {
+        for line in ["once", "again"] {
             let app = XCUIApplication()
-            app.launchArguments = ["-demo", "YES", "-screen", "now", "-turnEverywhere", "YES", "-ramkaLine", line]
+            app.launchArguments = [
+                "-demo", "YES", "-screen", "now", "-turnEverywhere", "YES", "-galleryLog", "\(Self.folder)/gallery-ramka.log",
+            ]
             device.orientation = .portrait
             app.launch()
             sleep(6)
@@ -511,6 +514,7 @@ final class GalleryProbeTests: XCTestCase {
             let app = XCUIApplication()
             app.launchArguments = [
                 "-demo", "YES", "-screen", "playlist", "-turnEverywhere", "YES", "-previewLeaves", leaves,
+                "-galleryLog", "\(Self.folder)/gallery-preview.log",
             ]
             device.orientation = .portrait
             app.launch()

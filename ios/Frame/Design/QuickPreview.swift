@@ -118,7 +118,9 @@ import SwiftUI
         let height = frame?.height ?? 0
         let after = leaves == .closes ? 0 : Self.narrower(height, from: frame?.width ?? Self.column)
         if opening { back = Keep(id: tile.id, anchor: anchor(top: top, height: height), serial: 0) }
-        settle(on: tile.id, at: anchor(top: top, height: after))
+        let to = anchor(top: top, height: after)
+        GalleryLog.note("preview: \(tile.id) top \(top) height \(height) to \(after), room \(room.top) \(room.height), anchor \(to.y)")
+        settle(on: tile.id, at: to)
     }
 
     /// Back to the four columns, the page where it was when the preview opened.
@@ -133,10 +135,13 @@ import SwiftUI
     /// `ScrollViewProxy.scrollTo` lays the anchor's point of the view on
     /// the same point of the scroll view: the top of a view `height` tall
     /// lands at `top` (from the scroll view's top).
+    /// Not kept within 0…1: a tile running below the screen's foot needs a
+    /// point under it (run 21: held to the bottom edge, a tall tile rose
+    /// 42 points and the page closed 62 off).
     private func anchor(top: CGFloat, height: CGFloat) -> UnitPoint {
-        let free = room.height - height
-        guard free > 1 else { return UnitPoint(x: 0.5, y: 0) }
-        return UnitPoint(x: 0.5, y: min(max(top / free, 0), 1))
+        var free = room.height - height
+        if abs(free) < 1 { free = free < 0 ? -1 : 1 }
+        return UnitPoint(x: 0.5, y: min(max(top / free, -8), 8))
     }
 
     /// A tile's height in a column of `column` points, from its height in
