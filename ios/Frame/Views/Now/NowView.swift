@@ -188,6 +188,9 @@ struct NowView: View {
                             hero
                                 .frame(width: sideHeroWidth)
                                 .padding(.leading, Theme.gutter)
+                                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
+                                    GalleryLog.note("ramka: picture on its side \(frame)")
+                                }
                         }
                     }
                 // When the frame changes next, on the buttons' line at the
@@ -425,15 +428,13 @@ struct NowView: View {
                 .transition(.opacity.combined(with: .move(edge: .top)))
         }
         if !inFlight {
-            controls
+            if !onSide {
+                controls
+            } else if buttonsShown {
+                sideButtons
+            }
         }
-        if !inFlight, let onFrame = undelivered?.onFrame {
-            OnFrameNote(showing: onFrame)
-                .transition(.opacity)
-        }
-        // On its side under the work's card (Mateusz 2026-12-03 21:36:
-        // "Informacje o trybie oszczędnym dajmy niżej").
-        if !onSide { frameNotes }
+        if !onSide { aboutTheFrame }
         if let shownItem {
             ArtworkInfo(
                 item: shownItem, polish: offset == 0 ? textShowing?.polish : nil,
@@ -449,7 +450,10 @@ struct NowView: View {
                 }
             }
         }
-        if onSide { frameNotes }
+        if onSide {
+            if !inFlight { sideLines }
+            aboutTheFrame
+        }
         if !upcoming.isEmpty {
             Strip(
                 title: "Następne", items: upcoming,
@@ -459,6 +463,20 @@ struct NowView: View {
         if !history.isEmpty {
             Strip(title: "Ostatnio na ramce", items: history, marks: player?.historyMarks ?? [:])
         }
+    }
+
+    /// What is still on the frame and why (a picture sent not there yet),
+    /// the frame asleep, a mode on its way. On its side under the work's
+    /// card (Mateusz 2026-12-03 21:36: "Informacje o trybie oszczędnym
+    /// dajmy niżej"; 22:53: "zaznaczone informacje przesuń pod białą
+    /// kartkę").
+    @ViewBuilder
+    private var aboutTheFrame: some View {
+        if !inFlight, let onFrame = undelivered?.onFrame {
+            OnFrameNote(showing: onFrame)
+                .transition(.opacity)
+        }
+        frameNotes
     }
 
     /// The frame asleep (the economy mode's wait, "Głęboki sen", off) and
@@ -500,14 +518,23 @@ struct NowView: View {
     /// What the bars take of the whole height on its side, and a margin:
     /// the picture is no taller than the room between them.
     private static let sideBars: CGFloat = 155
+    /// A frame standing up, on its side: from near the screen's top to
+    /// near its bottom, at the left, where neither the bar's buttons (at
+    /// the right) nor the tab bar (in the middle, a few points to its
+    /// right on the 18 Pro Max) are (Mateusz 2026-12-03 22:53: "zwiększ
+    /// wizualizacje ramki"; it was as tall as the room between the bars).
+    private static let sideStandingMargins: CGFloat = 72
 
     /// The frame's picture on its side: a frame lying down takes about half
     /// the width, one standing up as tall as the room; either is no taller
     /// than the room between the bars. Of the whole height, not the room the
     /// bars leave at the moment, so it never changes with them.
     private var sideHeroWidth: CGFloat {
+        if model.isPortrait {
+            let tall = max(sideRoom.height - Self.sideStandingMargins, 120)
+            return min(tall * 9 / 16, sideRoom.width * 0.4)
+        }
         let tall = max(sideRoom.height - Self.sideBars, 120)
-        if model.isPortrait { return min(tall * 9 / 16, sideRoom.width * 0.4) }
         return min(sideRoom.width * Self.sideHeroShare, tall * 16 / 9)
     }
 
@@ -717,68 +744,106 @@ struct NowView: View {
     /// not reach the frame says why and what can be done.
     private var controls: some View {
         VStack(spacing: 12) {
-            // Every minute: the countdown to the frame's next wake.
-            TimelineView(.everyMinute) { _ in
-                VStack(spacing: 3) {
-                    if let placeLine {
-                        let place = Text(bound: placeLine).fontWeight(.semibold).foregroundStyle(Theme.vermilion)
-                        let when = Text(bound: nextChange.map { " · \($0)" } ?? "").foregroundStyle(Theme.inkSoft)
-                        let shown = browsedMark.map { Text(" · ").foregroundStyle(Theme.inkSoft) + $0 } ?? Text("")
-                        Text("\(place)\(when)\(shown)")
-                            .font(.footnote)
-                            .multilineTextAlignment(.center)
-                    }
-                    if let undelivered {
-                        Text(bound: undelivered.explanation)
-                            .font(.caption)
-                            .foregroundStyle(Theme.inkSoft)
-                            .multilineTextAlignment(.center)
-                    } else if offset == 0, !onSide {
-                        schedule  // on its side, on the buttons' line (`toolbar`)
-                    } else if offset == 0, let wakeLine {
-                        // The frame's alarm stays here, under the picture's caption.
-                        Text(bound: wakeLine)
-                            .font(.footnote)
-                            .foregroundStyle(Theme.inkSoft)
-                            .multilineTextAlignment(.center)
-                    }
-                }
-                .contentTransition(.opacity)
-            }
-            if offset != 0 {
-                // With "Pomiń" too: titles where the row has room, else
-                // "Pomiń" and then "Teraz" lose theirs.
-                ViewThatFits(in: .horizontal) {
-                    buttonRow(titles: 2)
-                    buttonRow(titles: 1)
-                    buttonRow(titles: 0)
-                }
-                .frame(maxWidth: model.isPortrait ? 420 : .infinity)
-                .transition(.opacity)
-            } else if undelivered != nil && !asleep || primaryEnabled || sending {
-                Button {
-                    Task { await primaryAction() }
-                } label: {
-                    HStack(spacing: 10) {
-                        if sending { ProgressView().tint(Theme.paper) }
-                        Text(bound: primaryTitle)
-                    }
-                }
-                .buttonStyle(PrimaryButtonStyle())
-                .disabled(!primaryEnabled || sending)
-                .opacity(primaryEnabled || sending ? 1 : 0.45)
-                .frame(maxWidth: model.isPortrait ? 420 : .infinity)
-                .transition(.opacity)
-            }
-            // A picture waiting for the frame is the next change itself: no
-            // "Następna zmiana" under it, only a pin that can be undone.
-            if let undelivered, !undelivered.isWaiting || player?.hold != nil {
-                schedule
-            }
+            controlLines
+            controlButtons
+            waitingSchedule
         }
         .frame(maxWidth: .infinity)
-        .padding(.top, onSide ? 0 : -12)  // the caption close under the frame
+        .padding(.top, -12)  // the caption close under the frame
         .sensoryFeedback(.impact(weight: .medium), trigger: sending) { _, now in now }
+    }
+
+    /// On its side the buttons stay over the work's card, what is said
+    /// about the frame goes under it (Mateusz 2026-12-03 22:53, the frame
+    /// standing up: "zaznaczone informacje przesuń pod białą kartkę").
+    private var sideButtons: some View {
+        VStack(spacing: 12) { controlButtons }
+            .frame(maxWidth: .infinity)
+            .sensoryFeedback(.impact(weight: .medium), trigger: sending) { _, now in now }
+    }
+
+    private var sideLines: some View {
+        VStack(spacing: 12) {
+            controlLines
+            waitingSchedule
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    /// Some button under the picture: browsing ("Pomiń", "Teraz"), or
+    /// "Pokaż na ramce" and the like.
+    private var buttonsShown: Bool {
+        offset != 0 || undelivered != nil && !asleep || primaryEnabled || sending
+    }
+
+    /// Where the frame is, when it changes, why a picture did not get there.
+    private var controlLines: some View {
+        // Every minute: the countdown to the frame's next wake.
+        TimelineView(.everyMinute) { _ in
+            VStack(spacing: 3) {
+                if let placeLine {
+                    let place = Text(bound: placeLine).fontWeight(.semibold).foregroundStyle(Theme.vermilion)
+                    let when = Text(bound: nextChange.map { " · \($0)" } ?? "").foregroundStyle(Theme.inkSoft)
+                    let shown = browsedMark.map { Text(" · ").foregroundStyle(Theme.inkSoft) + $0 } ?? Text("")
+                    Text("\(place)\(when)\(shown)")
+                        .font(.footnote)
+                        .multilineTextAlignment(.center)
+                }
+                if let undelivered {
+                    Text(bound: undelivered.explanation)
+                        .font(.caption)
+                        .foregroundStyle(Theme.inkSoft)
+                        .multilineTextAlignment(.center)
+                } else if offset == 0, !onSide {
+                    schedule  // on its side, on the buttons' line (`toolbar`)
+                } else if offset == 0, let wakeLine {
+                    // The frame's alarm stays here, under the picture's caption.
+                    Text(bound: wakeLine)
+                        .font(.footnote)
+                        .foregroundStyle(Theme.inkSoft)
+                        .multilineTextAlignment(.center)
+                }
+            }
+            .contentTransition(.opacity)
+        }
+    }
+
+    @ViewBuilder
+    private var controlButtons: some View {
+        if offset != 0 {
+            // With "Pomiń" too: titles where the row has room, else
+            // "Pomiń" and then "Teraz" lose theirs.
+            ViewThatFits(in: .horizontal) {
+                buttonRow(titles: 2)
+                buttonRow(titles: 1)
+                buttonRow(titles: 0)
+            }
+            .frame(maxWidth: model.isPortrait ? 420 : .infinity)
+            .transition(.opacity)
+        } else if undelivered != nil && !asleep || primaryEnabled || sending {
+            Button {
+                Task { await primaryAction() }
+            } label: {
+                HStack(spacing: 10) {
+                    if sending { ProgressView().tint(Theme.paper) }
+                    Text(bound: primaryTitle)
+                }
+            }
+            .buttonStyle(PrimaryButtonStyle())
+            .disabled(!primaryEnabled || sending)
+            .opacity(primaryEnabled || sending ? 1 : 0.45)
+            .frame(maxWidth: model.isPortrait ? 420 : .infinity)
+            .transition(.opacity)
+        }
+    }
+
+    /// A picture waiting for the frame is the next change itself: no
+    /// "Następna zmiana" under it, only a pin that can be undone.
+    @ViewBuilder
+    private var waitingSchedule: some View {
+        if let undelivered, !undelivered.isWaiting || player?.hold != nil {
+            schedule
+        }
     }
 
     /// `schedule` on the buttons' line, on its side: one line at its own

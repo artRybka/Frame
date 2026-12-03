@@ -779,6 +779,33 @@ final class GalleryProbeTests: XCTestCase {
             shot("q-jump-\(bar)-d-upright")
             app.terminate()
         }
+        // Ramka on its side, the frame standing up (his) and lying, asleep
+        // in the economy mode: the picture as tall as the screen lets it,
+        // the notes under the work's card (Mateusz 2026-12-03 22:53).
+        for orientation in ["portrait", "landscape"] {
+            let app = XCUIApplication()
+            app.launchArguments = [
+                "-demo", "YES", "-screen", "now", "-turnEverywhere", "YES",
+                "-demoPower", "economy", "-demoOrientation", orientation,
+                "-galleryLog", "\(Self.folder)/gallery-ramka.log",
+            ]
+            device.orientation = .portrait
+            app.launch()
+            sleep(7)
+            device.orientation = .landscapeLeft
+            sleep(4)
+            mark(app, "q ramka \(orientation): on its side, tab bar \(app.tabBars.firstMatch.exists ? "\(app.tabBars.firstMatch.frame)" : "missing")")
+            shot("q-ramka-\(orientation)-a")
+            let window = app.windows.firstMatch
+            window.coordinate(withNormalizedOffset: CGVector(dx: 0.75, dy: 0.8))
+                .press(forDuration: 0.05, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.75, dy: 0.35)),
+                       withVelocity: .slow, thenHoldForDuration: 0.3)
+            sleep(2)
+            shot("q-ramka-\(orientation)-b-scrolled")
+            device.orientation = .portrait
+            sleep(2)
+            app.terminate()
+        }
     }
 
     /// Propozycje dnia on its side (Mateusz 2026-12-03 19:27: "został
