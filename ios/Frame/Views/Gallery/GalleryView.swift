@@ -1485,14 +1485,6 @@ struct GalleryView: View {
         return works.filter { have.insert($0.id).inserted }
     }
 
-    /// The next works Galeria will show, from the one it starts with: the
-    /// empty Szukaj glows with their colours (`SearchGlow`).
-    static func ahead(_ count: Int) -> [RemoteItem] {
-        let works = remembered()
-        guard !works.isEmpty else { return [] }
-        return Array(works[startIndex(of: works)...].prefix(count))
-    }
-
     /// The work Galeria starts with, of those kept (`begin`).
     private static func startIndex(of works: [RemoteItem]) -> Int {
         let kept = UserDefaults.standard.object(forKey: rememberedSeenKey) as? Int
