@@ -189,7 +189,7 @@ struct OriginalViewer: View {
         .onAppear {
             if brighten { ScreenBoost.shared.raise() }
             // It turns with the phone, from whichever card (`Turning`).
-            Turning.viewerUp = true
+            Turning.viewersUp += 1
         }
         // A swipe down starts closing long before the screen is gone: the
         // brightness goes back from its first frame (and comes up again
@@ -200,7 +200,7 @@ struct OriginalViewer: View {
         }
         .onDisappear {
             ScreenBoost.shared.restore()
-            Turning.viewerUp = false
+            Turning.viewersUp = max(Turning.viewersUp - 1, 0)
         }
         .onChange(of: showsCorrected) { _, now in
             // Every thumbnail and the card take the picture shown at once
@@ -811,7 +811,7 @@ final class ZoomScrollView: UIScrollView, UIScrollViewDelegate {
         guard bounds.size != fitted, bounds.width > 0, bounds.height > 0,
               let size = imageView.image?.size, size.width > 0, size.height > 0
         else { return }
-        // The phone turned (`Turning.viewerUp`): what was looked at stays
+        // The phone turned (`Turning.viewersUp`): what was looked at stays
         // in the middle, as close as it was, or whole or filling the
         // screen as it was (Mateusz 2026-12-03 00:47).
         // (The middle as a share of the picture: its own frame is fitted anew.)

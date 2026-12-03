@@ -29,14 +29,16 @@ import UIKit
     /// A work on the whole screen, opened from its card, from whichever
     /// tab (Mateusz 2026-12-03 00:47: "dodaj obrót ekranu także do widoku
     /// pełnego ekranu (ten gdzie się wchodzi z karty dzieła)").
-    static var viewerUp = false {
+    /// Counted: a whole screen opened over another one (a detail of the
+    /// work) closing leaves the one under it turning.
+    static var viewersUp = 0 {
         didSet {
-            guard viewerUp != oldValue else { return }
+            guard (viewersUp > 0) != (oldValue > 0) else { return }
             changed()
         }
     }
 
-    private static var turns: Bool { (galleryUp && !coverUp) || viewerUp }
+    private static var turns: Bool { (galleryUp && !coverUp) || viewersUp > 0 }
 
     static var mask: UIInterfaceOrientationMask { turns ? .allButUpsideDown : .portrait }
 

@@ -92,7 +92,15 @@ struct GalleryGrid: View, Equatable {
     /// is to be scrolled, so that the row at the middle stays there.
     private var turning: CGFloat? {
         guard let middle, middle.pitch != metrics.pitch, metrics.pitch > 0 else { return nil }
-        return max(middle.row * metrics.pitch - metrics.area.height / 2, 0)
+        return place(middle.row, pitch: metrics.pitch)
+    }
+
+    /// Where the grid is scrolled to have `row` at the middle, never past
+    /// its foot (the last rows turned stay at the bottom, not lifted).
+    private func place(_ row: CGFloat, pitch: CGFloat) -> CGFloat {
+        let rows = CGFloat((cells + GridMetrics.columns - 1) / GridMetrics.columns)
+        let most = max(rows * pitch + Self.foot - metrics.area.height, 0)
+        return min(max(row * pitch - metrics.area.height / 2, 0), most)
     }
 
     private var shown: [Cell] {
@@ -169,7 +177,7 @@ struct GalleryGrid: View, Equatable {
         .onDisappear { track.scroll = nil }
         .onChange(of: metrics.pitch) { _, pitch in
             guard let middle, middle.pitch != pitch, pitch > 0 else { return }
-            let y = max(middle.row * pitch - metrics.area.height / 2, 0)
+            let y = place(middle.row, pitch: pitch)
             var quiet = Transaction(animation: nil)
             quiet.disablesAnimations = true
             withTransaction(quiet) { scroll.scrollTo(y: y) }

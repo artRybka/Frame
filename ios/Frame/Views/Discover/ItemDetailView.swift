@@ -575,7 +575,7 @@ struct ItemDetailView: View {
     }
 
     private func loaded(_ item: Item) -> some View {
-        CardColumns(sides: sides) {
+        CardColumns(sides: sides, aspect: CGFloat(aspect(item))) {
             picture(item)
         } rest: {
             Group {
@@ -692,7 +692,7 @@ struct ItemDetailView: View {
     /// laid out as the card will be, so the work fades in over them.
     private var loading: some View {
         let peek = ItemPeeks.tiles[itemID]
-        return CardColumns(sides: sides) {
+        return CardColumns(sides: sides, aspect: CGFloat(peek?.summary.aspectRatio ?? 4.0 / 3.0)) {
             VStack(spacing: 12) {
                 Color.clear
                     .aspectRatio(CGFloat(peek?.summary.aspectRatio ?? 4.0 / 3.0), contentMode: .fit)
@@ -2473,16 +2473,15 @@ private struct CardScroll: ViewModifier {
         scroll(content)
             .onChange(of: covered, initial: true) { _, up in Turning.coverUp = up }
             .onScrollGeometryChange(for: CardSides.self) { geometry in
+                // The container is the height seen already, between the
+                // bars (less its insets again, the work had some 160 points
+                // of a 402 high screen: the probe's film of 2026-12-03).
                 CardSides(
                     on: geometry.containerSize.width > geometry.containerSize.height,
+                    room: geometry.containerSize.height,
                     down: geometry.contentOffset.y + geometry.contentInsets.top
                 )
             } action: { _, now in
-                // The room by the screen (`CardSides.now`): the scroll's
-                // insets gave the work some 160 points of a 402 high
-                // screen (the probe's film of 2026-12-03).
-                var now = now
-                now.room = CardSides.now.room
                 sides = now
             }
     }
@@ -2555,7 +2554,7 @@ struct CardSides: Equatable {
         let size = window.bounds.size, safe = window.safeAreaInsets
         guard size.width > size.height else { return CardSides() }
         // The bar at the top, small on its side.
-        return CardSides(on: true, room: size.height - safe.top - safe.bottom - 32)
+        return CardSides(on: true, room: size.height - safe.top - safe.bottom - 44)
     }
 
     /// How far down the work's column goes to stay where it is.
@@ -2568,11 +2567,17 @@ struct CardSides: Equatable {
 /// dorobić kartę w 2 kolumnach").
 struct CardColumns<Picture: View, Rest: View>: View {
     let sides: CardSides
+    /// The work's shape (width over height): its column is as wide as the
+    /// work is at the column's height.
+    var aspect: CGFloat = 4.0 / 3.0
     let picture: Picture
     let rest: Rest
 
-    init(sides: CardSides, @ViewBuilder picture: () -> Picture, @ViewBuilder rest: () -> Rest) {
+    init(
+        sides: CardSides, aspect: CGFloat, @ViewBuilder picture: () -> Picture, @ViewBuilder rest: () -> Rest
+    ) {
         self.sides = sides
+        self.aspect = aspect
         self.picture = picture()
         self.rest = rest()
     }
@@ -2585,8 +2590,12 @@ struct CardColumns<Picture: View, Rest: View>: View {
     /// half (Mateusz 2026-12-03 00:50: "Dzieło pokazywane z lewej powinno
     /// być możliwie największe").
     static var restLeast: CGFloat { 400 }
-    static func column(of width: CGFloat) -> CGFloat {
-        min(max(width - restLeast - gap, width * 0.38), width * 0.55)
+    /// A tall work's column is as narrow as the work, and the text has the
+    /// rest (the reviewer's note of 2026-12-03: a fixed column left a
+    /// portrait work an empty column round it).
+    static func column(of width: CGFloat, aspect: CGFloat, tallest: CGFloat) -> CGFloat {
+        let most = min(max(width - restLeast - gap, width * 0.38), width * 0.55)
+        return min(max(aspect * tallest, width * 0.3), most)
     }
 
     var body: some View {
@@ -2594,8 +2603,12 @@ struct CardColumns<Picture: View, Rest: View>: View {
             HStack(alignment: .top, spacing: Self.gap) {
                 // Less than half: the card's buttons want the room (the
                 // probe's run 6: "Dodaj do kolejki" ran out of its box).
+                // In the middle of the height seen, standing still.
                 VStack(spacing: 0) { picture }
-                    .containerRelativeFrame(.horizontal) { width, _ in Self.column(of: width) }
+                    .frame(minHeight: max(sides.room - 16, 0), alignment: .center)
+                    .containerRelativeFrame(.horizontal) { width, _ in
+                        Self.column(of: width, aspect: max(aspect, 0.1), tallest: sides.pictureMost)
+                    }
                     .offset(y: sides.pinned)
                     .zIndex(1)
                 VStack(alignment: .leading, spacing: 24) { rest }
