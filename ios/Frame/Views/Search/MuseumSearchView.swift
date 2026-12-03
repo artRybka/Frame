@@ -167,6 +167,8 @@ struct MuseumSearchView: View {
             guard new > old else { return nil }
             return new == PullForMore.count ? .impact(weight: .medium) : .selection
         }
+        // Behind the works, under the scrolled page: gone once they are here.
+        .background { SearchGlow(shown: !worksShown).ignoresSafeArea() }
         .paperPage()
         .safeAreaInset(edge: .bottom, spacing: 0) {
             // Hidden, the groups keep their room: the results' end (and the
@@ -640,6 +642,11 @@ struct MuseumSearchView: View {
     }
 
     private var summary: String { photoAsking != nil || outdated ? "Szukam…" : search.summary }
+
+    /// Works found are on the screen (the empty Szukaj's glows go).
+    private var worksShown: Bool {
+        asked && !(search.shownCatalogue.isEmpty && search.shownFromMuseums.isEmpty)
+    }
 
     /// What is shown is the last search's: a choice changed (and is about
     /// to be asked, a moment after the last tap) or is asked and hasn't

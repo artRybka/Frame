@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.145.510
+
+- Szukaj: pusty ekran wyszukiwania ma w tle miękkie łuny w barwach brzegów
+  dzieł, które czekają w kolejce Galerii. Gdy przychodzą wyniki, łuny gasną
+  za kafelkami.
+
 ## 1.145.509
 
 - Wejście w kartę w poziomie: przełącznik Oryginał / Na ramce przyjeżdża
