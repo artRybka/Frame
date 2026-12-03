@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.145.513
+## 1.145.514
 
 - Cała aplikacja w poziomie, na próbę: w Konfiguracja → Wyświetlanie →
   „Poziomo” można włączyć obracanie z telefonem także Odkrywaj, Playlist,
@@ -20,6 +20,12 @@
 - Szukaj w poziomie: wyniki z lewej, kapsuły grup w prawej połowie.
 - Karta w poziomie: szklany przełącznik Oryginał / Na ramce pojawia się od
   razu z napisami, bez pustej kapsuły.
+
+## 1.145.513
+
+- Szukaj: łuny z wyników nie gasną już po 10 sekundach. Zostają pod
+  wynikami w ich barwach, a wstrzymują się przy przewijaniu palcem i pod
+  kartą dzieła.
 
 ## 1.145.512
 

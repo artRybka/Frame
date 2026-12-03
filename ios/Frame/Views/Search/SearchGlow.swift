@@ -5,7 +5,7 @@ import SwiftUI
 /// turning lobes), and fades again after some ten seconds, so two to five
 /// are lit at a time. Their colours are a few palettes passing into one
 /// another. Once works are found the glows take the colours of the works
-/// coming in and fade under them over ten seconds (Mateusz 2026-12-03:
+/// coming in and stay under them (Mateusz 2026-12-03:
 /// "przenikające się delikatnie łuny … muszą delikatnie zanikać gdy
 /// pojawiają się wyniki"; 10:35, after 1.145.510 glowed with works'
 /// edges: "słabsze, zdecydowanie bardziej rozlane … przygotować kilka
@@ -13,62 +13,70 @@ import SwiftUI
 /// 11:07: "muszą się zmieniać, wyglądać naturalniej i organicznie. Raz 3,
 /// potem dochodzą 2 kolejne … środek nie musi być zawsze aż tak pusty";
 /// 11:28, the sketch kept: "niech gasną przez 10 sekund. Mogą wtedy też
-/// brać kolory z miniatur które przychodzą").
+/// brać kolory z miniatur które przychodzą"; 12:30: "łuny z wyników
+/// wyglądają fajnie. zostawmy je bez limitu 10s": they stay, drawn less
+/// often among the works and held still while the list is scrolled).
 struct SearchGlow: View {
-    /// Nothing found is on the screen yet.
-    let shown: Bool
+    /// Works found are on the screen: the glows stay under them in their
+    /// colours (12:30: "łuny z wyników wyglądają fajnie. zostawmy je bez
+    /// limitu 10s").
+    let amongWorks: Bool
     /// The colours of the works found, as they come (hex).
     var found: [String] = []
+    /// The list is being scrolled by a finger: the glows hold still.
+    var scrolling = false
 
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Some time back, so the glows are already on their way when it opens.
     @State private var start = Date.now.addingTimeInterval(-20)
-    /// When the works came, for the glows to turn to their colours.
-    @State private var foundAt: Date?
-    /// Faded out all the way: nothing is drawn till it shows again.
-    @State private var resting = false
+    /// When the glows began turning to the works' colours, or back.
+    @State private var turnedAt: Date?
+    /// The works' colours last had: kept while the glows turn back.
+    @State private var colours: [String] = []
+    /// On the screen (not under a work's card opened from the results).
+    @State private var seen = false
 
-    /// Seconds the glows take to go under the works found, and to come back.
-    static let fadeOut = 10.0
-    static let fadeIn = 1.5
-    /// Seconds the glows take to turn to the colours of the works found.
+    /// Seconds the glows take to turn to the colours of the works found,
+    /// and back.
     static let turning = 3.0
+    /// Frames a second: among the works, under the grid, fewer do.
+    static let rate = 30.0
+    static let rateAmongWorks = 15.0
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: reduceMotion || resting)) { context in
+        TimelineView(.animation(
+            minimumInterval: 1 / (amongWorks ? Self.rateAmongWorks : Self.rate),
+            paused: reduceMotion || !seen || scrolling
+        )) { context in
             let now = context.date
             Canvas { canvas, size in
                 draw(at: now.timeIntervalSince(start), turned: turned(at: now), in: &canvas, size: size)
             }
         }
-        .opacity(shown ? 1 : 0)
-        .animation(.easeInOut(duration: shown ? Self.fadeIn : Self.fadeOut), value: shown)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
-        .task(id: shown) {
-            if shown {
-                resting = false
-                foundAt = nil
-            } else {
-                if foundAt == nil { foundAt = .now }
-                try? await Task.sleep(for: .seconds(Self.fadeOut + 0.5))
-                if !Task.isCancelled { resting = true }
-            }
+        .onAppear { seen = true }
+        .onDisappear { seen = false }
+        .onChange(of: amongWorks) { turnedAt = .now }
+        .onChange(of: found, initial: true) { _, now in
+            if !now.isEmpty { colours = now }
         }
     }
 
     /// How far the glows have turned to the works' colours (0 to 1).
     private func turned(at now: Date) -> Double {
-        guard let foundAt, !found.isEmpty else { return 0 }
-        let x = min(max(now.timeIntervalSince(foundAt) / Self.turning, 0), 1)
-        return x * x * (3 - 2 * x)
+        guard !colours.isEmpty else { return 0 }
+        guard let turnedAt else { return amongWorks ? 1 : 0 }
+        let x0 = min(max(now.timeIntervalSince(turnedAt) / Self.turning, 0), 1)
+        let x = x0 * x0 * (3 - 2 * x0)
+        return amongWorks ? x : 1 - x
     }
 
     private func draw(at time: Double, turned: Double, in canvas: inout GraphicsContext, size: CGSize) {
         guard size.width > 0 else { return }
         let light = scheme == .light
-        let works = found.compactMap(Self.rgb).map { light ? Self.onPaper($0) : $0 }
+        let works = colours.compactMap(Self.rgb).map { light ? Self.onPaper($0) : $0 }
         canvas.addFilter(.blur(radius: size.width * Self.blur))
         for life in Life.around(time) {
             let level = life.level(at: time)
