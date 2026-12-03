@@ -1838,6 +1838,52 @@ struct ViewerSection: View {
     }
 }
 
+/// Konfiguracja → Wyświetlanie: the whole app on its side, a trial until
+/// he has seen it live (Mateusz 2026-12-03 12:00: "chyba muszę to zobaczyć
+/// na żywo i zdecydować czy jest ok"), with what a work previewed on its
+/// side leaves in the grid (`QuickPreview.Leaves`). Kept on this phone.
+struct TurningSection: View {
+    @AppStorage(Turning.everywhereKey) private var everywhere = false
+    @AppStorage(QuickPreview.Leaves.key) private var leaves = QuickPreview.Leaves.slot
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            SectionHeader(title: "Poziomo", subtitle: "Tylko w aplikacji na tym telefonie")
+            Card {
+                Toggle(isOn: $everywhere) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(bound: "Cała aplikacja w poziomie (próba)")
+                        Text(bound: "Odkrywaj, Playlisty, Ramka i Szukaj obracają się z telefonem, jak Galeria i karta dzieła.")
+                            .font(.caption)
+                            .foregroundStyle(Theme.inkSoft)
+                    }
+                }
+                .tint(Theme.ink)
+                .onChange(of: everywhere) { Turning.everywhereSwitched() }
+                if everywhere {
+                    Divider()
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(bound: "Szybki podgląd we wnętrzach playlist i motywów")
+                            .foregroundStyle(Theme.ink)
+                        Picker("Szybki podgląd", selection: $leaves) {
+                            ForEach(QuickPreview.Leaves.allCases) { leaves in
+                                Text(bound: leaves.title).tag(leaves)
+                            }
+                        }
+                        .pickerStyle(.segmented)
+                        .labelsHidden()
+                        Text(bound: leaves == .slot
+                            ? "Dzieło stuknięte w siatce zostawia puste miejsce z linią."
+                            : "Dzieło stuknięte znika z siatki, a jego kolumna się dosuwa.")
+                            .font(.caption)
+                            .foregroundStyle(Theme.inkSoft)
+                    }
+                }
+            }
+        }
+    }
+}
+
 /// Switches for fun, kept on this phone (artists' first names in Polish,
 /// `NameStyle`): in Konfiguracja and in a household member's "Mój dostęp".
 struct FunSection: View {

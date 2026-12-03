@@ -1,3 +1,4 @@
+import SwiftUI
 import UIKit
 
 /// Which way the app may be turned: only Galeria, its works and its grid,
@@ -48,7 +49,32 @@ import UIKit
         }
     }
 
-    private static var turns: Bool { ((galleryUp || cardsUp > 0) && !coverUp) || viewersUp > 0 }
+    /// Screens that stand upright wherever they are opened: the crop, the
+    /// camera of a work of his own, the crops' check and lessons.
+    static var uprightsUp = 0 {
+        didSet {
+            guard (uprightsUp > 0) != (oldValue > 0) else { return }
+            changed()
+        }
+    }
+
+    /// The whole app turns with the phone (Mateusz 2026-12-03 08:34:
+    /// "Skoro efekt poziomu jest tak dobry, spróbujmy wprowadzić go w całej
+    /// aplikacji, tj. całe odkrywaj, playlisty, ramka i szukaj"), but for
+    /// the screens that stand upright. Off until he has seen every tab on
+    /// its side live: a switch in Konfiguracja → Wyświetlanie
+    /// (`TurningSection`; 12:00: "muszę to zobaczyć na żywo"), or
+    /// `-turnEverywhere YES` (the probe).
+    static var everywhere: Bool { UserDefaults.standard.bool(forKey: everywhereKey) }
+    static let everywhereKey = "turnEverywhere"
+
+    /// The switch moved: the screen shown may now turn, or stands up again.
+    static func everywhereSwitched() { changed() }
+
+    private static var turns: Bool {
+        if everywhere { return (uprightsUp == 0 && !coverUp) || viewersUp > 0 }
+        return ((galleryUp || cardsUp > 0) && !coverUp) || viewersUp > 0
+    }
 
     static var mask: UIInterfaceOrientationMask { turns ? .allButUpsideDown : .portrait }
 
@@ -68,4 +94,17 @@ import UIKit
             }
         }
     }
+}
+
+/// A screen that stands upright wherever it is opened (`Turning.uprightsUp`).
+struct StandsUpright: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .onAppear { Turning.uprightsUp += 1 }
+            .onDisappear { Turning.uprightsUp = max(Turning.uprightsUp - 1, 0) }
+    }
+}
+
+extension View {
+    func standsUpright() -> some View { modifier(StandsUpright()) }
 }

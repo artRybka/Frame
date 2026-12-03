@@ -14,6 +14,7 @@ import SwiftUI
 struct NowView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.verticalSizeClass) private var vertical
     @State private var showingSend = LaunchRoute.screen == "send"
     @State private var path = NavigationPath()
     /// The picture browsed to; nil is the one on the frame.
@@ -54,6 +55,13 @@ struct NowView: View {
     @State private var swipeAxis: Axis?
     /// Scrolled back to the top when Teraz is tapped again in the tab bar.
     @State private var scroll = ScrollPosition()
+    /// The screen's width and whole height (safe area and all), for the
+    /// frame's picture on its side: steady while the bars change.
+    @State private var sideRoom = CGSize(width: 874, height: 402)
+    /// The scroll view's top inset on its side: Ramka's bar, with no
+    /// title, seems to give the page little or none there (runs 19–21 on
+    /// the Mac: the cards began behind the buttons).
+    @State private var sideTop: CGFloat = 0
 
     enum Intro {
         case waiting, revealing
@@ -160,85 +168,43 @@ struct NowView: View {
             ZStack {
                 // Stays put while the texts below scroll: it belongs to the hero.
                 PaperGlowBackground(swatches: Array((shownItem?.colors ?? browsed?.summary.colors ?? []).prefix(3)))
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 22) {
-                        hero
-                        if intro == .waiting, model.player == nil, !connectionFailed {
-                            Greeting()
-                                .transition(.opacity)
-                        }
-                        if let progress = model.displayProgress {
-                            DisplayProgressBar(progress: progress, picture: onTheWayPicture(progress),
-                                               title: onTheWayTitle(progress))
-                                .frame(maxWidth: model.isPortrait ? 420 : .infinity)
-                                .frame(maxWidth: .infinity)
-                                .transition(.opacity.combined(with: .move(edge: .top)))
-                        }
-                        if !inFlight {
-                            controls
-                        }
-                        if !inFlight, let onFrame = undelivered?.onFrame {
-                            OnFrameNote(showing: onFrame)
-                                .transition(.opacity)
-                        }
-                        if offset == 0, undelivered == nil, let device = model.status?.device,
-                           device.powerState == "deep_sleep" {
-                            FrameAsleepNote(
-                                off: device.switchedOff == true,
-                                // Asleep for the economy mode, not "Głęboki sen" or unplugged.
-                                economy: model.settings?.isEconomy == true && device.restUntil == nil
-                                    && device.wifiLost != true
-                            )
-                                .transition(.opacity)
-                        }
-                        if offset == 0, let device = model.status?.device, let pending = modePendingText(device) {
-                            NoticeRow(icon: "clock.arrow.circlepath", color: Theme.inkSoft, text: pending)
-                        }
-                        if let shownItem {
-                            ArtworkInfo(
-                                item: shownItem, polish: offset == 0 ? textShowing?.polish : nil,
-                                open: { path.append(shownItem.id) }
-                            )
-                                .id(shownItem.id)
-                        } else if offset == 0, let current = textShowing {
-                            Card {
-                                Text(bound: current.title.isEmpty ? "Bez tytułu" : current.title)
-                                    .font(.serif(26, weight: .semibold))
-                                if !current.description.isEmpty {
-                                    Text(bound: current.description).foregroundStyle(Theme.inkSoft)
-                                }
-                            }
-                        }
-                        if !upcoming.isEmpty {
-                            Strip(
-                                title: "Następne", items: upcoming,
-                                queued: Set(player?.queued ?? []), nextQueued: player?.queued?.first
-                            )
-                        }
-                        if !history.isEmpty {
-                            Strip(title: "Ostatnio na ramce", items: history, marks: player?.historyMarks ?? [:])
+                // On its side (the phone turned, `Turning.everywhere`): the
+                // frame's picture stands still in the middle of the screen's
+                // height at the left, the rest scrolls at the right (Mateusz
+                // 2026-12-03 11:15: "podgląd ramki zawsze na środku ekranu
+                // (góra-dół) teraz 'fruwa'"; 11:44 "ramka - ok"). The scroll
+                // view is the whole screen's, as upright, and the picture lies
+                // over it: a scroll view only as tall as the room between the
+                // bars kept the bar and the page laying each other out again
+                // (runs 17 and 19 on the Mac: never idle).
+                scroller(withHero: !onSide)
+                    .overlay(alignment: .leading) {
+                        if onSide {
+                            hero
+                                .frame(width: sideHeroWidth)
+                                .padding(.leading, Theme.gutter)
                         }
                     }
-                    .pageWidth()
-                    .padding(.horizontal, Theme.gutter)
-                    .padding(.top, 4)
-                    .padding(.bottom, 40)
-                    .animation(.easeInOut, value: model.displayProgress == nil)
-                    .animation(.easeInOut(duration: 0.4), value: model.player == nil)
-                }
-                .refreshable { await Task { await model.refreshAll() }.value }
-                // CI screenshots: `-screen history` shows "Ostatnio na ramce".
-                .defaultScrollAnchor(LaunchRoute.screen == "history" ? .bottom : .top)
-                .scrollPosition($scroll)
-                // Teraz tapped again in the tab bar: back to the picture on
-                // the frame, at the top, like the "Teraz" button.
-                .onChange(of: model.nowTabTapped) {
-                    withAnimation(.easeInOut(duration: 0.25)) {
-                        browsed = nil
-                        scroll.scrollTo(edge: .top)
-                    }
+                // When the frame changes next, on the buttons' line at the
+                // left (the sketch he took, 11:44). Not an item of the bar:
+                // with one the bar and the page laid each other out again
+                // and again, the app never idle (run 21 on the Mac: two ways
+                // in the bar stalled, out of it none did).
+                if onSide, offset == 0, undelivered == nil {
+                    TimelineView(.everyMinute) { _ in scheduleOnBar }
+                        .padding(.leading, Theme.gutter)
+                        .padding(.top, Self.sideLineTop)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                        .ignoresSafeArea(edges: .top)
+                        .allowsHitTesting(player?.hold != nil)
                 }
             }
+            .onGeometryChange(for: CGSize.self) { proxy in
+                CGSize(
+                    width: proxy.size.width,
+                    height: proxy.size.height + proxy.safeAreaInsets.top + proxy.safeAreaInsets.bottom
+                )
+            } action: { sideRoom = $0 }
             .toolbar {
                 // All three on the right, sending a single photo first
                 // (Mateusz 2026-11-25: "Ustawienia i trybik - na prawą
@@ -319,6 +285,7 @@ struct NowView: View {
                         draft: $draft, save: saveCrop, home: cropHome, previewLoaded: loadedHero,
                         onOpen: { cropAway = true }, onClose: { cropping = false }, homeGrow: cropGrow
                     )
+                    .standsUpright()
                 }
             }
             .onChange(of: canCrop) { _, can in
@@ -389,6 +356,127 @@ struct NowView: View {
             }
         }
         .opensStudies(on: $path)
+    }
+
+    /// The page's scroll view: the frame's picture on top (upright), then
+    /// what it shows, the notes, the work's card and the strips.
+    private func scroller(withHero: Bool) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 22) {
+                if withHero { hero }
+                belowHero
+            }
+            .pageWidth()
+            // On its side the frame's picture lies at the left (`body`).
+            .padding(.leading, withHero ? Theme.gutter : Theme.gutter + sideHeroWidth + Self.sideGap)
+            .padding(.trailing, Theme.gutter)
+            .padding(.top, 4)
+            // On its side, under the buttons' line and above the tab bar
+            // (`sideTop`).
+            .padding(.top, withHero ? 0 : max(Self.sideContentTop - sideTop, 0))
+            .padding(.bottom, withHero ? 40 : 100)
+            .animation(.easeInOut, value: model.displayProgress == nil)
+            .animation(.easeInOut(duration: 0.4), value: model.player == nil)
+        }
+        .onScrollGeometryChange(for: CGFloat.self) { $0.contentInsets.top } action: { _, top in
+            sideTop = top
+            GalleryLog.note("ramka: top inset \(top), on its side \(onSide)")
+        }
+        .refreshable { await Task { await model.refreshAll() }.value }
+        // CI screenshots: `-screen history` shows "Ostatnio na ramce".
+        .defaultScrollAnchor(LaunchRoute.screen == "history" ? .bottom : .top)
+        .scrollPosition($scroll)
+        // Teraz tapped again in the tab bar: back to the picture on
+        // the frame, at the top, like the "Teraz" button.
+        .onChange(of: model.nowTabTapped) {
+            withAnimation(.easeInOut(duration: 0.25)) {
+                browsed = nil
+                scroll.scrollTo(edge: .top)
+            }
+        }
+    }
+
+    /// Everything under the frame's picture.
+    @ViewBuilder
+    private var belowHero: some View {
+        if intro == .waiting, model.player == nil, !connectionFailed {
+            Greeting()
+                .transition(.opacity)
+        }
+        if let progress = model.displayProgress {
+            DisplayProgressBar(progress: progress, picture: onTheWayPicture(progress),
+                               title: onTheWayTitle(progress))
+                .frame(maxWidth: model.isPortrait ? 420 : .infinity)
+                .frame(maxWidth: .infinity)
+                .transition(.opacity.combined(with: .move(edge: .top)))
+        }
+        if !inFlight {
+            controls
+        }
+        if !inFlight, let onFrame = undelivered?.onFrame {
+            OnFrameNote(showing: onFrame)
+                .transition(.opacity)
+        }
+        if offset == 0, undelivered == nil, let device = model.status?.device,
+           device.powerState == "deep_sleep" {
+            FrameAsleepNote(
+                off: device.switchedOff == true,
+                // Asleep for the economy mode, not "Głęboki sen" or unplugged.
+                economy: model.settings?.isEconomy == true && device.restUntil == nil
+                    && device.wifiLost != true
+            )
+                .transition(.opacity)
+        }
+        if offset == 0, let device = model.status?.device, let pending = modePendingText(device) {
+            NoticeRow(icon: "clock.arrow.circlepath", color: Theme.inkSoft, text: pending)
+        }
+        if let shownItem {
+            ArtworkInfo(
+                item: shownItem, polish: offset == 0 ? textShowing?.polish : nil,
+                open: { path.append(shownItem.id) }
+            )
+                .id(shownItem.id)
+        } else if offset == 0, let current = textShowing {
+            Card {
+                Text(bound: current.title.isEmpty ? "Bez tytułu" : current.title)
+                    .font(.serif(26, weight: .semibold))
+                if !current.description.isEmpty {
+                    Text(bound: current.description).foregroundStyle(Theme.inkSoft)
+                }
+            }
+        }
+        if !upcoming.isEmpty {
+            Strip(
+                title: "Następne", items: upcoming,
+                queued: Set(player?.queued ?? []), nextQueued: player?.queued?.first
+            )
+        }
+        if !history.isEmpty {
+            Strip(title: "Ostatnio na ramce", items: history, marks: player?.historyMarks ?? [:])
+        }
+    }
+
+    /// The phone on its side (`Turning.everywhere`).
+    private var onSide: Bool { vertical == .compact }
+
+    /// Between the frame's picture and the rest, on its side.
+    private static let sideGap: CGFloat = 24
+    /// On its side, from the screen's top: "Następna zmiana" on the
+    /// buttons' line (centred about 46 points down), the cards under it.
+    private static let sideLineTop: CGFloat = 38
+    private static let sideContentTop: CGFloat = 76
+    /// What the bars take of the whole height on its side, and a margin:
+    /// the picture is no taller than the room between them.
+    private static let sideBars: CGFloat = 155
+
+    /// The frame's picture on its side: a frame lying down takes about half
+    /// the width, one standing up as tall as the room; either is no taller
+    /// than the room between the bars. Of the whole height, not the room the
+    /// bars leave at the moment, so it never changes with them.
+    private var sideHeroWidth: CGFloat {
+        let tall = max(sideRoom.height - Self.sideBars, 120)
+        if model.isPortrait { return min(tall * 9 / 16, sideRoom.width * 0.4) }
+        return min(sideRoom.width * 0.55, tall * 16 / 9)
     }
 
     // MARK: Hero
@@ -613,8 +701,14 @@ struct NowView: View {
                             .font(.caption)
                             .foregroundStyle(Theme.inkSoft)
                             .multilineTextAlignment(.center)
-                    } else if offset == 0 {
-                        schedule
+                    } else if offset == 0, !onSide {
+                        schedule  // on its side, on the buttons' line (`toolbar`)
+                    } else if offset == 0, let wakeLine {
+                        // The frame's alarm stays here, under the picture's caption.
+                        Text(bound: wakeLine)
+                            .font(.footnote)
+                            .foregroundStyle(Theme.inkSoft)
+                            .multilineTextAlignment(.center)
                     }
                 }
                 .contentTransition(.opacity)
@@ -651,8 +745,25 @@ struct NowView: View {
             }
         }
         .frame(maxWidth: .infinity)
-        .padding(.top, -12)  // the caption close under the frame
+        .padding(.top, onSide ? 0 : -12)  // the caption close under the frame
         .sensoryFeedback(.impact(weight: .medium), trigger: sending) { _, now in now }
+    }
+
+    /// `schedule` on the buttons' line, on its side: one line at its own
+    /// width: squeezed by the bar, two lines broke inside a word ("Nastę /
+    /// pna…").
+    private var scheduleOnBar: some View {
+        HStack(spacing: 8) {
+            Text(bound: scheduleLine)
+            if player?.hold != nil {
+                Button("Odepnij") { Task { await model.releaseHold() } }
+                    .fontWeight(.semibold)
+            }
+        }
+        .font(.footnote)
+        .foregroundStyle(Theme.inkSoft)
+        .lineLimit(1)
+        .fixedSize()
     }
 
     /// When the frame changes next, or how long the picture is pinned.

@@ -10,6 +10,10 @@ import UniformTypeIdentifiers
 /// Held, the owner can draw another one (`drawDailyAgainMenu`).
 struct DailyTile: View {
     let work: DailyWork
+    /// On its side (the phone turned, `Turning.everywhere`): the picture at
+    /// the left, the words at the right (Mateusz 2026-12-03 10:29,
+    /// "Odkrywaj - ok", the sketch of the banner in two columns).
+    @Environment(\.verticalSizeClass) private var vertical
 
     private var byline: String {
         [Names.artist(work.item.item.artist), work.item.item.dateText].filter { !$0.isEmpty }.joined(separator: " · ")
@@ -23,6 +27,8 @@ struct DailyTile: View {
     static let glowFade = 0.1
     static let glowHold = 0.3
     static let glowBoost = 1.35
+    /// The card's height on its side: about half the screen, as the sketch had it.
+    static let sideHeight: CGFloat = 196
 
     /// The work's original, the sharper copy its card found too, as the
     /// study's page asks for it (`DailyView.originalRef`).
@@ -34,81 +40,111 @@ struct DailyTile: View {
         return item.originalRef
     }
 
+    /// The band's picture, the original fading in over the thumbnail.
+    private var picture: some View {
+        Color.clear
+            .frame(maxWidth: .infinity)
+            .overlay {
+                ZStack {
+                    ArtImage(
+                        ref: work.item.thumb,
+                        fallback: work.item.thumbFallback,
+                        placeholder: work.item.item.placeholderColor,
+                        maxPixel: 1000,
+                        priority: .high,
+                        subjectFocus: true,
+                        focusPoint: focus,
+                        facesNearFocus: true,
+                        brighten: true,
+                        glowFade: Self.glowFade,
+                        glowHold: Self.glowHold,
+                        glowBoost: Self.glowBoost
+                    )
+                    // The thumbnail (640 px) is stretched over the
+                    // band's ~1050: blurry (Mateusz 2026-11-12). The
+                    // original fades in over it, at the size the
+                    // study's page asks for, so the page has it at once.
+                    if work.item.inLibrary {
+                        ArtImage(
+                            ref: Self.originalRef(work),
+                            placeholder: .clear,
+                            maxPixel: DailyView.originalPixels,
+                            priority: .high,
+                            subjectFocus: true,
+                            focusPoint: focus,
+                            facesNearFocus: true,
+                            crossfade: true,
+                            brighten: true,
+                            glowFade: Self.glowFade,
+                            glowHold: Self.glowHold,
+                            glowBoost: Self.glowBoost
+                        )
+                    }
+                }
+                // A touch bigger than the band, so it can drift in it.
+                .padding(.horizontal, -Parallax.side)
+                .padding(.vertical, -Parallax.top)
+                .parallax()
+            }
+            .clipped()
+    }
+
+    /// The title, who and when, the teaser and the arrow; on its side the
+    /// teaser takes more lines and the arrow sits at the foot.
+    private func words(side: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(bound: work.title)
+                .font(.serif(side ? 21 : 19, weight: .semibold))
+                .foregroundStyle(Theme.ink)
+                .lineLimit(side ? 3 : 2)
+                .multilineTextAlignment(.leading)
+            Text(bound: byline)
+                .font(.caption)
+                .foregroundStyle(Theme.inkSoft)
+                .lineLimit(1)
+            if side { Spacer(minLength: 0).frame(maxHeight: 10) }
+            HStack(alignment: .bottom, spacing: 10) {
+                Text(bound: work.teaser)
+                    .font(.serif(14))
+                    .foregroundStyle(Theme.ink.opacity(0.85))
+                    .lineLimit(side ? 4 : 2)
+                    .minimumScaleFactor(0.9)
+                    .multilineTextAlignment(.leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                if !side { CardArrow() }  // only a hint: the whole card opens the study
+            }
+            .padding(.top, 4)
+            if side {
+                Spacer(minLength: 8)
+                HStack {
+                    Spacer()
+                    CardArrow()
+                }
+            }
+        }
+    }
+
     var body: some View {
         NavigationLink(value: DailyRoute(day: nil)) {
-            VStack(alignment: .leading, spacing: 0) {
-                Color.clear
-                    .frame(height: 130)
-                    .frame(maxWidth: .infinity)
-                    .overlay {
-                        ZStack {
-                            ArtImage(
-                                ref: work.item.thumb,
-                                fallback: work.item.thumbFallback,
-                                placeholder: work.item.item.placeholderColor,
-                                maxPixel: 1000,
-                                priority: .high,
-                                subjectFocus: true,
-                                focusPoint: focus,
-                                facesNearFocus: true,
-                                brighten: true,
-                                glowFade: Self.glowFade,
-                                glowHold: Self.glowHold,
-                                glowBoost: Self.glowBoost
-                            )
-                            // The thumbnail (640 px) is stretched over the
-                            // band's ~1050: blurry (Mateusz 2026-11-12). The
-                            // original fades in over it, at the size the
-                            // study's page asks for, so the page has it at once.
-                            if work.item.inLibrary {
-                                ArtImage(
-                                    ref: Self.originalRef(work),
-                                    placeholder: .clear,
-                                    maxPixel: DailyView.originalPixels,
-                                    priority: .high,
-                                    subjectFocus: true,
-                                    focusPoint: focus,
-                                    facesNearFocus: true,
-                                    crossfade: true,
-                                    brighten: true,
-                                    glowFade: Self.glowFade,
-                                    glowHold: Self.glowHold,
-                                    glowBoost: Self.glowBoost
-                                )
-                            }
-                        }
-                        // A touch bigger than the band, so it can drift in it.
-                        .padding(.horizontal, -Parallax.side)
-                        .padding(.vertical, -Parallax.top)
-                        .parallax()
-                    }
-                    .clipped()
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(bound: work.title)
-                        .font(.serif(19, weight: .semibold))
-                        .foregroundStyle(Theme.ink)
-                        .lineLimit(2)
-                        .multilineTextAlignment(.leading)
-                    Text(bound: byline)
-                        .font(.caption)
-                        .foregroundStyle(Theme.inkSoft)
-                        .lineLimit(1)
-                    HStack(alignment: .bottom, spacing: 10) {
-                        Text(bound: work.teaser)
-                            .font(.serif(14))
-                            .foregroundStyle(Theme.ink.opacity(0.85))
-                            .lineLimit(2)
-                            .minimumScaleFactor(0.9)
-                            .multilineTextAlignment(.leading)
+            Group {
+                if vertical == .compact {
+                    HStack(spacing: 0) {
+                        picture
+                        words(side: true)
+                            .padding(.horizontal, 18)
+                            .padding(.vertical, 16)
                             .frame(maxWidth: .infinity, alignment: .leading)
-                        // Only a hint: the whole card opens the study.
-                        CardArrow()
                     }
-                    .padding(.top, 4)
+                    .frame(height: Self.sideHeight)
+                } else {
+                    VStack(alignment: .leading, spacing: 0) {
+                        picture.frame(height: 130)
+                        words(side: false)
+                            .padding(.horizontal, 12)
+                            .padding(.top, 10)
+                            .padding(.bottom, 11)
+                    }
                 }
-                .padding(.horizontal, 12)
-                .padding(.top, 10)
-                .padding(.bottom, 11)
             }
             .background(Theme.card, in: RoundedRectangle(cornerRadius: Theme.corner, style: .continuous))
             .clipShape(RoundedRectangle(cornerRadius: Theme.corner, style: .continuous))
@@ -271,6 +307,7 @@ struct DailyView: View {
                     draft: $draft, save: saveCrop, home: cropHome, previewLoaded: loadedPreview,
                     onOpen: { cropAway = true }, onClose: { cropping = false }, homeGrow: cropGrow
                 )
+                .standsUpright()
             }
         }
         .task(id: cropKey) { await loadFraming() }

@@ -174,8 +174,8 @@ struct ConnectionSettingsView: View {
             .paperPage()
             .navigationTitle("Konfiguracja")
             .navigationBarTitleDisplayMode(.inline)
-            .fullScreenCover(isPresented: $checkingCrops) { CropCheckView() }
-            .fullScreenCover(isPresented: $teachingCrops) { TeachCropView() }
+            .fullScreenCover(isPresented: $checkingCrops) { CropCheckView().standsUpright() }
+            .fullScreenCover(isPresented: $teachingCrops) { TeachCropView().standsUpright() }
             .onChange(of: checkingCrops || teachingCrops) { _, open in
                 if !open { Task { await model.refreshCropReview() } }
             }
@@ -474,6 +474,7 @@ struct SettingsPageView: View {
         switch page {
         case .display:
             ViewerSection()
+            TurningSection()
             FunSection()
             if model.isOwner { GalleryJokeSection() }
             if let settings = model.settings {

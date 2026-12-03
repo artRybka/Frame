@@ -106,6 +106,7 @@ struct PlaylistsView: View {
             }
             .fullScreenCover(isPresented: $addingOwn) {
                 OwnWorkFlow(mode: .add) { item in path.append(item.id) }
+                    .standsUpright()
             }
             .navigationDestination(for: String.self) { id in
                 ItemDetailView(itemID: id)
@@ -535,18 +536,26 @@ struct NowPlayingCard<Cover: View>: View {
     /// Whether the card opens a page; only then it carries the arrow.
     var opens = true
     @ViewBuilder let cover: Cover
+    /// On its side (the phone turned, `Turning.everywhere`): lower, its
+    /// cover wider than tall, and no row of the playlist's next works
+    /// (Mateusz 2026-12-03 10:29: "przy teraz prezentowane bez rzędu miniatur").
+    @Environment(\.verticalSizeClass) private var vertical
 
     private static var shape: RoundedRectangle { RoundedRectangle(cornerRadius: 14, style: .continuous) }
 
+    /// The card's height on its side, and how much wider its cover is than tall.
+    static var sideHeight: CGFloat { 176 }
+    static var sideCover: CGFloat { 1.55 }
+
     var body: some View {
-        Color.clear
-            .aspectRatio(3, contentMode: .fit)
+        let side = vertical == .compact
+        area(side)
             .overlay {
                 GeometryReader { geo in
-                    let side = geo.size.height
+                    let height = geo.size.height
                     HStack(spacing: 0) {
                         cover
-                            .frame(width: side, height: side)
+                            .frame(width: side ? height * Self.sideCover : height, height: height)
                             .clipped()
                         text
                             .padding(.leading, 16)
@@ -562,6 +571,16 @@ struct NowPlayingCard<Cover: View>: View {
             .shadow(color: .black.opacity(0.06), radius: 16, y: 8)
             .padding(.top, 6)
             .accessibilityElement(children: .combine)
+    }
+
+    /// Upright a third as tall as it is wide; on its side as tall as `sideHeight`.
+    @ViewBuilder
+    private func area(_ side: Bool) -> some View {
+        if side {
+            Color.clear.frame(maxWidth: .infinity).frame(height: Self.sideHeight)
+        } else {
+            Color.clear.aspectRatio(3, contentMode: .fit)
+        }
     }
 
     private var text: some View {

@@ -360,6 +360,244 @@ final class GalleryProbeTests: XCTestCase {
         shot("29-discover-upright")
     }
 
+    /// Every tab on its side (Mateusz 2026-12-03 08:34: "spróbujmy
+    /// wprowadzić go w całej aplikacji"): each page, scrolled, a card
+    /// opened from Odkrywaj and closed again, the way back filmed.
+    func testTheTabsOnTheirSide() throws {
+        try? FileManager.default.createDirectory(atPath: Self.folder, withIntermediateDirectories: true)
+        let app = XCUIApplication()
+        app.launchArguments = [
+            "-demo", "YES", "-screen", "gallery", "-galleryLog", "\(Self.folder)/gallery-tabs.log",
+            "-turnEverywhere", "YES",
+        ]
+        let device = XCUIDevice.shared
+        device.orientation = .portrait
+        defer { device.orientation = .portrait }
+        app.launch()
+        sleep(8)
+        let window = app.windows.firstMatch
+        func at(_ x: CGFloat, _ y: CGFloat) -> XCUICoordinate {
+            window.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y))
+        }
+        func scroll() {
+            at(0.6, 0.8).press(forDuration: 0.05, thenDragTo: at(0.6, 0.25), withVelocity: .fast, thenHoldForDuration: 0)
+            sleep(2)
+        }
+        // Back to the grid, where the tab bar is.
+        window.pinch(withScale: 0.45, velocity: -1.2)
+        sleep(3)
+        for (n, name) in ["Odkrywaj", "Playlisty", "Ramka", "Szukaj"].enumerated() {
+            device.orientation = .portrait
+            sleep(2)
+            let button = app.tabBars.buttons[name]
+            if button.exists { button.tap() } else { mark(app, "tabs: no \(name)") }
+            sleep(3)
+            device.orientation = .landscapeLeft
+            sleep(3)
+            mark(app, "tabs: \(name) on its side")
+            shot("t\(n)a-\(name)-on-its-side")
+            scroll()
+            mark(app, "tabs: \(name) scrolled on its side")
+            shot("t\(n)b-\(name)-scrolled")
+            if name == "Odkrywaj" {
+                // A card from here on its side, and back.
+                at(0.3, 0.5).tap()
+                sleep(3)
+                mark(app, "tabs: a card from Odkrywaj on its side")
+                shot("t\(n)c-card-from-odkrywaj")
+                let back = app.navigationBars.buttons.firstMatch
+                if back.exists { back.tap() } else { at(0.02, 0.5).press(forDuration: 0.05, thenDragTo: at(0.9, 0.5)) }
+                sleep(3)
+                mark(app, "tabs: back on Odkrywaj on its side")
+                shot("t\(n)d-back-on-odkrywaj")
+            }
+            if name == "Playlisty" {
+                // A playlist's inside, four columns wide: its tile, not a
+                // place on the screen (run 17 tapped between the tiles).
+                // On the screen by its frame: asked whether it is hittable,
+                // a cell scrolled away failed the test (run 18).
+                // Its top in sight under the bar, the rest may run below.
+                // A playlist is a button as big as its cover (run 22: the
+                // first cell found opened nothing).
+                let room = window.frame
+                let inSight: (XCUIElement) -> Bool = {
+                    $0.frame.minY > room.minY + 60 && $0.frame.minY < room.maxY - 120
+                }
+                let covers = app.buttons.allElementsBoundByIndex.filter {
+                    $0.frame.height > 80 && $0.frame.width > 80 && inSight($0)
+                }
+                let tiles = covers.isEmpty ? app.collectionViews.cells.allElementsBoundByIndex.filter(inSight) : covers
+                let aim = tiles.first.map { String(describing: $0.frame) + " " + $0.label } ?? "a place"
+                mark(app, "tabs: \(covers.count) covers in sight, tapping \(aim)")
+                if let tile = tiles.first {
+                    tile.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2)).tap()
+                } else {
+                    at(0.3, 0.45).tap()
+                }
+                sleep(3)
+                mark(app, "tabs: a playlist's inside on its side")
+                shot("t\(n)c-playlist-inside")
+                let back = app.navigationBars.buttons.firstMatch
+                if back.exists { back.tap() }
+                sleep(2)
+            }
+            if name == "Szukaj" {
+                // Where the field is on its side, typed into, and a group open.
+                let field = app.searchFields.firstMatch
+                mark(app, "tabs: Szukaj's field \(field.exists ? "\(field.frame)" : "missing")")
+                if field.exists {
+                    field.tap()
+                    sleep(1)
+                    field.typeText("hoku")
+                    sleep(3)
+                    mark(app, "tabs: Szukaj typed, field \(field.frame)")
+                    shot("t\(n)c-szukaj-typed")
+                    // Searched: the keyboard away, the results on its side
+                    // (run 22: a tap on the page left the keyboard up).
+                    field.typeText("\n")
+                    sleep(4)
+                    mark(app, "tabs: Szukaj searched, keyboard \(app.keyboards.firstMatch.exists ? "up" : "away")")
+                    shot("t\(n)c2-szukaj-results")
+                }
+                let colour = app.buttons["Kolor"]
+                if colour.exists {
+                    colour.tap()
+                    sleep(2)
+                    mark(app, "tabs: Kolor open on its side")
+                    shot("t\(n)d-szukaj-kolor")
+                    at(0.25, 0.3).tap()
+                    sleep(2)
+                }
+            }
+        }
+        device.orientation = .portrait
+        sleep(3)
+        mark(app, "tabs: upright again")
+        shot("t9-upright-again")
+    }
+
+    /// Ramka on its side (runs 17–21: with "Następna zmiana" an item of
+    /// the bar, never idle): how long a query waits for the app to go
+    /// idle, before and after a scroll; the scroll view's top inset in
+    /// gallery-ramka.log.
+    func testRamkaOnItsSide() throws {
+        try? FileManager.default.createDirectory(atPath: Self.folder, withIntermediateDirectories: true)
+        let device = XCUIDevice.shared
+        defer { device.orientation = .portrait }
+        for line in ["once", "again"] {
+            let app = XCUIApplication()
+            app.launchArguments = [
+                "-demo", "YES", "-screen", "now", "-turnEverywhere", "YES", "-galleryLog", "\(Self.folder)/gallery-ramka.log",
+            ]
+            device.orientation = .portrait
+            app.launch()
+            sleep(6)
+            device.orientation = .landscapeLeft
+            sleep(3)
+            let window = app.windows.firstMatch
+            func waited(_ step: String) {
+                let start = Date()
+                _ = app.tabBars.firstMatch.exists
+                mark(app, String(format: "ramka %@: %@, idle after %.1f s", line, step, Date().timeIntervalSince(start)))
+            }
+            waited("on its side")
+            shot("r-\(line)-a")
+            window.coordinate(withNormalizedOffset: CGVector(dx: 0.75, dy: 0.75))
+                .press(forDuration: 0.05, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.75, dy: 0.3)),
+                       withVelocity: .fast, thenHoldForDuration: 0)
+            sleep(2)
+            waited("scrolled")
+            shot("r-\(line)-b")
+            device.orientation = .portrait
+            sleep(2)
+            app.terminate()
+        }
+    }
+
+    /// The quick preview in a playlist's inside on its side, both ways a
+    /// work leaves the grid (Mateusz 2026-12-03 12:00: "muszę to zobaczyć
+    /// na żywo"): a work tapped, another, its card from the preview and
+    /// back, the preview closed.
+    func testQuickPreviewOnItsSide() throws {
+        try? FileManager.default.createDirectory(atPath: Self.folder, withIntermediateDirectories: true)
+        let device = XCUIDevice.shared
+        defer { device.orientation = .portrait }
+        for leaves in ["slot", "closes"] {
+            let app = XCUIApplication()
+            app.launchArguments = [
+                "-demo", "YES", "-screen", "playlist", "-turnEverywhere", "YES", "-previewLeaves", leaves,
+                "-galleryLog", "\(Self.folder)/gallery-preview.log",
+            ]
+            device.orientation = .portrait
+            app.launch()
+            sleep(6)
+            device.orientation = .landscapeLeft
+            sleep(3)
+            let window = app.windows.firstMatch
+            func at(_ x: CGFloat, _ y: CGFloat) -> XCUICoordinate {
+                window.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y))
+            }
+            mark(app, "preview \(leaves): the inside on its side")
+            shot("p-\(leaves)-0-inside")
+            for _ in 0..<2 {
+                at(0.6, 0.8).press(forDuration: 0.05, thenDragTo: at(0.6, 0.3), withVelocity: .slow, thenHoldForDuration: 0.3)
+                sleep(2)
+            }
+            shot("p-\(leaves)-1-grid")
+            at(0.42, 0.5).tap()
+            sleep(3)
+            mark(app, "preview \(leaves): a work tapped")
+            shot("p-\(leaves)-2-preview")
+            // Another work: a tile's words in the grid at the left that are
+            // not the preview's (a fixed point missed the tiles, run 18; the
+            // page's head is no tile, run 19).
+            let room = window.frame
+            let texts = app.staticTexts.allElementsBoundByIndex
+            let previewed = Set(texts.filter { $0.frame.minX > room.minX + room.width * 0.45 }.map(\.label))
+            let head = texts.first { $0.label.hasSuffix("dzieł") || $0.label.hasSuffix("dzieła") }
+            let below = max(room.minY + 70, (head?.frame.maxY ?? 0) + 20)
+            let other = texts.first {
+                $0.frame.maxX < room.minX + room.width * 0.42 && $0.frame.minY > below
+                    && $0.frame.maxY < room.maxY - 8 && !$0.label.isEmpty && !previewed.contains($0.label)
+                    && !$0.label.hasSuffix("dzieł")
+            }
+            // A tile may read as one button with its words (run 20 found
+            // no words alone).
+            let tile = app.buttons.allElementsBoundByIndex.first {
+                $0.frame.maxX < room.minX + room.width * 0.42 && $0.frame.height > 80
+                    && $0.frame.minY > below - 20 && $0.frame.minY < room.maxY - 60 && !previewed.contains($0.label)
+            }
+            mark(app, "preview \(leaves): another is \(other?.label ?? tile.map { "tile \($0.label)" } ?? "missing")")
+            if let other {
+                other.tap()
+            } else if let tile {
+                tile.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)).tap()
+            } else {
+                at(0.12, 0.45).tap()
+            }
+            sleep(3)
+            mark(app, "preview \(leaves): another work tapped")
+            shot("p-\(leaves)-3-another")
+            at(0.6, 0.45).tap()
+            sleep(3)
+            mark(app, "preview \(leaves): its card from the preview")
+            shot("p-\(leaves)-4-card")
+            let back = app.navigationBars.buttons.firstMatch
+            if back.exists { back.tap() }
+            sleep(3)
+            mark(app, "preview \(leaves): back to the preview")
+            shot("p-\(leaves)-5-back")
+            let close = app.buttons["Zamknij podgląd"]
+            mark(app, "preview \(leaves): close \(close.exists ? "found" : "missing")")
+            if close.exists { close.tap() }
+            sleep(3)
+            shot("p-\(leaves)-6-closed")
+            device.orientation = .portrait
+            sleep(2)
+            app.terminate()
+        }
+    }
+
     private func shot(_ name: String) {
         let png = XCUIScreen.main.screenshot().pngRepresentation
         FileManager.default.createFile(atPath: "\(Self.folder)/gallery-probe-\(name).png", contents: png)

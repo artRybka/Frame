@@ -15,6 +15,13 @@ import UIKit
 /// work joins the library with it).
 struct MuseumSearchView: View {
     @Environment(AppModel.self) private var model
+    /// On its side (the phone turned, `Turning.everywhere`): the results in
+    /// the left half, the groups and the field in the right one, as they are
+    /// at the foot of the screen upright (Mateusz 2026-12-03 11:43, option B,
+    /// "kapsuły jak w pionie").
+    @Environment(\.verticalSizeClass) private var vertical
+    /// The screen's width, for the halves on its side.
+    @State private var width: CGFloat = 400
     /// What is asked for, as playlist rules (a playlist can be made from it).
     @State private var rules = PlaylistRules()
     /// Keys of the museums to ask; none means all of them.
@@ -64,6 +71,8 @@ struct MuseumSearchView: View {
     /// more, however far the list has already sprung back by then.
     @State private var pullArmed = false
     @State private var dragging = false
+    /// Which way the glows behind float off while the list moves (`SearchGlow`).
+    @State private var glowDrift: CGFloat = 0
     /// Asked for by a pull: the waiting squares stand where the pulled ones
     /// were, the end held up by the pull's length, till works come
     /// (Mateusz 2026-11-19: "kwadraciki animowane w miejscu gdzie były te do
@@ -122,7 +131,8 @@ struct MuseumSearchView: View {
             // Full width also while only the suggestions' spinner is there:
             // the scrolled content alone made the page a narrow strip.
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, Theme.gutter)
+            .padding(.leading, Theme.gutter)
+            .padding(.trailing, onSide ? Theme.gutter + sideHalf + Self.halvesGap : Theme.gutter)
             .padding(.bottom, SearchView.bottomPadding)
             .coordinateSpace(.named(SearchView.content))
         }
@@ -149,8 +159,16 @@ struct MuseumSearchView: View {
             if pullArmed { lit = PullForMore.count }
             if lit != pullLit { pullLit = lit }
         }
-        .onScrollPhaseChange { old, new in
+        .onScrollPhaseChange { old, new, context in
             dragging = new == .interacting
+            // The glows float off the way the works go, and back at rest.
+            if new == .idle {
+                glowDrift = 0
+            } else if let dy = context.velocity?.dy, dy != 0 {
+                glowDrift = dy > 0 ? -1 : 1
+            } else if glowDrift == 0 {
+                glowDrift = -1
+            }
             PullProbe.note("phase \(old) -> \(new)", end: listEnd.last, past: listEnd.last.past, lit: pullLit, waits: search.waitsForPull)
             guard new != .interacting else { return }
             // Let go with all the squares lit (a fling that springs past
@@ -169,25 +187,34 @@ struct MuseumSearchView: View {
             return new == PullForMore.count ? .impact(weight: .medium) : .selection
         }
         // Behind the works, under the scrolled page, in their colours once they are here.
-        .background { SearchGlow(amongWorks: worksShown, found: foundColours, scrolling: dragging).ignoresSafeArea() }
+        .background { SearchGlow(amongWorks: worksShown, found: foundColours, drifting: glowDrift).ignoresSafeArea() }
         .paperPage()
         .safeAreaInset(edge: .bottom, spacing: 0) {
             // Hidden, the groups keep their room: the results' end (and the
             // squares there) stays above them when they come back. (Taken
             // out, they gave it up, and coming back covered the end.)
-            TermFacetBar(
-                tokens: tokens, lookup: lookup, colors: ColorTag.families + ColorTag.moods,
-                focus: $fieldFocused, panelHeight: height * TermFacetBar.panelShare
-            )
-            .padding(.horizontal, Theme.gutter)
-            // While typing the suggestions take their place (keeping the room).
-            .shownAsGroups(groups, suggesting: lookup.suggesting(fieldFocused))
+            if !onSide {
+                groupsBar
+                    // While typing the suggestions take their place (keeping the room).
+                    .shownAsGroups(groups, suggesting: lookup.suggesting(fieldFocused))
+            }
+        }
+        // On its side the groups have the right half to themselves: over
+        // the page, not taking the results' room at the foot, never hidden
+        // by a scroll; while typing the suggestions take their place.
+        .overlay(alignment: .bottomTrailing) {
+            if onSide {
+                groupsBar.opacity(lookup.suggesting(fieldFocused) ? 0 : 1)
+            }
         }
         // Measured outside the groups' inset: an open group grows it.
-        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { size in
+            height = size.height
+            width = size.width
+        }
         // "Szukaj wyglądem" a chip in the field, its works in these
         // results, the groups narrowing them (Mateusz 2026-11-13).
-        .termSuggestions(lookup, tokens: tokens, focused: $fieldFocused)
+        .termSuggestions(lookup, tokens: tokens, focused: $fieldFocused, leading: onSide ? sideHalf + Self.halvesGap : 0)
         .task {
             guard let status = try? await model.backend.looksStatus() else { return }
             looksReady = status.enabled && status.ready
@@ -384,6 +411,31 @@ struct MuseumSearchView: View {
         .sheet(item: $editing) { playlist in
             PlaylistEditorView(playlist: playlist)
         }
+    }
+
+    // MARK: The groups
+
+    /// The phone on its side (`Turning.everywhere`).
+    private var onSide: Bool { vertical == .compact }
+
+    /// Between the results' half and the groups' half.
+    private static let halvesGap: CGFloat = 16
+
+    /// The groups' half on its side: as wide as the results', each the
+    /// width of two portrait columns.
+    private var sideHalf: CGFloat { max((width - 2 * Theme.gutter - Self.halvesGap) / 2, 0) }
+
+    /// Technika, Epoka, Styl / Kolor, Temat, Muzeum: across the foot of the
+    /// screen upright (going while the results scroll, `groups`), in the
+    /// right half on its side, where they stay.
+    private var groupsBar: some View {
+        TermFacetBar(
+            tokens: tokens, lookup: lookup, colors: ColorTag.families + ColorTag.moods,
+            focus: $fieldFocused, panelHeight: height * TermFacetBar.panelShare
+        )
+        .frame(width: onSide ? sideHalf : nil)
+        .padding(.horizontal, onSide ? 0 : Theme.gutter)
+        .padding(.trailing, onSide ? Theme.gutter : 0)
     }
 
     // MARK: Nothing asked yet
