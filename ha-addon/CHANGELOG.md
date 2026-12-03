@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.145.521
+## 1.145.522
 
 - Poziomo (próba): w playlistach i Propozycjach dnia nie ma już podglądu
   na pół ekranu: cztery kolumny, a dotknięcie dzieła otwiera jego kartę.
@@ -15,6 +15,11 @@
   telefonu (strona układała się bez końca, potem system zamykał
   aplikację). Gdyby coś mimo to stanęło, pod przełącznikiem „Poziomo”
   widać, która pętla została zatrzymana.
+
+## 1.145.521
+
+- Szukaj: łuny są od razu po uruchomieniu aplikacji, bez machnięcia palcem
+  po pustym ekranie.
 
 ## 1.145.520
 

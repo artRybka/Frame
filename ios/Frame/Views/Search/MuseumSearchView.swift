@@ -167,7 +167,11 @@ struct MuseumSearchView: View {
         .onScrollPhaseChange { old, new, context in
             dragging = new == .interacting
             // The glows float off the way the works go, and back at rest.
-            if new == .idle {
+            // Only a finger's scroll and its fling: the page laid out or
+            // moved by itself (as right after a launch) never says it
+            // stopped, and the glows stayed away till a swipe (Mateusz
+            // 2026-12-03 18:14).
+            if new != .interacting && new != .decelerating {
                 glowDrift.way = 0
             } else if let dy = context.velocity?.dy, dy != 0 {
                 glowDrift.way = dy > 0 ? -1 : 1

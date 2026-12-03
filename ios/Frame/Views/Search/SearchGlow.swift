@@ -42,7 +42,11 @@ struct SearchGlow: View {
     /// The works' colours last had: kept while the glows turn back.
     @State private var colours: [String] = []
     /// On the screen (not under a work's card opened from the results).
-    @State private var seen = false
+    /// True from the start: Szukaj's tab, first chosen after a launch,
+    /// did not always say it appeared, and the glows waited (Mateusz
+    /// 2026-12-03 18:14: "Zaraz po wejściu w szukaj po uruchomieniu
+    /// aplikacji łun brak").
+    @State private var seen = true
     /// Floated off and faded all the way: nothing drawn till the list stops.
     @State private var away = false
 
@@ -83,7 +87,10 @@ struct SearchGlow: View {
         }
         .allowsHitTesting(false)
         .accessibilityHidden(true)
-        .onAppear { seen = true }
+        .onAppear {
+            seen = true
+            drift.way = 0
+        }
         // A scroll cut off by a work's card or another tab never says it
         // stopped: the glows are back when the page is (Mateusz 16:21:
         // "nie zawsze mam łuny w szukaj").
