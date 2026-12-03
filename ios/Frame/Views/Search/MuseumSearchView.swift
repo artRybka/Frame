@@ -168,8 +168,8 @@ struct MuseumSearchView: View {
             guard new > old else { return nil }
             return new == PullForMore.count ? .impact(weight: .medium) : .selection
         }
-        // Behind the works, under the scrolled page: gone once they are here.
-        .background { SearchGlow(shown: !worksShown, found: foundColours).ignoresSafeArea() }
+        // Behind the works, under the scrolled page, in their colours once they are here.
+        .background { SearchGlow(amongWorks: worksShown, found: foundColours, scrolling: dragging).ignoresSafeArea() }
         .paperPage()
         .safeAreaInset(edge: .bottom, spacing: 0) {
             // Hidden, the groups keep their room: the results' end (and the
@@ -635,7 +635,7 @@ struct MuseumSearchView: View {
 
     private var summary: String { photoAsking != nil || outdated ? "Szukam…" : search.summary }
 
-    /// Works found are on the screen (the empty Szukaj's glows go).
+    /// Works found are on the screen (the glows turn to their colours).
     private var worksShown: Bool {
         asked && !(search.shownCatalogue.isEmpty && search.shownFromMuseums.isEmpty)
     }
