@@ -64,6 +64,8 @@ struct MuseumSearchView: View {
     /// more, however far the list has already sprung back by then.
     @State private var pullArmed = false
     @State private var dragging = false
+    /// Which way the glows behind float off while the list moves (`SearchGlow`).
+    @State private var glowDrift: CGFloat = 0
     /// Asked for by a pull: the waiting squares stand where the pulled ones
     /// were, the end held up by the pull's length, till works come
     /// (Mateusz 2026-11-19: "kwadraciki animowane w miejscu gdzie były te do
@@ -149,8 +151,16 @@ struct MuseumSearchView: View {
             if pullArmed { lit = PullForMore.count }
             if lit != pullLit { pullLit = lit }
         }
-        .onScrollPhaseChange { old, new in
+        .onScrollPhaseChange { old, new, context in
             dragging = new == .interacting
+            // The glows float off the way the works go, and back at rest.
+            if new == .idle {
+                glowDrift = 0
+            } else if let dy = context.velocity?.dy, dy != 0 {
+                glowDrift = dy > 0 ? -1 : 1
+            } else if glowDrift == 0 {
+                glowDrift = -1
+            }
             PullProbe.note("phase \(old) -> \(new)", end: listEnd.last, past: listEnd.last.past, lit: pullLit, waits: search.waitsForPull)
             guard new != .interacting else { return }
             // Let go with all the squares lit (a fling that springs past
@@ -169,7 +179,7 @@ struct MuseumSearchView: View {
             return new == PullForMore.count ? .impact(weight: .medium) : .selection
         }
         // Behind the works, under the scrolled page, in their colours once they are here.
-        .background { SearchGlow(amongWorks: worksShown, found: foundColours, scrolling: dragging).ignoresSafeArea() }
+        .background { SearchGlow(amongWorks: worksShown, found: foundColours, drifting: glowDrift).ignoresSafeArea() }
         .paperPage()
         .safeAreaInset(edge: .bottom, spacing: 0) {
             // Hidden, the groups keep their room: the results' end (and the
