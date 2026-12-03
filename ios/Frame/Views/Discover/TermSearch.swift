@@ -293,11 +293,12 @@ private struct TermSearch: ViewModifier {
     /// For the probe's log (`GalleryLog`): which search a line is about.
     @State private var instance = String(UUID().uuidString.prefix(4))
     /// When the field lost its focus by itself, on its side: the system's X
-    /// there only takes the focus away for a moment (90 ms on the Mac's
-    /// simulator, run 31) and the search stays, keyboard and all (Mateusz
-    /// 2026-12-03 19:12: "Szukania wewnątrz playlisty nie da się zamknąć.
-    /// Po kliknięciu w X klawiatura nie znika"). Focus back that soon is
-    /// that X: the search closes, as upright.
+    /// there does not close the search (Mateusz 2026-12-03 19:12:
+    /// "Szukania wewnątrz playlisty nie da się zamknąć. Po kliknięciu w X
+    /// klawiatura nie znika"), it only gives the field its focus again,
+    /// the keyboard up all along: at once (run 32 on the Mac, the first
+    /// tap) or after 90 ms without it (run 31, a second tap). Either is
+    /// that X, and the search closes, as upright (`xTapped`).
     @State private var lostAt: Date?
 
     /// Something is picked in the groups (not only in the field).
@@ -334,7 +335,10 @@ private struct TermSearch: ViewModifier {
                 if !tokens.isEmpty { withAnimation(.snappy) { tokens = [] } }
                 if opensAtOnce { onClose() }
             }
-            .onAppear { GalleryLog.note("search \(instance): appears, presented \(presented), opened \(opened)") }
+            .onAppear {
+                SearchKeyboard.watch()
+                GalleryLog.note("search \(instance): appears, presented \(presented), opened \(opened)")
+            }
             .onDisappear { GalleryLog.note("search \(instance): disappears") }
             .task {
                 guard opensAtOnce, !presented, !opened else { return }
@@ -365,7 +369,7 @@ private struct TermSearch: ViewModifier {
                 if vertical == .compact, presented, !quiet {
                     if !focused {
                         lostAt = SearchKeyboard.putAwayLately ? nil : .now
-                    } else if let lost = lostAt, Date.now.timeIntervalSince(lost) < Self.xBounce {
+                    } else if xTapped {
                         lostAt = nil
                         GalleryLog.note("search \(instance): its X on its side, closing")
                         putKeyboardAway()
@@ -391,6 +395,8 @@ private struct TermSearch: ViewModifier {
                 // by how works look, or the words as they are.
                 guard let chosen = lookup.chosen else { return }
                 let fromMuseums = chosen.kind == "word" && (lookup.typed()?.fromMuseums ?? false)
+                // A chip in the field: its focus may come and go with it.
+                SearchKeyboard.putAway()
                 lookup.pick(chosen, into: $tokens)
                 if fromMuseums { pickedFromMuseums() }
             }
@@ -421,6 +427,15 @@ private struct TermSearch: ViewModifier {
     /// How soon the focus comes back after the X on its side (`lostAt`).
     private static let xBounce: TimeInterval = 0.4
 
+    /// The field got its focus again although nobody asked for it: the
+    /// system's X on its side (`lostAt`). Not a tap on the field, which
+    /// brings the keyboard up; not what the app did on purpose.
+    private var xTapped: Bool {
+        guard !SearchKeyboard.putAwayLately else { return false }
+        if let lost = lostAt, Date.now.timeIntervalSince(lost) < Self.xBounce { return true }
+        return SearchKeyboard.upFor(0.3)
+    }
+
     /// The field's focus off, also where SwiftUI's focus alone doesn't
     /// take it (the system keeps the field it focused when opening).
     private func putKeyboardAway() {
@@ -436,10 +451,32 @@ private struct TermSearch: ViewModifier {
 @MainActor
 enum SearchKeyboard {
     private static var at: Date?
+    /// Since when the keyboard is on the screen; nil while it is not.
+    private static var upSince: Date?
+    private static var watching: [NSObjectProtocol] = []
 
     static func putAway() { at = .now }
 
     static var putAwayLately: Bool { at.map { Date.now.timeIntervalSince($0) < 0.5 } ?? false }
+
+    /// The keyboard has been on the screen at least this long.
+    static func upFor(_ seconds: TimeInterval) -> Bool {
+        upSince.map { Date.now.timeIntervalSince($0) >= seconds } ?? false
+    }
+
+    /// Follows the keyboard from the first search on.
+    static func watch() {
+        guard watching.isEmpty else { return }
+        let centre = NotificationCenter.default
+        watching = [
+            centre.addObserver(forName: UIResponder.keyboardDidShowNotification, object: nil, queue: .main) { _ in
+                MainActor.assumeIsolated { if upSince == nil { upSince = .now } }
+            },
+            centre.addObserver(forName: UIResponder.keyboardWillHideNotification, object: nil, queue: .main) { _ in
+                MainActor.assumeIsolated { upSince = nil }
+            },
+        ]
+    }
 }
 
 /// UIKit's search controller hides the navigation bar while the search is

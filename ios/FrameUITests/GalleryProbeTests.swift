@@ -644,13 +644,18 @@ final class GalleryProbeTests: XCTestCase {
         if back.exists { back.tap() }
         sleep(3)
         shot("p-3-back")
-        for side in ["on its side", "upright"] {
-            if side == "upright" {
-                // Anew, whatever the search on its side left behind.
+        // "typed": words, Return, the results looked at, then the X.
+        for side in ["on its side", "on its side typed", "upright"] {
+            if side == "upright" || !app.buttons["Szukaj w playliście"].exists {
+                // Anew, whatever the search before left behind.
                 app.terminate()
                 device.orientation = .portrait
                 app.launch()
                 sleep(6)
+                if side != "upright" {
+                    device.orientation = .landscapeLeft
+                    sleep(3)
+                }
             }
             let magnifier = app.buttons["Szukaj w playliście"]
             mark(app, "playlist search \(side): magnifier \(magnifier.exists ? "\(magnifier.frame)" : "missing")")
@@ -659,7 +664,12 @@ final class GalleryProbeTests: XCTestCase {
             sleep(2)
             let field = app.searchFields.firstMatch
             mark(app, "playlist search \(side): field \(field.exists ? "\(field.frame)" : "missing"), keyboard \(app.keyboards.firstMatch.exists ? "up" : "away")")
-            shot("p-4-search-\(side == "upright" ? "upright" : "side")")
+            if side.hasSuffix("typed"), field.exists {
+                field.typeText("van\n")
+                sleep(3)
+                mark(app, "playlist search \(side): after Return, field \(field.exists ? "there" : "gone"), keyboard \(app.keyboards.firstMatch.exists ? "up" : "away")")
+            }
+            shot("p-4-search-\(side == "upright" ? "upright" : side.hasSuffix("typed") ? "typed" : "side")")
             // Every button near the field, to know which is its X.
             let near = app.buttons.allElementsBoundByIndex.filter {
                 field.exists && abs($0.frame.midY - field.frame.midY) < 40 && $0.frame.minX >= field.frame.maxX - 4
@@ -671,12 +681,12 @@ final class GalleryProbeTests: XCTestCase {
             if let close { close.tap() } else { mark(app, "playlist search \(side): NO X FOUND") }
             sleep(2)
             mark(app, "playlist search \(side): after the X, field \(app.searchFields.firstMatch.exists ? "STILL THERE" : "gone"), keyboard \(app.keyboards.firstMatch.exists ? "STILL UP" : "away"), magnifier \(app.buttons["Szukaj w playliście"].exists ? "back" : "missing")")
-            shot("p-5-closed-\(side == "upright" ? "upright" : "side")")
+            shot("p-5-closed-\(side == "upright" ? "upright" : side.hasSuffix("typed") ? "typed" : "side")")
             if app.keyboards.firstMatch.exists || app.searchFields.firstMatch.exists {
                 // Typed words and the X again: the field's own X clears them first.
                 close?.tap()
                 sleep(2)
-                mark(app, "playlist search \(side): after a second X, field \(app.searchFields.firstMatch.exists ? "STILL THERE" : "gone"), keyboard \(app.keyboards.firstMatch.exists ? "STILL UP" : "away")")
+                mark(app, "playlist search \(side): after a second X, field \(app.searchFields.firstMatch.exists ? "STILL THERE" : "gone"), keyboard \(app.keyboards.firstMatch.exists ? "STILL UP" : "away"), magnifier \(app.buttons["Szukaj w playliście"].exists ? "back" : "missing")")
             }
         }
         // "Prezentuj na ramce" beside the name on its side, an iCloud
