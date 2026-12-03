@@ -191,6 +191,10 @@ struct NowView: View {
                                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
                                     GalleryLog.note("ramka: picture on its side \(frame)")
                                 }
+                                // A frame standing up in the middle of the whole
+                                // height, past the bars (`sideStandingMargins`).
+                                .frame(maxHeight: .infinity)
+                                .ignoresSafeArea(.container, edges: model.isPortrait ? .vertical : [])
                         }
                     }
                 // When the frame changes next, on the buttons' line at the
@@ -200,7 +204,9 @@ struct NowView: View {
                 // in the bar stalled, out of it none did).
                 if onSide, offset == 0, undelivered == nil {
                     TimelineView(.everyMinute) { _ in scheduleOnBar }
-                        .padding(.leading, Theme.gutter)
+                        // A frame standing up reaches the top: the line over
+                        // the cards' column instead.
+                        .padding(.leading, model.isPortrait ? Theme.gutter + sideHeroWidth + Self.sideGap : Theme.gutter)
                         .padding(.top, Self.sideLineTop)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                         .ignoresSafeArea(edges: .top)
@@ -518,12 +524,14 @@ struct NowView: View {
     /// What the bars take of the whole height on its side, and a margin:
     /// the picture is no taller than the room between them.
     private static let sideBars: CGFloat = 155
-    /// A frame standing up, on its side: from near the screen's top to
-    /// near its bottom, at the left, where neither the bar's buttons (at
-    /// the right) nor the tab bar (in the middle, a few points to its
-    /// right on the 18 Pro Max) are (Mateusz 2026-12-03 22:53: "zwiększ
-    /// wizualizacje ramki"; it was as tall as the room between the bars).
-    private static let sideStandingMargins: CGFloat = 72
+    /// A frame standing up, on its side: in the middle of the screen's
+    /// whole height, 38 points from its top and bottom on the 18 Pro Max,
+    /// at the left, where neither the bar's buttons (at the right) nor the
+    /// tab bar (in the middle, from some 300 points) are; "Następna zmiana"
+    /// goes over the cards' column (Mateusz 2026-12-03 22:53: "zwiększ
+    /// wizualizacje ramki"; it was as tall as the room between the bars,
+    /// 298 points, now 364).
+    private static let sideStandingMargins: CGFloat = 76
 
     /// The frame's picture on its side: a frame lying down takes about half
     /// the width, one standing up as tall as the room; either is no taller
