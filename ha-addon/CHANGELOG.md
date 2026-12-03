@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.145.512
+
+- Szukaj: łuny na pustym ekranie żyją własnym życiem, po dwie do pięciu
+  naraz, w barwach z palet dzieł. Gdy przychodzą wyniki, biorą barwy
+  z miniatur i gasną przez 10 sekund.
+
 ## 1.145.511
 
 - Szukaj: przewijanie wyników bez skoków. Chowanie szklanych grup i okrągły
