@@ -168,7 +168,7 @@ struct MuseumSearchView: View {
             return new == PullForMore.count ? .impact(weight: .medium) : .selection
         }
         // Behind the works, under the scrolled page: gone once they are here.
-        .background { SearchGlow(shown: !worksShown).ignoresSafeArea() }
+        .background { SearchGlow(shown: !worksShown, found: foundColours).ignoresSafeArea() }
         .paperPage()
         .safeAreaInset(edge: .bottom, spacing: 0) {
             // Hidden, the groups keep their room: the results' end (and the
@@ -646,6 +646,17 @@ struct MuseumSearchView: View {
     /// Works found are on the screen (the empty Szukaj's glows go).
     private var worksShown: Bool {
         asked && !(search.shownCatalogue.isEmpty && search.shownFromMuseums.isEmpty)
+    }
+
+    /// The first works' main colours, for the glows going under them.
+    private var foundColours: [String] {
+        var hexes: [String] = []
+        let lists: [[ColorSwatch]] = search.shownCatalogue.prefix(8).map(\.colors)
+            + search.shownFromMuseums.prefix(8).map(\.item.colors)
+        for colours in lists where hexes.count < 8 {
+            if let main = colours.max(by: { $0.weight < $1.weight }) { hexes.append(main.hex) }
+        }
+        return hexes
     }
 
     /// What is shown is the last search's: a choice changed (and is about
