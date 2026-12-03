@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.145.506
+
+- Karta dzieła w poziomie: przełącznik Oryginał / Na ramce leży na dolnej
+  krawędzi dzieła, więc dzieło zajmuje prawie całą wysokość ekranu.
+  Przewijany tekst łagodnie znika pod przyciskami u góry.
+
 ## 1.145.505
 
 - Galeria w poziomie, trzecia runda. Obrót siatki jest płynny: kafle
