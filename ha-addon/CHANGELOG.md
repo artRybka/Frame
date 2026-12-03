@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.145.513
+
+- Szukaj: łuny z wyników nie gasną już po 10 sekundach. Zostają pod
+  wynikami w ich barwach, a wstrzymują się przy przewijaniu palcem i pod
+  kartą dzieła.
+
 ## 1.145.512
 
 - Szukaj: łuny na pustym ekranie żyją własnym życiem, po dwie do pięciu
