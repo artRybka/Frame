@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.145.521
+
+- Szukaj: łuny są od razu po uruchomieniu aplikacji, bez machnięcia palcem
+  po pustym ekranie.
+
 ## 1.145.520
 
 - Szukaj: podpowiedź „Nowe w katalogu” pojawia się od razu po wpisaniu
