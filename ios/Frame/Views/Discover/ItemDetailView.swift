@@ -1730,6 +1730,9 @@ struct ItemDetailView: View {
             .controlSize(.small)
             .padding(5)
             .glassEffect(.regular, in: Capsule())
+            // The glass with its words, never an empty pill first (the
+            // reviewer's note on the film of 9bc7e807).
+            .modifier(restOnWork)
             .padding(.bottom, 8)
     }
 
@@ -1747,7 +1750,7 @@ struct ItemDetailView: View {
         .frame(maxWidth: onWork ? 200 : 260)
         .disabled(true)
         .modifier(LeftBehind(leave: leave))
-        .modifier(onWork ? restOnWork : restOfCard)
+        .modifier(onWork ? RestOfCard(shown: true, animation: .default) : restOfCard)
     }
 
     /// "Oryginał" / "Na ramce", and the frame's switch beside it.
@@ -1765,7 +1768,7 @@ struct ItemDetailView: View {
             }
         }
         .modifier(LeftBehind(leave: leave))
-        .modifier(onWork ? restOnWork : restOfCard)
+        .modifier(onWork ? RestOfCard(shown: true, animation: .default) : restOfCard)
     }
 
     private func picture(_ item: Item) -> some View {
