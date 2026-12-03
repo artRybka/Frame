@@ -402,8 +402,15 @@ struct HiddenRoute: Hashable {}
 /// frame shows them, each whole in its own proportions.
 struct SuggestionsPage: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.verticalSizeClass) private var vertical
     @Binding var path: NavigationPath
     @State private var starting = false
+
+    /// On its side: no cover of four works at the top, as in a playlist's
+    /// inside (Mateusz 2026-12-03 19:27: "na playliście „propozycje dnia”
+    /// został kafelek/kolaż u góry w trybie poziomym"), and each four in
+    /// one row.
+    private var onSide: Bool { vertical == .compact }
 
     private var isActive: Bool { model.settings != nil && model.settings?.playlistId == nil }
 
@@ -440,10 +447,12 @@ struct SuggestionsPage: View {
 
     private var header: some View {
         VStack(alignment: .leading, spacing: 14) {
-            SuggestionsCover(works: model.suggestionCover)
-                .aspectRatio(1.6, contentMode: .fit)
-                .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-                .shadow(color: .black.opacity(0.15), radius: 18, y: 10)
+            if !onSide {
+                SuggestionsCover(works: model.suggestionCover)
+                    .aspectRatio(1.6, contentMode: .fit)
+                    .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    .shadow(color: .black.opacity(0.15), radius: 18, y: 10)
+            }
             Eyebrow("Dziś dla Ciebie", color: Theme.vermilion)
             Text("Propozycje dnia")
                 .font(.serif(32, weight: .semibold))
@@ -495,7 +504,7 @@ struct SuggestionsPage: View {
     private func fours(_ picks: DayPicks) -> some View {
         LazyVStack(spacing: 34) {
             ForEach(Array(picks.fours.enumerated()), id: \.offset) { _, four in
-                MasonryGrid(items: four.map(\.summary)) { summary in
+                MasonryGrid(items: four.map(\.summary), columns: onSide ? 4 : 2) { summary in
                     NavigationLink(value: summary.id) { ArtCard(item: summary, showsFavorite: false) }
                         .buttonStyle(.plain)
                         .contextMenu { WorkMenu(item: summary) }
