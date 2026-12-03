@@ -14,15 +14,18 @@ struct DiscoverView: View {
     /// A guest's "Mój dostęp": they have no "Ramka" tab to find it on.
     @State private var showingAccess = false
 
-    /// On its side, with no button in the bar (a guest's "Mój dostęp", the
-    /// server's link lost): no bar, no title (Mateusz 2026-12-03 21:33,
-    /// "bez nagłówka").
+    /// On its side no title (Mateusz 2026-12-03 21:33, "bez nagłówka"):
+    /// the page from the screen's top, under its bar (`upUnderTheBar`).
+    private var onSide: Bool { vertical == .compact }
+
+    /// 1.145.523's way, for the probe's comparison (`-sideBar hidden`): no
+    /// bar on its side while it had no button.
     private var barless: Bool {
-        vertical == .compact && !model.isGuest && model.serverLink == .online
+        onSide && LaunchRoute.sideBar == "hidden" && !model.isGuest && model.serverLink == .online
     }
 
-    /// From the screen's top with no bar.
-    private static let barlessTop: CGFloat = 20
+    /// From the screen's top on its side.
+    private static let sideTop: CGFloat = 20
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -32,9 +35,13 @@ struct DiscoverView: View {
                         .environment(\.parallaxLift, scrolled)
                         .pageWidth()
                         .padding(.horizontal, Theme.gutter)
-                        .padding(.top, barless ? Self.barlessTop : 8)
+                        .padding(.top, onSide ? Self.sideTop : 8)
                         .padding(.bottom, 32)
+                        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { top in
+                            GalleryLog.trace("odkrywaj top \(top)")
+                        }
                 }
+                .upUnderTheBar(onSide && !barless)
                 .glowLift($scrolled)
                 .onChange(of: model.studyList?.count) {
                     // CI screenshots: "studies", "zoom" ("Pod lupą").
@@ -50,7 +57,7 @@ struct DiscoverView: View {
             // The colours of the study of the day glow behind its card, as in "Teraz".
             .paperPage(glow: model.daily?.item.item.colors ?? [], lift: scrolled)
             .titleUpright("Odkrywaj")
-            // On its side no bar at all while it has nothing in it.
+            .navigationBarTitleDisplayMode(onSide ? .inline : .automatic)
             .toolbarVisibility(barless ? .hidden : .automatic, for: .navigationBar)
             .serverLinkBadge()
             .toolbar {

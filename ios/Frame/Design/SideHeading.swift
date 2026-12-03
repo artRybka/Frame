@@ -39,6 +39,10 @@ struct SideHeading<Trailing: View>: View {
                 trailing.frame(width: PlaylistDetailView.sideColumn)
             }
         }
+        // The probe's film of the way in (`-galleryTrace YES`).
+        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { top in
+            GalleryLog.trace("side heading top \(top)")
+        }
     }
 }
 

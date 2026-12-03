@@ -22,7 +22,9 @@ struct MuseumSearchView: View {
     /// one row right under it, staying there; an open group hangs down from
     /// the row, the whole row wide (19:12: "jeżeli pasek szukaj jest na
     /// górze, to grupy też tam musimy dać", "Karty pokazywane przez grupy
-    /// … muszą być szersze").
+    /// … muszą być szersze"). Where the system puts the field down in the
+    /// tab bar instead (his iPhone), the row at the very top of the screen
+    /// (21:55, `SearchFieldPlace`).
     @Environment(\.verticalSizeClass) private var vertical
     /// The page's width: "Utwórz playlistę" is two of the four columns wide
     /// on its side.
@@ -54,6 +56,9 @@ struct MuseumSearchView: View {
     @State private var groups = GroupsShown()
     /// The screen's height, for how tall an open group may be.
     @State private var height: CGFloat = 760
+    /// On its side the system put the field in the tab bar, at the bottom
+    /// (`SearchFieldPlace`; `-searchOnSide below` for the simulator).
+    @State private var fieldBelow = LaunchRoute.searchOnSide == "below"
     /// Where the squares start, from the top of the scrolled content.
     @State private var squaresTop: CGFloat = 0
     /// Where the results are scrolled to: back to the top for a new search.
@@ -210,12 +215,20 @@ struct MuseumSearchView: View {
         }
         // On its side under the field at the top, never going with a scroll
         // (gone, they would leave a band there or move the page); while
-        // typing the suggestions are over the keyboard instead.
+        // typing the suggestions are over the keyboard instead. With the
+        // field down in the tab bar, at the very top of the screen.
         .safeAreaInset(edge: .top, spacing: 0) {
             if onSide {
                 groupsBar
-                    .padding(.top, 6)
+                    .padding(.top, groupsUp ? Self.topUp : 6)
                     .opacity(lookup.suggesting(fieldFocused) ? 0 : 1)
+            }
+        }
+        .upUnderTheBar(groupsUp)
+        .background {
+            SearchFieldPlace(typing: fieldFocused) { below in
+                guard LaunchRoute.searchOnSide != "below", below != fieldBelow else { return }
+                fieldBelow = below
             }
         }
         // Measured outside the groups' inset: an open group grows it.
@@ -438,6 +451,13 @@ struct MuseumSearchView: View {
 
     /// On its side, above the groups' row and over the tab bar.
     private static let sideMargins: CGFloat = 22
+
+    /// On its side with the field down in the tab bar: the groups' row at
+    /// the very top, under the (empty) navigation bar.
+    private var groupsUp: Bool { onSide && fieldBelow }
+
+    /// The groups' row from the screen's top, there.
+    private static let topUp: CGFloat = 10
 
     /// The results' columns: four on its side.
     private var columns: Int { onSide ? 4 : 2 }

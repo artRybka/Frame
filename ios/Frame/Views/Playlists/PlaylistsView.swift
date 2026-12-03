@@ -5,6 +5,7 @@ import UniformTypeIdentifiers
 /// Playlists: what the frame presents now and all collections, smart and manual.
 struct PlaylistsView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.verticalSizeClass) private var vertical
     @State private var editing: Playlist?
     @State private var path = NavigationPath()
     /// The playlist whose deletion waits for a yes.
@@ -82,14 +83,20 @@ struct PlaylistsView: View {
                 .environment(\.parallaxLift, scrolled)
                 .pageWidth()
                 .padding(.horizontal, Theme.gutter)
+                // On its side "Teraz prezentowane" from the screen's top, as
+                // the study of the day in Odkrywaj (Mateusz 2026-12-03 21:55:
+                // "zaczyna się za nisko, podnieśmy go do góry").
+                .padding(.top, onSide ? Self.sideTop : 0)
                 .padding(.bottom, 40)
             }
+            .upUnderTheBar(onSide)
             .glowLift($scrolled)
             .onChange(of: scrolled) { _, value in lift.value = value }
             .paperPage(glow: glow, lift: scrolled, colours: 4)
             // On its side the "+" alone in the bar (Mateusz 2026-12-03
             // 21:33: "bez nagłówka").
             .titleUpright("Playlisty")
+            .navigationBarTitleDisplayMode(onSide ? .inline : .automatic)
             .serverLinkBadge()
             .toolbar {
                 toolbar
@@ -242,6 +249,12 @@ struct PlaylistsView: View {
 
     /// The frame plays "Kolekcja prywatna".
     private var ownWorksActive: Bool { active?.ownWorks == true }
+
+    /// The phone on its side (`Turning.everywhere`).
+    private var onSide: Bool { vertical == .compact }
+
+    /// From the screen's top on its side, as Odkrywaj.
+    private static let sideTop: CGFloat = 20
 
     /// New playlists come from the "+" at the top only (Mateusz
     /// 2026-11-09: no "Nowa playlista" tile).

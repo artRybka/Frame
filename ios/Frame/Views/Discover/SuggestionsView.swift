@@ -114,6 +114,14 @@ struct SuggestionsView: View {
         .onChange(of: model.daily?.day) { _, day in
             if LaunchRoute.screen == "daily", path.isEmpty, day != nil { path.append(DailyRoute(day: nil)) }  // CI screenshots
         }
+        // The probe: the way into a theme, timed (`-pushTheme <seconds>`).
+        .task(id: groups.first?.themes.first?.key) {
+            guard LaunchRoute.pushTheme > 0, let theme = groups.first?.themes.first else { return }
+            try? await Task.sleep(for: .seconds(LaunchRoute.pushTheme))
+            guard path.isEmpty else { return }
+            GalleryLog.note("pushing a theme")
+            path.append(theme)
+        }
     }
 
     @ViewBuilder
