@@ -414,7 +414,12 @@ final class GalleryProbeTests: XCTestCase {
             if name == "Playlisty" {
                 // A playlist's inside, four columns wide: its tile, not a
                 // place on the screen (run 17 tapped between the tiles).
-                let tiles = app.collectionViews.cells.allElementsBoundByIndex.filter(\.isHittable)
+                // On the screen by its frame: asked whether it is hittable,
+                // a cell scrolled away failed the test (run 18).
+                let room = window.frame
+                let tiles = app.collectionViews.cells.allElementsBoundByIndex.filter {
+                    $0.frame.minY > room.minY + 60 && $0.frame.maxY < room.maxY - 40
+                }
                 if let tile = tiles.first { tile.tap() } else { at(0.3, 0.45).tap() }
                 sleep(3)
                 mark(app, "tabs: a playlist's inside on its side")
@@ -487,7 +492,18 @@ final class GalleryProbeTests: XCTestCase {
             sleep(3)
             mark(app, "preview \(leaves): a work tapped")
             shot("p-\(leaves)-2-preview")
-            at(0.12, 0.45).tap()
+            // Another work: a title in the grid at the left that is not
+            // the one in the preview (a fixed point missed the tiles, run 18).
+            let room = window.frame
+            let texts = app.staticTexts.allElementsBoundByIndex
+            let previewed = Set(texts.filter { $0.frame.minX > room.minX + room.width * 0.45 }.map(\.label))
+            // The lowest: a tile's words, not the page's head.
+            let other = texts.last {
+                $0.frame.maxX < room.minX + room.width * 0.42 && $0.frame.minY > room.minY + 70
+                    && $0.frame.maxY < room.maxY - 80 && !$0.label.isEmpty && !previewed.contains($0.label)
+            }
+            mark(app, "preview \(leaves): another is \(other?.label ?? "missing")")
+            if let other { other.tap() } else { at(0.12, 0.45).tap() }
             sleep(3)
             mark(app, "preview \(leaves): another work tapped")
             shot("p-\(leaves)-3-another")

@@ -55,6 +55,9 @@ import SwiftUI
     /// The work the scroll view is to bring in sight, and where.
     fileprivate var keep: Keep?
     private var serial = 0
+    /// Where in the scroll view's height the last tile was tapped: closing
+    /// brings its work back there, so the page is about where it was.
+    private var share: CGFloat = 0.5
 
     struct Keep: Equatable {
         let id: String
@@ -91,15 +94,17 @@ import SwiftUI
         self.picture = picture
         guard regrid else { return }
         // The work stays about where the finger was.
-        let share = point.map { ($0.y - viewport.minY) / max(viewport.height, 1) } ?? 0.5
-        settle(on: tile.id, at: UnitPoint(x: 0.5, y: min(max(share, 0.15), 0.85)))
+        let tapped = point.map { ($0.y - viewport.minY) / max(viewport.height, 1) } ?? 0.5
+        share = min(max(tapped, 0.15), 0.85)
+        settle(on: tile.id, at: UnitPoint(x: 0.5, y: share))
     }
 
-    /// Back to the four columns, the work in sight.
+    /// Back to the four columns, the work where it was tapped (run 18 on
+    /// the Mac: brought to the middle, the page's head went under the bar).
     func close() {
         guard let id = item?.id else { return }
         item = nil
-        settle(on: id, at: .center)
+        settle(on: id, at: UnitPoint(x: 0.5, y: share))
     }
 
     /// Gone at once: the phone stood up.
