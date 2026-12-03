@@ -1,5 +1,26 @@
 # Changelog
 
+## 1.145.513
+
+- Cała aplikacja w poziomie, na próbę: w Konfiguracja → Wyświetlanie →
+  „Poziomo” można włączyć obracanie z telefonem także Odkrywaj, Playlist,
+  Ramki i Szukaj (domyślnie wyłączone). W poziomie pasek kart pokazuje same
+  ikonki.
+- Odkrywaj w poziomie: studium dnia w dwóch kolumnach, obraz z lewej, tekst
+  z prawej.
+- Playlisty w poziomie: cztery w rzędzie pod niższą kartą „Teraz
+  prezentowane”; wnętrza playlist i motywów w czterech kolumnach.
+- Szybki podgląd w poziomie: dotknięcie dzieła we wnętrzu playlisty albo
+  motywu pokazuje je duże z prawej, z podpisem obok, a siatka zwęża się do
+  dwóch kolumn. Dotknięcie dzieła w podglądzie otwiera kartę, „wstecz”
+  zamyka podgląd. W Konfiguracji do wyboru: puste miejsce w siatce albo
+  kolumna, która się dosuwa.
+- Ramka w poziomie: podgląd ramki z lewej na środku wysokości, reszta
+  przewija się z prawej, „Następna zmiana” na linii przycisków.
+- Szukaj w poziomie: wyniki z lewej, kapsuły grup w prawej połowie.
+- Karta w poziomie: szklany przełącznik Oryginał / Na ramce pojawia się od
+  razu z napisami, bez pustej kapsuły.
+
 ## 1.145.512
 
 - Szukaj: łuny na pustym ekranie żyją własnym życiem, po dwie do pięciu
