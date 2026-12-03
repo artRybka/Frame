@@ -15,6 +15,13 @@ import UIKit
 /// work joins the library with it).
 struct MuseumSearchView: View {
     @Environment(AppModel.self) private var model
+    /// On its side (the phone turned, `Turning.everywhere`): the results in
+    /// the left half, the groups and the field in the right one, as they are
+    /// at the foot of the screen upright (Mateusz 2026-12-03 11:43, option B,
+    /// "kapsuły jak w pionie").
+    @Environment(\.verticalSizeClass) private var vertical
+    /// The screen's width, for the halves on its side.
+    @State private var width: CGFloat = 400
     /// What is asked for, as playlist rules (a playlist can be made from it).
     @State private var rules = PlaylistRules()
     /// Keys of the museums to ask; none means all of them.
@@ -121,7 +128,8 @@ struct MuseumSearchView: View {
             // Full width also while only the suggestions' spinner is there:
             // the scrolled content alone made the page a narrow strip.
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, Theme.gutter)
+            .padding(.leading, Theme.gutter)
+            .padding(.trailing, onSide ? Theme.gutter + sideHalf + Self.halvesGap : Theme.gutter)
             .padding(.bottom, SearchView.bottomPadding)
             .coordinateSpace(.named(SearchView.content))
         }
@@ -172,22 +180,21 @@ struct MuseumSearchView: View {
             // Hidden, the groups keep their room: the results' end (and the
             // squares there) stays above them when they come back. (Taken
             // out, they gave it up, and coming back covered the end.)
-            TermFacetBar(
-                tokens: tokens, lookup: lookup, colors: ColorTag.families + ColorTag.moods,
-                focus: $fieldFocused, panelHeight: height * TermFacetBar.panelShare
-            )
-            .padding(.horizontal, Theme.gutter)
-            // While typing the suggestions take their place (keeping the room).
-            .opacity(groupsShown && !lookup.suggesting(fieldFocused) ? 1 : 0)
-            .offset(y: groupsShown ? 0 : 48)
-            .allowsHitTesting(groupsShown)
-            .accessibilityHidden(!groupsShown)
+            if !onSide { groups }
+        }
+        // On its side the groups have the right half to themselves: over
+        // the page, not taking the results' room at the foot, never hidden.
+        .overlay(alignment: .bottomTrailing) {
+            if onSide { groups }
         }
         // Measured outside the groups' inset: an open group grows it.
-        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { size in
+            height = size.height
+            width = size.width
+        }
         // "Szukaj wyglądem" a chip in the field, its works in these
         // results, the groups narrowing them (Mateusz 2026-11-13).
-        .termSuggestions(lookup, tokens: tokens, focused: $fieldFocused)
+        .termSuggestions(lookup, tokens: tokens, focused: $fieldFocused, leading: onSide ? sideHalf + Self.halvesGap : 0)
         .task {
             guard let status = try? await model.backend.looksStatus() else { return }
             looksReady = status.enabled && status.ready
@@ -391,6 +398,39 @@ struct MuseumSearchView: View {
             PlaylistEditorView(playlist: playlist)
         }
     }
+
+    // MARK: The groups
+
+    /// The phone on its side (`Turning.everywhere`).
+    private var onSide: Bool { vertical == .compact }
+
+    /// Between the results' half and the groups' half.
+    private static let halvesGap: CGFloat = 16
+
+    /// The groups' half on its side: as wide as the results', each the
+    /// width of two portrait columns.
+    private var sideHalf: CGFloat { max((width - 2 * Theme.gutter - Self.halvesGap) / 2, 0) }
+
+    /// Technika, Epoka, Styl / Kolor, Temat, Muzeum: across the foot of the
+    /// screen upright, in the right half on its side.
+    private var groups: some View {
+        TermFacetBar(
+            tokens: tokens, lookup: lookup, colors: ColorTag.families + ColorTag.moods,
+            focus: $fieldFocused, panelHeight: height * TermFacetBar.panelShare
+        )
+        .frame(width: onSide ? sideHalf : nil)
+        .padding(.horizontal, onSide ? 0 : Theme.gutter)
+        .padding(.trailing, onSide ? Theme.gutter : 0)
+        // While typing the suggestions take their place (keeping the room).
+        .opacity(shownGroups && !lookup.suggesting(fieldFocused) ? 1 : 0)
+        .offset(y: shownGroups ? 0 : 48)
+        .allowsHitTesting(shownGroups)
+        .accessibilityHidden(!shownGroups)
+    }
+
+    /// Upright the groups go while the results scroll; on its side they
+    /// have a half of their own and stay.
+    private var shownGroups: Bool { groupsShown || onSide }
 
     // MARK: Nothing asked yet
 

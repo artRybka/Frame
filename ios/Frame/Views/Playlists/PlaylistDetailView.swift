@@ -3,6 +3,9 @@ import SwiftUI
 struct PlaylistDetailView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
+    /// On its side (`Turning.everywhere`): the works four columns wide, each
+    /// as wide as upright (Mateusz 2026-12-03 10:29, the playlist's inside).
+    @Environment(\.verticalSizeClass) private var vertical
     let playlistID: Int
     @State private var editing: Playlist?
     @State private var confirmDelete = false
@@ -227,6 +230,9 @@ struct PlaylistDetailView: View {
         }
     }
 
+    /// Two columns upright, four on its side.
+    private var gridColumns: Int { vertical == .compact ? 4 : 2 }
+
     @ViewBuilder
     private func works(_ detail: PlaylistDetail) -> some View {
         if seeking {
@@ -234,7 +240,7 @@ struct PlaylistDetailView: View {
                 SearchWaiting()
                 // What was found for the words before, until the answer.
                 if let found = foundShown, !found.items.isEmpty {
-                    MasonryGrid(items: found.items) { item in card(item) }
+                    MasonryGrid(items: found.items, columns: gridColumns) { item in card(item) }
                         .opacity(0.35)
                         .allowsHitTesting(false)
                 }
@@ -252,7 +258,7 @@ struct PlaylistDetailView: View {
             )
         } else if let found = foundShown {
             VStack(spacing: 22) {
-                MasonryGrid(items: found.items) { item in card(item) }
+                MasonryGrid(items: found.items, columns: gridColumns) { item in card(item) }
                     .framePositionProbe("grid")
                 // More found than came: the next ones as the end nears.
                 if found.items.count < found.total, pagedOut != found.items.count {
@@ -261,7 +267,7 @@ struct PlaylistDetailView: View {
             }
         } else if !detail.items.isEmpty {
             VStack(spacing: 22) {
-                MasonryGrid(items: detail.items) { item in card(item) }
+                MasonryGrid(items: detail.items, columns: gridColumns) { item in card(item) }
                     .framePositionProbe("grid")
                 // A large playlist's next works, as the end nears.
                 if detail.items.count < detail.playlist.itemCount, pagedOut != detail.items.count {

@@ -663,6 +663,9 @@ struct ThemeVisit {
 
 struct ThemeView: View {
     @Environment(AppModel.self) private var model
+    /// On its side (`Turning.everywhere`): the works four columns wide, as
+    /// a playlist's inside.
+    @Environment(\.verticalSizeClass) private var vertical
     let theme: ArtTheme
     /// The works come, woven so that one painter's or one museum's do not
     /// stand in a row.
@@ -698,7 +701,7 @@ struct ThemeView: View {
                     .font(.serif(17))
                     .foregroundStyle(Theme.inkSoft)
                 actions
-                MasonryGrid(items: items.map(\.summary)) { summary in
+                MasonryGrid(items: items.map(\.summary), columns: vertical == .compact ? 4 : 2) { summary in
                     NavigationLink(value: summary.id) {
                         ArtCard(item: summary, ref: items.first { $0.id == summary.id }?.thumb, showsFavorite: false)
                     }
