@@ -56,7 +56,7 @@ struct MuseumSearchView: View {
     @State private var photoAsking: Data?
     /// "Utwórz playlistę z tego wyszukiwania" scrolled away: a round one
     /// in the bar instead (Mateusz 2026-11-18).
-    @State private var playlistScrolledAway = false
+    @State private var playlistAway = PlaylistAway()
     /// How many of the squares at the end of "Podobne do" the pull past the
     /// end has lit (`PullForMore`); all of them, let go, ask the next step.
     @State private var pullLit = 0
@@ -375,16 +375,10 @@ struct MuseumSearchView: View {
         // The list scrolled past "Utwórz playlistę z tego wyszukiwania":
         // the same, round, in the bar's corner (Mateusz 2026-11-18: "w
         // zaznaczonym miejscu daj guzik tworzenia playlisty - okrągły").
-        .toolbar {
-            if playlistScrolledAway, asked, !nothingFound, path.isEmpty {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button(action: makePlaylist) {
-                        Image(systemName: "text.badge.plus")
-                    }
-                    .accessibilityLabel("Utwórz playlistę z tego wyszukiwania")
-                }
-            }
-        }
+        // Read only there: its coming once redrew the whole page mid-scroll.
+        .modifier(PlaylistCorner(
+            away: playlistAway, offered: asked && !nothingFound && path.isEmpty, make: makePlaylist
+        ))
         .sheet(item: $editing) { playlist in
             PlaylistEditorView(playlist: playlist)
         }
@@ -526,9 +520,9 @@ struct MuseumSearchView: View {
                 }
                 .buttonStyle(PrimaryButtonStyle())
                 .onScrollVisibilityChange(threshold: 0.3) { shown in
-                    withAnimation(.snappy) { playlistScrolledAway = !shown }
+                    if playlistAway.away == shown { withAnimation(.snappy) { playlistAway.away = !shown } }
                 }
-                .onDisappear { playlistScrolledAway = false }
+                .onDisappear { playlistAway.away = false }
             }
             // One grid: the server's works first, the museums' coming in
             // under them. Where a work comes from isn't shown.
@@ -853,5 +847,35 @@ private struct AddedDayHeader: View {
         }
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isHeader)
+    }
+}
+
+/// "Utwórz playlistę z tego wyszukiwania" scrolled away, out of the page's
+/// sight: only `PlaylistCorner` reads it, so the round button coming and
+/// going redraws the bar, not every work (Mateusz 2026-12-03).
+@Observable
+@MainActor
+final class PlaylistAway {
+    var away = false
+}
+
+/// The round "Utwórz playlistę" in the bar's corner while the big one is
+/// scrolled away (Mateusz 2026-11-18).
+private struct PlaylistCorner: ViewModifier {
+    let away: PlaylistAway
+    let offered: Bool
+    let make: () -> Void
+
+    func body(content: Content) -> some View {
+        content.toolbar {
+            if away.away, offered {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button(action: make) {
+                        Image(systemName: "text.badge.plus")
+                    }
+                    .accessibilityLabel("Utwórz playlistę z tego wyszukiwania")
+                }
+            }
+        }
     }
 }
