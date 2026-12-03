@@ -245,6 +245,8 @@ struct RootView: View {
             await model.followSchedule()
         }
         .onChange(of: scenePhase) { old, phase in
+            // Away from the screen the app lies as it lies (`Turning.scene`).
+            Turning.scene(active: phase == .active)
             // The queue and history as they are now, for the next launch.
             if phase == .background { model.rememberNow() }
             // Back from the background, maybe on another network.

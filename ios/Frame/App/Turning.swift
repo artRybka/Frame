@@ -76,7 +76,33 @@ import UIKit
         return ((galleryUp || cardsUp > 0) && !coverUp) || viewersUp > 0
     }
 
-    static var mask: UIInterfaceOrientationMask { turns ? .allButUpsideDown : .portrait }
+    /// Away from the screen (the scene not active): held the way it lies.
+    /// Left free, the system turned the app in the background to stand it
+    /// up with the home screen, laying it out anew there, and killed it
+    /// after ten seconds of that (TestFlight 1.145.515, Mateusz 2026-12-03
+    /// 16:22: 0x8BADF00D, "scene-update watchdog", "ProcessVisibility:
+    /// Background"). Back on the screen it turns with the phone again.
+    private static var held: UIInterfaceOrientationMask?
+
+    /// The scene came to the screen or left it (`RootView`'s scene phase).
+    static func scene(active: Bool) {
+        if active {
+            guard held != nil else { return }
+            held = nil
+        } else {
+            guard held == nil else { return }
+            let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+            let lies: UIInterfaceOrientationMask = switch scene?.effectiveGeometry.interfaceOrientation {
+            case .landscapeLeft: .landscapeLeft
+            case .landscapeRight: .landscapeRight
+            default: .portrait
+            }
+            held = lies
+        }
+        changed()
+    }
+
+    static var mask: UIInterfaceOrientationMask { held ?? (turns ? .allButUpsideDown : .portrait) }
 
     private static func changed() {
         for scene in UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }) {
@@ -89,7 +115,7 @@ import UIKit
                     shown = controller.presentedViewController
                 }
             }
-            if !turns, scene.effectiveGeometry.interfaceOrientation != .portrait {
+            if held == nil, !turns, scene.effectiveGeometry.interfaceOrientation != .portrait {
                 scene.requestGeometryUpdate(.iOS(interfaceOrientations: .portrait))
             }
         }
