@@ -1719,6 +1719,24 @@ struct ItemDetailView: View {
 
     // MARK: Sections
 
+    /// "Oryginał" / "Na ramce", and the frame's switch beside it.
+    private func switcher(_ item: Item) -> some View {
+        HStack(spacing: 12) {
+            Picker("Widok", selection: $view.animation(.easeInOut)) {
+                ForEach(ViewMode.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            .frame(maxWidth: 260)
+            // Beside it, only where there is a frame to show (variant C).
+            if view == .original, let look = item.framed {
+                FrameToggle(look: look, on: wide) { toggleFrame(item) }
+                    .transition(.opacity.combined(with: .scale(scale: 0.8)))
+            }
+        }
+        .modifier(LeftBehind(leave: leave))
+        .modifier(restOfCard)
+    }
+
     private func picture(_ item: Item) -> some View {
         VStack(spacing: 12) {
             Group {
@@ -1792,20 +1810,20 @@ struct ItemDetailView: View {
             .modifier(arriving)
             .pictureBox(maxHeight: sides.pictureMost)
             .layoutProbe("group")
-            HStack(spacing: 12) {
-                Picker("Widok", selection: $view.animation(.easeInOut)) {
-                    ForEach(ViewMode.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-                }
-                .pickerStyle(.segmented)
-                .frame(maxWidth: 260)
-                // Beside it, only where there is a frame to show (variant C).
-                if view == .original, let look = item.framed {
-                    FrameToggle(look: look, on: wide) { toggleFrame(item) }
-                        .transition(.opacity.combined(with: .scale(scale: 0.8)))
+            // On its side the switch lies on the work's lower edge: the work
+            // is as tall as the screen leaves it (the reviewer's note of
+            // 2026-12-03 on Mateusz's "możliwie największe").
+            .overlay(alignment: .bottom) {
+                if sides.on {
+                    switcher(item)
+                        .padding(6)
+                        .glassEffect(.regular, in: Capsule())
+                        .padding(.bottom, 10)
                 }
             }
-            .modifier(LeftBehind(leave: leave))
-            .modifier(restOfCard)
+            if !sides.on {
+                switcher(item)
+            }
             if view == .frame {
                 Text(bound: frameHint)
                     .font(.caption)
@@ -2484,6 +2502,9 @@ private struct CardScroll: ViewModifier {
             } action: { _, now in
                 sides = now
             }
+            // On its side the text scrolls up under the bar's buttons:
+            // softened there (the reviewer's note of 2026-12-03).
+            .scrollEdgeEffectStyle(sides.on ? .soft : nil, for: .top)
     }
 
     @ViewBuilder
@@ -2537,10 +2558,10 @@ struct CardSides: Equatable {
     var down: CGFloat = 0
 
     /// The work's picture: upright no taller than on every card; on its
-    /// side as tall as the room leaves it over the switch under it (the
-    /// padding over the work, the switch and the gap to it, a margin).
+    /// side as tall as the room (less the padding over it and a margin; the
+    /// switch lies on its lower edge).
     var pictureMost: CGFloat {
-        on ? max(room - 8 - 32 - 12 - 4, 160) : 460
+        on ? max(room - 8 - 4, 160) : 460
     }
 
     /// As the screen is now, before the scroll view has said: the card
