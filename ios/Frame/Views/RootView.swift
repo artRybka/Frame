@@ -107,10 +107,12 @@ struct RootView: View {
     }
 
     /// A tab's icon, and its name only while the phone stands upright.
+    /// The bar takes an image's accessibility label for the tab's title
+    /// (run 16 showed the names on its side), so the icon goes alone.
     @ViewBuilder
     private func tabLabel(_ name: String, _ icon: String) -> some View {
         if vertical == .compact {
-            Image(systemName: icon).accessibilityLabel(Text(name))
+            Image(systemName: icon)
         } else {
             Label(name, systemImage: icon)
         }
@@ -138,7 +140,7 @@ struct RootView: View {
             if !model.isGuest {
                 Tab(value: Screen.now) { NowView() } label: { tabLabel("Ramka", "photo.fill") }
             }
-            Tab("Szukaj", systemImage: "magnifyingglass", value: Screen.search, role: .search) { SearchView() }
+            Tab(value: Screen.search, role: .search) { SearchView() } label: { tabLabel("Szukaj", "magnifyingglass") }
         }
         // Cards and the send bar, in a window above the app (over sheets too).
         .background { NoticeWindowInstaller(model: model) }
