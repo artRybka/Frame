@@ -328,25 +328,21 @@ private struct TermSearch: ViewModifier {
     @State private var opened = false
     /// For the probe's log (`GalleryLog`): which search a line is about.
     @State private var instance = String(UUID().uuidString.prefix(4))
-    /// When the field lost its focus by itself, on its side, in a search
-    /// put on the page by a tap: the system's X there does not close it
-    /// (Mateusz 2026-12-03 19:12: "Szukania wewnątrz playlisty nie da się
-    /// zamknąć. Po kliknięciu w X klawiatura nie znika"), a second tap
-    /// only takes the field's focus for 90 ms (runs 31–33 on the Mac).
-    /// Focus back that soon is that X: the search closes, as upright.
+    /// When the field lost its focus by itself, on its side: the system's
+    /// X there (the field at the bar's right end) does not close the
+    /// search (Mateusz 2026-12-03 19:12: "Szukania wewnątrz playlisty nie
+    /// da się zamknąć. Po kliknięciu w X klawiatura nie znika"; Szukaj the
+    /// same), it only takes the field's focus for 90–250 ms (runs 31–34 on
+    /// the Mac). Focus back that soon is that X: the search closes, as
+    /// upright.
     @State private var lostAt: Date?
 
-    /// How a search put on the page by a tap opens (`-searchOpens`, the
-    /// probe tries each on its side): "present" the search and then focus
-    /// its field (as so far: on its side its X closed nothing), "focus" the
-    /// field alone, as a finger on it does (Szukaj's X, opened so, closes
-    /// it on its side), "drawer" the field under the bar. Upright it is
-    /// always "present", whose X works.
-    static let opens = UserDefaults.standard.string(forKey: "searchOpens") ?? "present"
-
+    /// A search put on the page by a tap (a playlist's) lies under the bar
+    /// on its side, over the whole bar while it is open: its X there closes
+    /// it at the first tap (run 34; at the bar's right end the first tap
+    /// did nothing, not even take the focus). Upright as the system puts it.
     private var placement: SearchFieldPlacement {
-        opensAtOnce && vertical == .compact && Self.opens == "drawer"
-            ? .navigationBarDrawer(displayMode: .always) : .automatic
+        opensAtOnce && vertical == .compact ? .navigationBarDrawer(displayMode: .always) : .automatic
     }
 
     /// Something is picked in the groups (not only in the field).
@@ -385,21 +381,13 @@ private struct TermSearch: ViewModifier {
                 if opensAtOnce { onClose() }
             }
             .onAppear {
-                GalleryLog.note("search \(instance): appears, presented \(presented), opened \(opened), opens by \(Self.opens)")
+                GalleryLog.note("search \(instance): appears, presented \(presented), opened \(opened)")
             }
             .onDisappear { GalleryLog.note("search \(instance): disappears") }
             .task {
                 guard opensAtOnce, !presented, !opened else { return }
                 GalleryLog.note("search \(instance): opens at once")
                 opened = true
-                if vertical == .compact, Self.opens == "focus" {
-                    // As a finger on the field: the search opens by itself.
-                    try? await Task.sleep(for: .milliseconds(50))
-                    focused.wrappedValue = true
-                    try? await Task.sleep(for: .milliseconds(400))
-                    if !presented { presented = true }
-                    return
-                }
                 presented = true
                 // The system focuses the field it presents a moment later.
                 try? await Task.sleep(for: .milliseconds(120))
@@ -422,7 +410,7 @@ private struct TermSearch: ViewModifier {
             }
             .onChange(of: focused.wrappedValue) { _, focused in
                 GalleryLog.note("search \(instance): focused \(focused), presented \(presented)")
-                if opensAtOnce, vertical == .compact, presented, !quiet {
+                if vertical == .compact, presented, !quiet {
                     if !focused {
                         lostAt = SearchKeyboard.putAwayLately ? nil : .now
                     } else if let lost = lostAt, Date.now.timeIntervalSince(lost) < Self.xBounce {

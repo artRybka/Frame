@@ -8,8 +8,9 @@
   od nazwy playlisty, w albumie iCloud razem z jego kartą.
 - Szukaj w poziomie: grupy w jednym rzędzie pod polem szukania, otwarta
   grupa na całą szerokość rzędu.
-- Szukanie w playliście w poziomie zamyka się krzyżykiem, razem z
-  klawiaturą.
+- Szukanie w playliście i w Szukaj w poziomie zamyka się krzyżykiem,
+  razem z klawiaturą. W playliście pole szukania leży w poziomie na
+  całej szerokości paska.
 - Ramka w poziomie: zabezpieczenie przed zawieszeniem przy obróceniu
   telefonu (strona układała się bez końca, potem system zamykał
   aplikację). Gdyby coś mimo to stanęło, pod przełącznikiem „Poziomo”

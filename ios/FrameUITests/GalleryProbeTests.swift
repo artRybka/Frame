@@ -644,13 +644,10 @@ final class GalleryProbeTests: XCTestCase {
         if back.exists { back.tap() }
         sleep(3)
         shot("p-3-back")
-        // How the search opens on its side (`TermSearch.opens`): each way
-        // anew, its X tapped once; "typed": words, Return, then the X.
-        let base = app.launchArguments
-        for side in ["on its side present", "on its side focus", "on its side drawer", "on its side typed", "upright"] {
-            let way = ["present", "focus", "drawer"].first { side.hasSuffix($0) } ?? "focus"
+        // Each anew, its X tapped once (on its side the field lies under the
+        // bar, `TermSearch.placement`); "typed": words, Return, then the X.
+        for side in ["on its side", "on its side typed", "upright"] {
             app.terminate()
-            app.launchArguments = base + ["-searchOpens", way]
             device.orientation = .portrait
             app.launch()
             sleep(6)
