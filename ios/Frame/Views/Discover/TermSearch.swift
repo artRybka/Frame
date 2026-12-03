@@ -30,6 +30,13 @@ final class TermLookup {
     var trimmed: String { text.trimmingCharacters(in: .whitespaces) }
     var typing: Bool { !trimmed.isEmpty }
 
+    /// The owner is searching: "Nowe w katalogu" is his (Mateusz 2026-12-02).
+    var owner = false
+    /// How many works came in today, as the server last said of "Nowe w
+    /// katalogu": its suggestion shows at once with it while the server's
+    /// answer is on its way.
+    @ObservationIgnored private var newToday = 0
+
     /// The playlist the field searches in (the magnifier on its page):
     /// the suggestions counted in its works, no museums. nil: Szukaj.
     var playlist: Int?
@@ -96,6 +103,7 @@ final class TermLookup {
                 let found = try await backend.terms(words, playlist: playlist)
                 if answers.count > 200 { answers.removeAll() }
                 answers[key] = (Date(), found)
+                if let new = found.first(where: { $0.key == MineTerm.new.key }) { newToday = new.count }
                 hits = found
                 uncounted = []
             } catch {
@@ -142,6 +150,13 @@ final class TermLookup {
         let word = TermHit(kind: "word", key: words, name: words)
         guess.append(word)
         fresh.insert(word.id)
+        // "katalog", "nowe": "Nowe w katalogu" at once, not after the
+        // server's count of the words (Mateusz 2026-12-03: "mija długa
+        // chwila zanim pojawi się podpowiedź").
+        guess.removeAll { $0.key == MineTerm.new.key }
+        if owner, playlist == nil, Self.asksNew(words) {
+            guess.insert(Self.newHit(today: newToday), at: 0)
+        }
         hits = guess
         uncounted = fresh
     }
@@ -153,6 +168,27 @@ final class TermLookup {
         let names = [name] + name.split(separator: " ").map(String.init)
         let words = info.words.map { fold($0.replacingOccurrences(of: "*", with: "")) }
         return (names + words).contains { $0.hasPrefix(wanted) }
+    }
+
+    /// Words that ask for "Nowe w katalogu" (folded), the server's
+    /// `discover_api.NEW_WORDS` (`tests/test_new_in_catalogue.py` holds the two).
+    static let newWords = [
+        "katalog", "katalogu", "nowe", "nowosci", "najnowsze", "nowo", "dodane", "dodano",
+        "ostatnio", "ostatnie", "swieze", "w", "do", "new", "recent", "added",
+    ]
+
+    /// Whether the words typed mean "Nowe w katalogu", as the server's
+    /// `asks_new`: three letters at least, not only little words, each word
+    /// the start of one of `newWords`.
+    static func asksNew(_ words: String) -> Bool {
+        let typed = fold(words).split(whereSeparator: \.isWhitespace).map(String.init)
+        guard typed.joined().count >= 3, typed.contains(where: { $0.count >= 3 }) else { return false }
+        return typed.allSatisfy { word in newWords.contains { $0.hasPrefix(word) } }
+    }
+
+    /// "Nowe w katalogu" as the server suggests it.
+    static func newHit(today: Int) -> TermHit {
+        TermHit(kind: "mine", key: MineTerm.new.key, name: MineTerm.new.name, detail: "od najnowszych", count: today)
     }
 
     static func fold(_ text: String) -> String {
@@ -363,7 +399,10 @@ private struct TermSearch: ViewModifier {
                 lookup.pick(chosen, into: $tokens)
                 if fromMuseums { pickedFromMuseums() }
             }
-            .task(id: lookup.trimmed) { await lookup.lookUp(model.backend, vocabulary: model.vocabulary) }
+            .task(id: lookup.trimmed) {
+                lookup.owner = model.isOwner
+                await lookup.lookUp(model.backend, vocabulary: model.vocabulary)
+            }
     }
 
     /// Opens the search for a group's choice, without the keyboard.
