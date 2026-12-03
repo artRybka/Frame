@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.145.523
+
+- Poziomo (próba): Szukaj stuknięte w poziomie ma pole szukania u góry,
+  nie na dole w pasku kart. W poziomie Szukaj to zwykła karta na pasku.
+- Grupy w Szukaj w poziomie są gęstsze: Temat w czterech kolumnach,
+  Technika w jednym rzędzie (obrazy i „Inne” obok siebie), wszystkie
+  kolory w jednym rzędzie, Tonacja w jednym rzędzie czterech grup, muzea
+  w trzech kolumnach.
+- W poziomie strony nie mają tytułu w pasku: Odkrywaj zaczyna się od razu
+  od dzieła, w Playlistach został sam „+”. Motyw, grupa motywów i rząd z
+  Odkrywaj mają nazwę na stronie jak playlista, przyciski obok niej.
+- Ramka w poziomie: wiadomość o trybie oszczędnym jest pod kartą dzieła,
+  a karta dzieła jest szersza.
+
 ## 1.145.522
 
 - Poziomo (próba): w playlistach i Propozycjach dnia nie ma już podglądu

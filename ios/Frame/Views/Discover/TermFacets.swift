@@ -953,7 +953,8 @@ struct TermFacetPanel: View {
     // MARK: Techniques
 
     /// The Technika sheet (PLAN 3.3zzz4): a work in a circle for each
-    /// technique, four to a row (eight wide); first the pictures, then the other things
+    /// technique, four to a row (wide, the pictures and the other things
+    /// side by side); first the pictures, then the other things
     /// (manuscripts, photographs, sculpture, crafts), which the search leaves
     /// out unless picked. A technique the app has no work for is a chip.
     private var techniques: some View {
@@ -963,17 +964,27 @@ struct TermFacetPanel: View {
         let objects = drawn.filter { TechniqueArt.objects.contains($0.key) }
         let rest = all.filter { TechniqueArt.asset($0.key) == nil }
         return VStack(alignment: .leading, spacing: 8) {
-            techniqueGrid(pictures)
-            if !objects.isEmpty {
-                HStack(alignment: .firstTextBaseline, spacing: 4) {
-                    Eyebrow("Inne")
-                    Text("· dostępne wyłącznie po wybraniu")
-                        .font(.system(size: 11))
-                        .foregroundStyle(Theme.inkSoft)
+            if wide, !objects.isEmpty {
+                // Wide (on its side) the other things beside the pictures,
+                // in one row; the pictures' room for the note left empty so
+                // the circles stand in one line.
+                HStack(alignment: .top, spacing: 16) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        othersNote.hidden()
+                        techniqueGrid(pictures, columns: 4)
+                    }
+                    VStack(alignment: .leading, spacing: 8) {
+                        othersNote
+                        techniqueGrid(objects, columns: 4)
+                    }
                 }
-                .padding(.top, 6)
-                .padding(.leading, 4)
-                techniqueGrid(objects)
+            } else {
+                techniqueGrid(pictures)
+                if !objects.isEmpty {
+                    othersNote
+                        .padding(.top, 6)
+                    techniqueGrid(objects)
+                }
             }
             if !rest.isEmpty {
                 FlowLayout(spacing: 8) {
@@ -988,8 +999,19 @@ struct TermFacetPanel: View {
         }
     }
 
-    private func techniqueGrid(_ terms: [TermInfo]) -> some View {
-        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 2), count: wide ? 8 : 4), alignment: .center, spacing: 8) {
+    /// "Inne · dostępne wyłącznie po wybraniu".
+    private var othersNote: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 4) {
+            Eyebrow("Inne")
+            Text("· dostępne wyłącznie po wybraniu")
+                .font(.system(size: 11))
+                .foregroundStyle(Theme.inkSoft)
+        }
+        .padding(.leading, 4)
+    }
+
+    private func techniqueGrid(_ terms: [TermInfo], columns: Int? = nil) -> some View {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 2), count: columns ?? (wide ? 8 : 4)), alignment: .center, spacing: 8) {
             ForEach(terms) { term in
                 if let asset = TechniqueArt.asset(term.key) {
                     TechniqueSwatch(name: term.name, asset: asset, picked: picked(term.kind, term.key)) {
@@ -1938,12 +1960,13 @@ struct ToneRow: Layout {
     /// Kolorystyka's swatches in a row.
     var grid = 7
     /// The column each group starts on: the first three and the last three.
-    var starts = [0, 4]
+    var starts: [CGFloat] = [0, 4]
 
     /// A wide panel (on its side): all thirteen colours in a row, the four
-    /// groups on it two by two either side of the middle column, each
-    /// middle dot on a colour (Pomarańcz, Turkus, Brąz, Szarości).
-    static let wide = ToneRow(grid: 13, starts: [0, 3, 7, 10])
+    /// groups on it spread evenly, the first and the last on the row's
+    /// ends (on whole columns they stood two by two, the gap in the middle
+    /// wider than the others).
+    static let wide = ToneRow(grid: 13, starts: [0, 10.0 / 3, 20.0 / 3, 10])
 
     private func column(in width: CGFloat) -> CGFloat {
         (width - ToneGroup.columnGap * CGFloat(grid - 1)) / CGFloat(grid)
@@ -1966,7 +1989,7 @@ struct ToneRow: Layout {
         let step = column(in: bounds.width) + ToneGroup.columnGap
         let each = ProposedViewSize(width: width, height: bounds.height)
         for (index, subview) in subviews.enumerated() where index < starts.count {
-            let x = bounds.minX + CGFloat(starts[index]) * step
+            let x = bounds.minX + starts[index] * step
             subview.place(at: CGPoint(x: x, y: bounds.minY), anchor: .topLeading, proposal: each)
         }
     }

@@ -241,7 +241,7 @@ final class TermFacetTests: XCTestCase {
         XCTAssertEqual(ToneRow().groupWidth(in: 7 * 40 + 6 * ToneGroup.columnGap), 3 * 40 + 2 * ToneGroup.columnGap, accuracy: 0.001)
         XCTAssertEqual(ToneRow.wide.grid, ColorTag.families.count)
         XCTAssertEqual(ToneRow.wide.starts.count, ColorTag.toneGroups.count)
-        XCTAssertEqual(ToneRow.wide.starts.last.map { $0 + ToneRow.span }, ToneRow.wide.grid)
+        XCTAssertEqual(ToneRow.wide.starts.last.map { $0 + CGFloat(ToneRow.span) }, CGFloat(ToneRow.wide.grid))
         let tokens = [
             SearchToken(kind: "color", key: "blue@much", name: "Błękit · wyraźny"),
             SearchToken(kind: "color", key: "tone:warm", name: "Ciepłe"),
