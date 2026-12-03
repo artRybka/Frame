@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.145.519
+
+- Szukaj w poziomie od nowa: sześć grup (Technika, Epoka, Styl, Kolor,
+  Temat, Muzeum) w jednym rzędzie na dole, nad paskiem kart, a wyniki w
+  czterech kolumnach na całą szerokość. Otwarta grupa wyrasta nad tą
+  połową rzędu, w której jest jej przycisk; przy przewijaniu grupy
+  znikają jak w pionie. Pole szukania zostaje u góry.
+
 ## 1.145.518
 
 - Szukaj: łuny nie znikają już na dobre, gdy przewijanie przerwie karta

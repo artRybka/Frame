@@ -479,14 +479,24 @@ final class GalleryProbeTests: XCTestCase {
                     sleep(4)
                     mark(app, "tabs: Szukaj searched, keyboard \(app.keyboards.firstMatch.exists ? "up" : "away")")
                     shot("t\(n)c2-szukaj-results")
-                }
-                let colour = app.buttons["Kolor"]
-                if colour.exists {
-                    colour.tap()
+                    // Four columns scrolled: the groups' row goes, as upright.
+                    at(0.5, 0.6).press(forDuration: 0.05, thenDragTo: at(0.5, 0.3))
+                    sleep(1)
+                    mark(app, "tabs: Szukaj scrolled on its side")
+                    shot("t\(n)c3-szukaj-scrolled")
+                    at(0.5, 0.3).press(forDuration: 0.05, thenDragTo: at(0.5, 0.75))
                     sleep(2)
-                    mark(app, "tabs: Kolor open on its side")
-                    shot("t\(n)d-szukaj-kolor")
-                    at(0.25, 0.3).tap()
+                }
+                // The groups in one row: an open one over its button's half.
+                for (group, slug) in [("Kolor", "d-szukaj-kolor"), ("Epoka", "e-szukaj-epoka")] {
+                    let button = app.buttons[group]
+                    mark(app, "tabs: \(group) \(button.exists ? "\(button.frame)" : "missing")")
+                    guard button.exists else { continue }
+                    button.tap()
+                    sleep(2)
+                    mark(app, "tabs: \(group) open on its side")
+                    shot("t\(n)\(slug)")
+                    at(0.5, 0.25).tap()
                     sleep(2)
                 }
             }
