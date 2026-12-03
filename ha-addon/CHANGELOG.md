@@ -2,6 +2,9 @@
 
 ## 1.145.517
 
+- Poziom: aplikacja zostawiona w poziomie nie obraca się już w tle razem
+  z ekranem głównym. iOS zamykał ją wtedy po 10 sekundach układania
+  ekranu (crash z 1.145.515).
 - Poziom w całej aplikacji, poprawki po pierwszej próbie: pasek kart
   w poziomie pokazuje same ikony, także Szukaj.
 - Wnętrze playlisty w poziomie bez kolażu czterech dzieł u góry.
