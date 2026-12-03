@@ -158,7 +158,9 @@ extension SearchGlow {
                 for y in 1 ..< h - 1 {
                     for x in 1 ..< w - 1 where !known[y * w + x] {
                         let i = y * w + x
-                        field[i] = (field[i - 1] + field[i + 1] + field[i - w] + field[i + w]) * 0.25
+                        let across: SIMD3<Double> = field[i - 1] + field[i + 1]
+                        let along: SIMD3<Double> = field[i - w] + field[i + w]
+                        field[i] = (across + along) * 0.25
                     }
                 }
             }
@@ -194,9 +196,14 @@ extension SearchGlow {
                 return true
             }
             guard drawn else { return nil }
-            return (0 ..< width * height).map { i in
-                SIMD3(Double(bytes[i * 4]), Double(bytes[i * 4 + 1]), Double(bytes[i * 4 + 2])) / 255
+            var colours = [SIMD3<Double>](repeating: .zero, count: width * height)
+            for i in 0 ..< width * height {
+                let r = Double(bytes[i * 4]) / 255
+                let g = Double(bytes[i * 4 + 1]) / 255
+                let b = Double(bytes[i * 4 + 2]) / 255
+                colours[i] = SIMD3<Double>(r, g, b)
             }
+            return colours
         }
 
         private static func smoothed(_ field: [SIMD3<Double>], _ w: Int, _ h: Int, passes: Int) -> [SIMD3<Double>] {
@@ -212,7 +219,7 @@ extension SearchGlow {
                                 sum += was[sy * w + sx]
                             }
                         }
-                        out[y * w + x] = sum / 9
+                        out[y * w + x] = sum / 9.0
                     }
                 }
             }
@@ -252,9 +259,9 @@ extension SearchGlow {
             let s2 = min(1, s * saturation)
             guard top > 0, top > bottom else { return SIMD3(repeating: v) }
             // The same hue: each channel's place between the lowest and the highest.
-            let place = (c - SIMD3(repeating: bottom)) / (top - bottom)
-            let low = v * (1 - s2)
-            return SIMD3(repeating: low) + place * (v - low)
+            let place: SIMD3<Double> = (c - SIMD3<Double>(repeating: bottom)) / (top - bottom)
+            let low: Double = v * (1 - s2)
+            return SIMD3<Double>(repeating: low) + place * (v - low)
         }
     }
 }
