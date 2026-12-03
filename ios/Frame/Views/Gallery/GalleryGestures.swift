@@ -311,7 +311,10 @@ struct HoldPull: UIGestureRecognizerRepresentable {
 
     func handleUIGestureRecognizerAction(_ recognizer: UILongPressGestureRecognizer, context: Context) {
         let coordinator = context.coordinator
-        let at = recognizer.location(in: nil)
+        // In the view's own space: on the phone turned the window's was
+        // not the one the finger was drawn up in (the probe's run 4 of
+        // 2026-12-03: held on its side, drawn up, and no card).
+        let at = recognizer.location(in: recognizer.view)
         switch recognizer.state {
         case .began:
             coordinator.stop()
@@ -334,12 +337,13 @@ struct HoldPull: UIGestureRecognizerRepresentable {
                 guard !Task.isCancelled, ready() else { return }
                 coordinator.towards = nil
                 coordinator.held = true
-                coordinator.start = recognizer.location(in: nil).y
+                coordinator.start = recognizer.location(in: recognizer.view).y
                 coordinator.hard.impactOccurred(intensity: 1)
                 began()
             }
         case .changed:
             if coordinator.held {
+                GalleryLog.trace("hold: drawn up \(Int(coordinator.start - at.y)) pt")
                 moved(coordinator.start - at.y)
             } else if hypot(at.x - coordinator.origin.x, at.y - coordinator.origin.y) > Self.stray {
                 // It moved before the hold: a scroll, and no more taps.

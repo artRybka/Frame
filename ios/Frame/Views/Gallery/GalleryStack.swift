@@ -141,6 +141,11 @@ enum CardScene {
     /// The page's glow over that black, the whole screen as one: from the
     /// first frame the work draws back, there before it is the whole.
     static func glow(_ way: CGFloat) -> CGFloat { step(0, 0.75, way) }
+    /// The same on the phone turned: the whole work there is much smaller
+    /// than the screen (its height is short), and on the way back the
+    /// black showed at its ends while the glow was nearly gone (the
+    /// probe's run 5 of 2026-12-03): there till the work nearly fills it.
+    static func glow(_ way: CGFloat, turned: Bool) -> CGFloat { turned ? step(0, 0.3, way) : glow(way) }
     /// The card's line and its shadow: gone early on the way.
     static func edge(_ way: CGFloat) -> CGFloat { 1 - step(0, 0.2, way) }
     /// The title low on the card: gone as the way starts, back at its end.

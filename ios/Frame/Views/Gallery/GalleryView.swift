@@ -235,9 +235,6 @@ struct GalleryView: View {
         GalleryLog.note("turned: at \(index) again, asked \(asked) times" + (lies(at: id) ? "" : ", not there"))
     }
 
-    /// The phone turned: Galeria on its side (`Turning`).
-    private var turned: Bool { GalleryPage.turned(area.size) }
-
     /// The screen's own edges (the status bar, the home indicator),
     /// whatever bars are shown: the pages are laid out by these, so nothing
     /// on them moves when the tab bar comes or goes.
@@ -299,9 +296,9 @@ struct GalleryView: View {
         // first (Mateusz 2026-11-27: "Miniaturki okładek playlist i w
         // odkrywaj wczytują się wolniej").
         .onAppear { ImageLoader.holdAhead(false); onScreen = true; cutAhead() }
-        // It turns with the phone while nothing is over it: its card and
-        // what is pushed from it stand upright (`Turning`).
-        .onChange(of: onScreen && path.isEmpty, initial: true) { _, up in Turning.galleryUp = up }
+        // It turns with the phone, and so do the cards opened from it,
+        // laid in two columns on their side (`Turning`).
+        .onChange(of: onScreen, initial: true) { _, up in Turning.galleryUp = up }
         .onDisappear { ImageLoader.holdAhead(true); onScreen = false }
         .task {
             // Those kept from the last launch: their thumbnails too.
@@ -1257,7 +1254,9 @@ struct GalleryView: View {
         pulling = true
         engaged = false
         pull.up = 0
-        pull.signless = turned
+        pull.signless = false
+        // Turned, the work has the room over it and no more.
+        pull.most = GalleryPage.turned(area.size) ? max(Self.insets.top, 20) + 8 : .infinity
         withAnimation(GalleryPage.toWhole) { peek = shown.id }
         GalleryLog.note("held")
         if meter.held(shown.id) { putAlike(shown.id) }
@@ -1271,8 +1270,8 @@ struct GalleryView: View {
     /// under it (18:51: "po przytrzymaniu … pociągnięcie w górę otwiera
     /// płynnie kartę dzieła").
     private func held(_ up: CGFloat) {
-        // Turned, no card: held, the whole work only.
-        guard let id = peek, !engaged, !turned else { return }
+        // Turned too: the card comes in two columns, the work at the left.
+        guard let id = peek, !engaged else { return }
         pull.up = max(up, 0)
         guard up > Self.cardPull, let work = works.first(where: { $0.id == id }) else { return }
         engaged = true
@@ -1299,7 +1298,7 @@ struct GalleryView: View {
     private func open(_ work: RemoteItem) {
         if meter.carded(work.id) { putAlike(work.id) }
         ItemPeeks.remember(work.summary, thumb: .thumb(work.id))
-        let from = GalleryPage.spots[work.id]?.offsetBy(dx: 0, dy: -GalleryPull.lift(pull.up))
+        let from = GalleryPage.spots[work.id]?.offsetBy(dx: 0, dy: -pull.lifted)
         // The way back: the card melts into the work cut to the screen,
         // which is there under it already (Mateusz 2026-11-25: "Powrót z
         // karty dzieła do pełnego ekranu źle wygląda - jest jakiś skok":
@@ -1835,7 +1834,15 @@ private struct GalleryPage: View {
     nonisolated static let pressedFoot: CGFloat = StackedPage.peek
     /// How small the work pressed is of itself: what brings the card's top
     /// and its foot to the window's.
-    static func pressedIn(_ box: CGSize) -> CGFloat { 1 - 2 * pressedInset / max(box.height - pressedFoot, 1) }
+    /// Pressed in, the picture still fills its window both ways: upright the
+    /// height says how small, turned the width (by the height alone, on its
+    /// side the picture went in some 26 points a side against the window's
+    /// 12, black bars at its sides; Mateusz 2026-12-03 00:10: "po bokach
+    /// przy przytrzymaniu palcem powstają czarne paski").
+    static func pressedIn(_ box: CGSize) -> CGFloat { pressedIn(width: box.width, height: box.height) }
+    nonisolated static func pressedIn(width: CGFloat, height: CGFloat) -> CGFloat {
+        1 - 2 * StackedPage.pressedInset / max(width, height - pressedFoot, 1)
+    }
     static func pressedCorner(_ box: CGSize) -> CGFloat { max(ScreenCorner.radius(of: box) - pressedInset, 20) }
     /// The whole work's corners (points).
     static let wholeCorner: CGFloat = 8
@@ -1855,8 +1862,8 @@ private struct GalleryPage: View {
     static let fullPixel: CGFloat = 2800
 
     /// The phone turned (Galeria on its side): the work cut to the wide
-    /// screen, held the whole of it, but no card under it, nor a pull up to
-    /// one; the card is had upright.
+    /// screen, held the whole of it with only the sign under it; a pull up
+    /// brings its card in two columns, the work at the left.
     static func turned(_ box: CGSize) -> Bool { box.width > box.height }
 
     /// Where the whole work lies on the screen, for its card to take it
@@ -1917,7 +1924,9 @@ private struct GalleryPage: View {
                         .modifier(Scened(press: press, way: way) { press, way in CardScene.black(press, way) })
                         .frame(height: geo.size.height)
                     ground
-                        .modifier(Scened(press: press, way: way) { _, way in CardScene.glow(way) })
+                        .modifier(Scened(press: press, way: way) { [turned = Self.turned(geo.size)] _, way in
+                            CardScene.glow(way, turned: turned)
+                        })
                 }
                 .frame(width: geo.size.width, height: geo.size.height)
                 .allowsHitTesting(false)
@@ -2136,7 +2145,9 @@ private struct GalleryPage: View {
         }
         .frame(width: geo.size.width, height: geo.size.height)
         .modifier(PulledUp(pull: pull, on: whole))
-        .modifier(Scened(press: press, way: way) { _, way in CardScene.glow(way) })
+        .modifier(Scened(press: press, way: way) { [turned = Self.turned(geo.size)] _, way in
+            CardScene.glow(way, turned: turned)
+        })
     }
 
     /// Under the whole work, the sign that a pull up brings its card and
@@ -2145,9 +2156,11 @@ private struct GalleryPage: View {
     private func headLayer(_ place: Whole, _ geo: GeometryProxy) -> some View {
         let lies = spot(place, geo)
         return ZStack {
-            if current, !Self.turned(geo.size) {
+            if current {
                 sign(place, geo)
-                head(place, geo)
+                // Turned, the card's head is at the work's side on the
+                // card, not under it: the sign alone.
+                if !Self.turned(geo.size) { head(place, geo) }
             }
         }
         .frame(width: geo.size.width, height: geo.size.height)
@@ -2710,7 +2723,7 @@ private struct Window: Shape {
             if inset < 0.05, foot < 0.05 { return Path(rect) }
             return Self.rounded(window, top: cut, foot: max(cut - foot, min(cut, 8)))
         }
-        let sink = 1 - 2 * inset / max(rect.height - GalleryPage.pressedFoot, 1)
+        let sink = 1 - 2 * inset / max(rect.width, rect.height - GalleryPage.pressedFoot, 1)
         let lies = Lens.lies(sink: sink, way: way, layout: layout, place: place, size: layout.size)
         let picture = CGRect(
             x: rect.midX - layout.size.width / 2 + lies.x + lies.scale * layout.offset.width,
@@ -2773,6 +2786,13 @@ enum ScreenCorner {
 
     /// How far the work goes up for a finger drawn `up`.
     nonisolated static func lift(_ up: CGFloat) -> CGFloat { min(max(up, 0), 160) * 0.55 }
+
+    /// Turned, as far as the work can go before its top leaves the screen
+    /// (the probe's run 5: drawn on, a quarter of it went off the top).
+    var most: CGFloat = .infinity
+
+    /// How far the work goes up now.
+    var lifted: CGFloat { min(Self.lift(up), most) }
 }
 
 /// The sign under the whole work that a pull up brings its card: a short
@@ -2837,7 +2857,7 @@ private struct PulledUp: ViewModifier {
     let on: Bool
 
     func body(content: Content) -> some View {
-        content.offset(y: on ? -GalleryPull.lift(pull.up) : 0)
+        content.offset(y: on ? -pull.lifted : 0)
     }
 }
 
@@ -2859,15 +2879,19 @@ private struct Whole {
     /// The card's picture is no taller (`PictureBox`).
     static let tallest: CGFloat = 460
     static let foot: CGFloat = 20
+    /// Turned: room under the work for the sign that a pull up brings
+    /// the card (`CardSign.below` and the bar).
+    static let signRoom: CGFloat = 16
     /// Where the work and its head stand in the room they leave: this
     /// share of it above them, the rest below.
     static let lower: CGFloat = 0.45
 
     init(picture: CGSize, box: CGSize, insets: EdgeInsets, head: CGFloat) {
-        // Turned, the work alone: its card is had upright (`GalleryPage.turned`).
+        // Turned, the work and the sign under it: the card's head is at
+        // the work's side on the card (two columns).
         let turned = box.width > box.height
         let top = max(insets.top, 20) + Self.gap
-        let bottom = max(insets.bottom, 20) + Self.foot + (turned ? 0 : head + Self.head)
+        let bottom = max(insets.bottom, 20) + Self.foot + (turned ? Self.signRoom : head + Self.head)
         let free = max(box.height - top - bottom, 1)
         let side = max(Self.side, insets.leading, insets.trailing)
         let room = CGSize(width: max(box.width - side * 2, 1), height: min(free, Self.tallest))
