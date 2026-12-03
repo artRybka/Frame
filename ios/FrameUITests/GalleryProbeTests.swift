@@ -464,6 +464,41 @@ final class GalleryProbeTests: XCTestCase {
         shot("t9-upright-again")
     }
 
+    /// Ramka on its side with "Następna zmiana" in three places (runs
+    /// 17–20: Ramka never idle on its side): how long a query waits for
+    /// the app to go idle, before and after a scroll.
+    func testRamkaOnItsSide() throws {
+        try? FileManager.default.createDirectory(atPath: Self.folder, withIntermediateDirectories: true)
+        let device = XCUIDevice.shared
+        defer { device.orientation = .portrait }
+        for line in ["column", "plain", "bar"] {
+            let app = XCUIApplication()
+            app.launchArguments = ["-demo", "YES", "-screen", "now", "-turnEverywhere", "YES", "-ramkaLine", line]
+            device.orientation = .portrait
+            app.launch()
+            sleep(6)
+            device.orientation = .landscapeLeft
+            sleep(3)
+            let window = app.windows.firstMatch
+            func waited(_ step: String) {
+                let start = Date()
+                _ = app.tabBars.firstMatch.exists
+                mark(app, String(format: "ramka %@: %@, idle after %.1f s", line, step, Date().timeIntervalSince(start)))
+            }
+            waited("on its side")
+            shot("r-\(line)-a")
+            window.coordinate(withNormalizedOffset: CGVector(dx: 0.75, dy: 0.75))
+                .press(forDuration: 0.05, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.75, dy: 0.3)),
+                       withVelocity: .fast, thenHoldForDuration: 0)
+            sleep(2)
+            waited("scrolled")
+            shot("r-\(line)-b")
+            device.orientation = .portrait
+            sleep(2)
+            app.terminate()
+        }
+    }
+
     /// The quick preview in a playlist's inside on its side, both ways a
     /// work leaves the grid (Mateusz 2026-12-03 12:00: "muszę to zobaczyć
     /// na żywo"): a work tapped, another, its card from the preview and

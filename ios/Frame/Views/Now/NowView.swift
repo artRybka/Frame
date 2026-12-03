@@ -191,11 +191,16 @@ struct NowView: View {
             .toolbar {
                 // On its side, when the frame changes next sits on the
                 // buttons' line, at the left (the sketch he took, 11:44).
-                if onSide, offset == 0, undelivered == nil {
+                if onSide, offset == 0, undelivered == nil, Self.sideLine == "bar" {
                     ToolbarItem(placement: .topBarLeading) {
                         TimelineView(.everyMinute) { _ in scheduleOnBar }
                     }
                     .sharedBackgroundVisibility(.hidden)
+                }
+                if onSide, offset == 0, undelivered == nil, Self.sideLine == "plain" {
+                    ToolbarItem(placement: .topBarLeading) {
+                        TimelineView(.everyMinute) { _ in scheduleOnBar }
+                    }
                 }
                 // All three on the right, sending a single photo first
                 // (Mateusz 2026-11-25: "Ustawienia i trybik - na prawą
@@ -445,6 +450,12 @@ struct NowView: View {
 
     /// Between the frame's picture and the rest, on its side.
     private static let sideGap: CGFloat = 24
+    /// Where "Następna zmiana" goes on its side, while the probe looks for
+    /// what keeps Ramka laid out again and again (runs 17–20 on the Mac:
+    /// never idle, the bar and the page re-laying each other): on the
+    /// buttons' line ("bar", the sketch he took), the same without hiding
+    /// the item's glass ("plain"), or over the cards ("column").
+    private static let sideLine = UserDefaults.standard.string(forKey: "ramkaLine") ?? "bar"
     /// What the bars take of the whole height on its side, and a margin:
     /// the picture is no taller than the room between them.
     private static let sideBars: CGFloat = 155
@@ -681,7 +692,7 @@ struct NowView: View {
                             .font(.caption)
                             .foregroundStyle(Theme.inkSoft)
                             .multilineTextAlignment(.center)
-                    } else if offset == 0, !onSide {
+                    } else if offset == 0, !onSide || Self.sideLine == "column" {
                         schedule  // on its side, on the buttons' line (`toolbar`)
                     } else if offset == 0, let wakeLine {
                         // The frame's alarm stays here, under the picture's caption.

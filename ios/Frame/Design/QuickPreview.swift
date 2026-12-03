@@ -50,8 +50,25 @@ import SwiftUI
     /// The grid laid anew and not yet scrolled back to the work: hidden for
     /// that moment, then faded in (`QuickPreviewing`).
     fileprivate(set) var settling = false
-    /// The scroll view's frame on the screen: where in its height a tap was.
+    /// The scroll view's frame on the screen, and its room without the
+    /// bars' insets (`ScrollGeometry.containerSize` is without them) with
+    /// its bottom inset: `scrollTo`'s anchors are points of that room.
     fileprivate var viewport: CGRect = .zero
+    fileprivate var seen = Seen()
+
+    struct Seen: Equatable {
+        var height: CGFloat = 0
+        var bottom: CGFloat = 0
+    }
+
+    /// The room `scrollTo`'s anchors are of, on the screen. The frame may
+    /// hold the bars or not: what it holds beyond the room and the bottom
+    /// inset is the top inset (run 20 on the Mac: taken for the whole
+    /// frame, a tile came 38 points off and the page closed 60 off).
+    private var room: (top: CGFloat, height: CGFloat) {
+        let height = seen.height > 0 ? seen.height : viewport.height
+        return (viewport.minY + max(viewport.height - height - seen.bottom, 0), height)
+    }
     /// The work the scroll view is to bring in sight, and where.
     fileprivate var keep: Keep?
     private var serial = 0
@@ -97,7 +114,7 @@ import SwiftUI
         guard regrid else { return }
         // The tile's top stays where it was: in its narrower column, or
         // closed up to nothing.
-        let top = (frame?.minY ?? viewport.midY) - viewport.minY
+        let top = frame.map { $0.minY - room.top } ?? room.height / 2
         let height = frame?.height ?? 0
         let after = leaves == .closes ? 0 : Self.narrower(height, from: frame?.width ?? Self.column)
         if opening { back = Keep(id: tile.id, anchor: anchor(top: top, height: height), serial: 0) }
@@ -117,9 +134,9 @@ import SwiftUI
     /// the same point of the scroll view: the top of a view `height` tall
     /// lands at `top` (from the scroll view's top).
     private func anchor(top: CGFloat, height: CGFloat) -> UnitPoint {
-        let room = viewport.height - height
-        guard room > 1 else { return UnitPoint(x: 0.5, y: 0) }
-        return UnitPoint(x: 0.5, y: min(max(top / room, 0), 1))
+        let free = room.height - height
+        guard free > 1 else { return UnitPoint(x: 0.5, y: 0) }
+        return UnitPoint(x: 0.5, y: min(max(top / free, 0), 1))
     }
 
     /// A tile's height in a column of `column` points, from its height in
@@ -154,6 +171,11 @@ struct QuickPreviewing: ViewModifier {
         ScrollViewReader { proxy in
             content
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { preview.viewport = $0 }
+                .onScrollGeometryChange(for: QuickPreview.Seen.self) { geometry in
+                    QuickPreview.Seen(height: geometry.containerSize.height, bottom: geometry.contentInsets.bottom)
+                } action: { _, seen in
+                    preview.seen = seen
+                }
                 .overlay {
                     ZStack {
                         if onSide, let item = preview.item {
