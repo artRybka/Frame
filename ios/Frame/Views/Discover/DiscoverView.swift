@@ -35,7 +35,7 @@ struct DiscoverView: View {
                             GalleryLog.trace("odkrywaj top \(top)")
                         }
                 }
-                .upUnderTheBar(onSide)
+                .upUnderTheBar(onSide, topAgain: true)
                 .glowLift($scrolled)
                 .onChange(of: model.studyList?.count) {
                     // CI screenshots: "studies", "zoom" ("Pod lupą").

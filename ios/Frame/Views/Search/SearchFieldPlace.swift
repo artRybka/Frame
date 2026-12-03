@@ -87,9 +87,45 @@ extension View {
     /// page opened from it, with its back button, brings no bar in and
     /// nothing drops (Mateusz 2026-12-03 21:55: "Wejście w którąś listę z
     /// karty odkrywaj owocuje przeskokiem (nagle wszystko trochę opada w
-    /// dół)"; 1.145.523 had no bar there at all).
-    func upUnderTheBar(_ up: Bool) -> some View {
-        ignoresSafeArea(.container, edges: up ? .top : [])
+    /// dół)"; 1.145.523 had no bar there at all). `topAgain`: a scrolled
+    /// page at its top on its side is at its top, its title big, when
+    /// turned upright again (run 41: under a small bar, 52 points down).
+    func upUnderTheBar(_ up: Bool, topAgain: Bool = false) -> some View {
+        modifier(UpUnderTheBar(up: up, topAgain: topAgain))
+    }
+}
+
+private struct UpUnderTheBar: ViewModifier {
+    @Environment(\.verticalSizeClass) private var vertical
+    let up: Bool
+    let topAgain: Bool
+    @State private var position = ScrollPosition(edge: .top)
+    /// On its side, the page at its top (read only there: the turn itself
+    /// moves it).
+    @State private var atTop = true
+
+    func body(content: Content) -> some View {
+        let under = content
+            .ignoresSafeArea(.container, edges: up ? .top : [])
             .scrollEdgeEffectHidden(up, for: .top)
+        if topAgain {
+            under
+                .scrollPosition($position)
+                .onScrollGeometryChange(for: Bool.self) { geometry in
+                    geometry.contentOffset.y + geometry.contentInsets.top < 2
+                } action: { _, top in
+                    if vertical == .compact { atTop = top }
+                }
+                .onChange(of: vertical) { old, new in
+                    guard old == .compact, new != .compact, atTop else { return }
+                    Task {
+                        try? await Task.sleep(for: .milliseconds(60))
+                        position.scrollTo(edge: .top)
+                        GalleryLog.note("upright again at the top")
+                    }
+                }
+        } else {
+            under
+        }
     }
 }

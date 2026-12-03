@@ -89,7 +89,7 @@ struct PlaylistsView: View {
                 .padding(.top, onSide ? Self.sideTop : 0)
                 .padding(.bottom, 40)
             }
-            .upUnderTheBar(onSide)
+            .upUnderTheBar(onSide, topAgain: true)
             .glowLift($scrolled)
             .onChange(of: scrolled) { _, value in lift.value = value }
             .paperPage(glow: glow, lift: scrolled, colours: 4)

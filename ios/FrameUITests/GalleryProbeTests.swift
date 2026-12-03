@@ -698,15 +698,22 @@ final class GalleryProbeTests: XCTestCase {
             sleep(3)
             mark(app, "q \(tag): Playlisty, bars \(app.navigationBars.allElementsBoundByIndex.map { "\($0.frame)" })")
             shot("q-\(tag)-p-playlisty")
-            at(0.4, 30 / max(window.frame.height, 1)).tap()
-            sleep(3)
-            let barButtons = app.navigationBars.buttons.allElementsBoundByIndex.map { "'\($0.label)' \($0.frame)" }
-            mark(app, "q \(tag): Playlisty tapped 30 pt from the top, bar buttons \(barButtons)")
-            shot("q-\(tag)-p-tapped-top")
-            // Back, and upright: the title big again.
-            let back = app.navigationBars.buttons.allElementsBoundByIndex.first { $0.frame.minX < 120 }
-            back?.tap()
-            sleep(2)
+            // Taps on the card under the bar (24–78 points) and below it:
+            // does the bar let them through?
+            func opened() -> XCUIElement? {
+                app.navigationBars.buttons.allElementsBoundByIndex.first { $0.exists && $0.frame.minX < 120 }
+            }
+            for (x, y) in [(0.4, 30.0), (0.15, 30.0), (0.75, 30.0), (0.4, 60.0), (0.4, 100.0)] {
+                at(x, y / max(window.frame.height, 1)).tap()
+                sleep(3)
+                let back = opened()
+                mark(app, "q \(tag): Playlisty tapped at \(x) of the width, \(y) pt from the top: \(back.map { "OPENED (back '\($0.label)')" } ?? "nothing")")
+                shot("q-\(tag)-p-tapped-\(Int(x * 100))-\(Int(y))")
+                if let back {
+                    back.tap()
+                    sleep(2)
+                }
+            }
             device.orientation = .portrait
             sleep(3)
             mark(app, "q \(tag): Playlisty upright again, bars \(app.navigationBars.allElementsBoundByIndex.map { "\($0.frame)" })")
