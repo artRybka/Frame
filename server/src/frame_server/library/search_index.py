@@ -26,7 +26,7 @@ from collections import OrderedDict
 from collections.abc import Callable, Hashable, Iterable, Iterator
 
 from .artists import known_names, name_key
-from .colors import has_colours
+from .colors import colour_needs, has_colours, meets
 from .given_names import given
 from .memo import PerItem
 from .models import MINE, Item, PlaylistRules
@@ -461,13 +461,7 @@ class SearchIndex:
                 self._terms_part([t.key for t in of_kind], styles if kind == "style" else ())
             )
         if rules.colors:
-            colours = list(rules.colors)
-            parts.append(
-                self._atom_part(
-                    ("colours", tuple(colours)),
-                    lambda i: has_colours(i.color_tags, colours, i.color_shares),
-                )
-            )
+            parts.append(self._colours_part(sorted(rules.colors)))
         if rules.year_from is not None or rules.year_to is not None:
             low, high = rules.year_from, rules.year_to
             parts.append(self._atom_part(("year", low, high), lambda i: _in_years(i, low, high)))
@@ -502,6 +496,34 @@ class SearchIndex:
             # as it judged them (``repo.matches``).
             found |= self.found_by(key)
         return found
+
+    def _colours_part(self, colours: list[str]) -> Callable[[], set[int]]:
+        """Entries ``colours`` fit (:func:`has_colours`), looked for among
+        the works with what any picture they fit has (``colour_needs``:
+        each such need is one quick look through the catalogue, kept, and
+        the next mix with it is asked of far fewer works)."""
+        needs = colour_needs(colours)
+        key = ("colours", tuple(colours))
+
+        def fits(i: Item) -> bool:
+            return has_colours(i.color_tags, colours, i.color_shares)
+
+        def part() -> set[int]:
+            with self._lock:
+                known = key in self._atoms
+                upto = len(self._items)
+            if known or not needs:
+                return self.atom(key, fits)
+            # Outside the index's lock, as the looks themselves are.
+            pool: set[int] | None = None
+            for need in needs:
+                have = self.atom(("colour need", need), _meeting(need))
+                pool = have if pool is None else pool & have
+            assert pool is not None
+            # Works that came (or changed) meanwhile are looked at too.
+            return self.atom(key, fits, lambda: pool | set(range(upto, len(self._items))))
+
+        return part
 
     def _atom_part(self, key: Hashable, fits: Callable[[Item], bool]) -> Callable[[], set[int]]:
         return lambda: self.atom(key, fits)
@@ -546,3 +568,8 @@ class SearchIndex:
                 rows.append((not starts, -works, folded, spelling))
         rows.sort()
         return [r[3] for r in rows[:limit]]
+
+
+def _meeting(need: tuple[str, str, float]) -> Callable[[Item], bool]:
+    """Whether a work has ``need`` (``colors.colour_needs``)."""
+    return lambda i: meets(need, i.color_tags, i.color_shares)
