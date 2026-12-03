@@ -15,7 +15,8 @@ import SwiftUI
 /// 11:28, the sketch kept: "niech gasną przez 10 sekund. Mogą wtedy też
 /// brać kolory z miniatur które przychodzą"; 12:30: "łuny z wyników
 /// wyglądają fajnie. zostawmy je bez limitu 10s": they stay, drawn less
-/// often among the works and held still while the list is scrolled).
+/// often among the works; 13:40: fainter there on paper, and floating
+/// off as they fade while the list moves, back once it stops).
 struct SearchGlow: View {
     /// Works found are on the screen: the glows stay under them in their
     /// colours (12:30: "łuny z wyników wyglądają fajnie. zostawmy je bez
@@ -23,8 +24,11 @@ struct SearchGlow: View {
     let amongWorks: Bool
     /// The colours of the works found, as they come (hex).
     var found: [String] = []
-    /// The list is being scrolled by a finger: the glows hold still.
-    var scrolling = false
+    /// The list is moving, and which way the glows float off: -1 up, 1
+    /// down, 0 at rest (13:40: "gdy przewijam niech odpływają z zanikiem i
+    /// pojawiają się ponownie po zatrzymaniu. Teraz irytuje że stoją w
+    /// miejscu").
+    var drifting: CGFloat = 0
 
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -36,6 +40,8 @@ struct SearchGlow: View {
     @State private var colours: [String] = []
     /// On the screen (not under a work's card opened from the results).
     @State private var seen = false
+    /// Floated off and faded all the way: nothing drawn till the list stops.
+    @State private var away = false
 
     /// Seconds the glows take to turn to the colours of the works found,
     /// and back.
@@ -43,16 +49,32 @@ struct SearchGlow: View {
     /// Frames a second: among the works, under the grid, fewer do.
     static let rate = 30.0
     static let rateAmongWorks = 15.0
+    /// How far the glows float off while the list moves (points), how fast
+    /// they go and come back after it stops.
+    static let floatOff: CGFloat = 90
+    static let goes = 0.7
+    static let comesBack = 1.4
 
     var body: some View {
         TimelineView(.animation(
             minimumInterval: 1 / (amongWorks ? Self.rateAmongWorks : Self.rate),
-            paused: reduceMotion || !seen || scrolling
+            paused: reduceMotion || !seen || away
         )) { context in
             let now = context.date
             Canvas { canvas, size in
                 draw(at: now.timeIntervalSince(start), turned: turned(at: now), in: &canvas, size: size)
             }
+        }
+        .offset(y: drifting * Self.floatOff)
+        .opacity(drifting == 0 ? 1 : 0)
+        .animation(drifting == 0 ? .easeInOut(duration: Self.comesBack) : .easeOut(duration: Self.goes), value: drifting)
+        .task(id: drifting) {
+            guard drifting != 0 else {
+                away = false
+                return
+            }
+            try? await Task.sleep(for: .seconds(Self.goes + 0.1))
+            if !Task.isCancelled { away = true }
         }
         .allowsHitTesting(false)
         .accessibilityHidden(true)
@@ -88,7 +110,8 @@ struct SearchGlow: View {
             if !light { colour *= Self.dimmed }
             let shape = life.shape(at: time, level: level, in: size)
             var layer = canvas
-            layer.opacity = level * (light ? Self.strength : Self.strengthDark) * shape.calm
+            let strength = light ? Self.strength + (Self.strengthAmongWorks - Self.strength) * turned : Self.strengthDark
+            layer.opacity = level * strength * shape.calm
             layer.fill(
                 shape.path,
                 with: .color(Color(.sRGB, red: colour.x, green: colour.y, blue: colour.z))
@@ -100,6 +123,9 @@ struct SearchGlow: View {
     static let blur = 0.12
     /// How much of the paper a glow covers where it is whole.
     static let strength = 0.38
+    /// On paper under the works found, fainter (13:40: "Łuny gdy są już
+    /// wyniki słabsze w trybie jasnym").
+    static let strengthAmongWorks = 0.22
     static let strengthDark = 0.5
     /// In the dark the palettes' colours, dimmed.
     static let dimmed = 0.42
