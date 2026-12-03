@@ -4,6 +4,7 @@ import SwiftUI
 /// search has its own tab.
 struct DiscoverView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.verticalSizeClass) private var vertical
     @State private var path = NavigationPath()
     @State private var dailyShown = 0
     @State private var themeShown = 0
@@ -13,6 +14,16 @@ struct DiscoverView: View {
     /// A guest's "Mój dostęp": they have no "Ramka" tab to find it on.
     @State private var showingAccess = false
 
+    /// On its side, with no button in the bar (a guest's "Mój dostęp", the
+    /// server's link lost): no bar, no title (Mateusz 2026-12-03 21:33,
+    /// "bez nagłówka").
+    private var barless: Bool {
+        vertical == .compact && !model.isGuest && model.serverLink == .online
+    }
+
+    /// From the screen's top with no bar.
+    private static let barlessTop: CGFloat = 20
+
     var body: some View {
         NavigationStack(path: $path) {
             ScrollViewReader { proxy in
@@ -21,7 +32,7 @@ struct DiscoverView: View {
                         .environment(\.parallaxLift, scrolled)
                         .pageWidth()
                         .padding(.horizontal, Theme.gutter)
-                        .padding(.top, 8)
+                        .padding(.top, barless ? Self.barlessTop : 8)
                         .padding(.bottom, 32)
                 }
                 .glowLift($scrolled)
@@ -38,7 +49,9 @@ struct DiscoverView: View {
             .refreshable { await model.refreshDiscover(force: true) }
             // The colours of the study of the day glow behind its card, as in "Teraz".
             .paperPage(glow: model.daily?.item.item.colors ?? [], lift: scrolled)
-            .navigationTitle("Odkrywaj")
+            .titleUpright("Odkrywaj")
+            // On its side no bar at all while it has nothing in it.
+            .toolbarVisibility(barless ? .hidden : .automatic, for: .navigationBar)
             .serverLinkBadge()
             .toolbar {
                 if model.isGuest {

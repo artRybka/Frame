@@ -342,7 +342,8 @@ private struct TermSearch: ViewModifier {
     /// it at the first tap (run 34; at the bar's right end the first tap
     /// did nothing, not even take the focus). Upright as the system puts it.
     private var placement: SearchFieldPlacement {
-        opensAtOnce && vertical == .compact ? .navigationBarDrawer(displayMode: .always) : .automatic
+        guard vertical == .compact, opensAtOnce || LaunchRoute.searchOnSide == "drawer" else { return .automatic }
+        return .navigationBarDrawer(displayMode: .always)
     }
 
     /// Something is picked in the groups (not only in the field).

@@ -14,6 +14,8 @@ struct PlaceBands: View {
     /// The search field's words while the group is open ("Muzeum albo
     /// miasto"): the museums the server finds for them.
     var filter: String = ""
+    /// Bands side by side: on a wide panel (on its side) three to a row.
+    var columns = 1
 
     @State private var places: [PlaceHit] = []
     @State private var loading = false
@@ -38,8 +40,16 @@ struct PlaceBands: View {
 
     var body: some View {
         LazyVStack(spacing: 8) {
-            ForEach(rows) { place in
-                band(place)
+            if columns > 1 {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: columns), spacing: 8) {
+                    ForEach(rows) { place in
+                        band(place)
+                    }
+                }
+            } else {
+                ForEach(rows) { place in
+                    band(place)
+                }
             }
             if !filter.isEmpty, rows.isEmpty, !loading {
                 Text("Żadne muzeum ani miasto nie pasuje do „\(filter)”.")

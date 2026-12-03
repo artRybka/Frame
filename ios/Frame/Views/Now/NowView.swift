@@ -379,7 +379,7 @@ struct NowView: View {
             .pageWidth()
             // On its side the frame's picture lies at the left (`body`).
             .padding(.leading, withHero ? Theme.gutter : Theme.gutter + sideHeroWidth + Self.sideGap)
-            .padding(.trailing, Theme.gutter)
+            .padding(.trailing, withHero ? Theme.gutter : Self.sideTrailing)
             .padding(.top, 4)
             // On its side, under the buttons' line and above the tab bar
             // (`sideTop`).
@@ -388,6 +388,9 @@ struct NowView: View {
             .animation(.easeInOut, value: model.displayProgress == nil)
             .animation(.easeInOut(duration: 0.4), value: model.player == nil)
         }
+        // On its side the cards reach past the safe area at the right, as
+        // far as the island lets them (`sideTrailing`).
+        .ignoresSafeArea(.container, edges: withHero ? [] : .trailing)
         .onScrollGeometryChange(for: CGFloat.self) { $0.contentInsets.top } action: { _, top in
             guard abs(top - sideTop) > 0.5, sideTopSettle.allows() else { return }
             sideTop = top
@@ -428,19 +431,9 @@ struct NowView: View {
             OnFrameNote(showing: onFrame)
                 .transition(.opacity)
         }
-        if offset == 0, undelivered == nil, let device = model.status?.device,
-           device.powerState == "deep_sleep" {
-            FrameAsleepNote(
-                off: device.switchedOff == true,
-                // Asleep for the economy mode, not "Głęboki sen" or unplugged.
-                economy: model.settings?.isEconomy == true && device.restUntil == nil
-                    && device.wifiLost != true
-            )
-                .transition(.opacity)
-        }
-        if offset == 0, let device = model.status?.device, let pending = modePendingText(device) {
-            NoticeRow(icon: "clock.arrow.circlepath", color: Theme.inkSoft, text: pending)
-        }
+        // On its side under the work's card (Mateusz 2026-12-03 21:36:
+        // "Informacje o trybie oszczędnym dajmy niżej").
+        if !onSide { frameNotes }
         if let shownItem {
             ArtworkInfo(
                 item: shownItem, polish: offset == 0 ? textShowing?.polish : nil,
@@ -456,6 +449,7 @@ struct NowView: View {
                 }
             }
         }
+        if onSide { frameNotes }
         if !upcoming.isEmpty {
             Strip(
                 title: "Następne", items: upcoming,
@@ -467,11 +461,38 @@ struct NowView: View {
         }
     }
 
+    /// The frame asleep (the economy mode's wait, "Głęboki sen", off) and
+    /// a mode still on its way to it.
+    @ViewBuilder
+    private var frameNotes: some View {
+        if offset == 0, undelivered == nil, let device = model.status?.device,
+           device.powerState == "deep_sleep" {
+            FrameAsleepNote(
+                off: device.switchedOff == true,
+                // Asleep for the economy mode, not "Głęboki sen" or unplugged.
+                economy: model.settings?.isEconomy == true && device.restUntil == nil
+                    && device.wifiLost != true
+            )
+                .transition(.opacity)
+        }
+        if offset == 0, let device = model.status?.device, let pending = modePendingText(device) {
+            NoticeRow(icon: "clock.arrow.circlepath", color: Theme.inkSoft, text: pending)
+        }
+    }
+
     /// The phone on its side (`Turning.everywhere`).
     private var onSide: Bool { vertical == .compact }
 
     /// Between the frame's picture and the rest, on its side.
     private static let sideGap: CGFloat = 24
+    /// On its side, the cards' right edge from the screen's: past the safe
+    /// area, clear of the island when it is on that side (it reaches some
+    /// 48 points in), so the work's card is wider (Mateusz 2026-12-03
+    /// 21:36: "biały blok zwiększmy jego szerokość").
+    private static let sideTrailing: CGFloat = 54
+    /// How much of the width a frame lying down takes on its side: a half,
+    /// the work's card the more (it was 0.55 until 1.145.522).
+    private static let sideHeroShare: CGFloat = 0.5
     /// On its side, from the screen's top: "Następna zmiana" on the
     /// buttons' line (centred about 46 points down), the cards under it.
     private static let sideLineTop: CGFloat = 38
@@ -487,7 +508,7 @@ struct NowView: View {
     private var sideHeroWidth: CGFloat {
         let tall = max(sideRoom.height - Self.sideBars, 120)
         if model.isPortrait { return min(tall * 9 / 16, sideRoom.width * 0.4) }
-        return min(sideRoom.width * 0.55, tall * 16 / 9)
+        return min(sideRoom.width * Self.sideHeroShare, tall * 16 / 9)
     }
 
     // MARK: Hero

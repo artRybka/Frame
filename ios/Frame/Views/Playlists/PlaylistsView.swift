@@ -87,7 +87,9 @@ struct PlaylistsView: View {
             .glowLift($scrolled)
             .onChange(of: scrolled) { _, value in lift.value = value }
             .paperPage(glow: glow, lift: scrolled, colours: 4)
-            .navigationTitle("Playlisty")
+            // On its side the "+" alone in the bar (Mateusz 2026-12-03
+            // 21:33: "bez nagłówka").
+            .titleUpright("Playlisty")
             .serverLinkBadge()
             .toolbar {
                 toolbar
