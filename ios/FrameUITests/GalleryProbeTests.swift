@@ -297,6 +297,21 @@ final class GalleryProbeTests: XCTestCase {
         sleep(2)
         mark(app, "turn: the card scrolled on its side")
         shot("23c-card-scrolled-on-its-side")
+        // The work on the whole screen from the card, turning with it.
+        at(0.25, 0.35).tap()
+        sleep(3)
+        mark(app, "turn: the whole screen on its side")
+        shot("23f-viewer-on-its-side")
+        device.orientation = .portrait
+        sleep(3)
+        mark(app, "turn: the whole screen upright")
+        shot("23g-viewer-upright")
+        device.orientation = .landscapeLeft
+        sleep(3)
+        let shut = app.buttons["Zamknij"]
+        if shut.exists { shut.tap() } else { mark(app, "turn: no way out of the whole screen") }
+        sleep(3)
+        mark(app, "turn: back on the card from the whole screen")
         device.orientation = .portrait
         sleep(3)
         mark(app, "turn: the card upright")

@@ -26,14 +26,30 @@ import UIKit
         }
     }
 
-    private static var turns: Bool { galleryUp && !coverUp }
+    /// A work on the whole screen, opened from its card, from whichever
+    /// tab (Mateusz 2026-12-03 00:47: "dodaj obrót ekranu także do widoku
+    /// pełnego ekranu (ten gdzie się wchodzi z karty dzieła)").
+    static var viewerUp = false {
+        didSet {
+            guard viewerUp != oldValue else { return }
+            changed()
+        }
+    }
+
+    private static var turns: Bool { (galleryUp && !coverUp) || viewerUp }
 
     static var mask: UIInterfaceOrientationMask { turns ? .allButUpsideDown : .portrait }
 
     private static func changed() {
         for scene in UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }) {
             for window in scene.windows {
-                window.rootViewController?.setNeedsUpdateOfSupportedInterfaceOrientations()
+                // And what is shown over it (the whole screen opened from
+                // a card is a controller of its own).
+                var shown = window.rootViewController
+                while let controller = shown {
+                    controller.setNeedsUpdateOfSupportedInterfaceOrientations()
+                    shown = controller.presentedViewController
+                }
             }
             if !turns, scene.effectiveGeometry.interfaceOrientation != .portrait {
                 scene.requestGeometryUpdate(.iOS(interfaceOrientations: .portrait))

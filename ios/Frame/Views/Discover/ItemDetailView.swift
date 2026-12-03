@@ -2475,10 +2475,14 @@ private struct CardScroll: ViewModifier {
             .onScrollGeometryChange(for: CardSides.self) { geometry in
                 CardSides(
                     on: geometry.containerSize.width > geometry.containerSize.height,
-                    room: geometry.containerSize.height - geometry.contentInsets.top - geometry.contentInsets.bottom,
                     down: geometry.contentOffset.y + geometry.contentInsets.top
                 )
             } action: { _, now in
+                // The room by the screen (`CardSides.now`): the scroll's
+                // insets gave the work some 160 points of a 402 high
+                // screen (the probe's film of 2026-12-03).
+                var now = now
+                now.room = CardSides.now.room
                 sides = now
             }
     }
@@ -2576,7 +2580,7 @@ struct CardColumns<Picture: View, Rest: View>: View {
     /// Between the two columns.
     static var gap: CGFloat { 28 }
     /// The work's column, of the card's width.
-    static var share: CGFloat { 0.4 }
+    static var share: CGFloat { 0.42 }
 
     var body: some View {
         if sides.on {

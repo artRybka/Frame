@@ -186,7 +186,11 @@ struct OriginalViewer: View {
             // CI screenshots: the work shown without all that was done.
             if model.demoMode, LaunchRoute.sheet == "untreated" { off = Set(treatments) }
         }
-        .onAppear { if brighten { ScreenBoost.shared.raise() } }
+        .onAppear {
+            if brighten { ScreenBoost.shared.raise() }
+            // It turns with the phone, from whichever card (`Turning`).
+            Turning.viewerUp = true
+        }
         // A swipe down starts closing long before the screen is gone: the
         // brightness goes back from its first frame (and comes up again
         // if the swipe is let go).
@@ -194,7 +198,10 @@ struct OriginalViewer: View {
             Appearance(willDisappear: { ScreenBoost.shared.restore() },
                        willAppear: { if brighten { ScreenBoost.shared.raise() } })
         }
-        .onDisappear { ScreenBoost.shared.restore() }
+        .onDisappear {
+            ScreenBoost.shared.restore()
+            Turning.viewerUp = false
+        }
         .onChange(of: showsCorrected) { _, now in
             // Every thumbnail and the card take the picture shown at once
             // (Mateusz 2026-11-20: "I miniatury też już tak działają?").
@@ -804,6 +811,18 @@ final class ZoomScrollView: UIScrollView, UIScrollViewDelegate {
         guard bounds.size != fitted, bounds.width > 0, bounds.height > 0,
               let size = imageView.image?.size, size.width > 0, size.height > 0
         else { return }
+        // The phone turned (`Turning.viewerUp`): what was looked at stays
+        // in the middle, as close as it was, or whole or filling the
+        // screen as it was (Mateusz 2026-12-03 00:47).
+        // (The middle as a share of the picture: its own frame is fitted anew.)
+        let unit = imageView.bounds.size
+        let middle = convert(CGPoint(x: bounds.midX, y: bounds.midY), to: imageView)
+        let before: (middle: CGPoint, across: CGFloat, whole: Bool, filling: Bool)? = fitted == .zero || unit.width < 1 ? nil : (
+            CGPoint(x: middle.x / unit.width, y: middle.y / max(unit.height, 1)),
+            imageView.frame.width,
+            zoomScale <= minimumZoomScale * 1.01,
+            abs(zoomScale - fillScale) < 0.01
+        )
         fitted = bounds.size
         minimumZoomScale = 1
         zoomScale = 1
@@ -818,13 +837,32 @@ final class ZoomScrollView: UIScrollView, UIScrollViewDelegate {
         let e = extent
         let fill = max(bounds.width / e.width, bounds.height / e.height)
         fillScale = min(maximumZoomScale, max(minimumZoomScale, fill))
-        zoomScale = startsWhole ? minimumZoomScale : fillScale
-        centre()
-        // The middle of it in the middle of the view.
-        let shown = extent
-        contentOffset = startsWhole
-            ? CGPoint(x: -contentInset.left, y: -contentInset.top)
-            : CGPoint(x: shown.midX - bounds.width / 2, y: shown.midY - bounds.height / 2)
+        if let before, !before.whole, !before.filling {
+            // As many of the picture's points on the screen's as before.
+            let base = imageView.bounds.width
+            zoomScale = min(max(before.across / max(base, 1), minimumZoomScale), maximumZoomScale)
+            centre()
+            let middle = imageView.convert(
+                CGPoint(x: before.middle.x * imageView.bounds.width, y: before.middle.y * imageView.bounds.height), to: self
+            )
+            let most = CGPoint(
+                x: max(contentSize.width - bounds.width + contentInset.right, -contentInset.left),
+                y: max(contentSize.height - bounds.height + contentInset.bottom, -contentInset.top)
+            )
+            contentOffset = CGPoint(
+                x: min(max(middle.x - bounds.width / 2, -contentInset.left), most.x),
+                y: min(max(middle.y - bounds.height / 2, -contentInset.top), most.y)
+            )
+        } else {
+            let whole = before.map(\.whole) ?? startsWhole
+            zoomScale = whole ? minimumZoomScale : fillScale
+            centre()
+            // The middle of it in the middle of the view.
+            let shown = extent
+            contentOffset = whole
+                ? CGPoint(x: -contentInset.left, y: -contentInset.top)
+                : CGPoint(x: shown.midX - bounds.width / 2, y: shown.midY - bounds.height / 2)
+        }
         for tile in tiles { tileViews[tile.id]?.frame = rect(of: tile) }
         lookAtTiles()
     }
