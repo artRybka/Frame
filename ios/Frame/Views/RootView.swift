@@ -66,6 +66,9 @@ enum LaunchRoute {
     /// `-pushTheme <seconds>`: Odkrywaj opens its first theme by itself
     /// that long after it shows (the probe times the way in).
     static let pushTheme = UserDefaults.standard.double(forKey: "pushTheme")
+    /// `-pushDaily <seconds>`: Odkrywaj opens the study of the day by itself
+    /// (the probe: the way into it on its side, timed).
+    static let pushDaily = UserDefaults.standard.double(forKey: "pushDaily")
 }
 
 struct RootView: View {

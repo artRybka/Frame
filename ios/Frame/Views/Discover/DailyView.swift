@@ -256,6 +256,7 @@ struct DailyView: View {
                     down: geometry.contentOffset.y + geometry.contentInsets.top
                 )
             } action: { _, now in
+                GalleryLog.trace("study sides: on \(now.on), room \(now.room), down \(now.down)")
                 sides = now
             }
             // The text scrolls up under the bar's buttons: softened there.
