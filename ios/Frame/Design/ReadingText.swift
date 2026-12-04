@@ -86,8 +86,18 @@ struct ReadingText: UIViewRepresentable {
             let clip = coordinator.clip(lines: lines)
             if coordinator.shownClip != clip { coordinator.show(clip, in: uiView) }
         }
+        // Measured once for each width: TextKit 2 lays a long text out
+        // anew for every question, and a page asking again and again (in
+        // the background, for the app switcher's picture) ran past the
+        // watchdog's ten seconds measuring "O dziele" (1.145.530, his
+        // phone's report of 2026-12-04 19:15).
+        let coordinator = context.coordinator
+        if let known = coordinator.heights[width] { return CGSize(width: width, height: known) }
         let fitted = uiView.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude))
-        return CGSize(width: width, height: ceil(fitted.height))
+        let height = ceil(fitted.height)
+        if coordinator.heights.count > 32 { coordinator.heights.removeAll() }
+        coordinator.heights[width] = height
+        return CGSize(width: width, height: height)
     }
 
     func makeCoordinator() -> Coordinator { Coordinator() }
@@ -110,6 +120,8 @@ struct ReadingText: UIViewRepresentable {
         var cut: SentenceClip.Clip?
         /// What the view was given last, so a selection stays across layouts.
         var shownClip: SentenceClip.Clip?
+        /// Its height at each width asked, for what it shows now.
+        var heights: [CGFloat: CGFloat] = [:]
 
         func clip(lines: Int?) -> SentenceClip.Clip {
             guard let lines else { return SentenceClip.Clip(text: full, lines: 0) }
@@ -123,6 +135,7 @@ struct ReadingText: UIViewRepresentable {
 
         func show(_ clip: SentenceClip.Clip, in view: UITextView) {
             shownClip = clip
+            heights.removeAll()
             view.textContainer.maximumNumberOfLines = clip.lines
             view.textContainer.lineBreakMode = clip.lines > 0 ? .byTruncatingTail : .byWordWrapping
             view.attributedText = clip.text
