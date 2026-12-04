@@ -1149,6 +1149,9 @@ final class GalleryProbeTests: XCTestCase {
             mark(app, String(format: "%@: scrolled, answered after %.1f s", name, Date().timeIntervalSince(start)))
             sleep(3)
             shot("\(name)-side-scrolled")
+            // Away and back on its side: the app switcher's picture is laid
+            // out in the background, where the watchdog killed 1.145.530.
+            away(app, "\(name) on its side")
             device.orientation = .portrait
             start = Date()
             _ = app.navigationBars.firstMatch.waitForExistence(timeout: 20)
