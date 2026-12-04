@@ -28,6 +28,14 @@ What the catalogue has of each artist is kept (:class:`Have`, library
 state) and added to as works come in, counted anew once in
 :data:`RECOUNT_DAYS` or when the list changes (his „dodaj pamięć tego i
 uzupełnianie po dobraniu”): works taken out since are caught then.
+
+Stage 2 of the plan (Mateusz 2026-12-04: „Idźmy dalej.”): countries and
+movements. Every artist on the list carries the country he was born in (as
+it is now) and his movements (Wikidata). Within a share, an artist of a
+country or movement the catalogue has a smaller part of than the sources
+do is asked for first (:func:`leaning`, within :data:`LEAN`), and a batch's
+askings go round the countries: each further artist of a country already
+asked for in the share counts :data:`SAME_COUNTRY` less.
 """
 
 from __future__ import annotations
@@ -72,6 +80,14 @@ ASK_OVER = 3
 COUNTED_EACH = 20
 #: Watercolours (gouaches, pastels) ahead of drawings in drawings' share.
 COLOUR = 2.0
+#: How far a country's or movement's lean may move an artist's place,
+#: both ways (its part of the sources against its part of the catalogue).
+LEAN = (0.5, 3.0)
+#: Works a share's catalogue is taken to hold like the sources, before
+#: its own count says otherwise.
+PRIOR = 50
+#: A further artist of a country already asked for in a share, in a batch.
+SAME_COUNTRY = 0.5
 #: Days an artist asked is left.
 REST = 30
 
@@ -89,6 +105,10 @@ class Creator:
     works: int
     #: Another name the catalogue may know the artist by (Polish label).
     other: str = ""
+    #: The country he was born in, as it is now (Wikidata item), or "".
+    country: str = ""
+    #: His movements (Wikidata items).
+    movements: tuple[str, ...] = ()
 
     def names(self) -> set[str]:
         return {fold(n).strip() for n in (self.name, self.other) if n.strip()}
@@ -105,8 +125,19 @@ def shipped() -> tuple[Creator, ...]:
                     continue
                 if not row[3].isdigit() or not row[4].isdigit():
                     continue
-                other = row[5] if len(row) > 5 else ""
-                found.append(Creator(row[0], row[1], row[2], int(row[3]), int(row[4]), other))
+                cells = [*row, "", "", ""]
+                found.append(
+                    Creator(
+                        row[0],
+                        row[1],
+                        row[2],
+                        int(row[3]),
+                        int(row[4]),
+                        cells[5],
+                        cells[6],
+                        tuple(m for m in cells[7].split("|") if m),
+                    )
+                )
     except OSError as err:
         log.warning("artist gaps: the list that comes with the server not read (%s)", err)
     return tuple(found)
@@ -178,6 +209,44 @@ class Have:
         }
 
 
+def leaning(creators: Sequence[Creator], have: Have) -> Callable[[Creator], float]:
+    """How much an artist of ``creators`` (one share's) leans ahead: its
+    country's, and its movements' (on average), part of the works the
+    sources have against their part of what the catalogue has of them, the
+    square root, within :data:`LEAN`."""
+    there: dict[str, float] = defaultdict(float)
+    here: dict[str, float] = defaultdict(float)
+    for creator in creators:
+        got = have.of(creator)
+        for key in _traits(creator):
+            there[key] += creator.works
+            here[key] += got
+    whole_there = sum(v for k, v in there.items() if k.startswith("c:")) or 1.0
+    whole_here = sum(v for k, v in here.items() if k.startswith("c:"))
+
+    def lean(key: str) -> float:
+        part_there = there[key] / whole_there
+        # A small catalogue tells little: it is taken to be like the
+        # sources until it holds some works of the share.
+        part_here = (here[key] + PRIOR * part_there) / (whole_here + PRIOR)
+        if part_here <= 0:
+            return 1.0
+        return min(max(math.sqrt(part_there / part_here), LEAN[0]), LEAN[1])
+
+    def of(creator: Creator) -> float:
+        country = lean(f"c:{creator.country}") if creator.country else 1.0
+        moves = [lean(f"m:{m}") for m in creator.movements]
+        return country * (sum(moves) / len(moves) if moves else 1.0)
+
+    return of
+
+
+def _traits(creator: Creator) -> list[str]:
+    return ([f"c:{creator.country}"] if creator.country else []) + [
+        f"m:{m}" for m in creator.movements
+    ]
+
+
 def wanted(
     have: Have,
     asked: dict[str, str],
@@ -199,6 +268,8 @@ def wanted(
     taken: set[str] = set()
     for share in shares:
         scored: list[tuple[float, int, Creator]] = []
+        theirs = [c for lst in lists_of(share) for c in by_list.get(lst, ())]
+        lean = leaning(theirs, have)
         for lst in lists_of(share):
             for creator in by_list.get(lst, ()):
                 if creator.qid in taken or asked.get(f"{lst}|{creator.qid}", "") > since:
@@ -209,16 +280,26 @@ def wanted(
                 score = gap / creator.works * math.log1p(creator.links)
                 if lst == "watercolour":
                     score *= COLOUR
-                scored.append((score, gap, creator))
+                scored.append((score * lean(creator), gap, creator))
         scored.sort(key=lambda s: s[0], reverse=True)
         enough = share.share * NAMED * count * ASK_OVER
         asked_for = 0
-        for _, gap, creator in scored[:A_SHARE]:
-            if asked_for >= enough:
-                break
+        countries: Counter[str] = Counter()
+        left = scored[: A_SHARE * 4]
+        picked = 0
+        while left and picked < A_SHARE and asked_for < enough:
+            # Round the countries: one asked for already weighs less.
+            best = max(
+                range(len(left)),
+                key=lambda n: left[n][0] * SAME_COUNTRY ** countries[left[n][2].country],
+            )
+            _, gap, creator = left.pop(best)
             found.append((share, creator))
             taken.add(creator.qid)
+            if creator.country:
+                countries[creator.country] += 1
             asked_for += min(gap, COUNTED_EACH)
+            picked += 1
     return found
 
 

@@ -458,6 +458,12 @@ def search_fits(item: Item, rules: PlaylistRules) -> bool:
     return matches_terms(item, rules.terms, searched_kinds(rules.terms))
 
 
+#: Days of "Nowe w katalogu" a page is looked for in, the next when the
+#: page is not among them: the last days first, a year at most (then the
+#: whole list).
+NEWEST_DAYS = (3, 14, 60, 365)
+
+
 def matches(
     item: Item,
     rules: PlaylistRules,
@@ -2028,6 +2034,16 @@ class Library:
             sort = "relevance"  # a search's best first ("suitability" is no more)
         elif sort == "relevance":
             sort = "recent"
+        if (
+            MINE_NEW in rules.terms
+            and sort == "recent"
+            and among is None
+            and limit
+            and not include_excluded
+        ):
+            head = self._newest_page(rules, offset, offset + limit, seed, user, proposing)
+            if head is not None:
+                return head
         works = self.works()
         mine = rules.favorites_only or any(t in MINE for t in rules.terms)
         if mine:
@@ -2129,6 +2145,64 @@ class Library:
                 while len(self._orders) > QUERIES_KEPT:
                     self._orders.popitem(last=False)
         return len(items), items[offset:end]
+
+    def _newest_page(
+        self,
+        rules: PlaylistRules,
+        offset: int,
+        end: int,
+        seed: int,
+        user: str,
+        proposing: bool,
+    ) -> tuple[int, list[Item]] | None:
+        """A page of "Nowe w katalogu" from the last days only, the window
+        widened (:data:`NEWEST_DAYS`) until it holds the page (Mateusz
+        2026-12-04: "Może trzeba je wczytywać partiami? Na start tylko
+        ostatnie dni"): the whole catalogue put through the rules for each
+        page took long on the NAS. The head found is the whole list's own
+        (:meth:`newest`). The total is how many it may be at most: the head
+        and every work that came before the window (the app asks for pages
+        until one brings nothing new). None: the window of a year does not
+        hold the page, the whole list is made."""
+        now = datetime.now(UTC)
+        for days in NEWEST_DAYS:
+            since = (now - timedelta(days=days)).isoformat(timespec="seconds")
+            try:
+                head, older = self._newest(rules, since, seed, user, proposing)
+            except _NotNow:
+                return 0, []
+            if len(head) >= end:
+                return len(head) + older, head[offset:end]
+        return None
+
+    def newest(self, rules: PlaylistRules, since: str) -> list[Item]:
+        """What ``rules`` (with "Nowe w katalogu") find of the works that
+        came in at ``since`` or later, the latest first: the head of the
+        whole list, without going through the whole catalogue."""
+        try:
+            return self._newest(rules, since, 0, viewer_id(), False)[0]
+        except _NotNow:
+            return []
+
+    def _newest(
+        self, rules: PlaylistRules, since: str, seed: int, user: str, proposing: bool
+    ) -> tuple[list[Item], int]:
+        """The works ``rules`` find whose copy standing for them came at
+        ``since`` or later, the latest first, and how many works came
+        before. Every copy of a work that has one new copy is looked at,
+        so the copy standing for it is the whole list's (it may be an old
+        one, put where it belongs: after ``since``, so cut off here)."""
+        grouped = self.works()
+        among: set[str] = set()
+        older = 0
+        for item in self._snapshot():
+            if not item.added_at or item.added_at < since:
+                older += 1
+                continue
+            at = grouped.group_index(item.id)
+            among.update([c.id for c in grouped.groups[at]] if at is not None else [item.id])
+        found = self._query(rules, "recent", seed, False, user, False, proposing, among)
+        return [i for i in found if i.added_at >= since], older
 
     def words_alone(self) -> bool:
         """Whether this thread's last :meth:`query` of "Słowa" answered

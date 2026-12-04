@@ -136,3 +136,28 @@ def test_an_artists_works_come_through_wikidata_page_after_page(monkeypatch) -> 
     assert len(found) == 51 and len(asked) == 2
     words = asked[0]["srsearch"]
     assert "P170=Q5598" in words and "P31=Q93184|P31=Q18761202" in words
+
+
+def test_a_country_the_catalogue_lacks_comes_first_and_the_askings_go_round() -> None:
+    """Stage 2 (Mateusz 2026-12-04): countries the catalogue has a smaller
+    part of than the sources come first; a share's artists go round them."""
+    french = [
+        Creator("painting:4", f"QF{n}", f"Peintre {n}", 50, 100, country="Q142") for n in range(5)
+    ]
+    finnish = Creator("painting:4", "QS1", "Maalari", 50, 100, country="Q33")
+    items = [w for n in range(5) for w in _by(f"Peintre {n}", 50, year=1880)]
+    found = wanted(
+        _have(items), {}, TODAY, [Share("painting", 0.3, 1800, 1899)], 100, [*french, finnish]
+    )
+    names = [c.qid for _, c in found]
+    # The Finn, whose country the catalogue has nothing of, before the French
+    # it has half of; and the French not all first even with equal gaps.
+    assert names[0] == "QS1"
+
+
+def test_the_countries_of_a_share_take_turns() -> None:
+    dutch = [Creator("drawing", f"QD{n}", f"D {n}", 50, 100, country="Q55") for n in range(4)]
+    czech = [Creator("drawing", f"QC{n}", f"C {n}", 40, 100, country="Q213") for n in range(2)]
+    found = wanted(_have([]), {}, TODAY, [DRAWINGS], 100_000, [*dutch, *czech])
+    countries = [c.country for _, c in found][:3]
+    assert "Q213" in countries

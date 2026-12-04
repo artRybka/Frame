@@ -19,6 +19,9 @@ struct SuggestionsView: View {
 
     /// Between the cards of a group's row.
     static let rowSpacing: CGFloat = 12
+    /// Between a group's heading and its cards (Playlisty on its side lays
+    /// its first row as low, `PlaylistsView`).
+    static let headingGap: CGFloat = 12
 
     /// On its side the study of the day is the first card of "Dziś dla
     /// Ciebie", two cards wide, when that group opens the page: its heading
@@ -73,7 +76,7 @@ struct SuggestionsView: View {
             }
             ForEach(groups) { group in
                 let study = studyInRow && group.name == DiscoverLayout.weekly ? model.daily : nil
-                VStack(alignment: .leading, spacing: 12) {
+                VStack(alignment: .leading, spacing: Self.headingGap) {
                     NavigationLink(value: ThemeGroupRoute(name: group.name)) {
                         SeeAllHeader(title: group.name, size: 22, weight: .semibold)
                     }
