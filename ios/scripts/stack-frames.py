@@ -4,16 +4,18 @@
 An optimised SwiftUI body can keep every step of a long chain of modifiers on
 the stack at once: in 1.145.524 opening Ramka took more than the main
 thread's stack ("Thread stack size exceeded", NowView's body), and a Debug
-build on the simulator, with eight times the stack, never showed it. A
-frame this big is a crash waiting on the phone: the archive is stopped
-before it reaches TestFlight.
+build on the simulator, with eight times the stack, never showed it. There
+it was a chain of frames of 15 to 67 KB, some 300 KB in all (copies of a
+3.5 KB `PlayerView` on every read); boxed, the biggest frame of the app is
+some 30 KB. A frame over 48 KB is a chain like that one starting: the
+archive is stopped before it reaches TestFlight.
 
 On arm64 a function with a frame over a page probes it first: the size in
 bytes into x9 (``mov``, ``movk`` for the high bits), ``bl ___chkstk_darwin``
 (which walks down from sp by x9, a page at a time: the crash's own bytes).
 x15 holding the size over 16 is the other convention, kept just in case.
 
-    stack-frames.py Frame.app/Frame [--dsym Frame.app.dSYM/Contents/Resources/DWARF/Frame] [--limit 262144] [--warn 98304]
+    stack-frames.py Frame.app/Frame [--dsym Frame.app.dSYM/Contents/Resources/DWARF/Frame] [--limit 49152] [--warn 32768]
 """
 
 from __future__ import annotations
@@ -97,8 +99,8 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("binary")
     parser.add_argument("--dsym", help="the DWARF file in Frame.app.dSYM, for a stripped binary")
-    parser.add_argument("--limit", type=int, default=256 * 1024, help="a bigger frame of the app stops the build")
-    parser.add_argument("--warn", type=int, default=96 * 1024, help="a bigger frame of the app is pointed out")
+    parser.add_argument("--limit", type=int, default=48 * 1024, help="a bigger frame of the app stops the build")
+    parser.add_argument("--warn", type=int, default=32 * 1024, help="a bigger frame of the app is pointed out")
     parser.add_argument("--top", type=int, default=40)
     args = parser.parse_args()
 
@@ -130,7 +132,8 @@ def main() -> int:
     if over:
         print(
             f"\n{over} frame(s) of the app over {args.limit // 1024} KB: the phone's main thread has 1 MB.\n"
-            "Break the view up (a view of its own, or a part type-erased in a function of its own).",
+            "A big value copied on every read (a struct of kilobytes behind a computed property) is the\n"
+            "usual cause: keep its big fields on the heap (`@Boxed`), or break the view up.",
             file=sys.stderr,
         )
         return 1

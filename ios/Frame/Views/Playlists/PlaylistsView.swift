@@ -145,9 +145,6 @@ struct PlaylistsView: View {
             .navigationDestination(for: StudiesRoute.self) { _ in
                 StudiesGridView()
             }
-            // The first page opened over this one with no bar shows its own
-            // once it is in (`SteadyUnderTheBar`).
-            .environment(\.overBarless, barless ? path.count : 0)
             .sheet(item: $editing) { playlist in
                 PlaylistEditorView(playlist: playlist)
             }
@@ -159,6 +156,11 @@ struct PlaylistsView: View {
                 launchRoute(first)
             }
         }
+        // The first page opened over this one with no bar shows its own
+        // once it is in (`SteadyUnderTheBar`). On the stack, not on its
+        // first page: from there it never reached the pages opened over it
+        // (run 48 on the Mac: "bar waits false" all along the way in).
+        .environment(\.overBarless, barless ? path.count : 0)
         .opensStudies(on: $path)
         // A notification's work (`AppModel.cardToOpen`), on top of what is open.
         .onChange(of: model.cardToOpen, initial: true) { _, id in
