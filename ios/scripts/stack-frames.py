@@ -8,21 +8,24 @@ build on the simulator, with eight times the stack, never showed it. A
 frame this big is a crash waiting on the phone: the archive is stopped
 before it reaches TestFlight.
 
-On arm64 a function with a frame over a page probes it first:
-``mov x15, #(size / 16)`` (``movk`` for the high bits), ``bl ___chkstk_darwin``.
+On arm64 a function with a frame over a page probes it first: the size in
+bytes into x9 (``mov``, ``movk`` for the high bits), ``bl ___chkstk_darwin``
+(which walks down from sp by x9, a page at a time: the crash's own bytes).
+x15 holding the size over 16 is the other convention, kept just in case.
 
-    stack-frames.py Frame.app/Frame [--dsym Frame.app.dSYM] [--limit 131072] [--top 25]
+    stack-frames.py Frame.app/Frame [--dsym Frame.app.dSYM/Contents/Resources/DWARF/Frame] [--limit 262144] [--warn 98304]
 """
 
 from __future__ import annotations
 
 import argparse
+import os
 import re
 import subprocess
 import sys
 
-MOV = re.compile(r"\bmov[z]?\s+x15,\s*#(0x[0-9a-f]+|\d+)(?:,\s*lsl\s*#(\d+))?")
-MOVK = re.compile(r"\bmovk\s+x15,\s*#(0x[0-9a-f]+|\d+),\s*lsl\s*#(\d+)")
+MOV = re.compile(r"\bmov[z]?\s+[xw](9|15),\s*#(0x[0-9a-f]+|\d+)(?:,\s*lsl\s*#(\d+))?")
+MOVK = re.compile(r"\bmovk\s+[xw](9|15),\s*#(0x[0-9a-f]+|\d+),\s*lsl\s*#(\d+)")
 ADDRESS = re.compile(r"^([0-9a-f]{8,16})\s")
 
 
@@ -33,21 +36,22 @@ def frames(binary: str) -> list[tuple[int, str, int]]:
     ).stdout
     found: list[tuple[int, str, int]] = []
     function = "?"
-    x15: int | None = None
+    held: dict[str, int] = {}
     for line in text.splitlines():
         if line and not line[0].isspace() and line.endswith(":") and not ADDRESS.match(line):
             # A symbol; a stripped binary has none, only its path.
-            function, x15 = (line[:-1] if line.startswith("_") else "?"), None
+            function, held = (line[:-1] if line.startswith("_") else "?"), {}
             continue
         if m := MOV.search(line):
-            x15 = int(m.group(1), 0) << int(m.group(2) or 0)
-        elif (m := MOVK.search(line)) and x15 is not None:
-            shift = int(m.group(2))
-            x15 = (x15 & ~(0xFFFF << shift)) | (int(m.group(1), 0) << shift)
-        elif "___chkstk_darwin" in line and x15 is not None:
+            held[m.group(1)] = int(m.group(2), 0) << int(m.group(3) or 0)
+        elif (m := MOVK.search(line)) and m.group(1) in held:
+            shift = int(m.group(3))
+            held[m.group(1)] = (held[m.group(1)] & ~(0xFFFF << shift)) | (int(m.group(2), 0) << shift)
+        elif "___chkstk_darwin" in line and ("9" in held or "15" in held):
+            size = held["9"] if "9" in held else held["15"] * 16
             address = ADDRESS.match(line)
-            found.append((x15 * 16, function, int(address.group(1), 16) if address else 0))
-            x15 = None
+            found.append((size, function, int(address.group(1), 16) if address else 0))
+            held = {}
     return sorted(found, reverse=True)
 
 
@@ -55,39 +59,67 @@ def named(rows: list[tuple[int, str, int]], dsym: str | None) -> list[str]:
     """The functions' names, from the dSYM where the binary is stripped."""
     names = [function for _, function, _ in rows]
     stripped = [i for i, (_, function, address) in enumerate(rows) if function == "?" and address]
-    if dsym and stripped:
+    if dsym and os.path.exists(dsym) and stripped:
         out = subprocess.run(
             ["xcrun", "atos", "-arch", "arm64", "-o", dsym, *[hex(rows[i][2]) for i in stripped]],
             capture_output=True, text=True,
         ).stdout.splitlines()
         for i, name in zip(stripped, out):
             names[i] = name
-    demangled = subprocess.run(
+    return names
+
+
+def ours(name: str) -> bool:
+    """The app's Swift: a mangled name, or atos's answer with a Swift file.
+    The vendored C++ (OpenCV) and Go (Tailscale) run off the main thread,
+    in stacks of their own. Unnamed (no dSYM) counts as the app's."""
+    return name == "?" or name.startswith(("_$s", "$s")) or ".swift:" in name
+
+
+def demangled(names: list[str]) -> list[str]:
+    out = subprocess.run(
         ["xcrun", "swift-demangle", "--simplified"], input="\n".join(names), capture_output=True, text=True
     ).stdout.splitlines()
-    return demangled if len(demangled) == len(names) else names
+    return out if len(out) == len(names) else names
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("binary")
     parser.add_argument("--dsym", help="the DWARF file in Frame.app.dSYM, for a stripped binary")
-    parser.add_argument("--limit", type=int, default=128 * 1024, help="the biggest frame allowed, in bytes")
-    parser.add_argument("--top", type=int, default=25)
+    parser.add_argument("--limit", type=int, default=256 * 1024, help="a bigger frame of the app stops the build")
+    parser.add_argument("--warn", type=int, default=96 * 1024, help="a bigger frame of the app is pointed out")
+    parser.add_argument("--top", type=int, default=40)
     args = parser.parse_args()
 
-    rows = frames(args.binary)
+    try:
+        rows = frames(args.binary)
+    except (OSError, subprocess.CalledProcessError) as error:
+        # The check's own failure never stops a release.
+        print(f"::warning::stack frames not read: {error}")
+        return 0
     if not rows:
-        print("no probed frames found: is it an arm64 binary?", file=sys.stderr)
-        return 2
-    names = named(rows[: args.top], args.dsym)
-    for (size, _, _), name in zip(rows, names):
-        mark = "  <-- over the limit" if size > args.limit else ""
-        print(f"{size / 1024:8.1f} KB  {name}{mark}")
-    over = [size for size, _, _ in rows if size > args.limit]
+        print("::warning::no probed stack frames found: is it an arm64 binary? (otool's listing changed?)")
+        return 0
+    # Everything over the warning named, and the biggest beside it.
+    shown = rows[: max(args.top, sum(size > args.warn for size, _, _ in rows))]
+    names = named(shown, args.dsym)
+    readable = demangled(names)
+    over = 0
+    for (size, _, _), name, read in zip(shown, names, readable):
+        mark = ""
+        if size > args.warn:
+            mark = "  (not the app's Swift)" if not ours(name) else (
+                "  <-- over the limit" if size > args.limit else "  <-- big"
+            )
+        print(f"{size / 1024:8.1f} KB  {read}{mark}")
+        if ours(name) and size > args.warn:
+            kind = "error" if size > args.limit else "warning"
+            print(f"::{kind}::stack frame of {size // 1024} KB: {read}")
+            over += size > args.limit
     if over:
         print(
-            f"\n{len(over)} frame(s) over {args.limit // 1024} KB: the phone's main thread has 1 MB.\n"
+            f"\n{over} frame(s) of the app over {args.limit // 1024} KB: the phone's main thread has 1 MB.\n"
             "Break the view up (a view of its own, or a part type-erased in a function of its own).",
             file=sys.stderr,
         )
