@@ -12,6 +12,9 @@
 - W poziomie lista z Odkrywaj i playlista już nie skaczą po wejściu:
   pasek z przyciskiem wstecz pokazuje się, gdy strona już weszła, i nic
   nie opada.
+- Poziomo, drobiazgi: tekst przewijany pod przyciskami paska łagodnie
+  znika; w Szukaj otwarta grupa przyciemnia stronę pod sobą, wybrane grupy
+  nie prześwitują przez nią, a wyniki znikają pod rzędem grup.
 
 ## 1.145.525
 
