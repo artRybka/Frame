@@ -601,7 +601,10 @@ struct ItemDetailView: View {
     }
 
     private func loaded(_ item: Item) -> some View {
-        CardColumns(sides: sides, aspect: CGFloat(aspect(item)), restLeast: CardColumns<EmptyView, EmptyView>.restStacked) {
+        CardColumns(
+            sides: sides, aspect: CGFloat(aspect(item)), restLeast: CardColumns<EmptyView, EmptyView>.restStacked,
+            overGlow: true, leave: leave
+        ) {
             picture(item)
         } rest: {
             Group {
@@ -727,7 +730,7 @@ struct ItemDetailView: View {
         let peek = ItemPeeks.tiles[itemID]
         return CardColumns(
             sides: sides, aspect: CGFloat(peek?.summary.aspectRatio ?? 4.0 / 3.0),
-            restLeast: CardColumns<EmptyView, EmptyView>.restStacked
+            restLeast: CardColumns<EmptyView, EmptyView>.restStacked, overGlow: true, leave: leave
         ) {
             VStack(spacing: 12) {
                 Color.clear
@@ -752,6 +755,10 @@ struct ItemDetailView: View {
                                     .modifier(LeftBehind(leave: leave))
                                     .frame(width: box.size.width, height: box.size.height)
                             }
+                            // As on the card it turns into: no other edge.
+                            .modifier(GlowStopsRight(
+                                on: sides.on, leave: leave, edges: edgeGlow, strength: scheme == .light ? 0.62 : 1
+                            ))
                         }
                     }
                     .background { farGlowBehind }
@@ -1701,7 +1708,9 @@ struct ItemDetailView: View {
                     .modifier(BroughtBack(leave: leave, shown: !arrived, strength: scheme == .light ? 0.62 : 1))
                     .frame(width: box.size.width, height: box.size.height)
             }
-            .modifier(GlowStopsRight(on: sides.on))
+            .modifier(GlowStopsRight(
+                on: sides.on, leave: leave, edges: farGlow, spread: Glow.far, strength: scheme == .light ? 0.62 : 1
+            ))
         }
     }
 
@@ -1870,7 +1879,9 @@ struct ItemDetailView: View {
                             .modifier(LeftBehind(leave: leave))
                             .frame(width: box.size.width, height: box.size.height)
                     }
-                    .modifier(GlowStopsRight(on: sides.on))
+                    .modifier(GlowStopsRight(
+                        on: sides.on, leave: leave, edges: edgeGlow, strength: scheme == .light ? 0.62 : 1
+                    ))
                     .transition(.opacity)
                 }
             }
@@ -2789,25 +2800,173 @@ extension EnvironmentValues {
     @Entry var cardTurns = true
 }
 
-/// The work's glow on its side fades out before the right column, where
+/// The work's glow on its side fades out under the right column, where
 /// the text is (Mateusz 2026-12-03 07:15: "gradient łuny nachodzi na teksty
 /// w prawej kolumnie"); only the glow, never the work on its way.
+/// Whole over the work and from there gently gone a good way under the
+/// text, with no line where it starts or ends (2026-12-04 20:54: "łunę
+/// wygaś delikatniej, wejdź nią dalej pod tekst. Teraz urywa się za
+/// ostro"; it had faded from 116 points inside the work to 24 past it).
+/// Under the text it is no stronger than the text reads on (`under`): a
+/// light print's cream glow under the light text of the dark page, or a
+/// dark painting's under the dark text of the light one, fades sooner
+/// (run 65 on the Mac: "Japanese, 1797–1858" lost on a Hiroshige's).
 struct GlowStopsRight: ViewModifier {
     let on: Bool
+    /// Drawn back to Galeria (`CardLeave`): the glow goes out over the
+    /// whole screen, as Galeria's is, while the text fades (`OverTheGlow`).
+    /// (Drawn in to the gap first, in one frame or two it left a flat
+    /// ground with an edge beside the work: run 65's film.)
+    var leave: CardLeave?
+    /// The glow's picture (`Glow.edges`), how far out it was made, and how
+    /// strongly it lies on the page: what the text is read on.
+    var edges: UIImage?
+    var spread: CGFloat = Glow.reach
+    var strength: Double = 1
+    @Environment(\.colorScheme) private var scheme
+
+    /// Where its fading starts, inside the work (hidden by it).
+    static let inside: CGFloat = 48
+    /// How far past the work's right edge it goes on fading.
+    static let reach: CGFloat = 220
+    /// Drawn all the way back: past any screen's right edge.
+    static let screen: CGFloat = 1600
 
     func body(content: Content) -> some View {
+        let back = leave?.share ?? 0
+        let reach = Self.reach + (Self.screen - Self.reach) * back
+        let under = Self.under(edges, spread: spread, strength: strength, dark: scheme == .dark)
+        let most = under + (1 - under) * Double(back)
+        let width = Self.inside + reach
         content.mask {
             HStack(spacing: 0) {
                 Color.black
-                LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing)
-                    .frame(width: on ? 140 : 0)
+                LinearGradient(
+                    stops: Self.stops(text: (Self.inside + CardColumns<EmptyView, EmptyView>.gap) / width, most: most),
+                    startPoint: .leading, endPoint: .trailing
+                )
+                .frame(width: on ? width : 0)
             }
             .padding(.leading, -2000)
             .padding(.vertical, -2000)
-            // From well inside the work, where the work hides it, to the
-            // gap: no seam (the reviewer's note on the film of 02a6ed4f).
-            .padding(.trailing, on ? -24 : -2000)
+            .padding(.trailing, on ? -reach : -2000)
         }
+    }
+
+    /// Whole to the text's start `text` of the way, gently down to `most`
+    /// there, and from it gently to nothing: halves of a cosine, flat at
+    /// each end, so no line shows where one goes into the other.
+    static func stops(text: CGFloat, most: Double) -> [Gradient.Stop] {
+        let steps = 10
+        let into = (0 ... steps).map { step -> Gradient.Stop in
+            let t = Double(step) / Double(steps)
+            let level = most + (1 - most) * 0.5 * (1 + cos(.pi * t))
+            return Gradient.Stop(color: .black.opacity(level), location: text * CGFloat(t))
+        }
+        let out = (1 ... steps).map { step -> Gradient.Stop in
+            let t = Double(step) / Double(steps)
+            let level = most * 0.5 * (1 + cos(.pi * t))
+            return Gradient.Stop(color: .black.opacity(level), location: text + (1 - text) * CGFloat(t))
+        }
+        return into + out
+    }
+
+    /// How strong the glow may lie under the text's start (0…1): the most
+    /// at which the text (`ink`, 4.5 : 1) and its grey lines (`inkSoft`,
+    /// 3 : 1) still read on it, by the glow's colour just right of the work.
+    @MainActor static func under(_ edges: UIImage?, spread: CGFloat, strength: Double, dark: Bool) -> Double {
+        guard let edges, let glow = rightColour(edges, spread: spread) else { return 1 }
+        let style = UITraitCollection(userInterfaceStyle: dark ? .dark : .light)
+        func rgb(_ colour: Color) -> SIMD3<Double> {
+            var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+            UIColor(colour).resolvedColor(with: style).getRed(&r, green: &g, blue: &b, alpha: &a)
+            return SIMD3(Double(r), Double(g), Double(b))
+        }
+        let paper = rgb(Theme.paper), ink = rgb(Theme.ink), soft = rgb(Theme.inkSoft)
+        func ground(_ level: Double) -> SIMD3<Double> {
+            // `Glow` lies at 0.9, premultiplied.
+            let share = 0.9 * strength * level
+            return paper * (1 - glow.alpha * share) + glow.colour * share
+        }
+        func reads(_ level: Double) -> Bool {
+            let on = ground(level)
+            return contrast(ink, on) >= 4.5 && contrast(soft, on) >= 3
+        }
+        var level = 1.0
+        while level > 0.15, !reads(level) { level -= 0.05 }
+        return level
+    }
+
+    static func contrast(_ one: SIMD3<Double>, _ other: SIMD3<Double>) -> Double {
+        func light(_ c: SIMD3<Double>) -> Double {
+            func lin(_ v: Double) -> Double { v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4) }
+            return 0.2126 * lin(c.x) + 0.7152 * lin(c.y) + 0.0722 * lin(c.z)
+        }
+        let a = light(one), b = light(other)
+        return (max(a, b) + 0.05) / (min(a, b) + 0.05)
+    }
+
+    /// The glow's mean colour (premultiplied) and cover in a strip just
+    /// right of the work, the work's height: once for each glow.
+    @MainActor private static var seen = NSMapTable<UIImage, NSArray>(
+        keyOptions: [.weakMemory, .objectPointerPersonality], valueOptions: .strongMemory
+    )
+
+    @MainActor static func rightColour(_ edges: UIImage, spread: CGFloat) -> (colour: SIMD3<Double>, alpha: Double)? {
+        if let known = seen.object(forKey: edges) as? [Double], known.count == 4 {
+            return (SIMD3(known[0], known[1], known[2]), known[3])
+        }
+        guard let cg = edges.cgImage else { return nil }
+        let width = cg.width, height = cg.height
+        guard width > 4, height > 4, width * height < 4_000_000 else { return nil }
+        var pixels = [UInt8](repeating: 0, count: width * height * 4)
+        let drawn = pixels.withUnsafeMutableBytes { raw -> Bool in
+            guard let context = CGContext(
+                data: raw.baseAddress, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+                space: CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            ) else { return false }
+            context.draw(cg, in: CGRect(x: 0, y: 0, width: width, height: height))
+            return true
+        }
+        guard drawn else { return nil }
+        // Made `spread` of the work's longer side out on every side.
+        let long = Double(max(width, height)) / (1 + 2 * Double(spread))
+        let pad = Double(spread) * long
+        let work = (w: Double(width) - 2 * pad, h: Double(height) - 2 * pad)
+        let x0 = Int(pad + work.w), x1 = min(Int(pad + work.w + max(pad * 0.25, 2)), width)
+        let y0 = Int(pad), y1 = min(Int(pad + work.h), height)
+        guard x1 > x0, y1 > y0 else { return nil }
+        var sum = SIMD4<Double>(repeating: 0)
+        for y in y0 ..< y1 {
+            for x in x0 ..< x1 {
+                let i = (y * width + x) * 4
+                sum += SIMD4(Double(pixels[i]), Double(pixels[i + 1]), Double(pixels[i + 2]), Double(pixels[i + 3]))
+            }
+        }
+        let mean = sum / Double((x1 - x0) * (y1 - y0) * 255)
+        if seen.count > 300 { seen.removeAllObjects() }
+        seen.setObject([mean.x, mean.y, mean.z, mean.w] as NSArray, forKey: edges)
+        return (SIMD3(mean.x, mean.y, mean.z), mean.w)
+    }
+}
+
+/// The card's text over the work's glow, which goes on under it
+/// (`GlowStopsRight`). Drawn back to Galeria the text is gone by
+/// `gone` of the way, its title too, before the work on its way to the
+/// screen's middle comes under it. Read here, the way back's share
+/// redraws only this, not the card.
+struct OverTheGlow: ViewModifier {
+    let on: Bool
+    let leave: CardLeave?
+
+    static let gone: CGFloat = 0.45
+
+    func body(content: Content) -> some View {
+        let back = min((leave?.share ?? 0) / Self.gone, 1)
+        content
+            .opacity(on ? 1 - Double(back) : 1)
+            .zIndex(on ? 2 : 0)
     }
 }
 
@@ -2823,17 +2982,24 @@ struct CardColumns<Picture: View, Rest: View>: View {
     /// The text's column no narrower than this (the study's `restLeast`,
     /// the card's `restStacked`).
     var textLeast: CGFloat = 320
+    /// The text over the work's glow (the card's, `OverTheGlow`), till the
+    /// card is drawn back by `leave`.
+    var overGlow = false
+    var leave: CardLeave?
     let picture: Picture
     let rest: Rest
     @State private var span = CardColumns<EmptyView, EmptyView>.spanNow
 
     init(
         sides: CardSides, aspect: CGFloat, restLeast: CGFloat = CardColumns<EmptyView, EmptyView>.restLeast,
+        overGlow: Bool = false, leave: CardLeave? = nil,
         @ViewBuilder picture: () -> Picture, @ViewBuilder rest: () -> Rest
     ) {
         self.sides = sides
         self.aspect = aspect
         textLeast = restLeast
+        self.overGlow = overGlow
+        self.leave = leave
         self.picture = picture()
         self.rest = rest()
     }
@@ -2929,6 +3095,7 @@ struct CardColumns<Picture: View, Rest: View>: View {
                     // columns past the screen, the work under the back
                     // button (the study of 2026-12-04 19:20).
                     .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+                    .modifier(OverTheGlow(on: overGlow, leave: leave))
                     // Scrolled up, the text goes on to the screen's top,
                     // sharp under the bar's buttons, with nothing fading
                     // (Mateusz 2026-12-04 11:46: "Niech treść przy

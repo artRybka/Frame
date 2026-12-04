@@ -1160,6 +1160,50 @@ final class GalleryProbeTests: XCTestCase {
         }
     }
 
+    /// The card opened on its side from Galeria's whole work and drawn down
+    /// by a finger, part of the way (it comes back) and all the way
+    /// (Galeria again): the glow under the text draws in first, then the
+    /// work grows over the text (Mateusz 2026-12-04 20:54: "łunę wygaś
+    /// delikatniej, wejdź nią dalej pod tekst"). Its frames are the Mac's
+    /// film of the simulator (`simctl io recordVideo`).
+    func testCardDrawnBackOnItsSide() throws {
+        try? FileManager.default.createDirectory(atPath: Self.folder, withIntermediateDirectories: true)
+        let app = XCUIApplication()
+        app.launchArguments = [
+            "-demo", "YES", "-screen", "gallery", "-turnEverywhere", "YES",
+            "-galleryLog", "\(Self.folder)/gallery-drawn-back.log", "-galleryTrace", "YES",
+        ]
+        let device = XCUIDevice.shared
+        device.orientation = .portrait
+        defer { device.orientation = .portrait }
+        app.launch()
+        sleep(9)
+        device.orientation = .landscapeLeft
+        sleep(3)
+        let window = app.windows.firstMatch
+        func at(_ x: CGFloat, _ y: CGFloat) -> XCUICoordinate {
+            window.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y))
+        }
+        mark(app, "drawn: the whole work on its side")
+        shot("drawn-0-whole")
+        at(0.5, 0.5).press(forDuration: 1.6)
+        sleep(1)
+        at(0.5, 0.5).press(forDuration: 1.2, thenDragTo: at(0.5, 0.05), withVelocity: .slow, thenHoldForDuration: 0.1)
+        sleep(3)
+        mark(app, "drawn: the card on its side")
+        shot("drawn-1-card")
+        // Part of the way: let go short of it, the card comes back.
+        at(0.75, 0.25).press(forDuration: 0.3, thenDragTo: at(0.75, 0.42), withVelocity: .slow, thenHoldForDuration: 1.0)
+        sleep(2)
+        mark(app, "drawn: let go part of the way")
+        shot("drawn-2-part-back")
+        // All the way: Galeria's whole work again.
+        at(0.75, 0.2).press(forDuration: 0.3, thenDragTo: at(0.75, 0.9), withVelocity: .slow, thenHoldForDuration: 0.5)
+        sleep(3)
+        mark(app, "drawn: let go all the way")
+        shot("drawn-3-galeria")
+    }
+
     /// Cards with a long "O dziele" (`-demoLongNote 5`, some 4,500 letters,
     /// as a museum's description with its translation) turned on their
     /// side from upright and opened on their side (Mateusz 2026-12-04

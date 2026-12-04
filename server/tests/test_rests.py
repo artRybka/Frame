@@ -12,6 +12,7 @@ import pytest
 
 from frame_server.library import loc_index
 from frame_server.library.hosts import (
+    ASKED_NOW,
     FAIL_STREAK,
     FAILING_MAX,
     FAILING_REST,
@@ -20,6 +21,7 @@ from frame_server.library.hosts import (
     SILENT_STREAK,
     HostGuard,
     Resting,
+    asking_for,
     read_json,
 )
 from frame_server.library.policy import DAY
@@ -303,11 +305,40 @@ def test_a_wait_cut_short_by_us_is_no_failure() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         raise httpx.ReadTimeout("slow", request=request)
 
-    with guard.client(transport=httpx.MockTransport(handler), timeout=2.5) as http:
+    # The hint while typing: the app's own short wait.
+    with (
+        asking_for("Szukaj", app=True),
+        guard.client(transport=httpx.MockTransport(handler), timeout=2.5) as http,
+    ):
         for _ in range(2 * SILENT_STREAK):
             with pytest.raises(httpx.ReadTimeout):
                 http.get(SMK)
     assert guard.resting("api.smk.dk/api/v1") == 0
+
+
+def test_a_museum_slow_for_the_draws_rests() -> None:
+    # The catalogue's draws wait DRAW_WAIT for a museum (Mateusz 2026-12-04:
+    # „Nie czekać na wolne muzea”): one slower is slow, and rests.
+    from frame_server.library.importer import DRAW_WAIT
+
+    clocks = Clocks()
+    guard = _guard(clocks, {})
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise httpx.ReadTimeout("slow", request=request)
+
+    for why in ("katalog", ASKED_NOW):
+        with (
+            asking_for(why),
+            guard.client(transport=httpx.MockTransport(handler), timeout=DRAW_WAIT) as http,
+        ):
+            for _ in range(SILENT_STREAK):
+                with pytest.raises(httpx.ReadTimeout):
+                    http.get(SMK)
+            with pytest.raises(Resting):
+                http.get(SMK)
+        clocks.tick(FAILING_MAX)
+        guard = _guard(clocks, {})
 
 
 def test_yale_s_waf_challenge_rests_its_search() -> None:
