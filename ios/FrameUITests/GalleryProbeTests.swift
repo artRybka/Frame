@@ -1110,6 +1110,53 @@ final class GalleryProbeTests: XCTestCase {
         }
     }
 
+    /// Every card of Odkrywaj's first row opened and turned on its side, its
+    /// text scrolled: whether the app answers (1.145.530 hung on his phone
+    /// on a wide work's card, the watchdog's report of 2026-12-04 19:15,
+    /// the main thread measuring "O dziele" again and again).
+    func testEachCardOnItsSide() throws {
+        continueAfterFailure = true
+        try? FileManager.default.createDirectory(atPath: Self.folder, withIntermediateDirectories: true)
+        let device = XCUIDevice.shared
+        defer { device.orientation = .portrait }
+        for at in 0 ..< 12 {
+            let app = XCUIApplication()
+            app.launchArguments = [
+                "-demo", "YES", "-screen", "detail", "-detailAt", "\(at)", "-turnEverywhere", "YES",
+                "-galleryLog", "\(Self.folder)/gallery-each-\(at).log", "-galleryTrace", "YES",
+            ]
+            device.orientation = .portrait
+            app.launch()
+            sleep(6)
+            let name = "each-\(at)"
+            let title = app.navigationBars.firstMatch.exists ? "bar" : "no bar"
+            mark(app, "\(name): upright (\(title))")
+            device.orientation = .landscapeLeft
+            var start = Date()
+            let idle = app.navigationBars.firstMatch.waitForExistence(timeout: 20)
+            mark(app, String(
+                format: "%@: on its side, answered %@ after %.1f s", name, idle ? "yes" : "NO",
+                Date().timeIntervalSince(start)
+            ))
+            sleep(3)
+            shot("\(name)-side")
+            let window = app.windows.firstMatch
+            func at(_ x: CGFloat, _ y: CGFloat) -> XCUICoordinate {
+                window.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y))
+            }
+            start = Date()
+            at(0.75, 0.85).press(forDuration: 0.05, thenDragTo: at(0.75, 0.15), withVelocity: .fast, thenHoldForDuration: 0)
+            mark(app, String(format: "%@: scrolled, answered after %.1f s", name, Date().timeIntervalSince(start)))
+            sleep(3)
+            shot("\(name)-side-scrolled")
+            device.orientation = .portrait
+            start = Date()
+            _ = app.navigationBars.firstMatch.waitForExistence(timeout: 20)
+            mark(app, String(format: "%@: upright again after %.1f s", name, Date().timeIntervalSince(start)))
+            app.terminate()
+        }
+    }
+
     /// The card and the study on their side with the tab bar folded at the
     /// lower left (variant D, Mateusz 2026-12-04 15:08): the circle under
     /// the back button, unfolded, folded by a tap beside it, a tab chosen

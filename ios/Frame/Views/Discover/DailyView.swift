@@ -40,7 +40,7 @@ struct DailyTile: View {
     /// Its picture: a little under half of it, as the sketch had it.
     static let rowPicture: CGFloat = (rowWidth / 2 - 5).rounded()
     /// Its height until the cards beside it are measured.
-    static let rowHeight: CGFloat = 160
+    static let rowHeight: CGFloat = 120
 
     /// The work's original, the sharper copy its card found too, as the
     /// study's page asks for it (`DailyView.originalRef`).

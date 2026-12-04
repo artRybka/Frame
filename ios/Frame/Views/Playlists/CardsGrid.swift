@@ -10,6 +10,10 @@ enum GridCard: Hashable, Sendable {
     case card(Int)
     /// "Ukryte", always last.
     case hidden
+    /// "Teraz prezentowane" on its side: the first card, in the place of
+    /// two and as tall as their pictures, standing for the card on the frame
+    /// (Mateusz 2026-12-04 18:03, "A bez podpisu"). Never moved.
+    case playing
 
     var movable: Int? {
         if case let .card(id) = self { return id }
@@ -43,10 +47,9 @@ struct CardsGrid: UIViewRepresentable {
     /// A playlist whose deletion waits for a yes: asked on its card.
     @Binding var deleting: PlaylistSummary?
     let delete: (PlaylistSummary) -> Void
-    /// Places left open at the grid's start for a card the page lays over
-    /// them: "Teraz prezentowane" on its side, in the place of the first
-    /// two (Mateusz 2026-12-04 18:03, "A bez podpisu").
-    var skip = 0
+    /// The card `.playing` stands for, not among the others: a deletion
+    /// asked on its menu is asked on it.
+    var playing: GridCard?
 
     static let columnSpacing: CGFloat = 16
     static let rowSpacing: CGFloat = 22
@@ -70,19 +73,24 @@ struct CardsGrid: UIViewRepresentable {
 
     func updateUIView(_ view: UICollectionView, context: Context) {
         context.coordinator.grid = self
-        context.coordinator.show(items, revision: revision, skip: skip)
+        context.coordinator.show(items, revision: revision)
         if let deleting { context.coordinator.confirm(deleting) }
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, uiView: UICollectionView, context: Context) -> CGSize? {
         guard let width = proposal.width, width > 0 else { return nil }
-        return CGSize(width: width, height: Self.height(width: width, count: items.count, skip: skip))
+        return CGSize(width: width, height: Self.height(width: width, places: Self.places(items)))
     }
 
-    /// As tall as the rows of `count` cards after `skip` open places.
-    static func height(width: CGFloat, count: Int, skip: Int) -> CGFloat {
+    /// The places the cards take: "Teraz prezentowane" two.
+    static func places(_ items: [GridCard]) -> Int {
+        items.count + (items.first == .playing ? 1 : 0)
+    }
+
+    /// As tall as the rows of so many places.
+    static func height(width: CGFloat, places: Int) -> CGFloat {
         let columns = Self.columns(width: width)
-        let rows = (count + skip + columns - 1) / columns
+        let rows = (places + columns - 1) / columns
         return CGFloat(rows) * cellHeight(width: width) + CGFloat(max(rows - 1, 0)) * rowSpacing
     }
 
@@ -107,8 +115,8 @@ struct CardsGrid: UIViewRepresentable {
         UICollectionViewCompositionalLayout { [weak coordinator] _, environment in
             let width = environment.container.effectiveContentSize.width
             let height = cellHeight(width: width)
-            let (skip, count) = MainActor.assumeIsolated { (coordinator?.skip ?? 0, coordinator?.count ?? 0) }
-            if skip > 0 { return skipping(skip, count: count, width: width) }
+            let (wide, count) = MainActor.assumeIsolated { (coordinator?.wide ?? false, coordinator?.count ?? 0) }
+            if wide { return widened(count: count, width: width) }
             let item = NSCollectionLayoutItem(layoutSize: .init(
                 widthDimension: .absolute(side(width: width)), heightDimension: .absolute(height)
             ))
@@ -123,14 +131,18 @@ struct CardsGrid: UIViewRepresentable {
         }
     }
 
-    /// Every card in one group laid out by hand, `skip` places in: the
-    /// first row is shorter by them, the others are whole.
-    private static func skipping(_ skip: Int, count: Int, width: CGFloat) -> NSCollectionLayoutSection {
+    /// Every card in one group laid out by hand: "Teraz prezentowane"
+    /// first, two places wide and as tall as a card's picture, the others
+    /// after it, whole rows from the second on.
+    private static func widened(count: Int, width: CGFloat) -> NSCollectionLayoutSection {
         let columns = Self.columns(width: width)
         let side = Self.side(width: width)
         let height = cellHeight(width: width)
         let frames = (0 ..< count).map { index in
-            let place = index + skip
+            guard index > 0 else {
+                return CGRect(x: 0, y: 0, width: 2 * side + columnSpacing, height: side)
+            }
+            let place = index + 1
             return CGRect(
                 x: CGFloat(place % columns) * (side + columnSpacing),
                 y: CGFloat(place / columns) * (height + rowSpacing),
@@ -139,7 +151,7 @@ struct CardsGrid: UIViewRepresentable {
         }
         let group = NSCollectionLayoutGroup.custom(layoutSize: .init(
             widthDimension: .fractionalWidth(1),
-            heightDimension: .absolute(Self.height(width: width, count: count, skip: skip))
+            heightDimension: .absolute(Self.height(width: width, places: count + 1))
         )) { _ in frames.map(NSCollectionLayoutGroupCustomItem.init(frame:)) }
         return NSCollectionLayoutSection(group: group)
     }
@@ -181,8 +193,8 @@ struct CardsGrid: UIViewRepresentable {
         /// The playlist asked about now, so it is asked once.
         private var asking: Int?
         private var drawn: Int?
-        /// What the layout goes by: the places left open and the cards.
-        private(set) var skip = 0
+        /// What the layout goes by: "Teraz prezentowane" first, and the cards.
+        private(set) var wide = false
         private(set) var count = 0
 
         func attach(_ view: UICollectionView) {
@@ -205,23 +217,26 @@ struct CardsGrid: UIViewRepresentable {
         /// The cards as the page has them: moved ones go to their places
         /// (softly, when the order changed elsewhere: "Przesuń na
         /// początek"), every one drawn anew. Not while one is in the finger.
-        /// Turned, at once: the card on the frame leaves the grid on its side.
-        func show(_ items: [GridCard], revision: Int, skip: Int) {
+        /// Turned, at once: on its side "Teraz prezentowane" comes in.
+        func show(_ items: [GridCard], revision: Int) {
             guard let source, let view, !view.hasActiveDrag, !view.hasActiveDrop else { return }
             let shown = source.snapshot().itemIdentifiers
-            let moved = skip != self.skip
-            guard shown != items || drawn != revision || moved else { return }
-            self.skip = skip
+            guard shown != items || drawn != revision else { return }
+            let widened = (items.first == .playing) != wide
+            // Laid out by hand: the frames follow the count, looked at again
+            // only when it or the shape changes, so a card moved elsewhere
+            // ("Przesuń na początek") still goes softly to its place.
+            let laidAgain = widened || (wide && count != items.count)
+            wide = items.first == .playing
             count = items.count
             var snapshot = NSDiffableDataSourceSnapshot<Int, GridCard>()
             snapshot.appendSections([0])
             snapshot.appendItems(items)
-            let animate = !shown.isEmpty && shown != items && view.window != nil && !moved
+            let animate = !shown.isEmpty && shown != items && view.window != nil && !widened
             if drawn != revision { snapshot.reconfigureItems(items.filter(shown.contains)) }
             drawn = revision
             source.apply(snapshot, animatingDifferences: animate)
-            // Laid out by hand, the places follow the count and the gap.
-            if skip > 0 || moved { view.collectionViewLayout.invalidateLayout() }
+            if laidAgain { view.collectionViewLayout.invalidateLayout() }
         }
 
         // MARK: Tap and hold
@@ -369,8 +384,10 @@ struct CardsGrid: UIViewRepresentable {
 
         /// "Usunąć playlistę …?" pointing at its card.
         func confirm(_ playlist: PlaylistSummary) {
+            let card = GridCard.card(playlist.id)
             guard asking != playlist.id, let view, let source,
-                  let index = source.indexPath(for: .card(playlist.id)),
+                  let index = source.indexPath(for: card)
+                  ?? (grid?.playing == card ? source.indexPath(for: .playing) : nil),
                   let host = view.window?.rootViewController?.topPresented
             else { return }
             asking = playlist.id
