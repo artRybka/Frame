@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.145.531
+
+- Poziomo, Odkrywaj: studium dnia jest pierwszą kartą rzędu „Dziś dla
+  Ciebie”, szeroką na dwie karty: dzieło z lewej, z prawej tytuł, autor,
+  rok i zdanie o dziele.
+- Poziomo, Playlisty: „Teraz prezentowane” zajmuje miejsce dwóch
+  pierwszych kafelków (kolaż i opis, bez podpisu), a prezentowana
+  playlista nie powtarza się w siatce.
+- Poziomo: karta dzieła z długim opisem już nie zawiesza aplikacji, ani
+  przy obrocie z pionu, ani po otwarciu na boku.
+- Poziomo, studium: tekst nie wychodzi za prawą krawędź ekranu, a dzieło
+  nie wchodzi pod „Wstecz”.
+
 ## 1.145.530
 
 - Poziomo, karta dzieła i studium: pasek kart zwinięty w jedno szklane
