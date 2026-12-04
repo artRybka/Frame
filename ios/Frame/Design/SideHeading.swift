@@ -120,6 +120,10 @@ private struct SteadyUnderTheBar: ViewModifier {
         let waiting = side && (level ?? overBarless) == 1 && !arrived
         content
             .safeAreaPadding(.top, side ? max(kept - given, 0) : 0)
+            // What scrolls up under the bar's buttons fades there, as on the
+            // work's card (run 49 on the Mac: a playlist's sort and titles
+            // went under them sharp).
+            .scrollEdgeEffectStyle(side ? .soft : nil, for: .top)
             .toolbarVisibility(waiting ? .hidden : .automatic, for: .navigationBar)
             .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.top } action: { top in
                 given = top

@@ -398,6 +398,11 @@ struct DailyView: View {
                 rest()
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { restWidth = $0 }
+                    // Rows running to the page's edges (the life's line, the
+                    // composition's sheet) stop at the study's column, not
+                    // under the work (run 49 on the Mac: the line across the
+                    // whole screen, the sheet touching the work).
+                    .clipShape(LeftEdge(leeway: 12))
             }
         } else {
             VStack(alignment: .leading, spacing: 6) {
@@ -1858,6 +1863,17 @@ enum DailyPeeks {
 /// one (some run to 150 characters) is in plain letters, hard to read in
 /// capitals. Held, the artist looks for their other works on Szukaj, as in
 /// "O autorze".
+/// A clip at a view's left edge (less `leeway`) alone: above, below and
+/// to the right it lets everything be drawn.
+struct LeftEdge: Shape {
+    var leeway: CGFloat = 0
+
+    func path(in rect: CGRect) -> Path {
+        let far: CGFloat = 100_000
+        return Path(CGRect(x: rect.minX - leeway, y: rect.minY - far, width: rect.width + leeway + far, height: rect.height + 2 * far))
+    }
+}
+
 struct StudyLabel: View {
     var title: String
     var byline: String
