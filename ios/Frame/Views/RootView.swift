@@ -284,9 +284,16 @@ struct RootView: View {
             guard tab != .gallery else { return }
             try? await Task.sleep(for: .seconds(2))
             await GalleryView.warm(model.backend)
-            // Galeria itself made too: the first way into it as quick as the next.
-            guard tab != .gallery else { return }
-            await GalleryEntry.prebuild()
+            // Galeria itself made too: the first way into it as quick as the
+            // next. Not where a probe or a screenshot drives the app, unless
+            // asked (`-galleryPrebuild YES`).
+            let asked = UserDefaults.standard.object(forKey: "galleryPrebuild") as? Bool
+            guard tab != .gallery, asked ?? LaunchRoute.screen.isEmpty else { return }
+            let left = tab
+            await GalleryEntry.prebuild { up in
+                guard up || tab == .gallery else { return }
+                tab = up ? .gallery : left
+            }
         }
         .task {
             // The crop models ready before a card asks them (the owner's cards cut).

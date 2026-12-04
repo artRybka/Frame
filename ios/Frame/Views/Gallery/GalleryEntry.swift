@@ -42,75 +42,65 @@ enum GalleryEntry {
 
     private static var playing = false
 
-    /// Galeria made before its tab is first chosen (`prebuild`): its view
-    /// lies under the app, in the window, while it lays out its pages.
+    /// Galeria made before its tab is first chosen (`prebuild`).
     static private(set) var prebuilding = false
-    private static weak var prebuilt: UIView?
+    private static weak var cover: UIView?
 
-    /// Galeria made under the app soon after the start, so the first way in
-    /// is as quick as the next (Mateusz 2026-12-04 22:29 UTC: "popraw także
-    /// to czekanie po starcie"). Chosen first, its tab built it then, which
-    /// held the main thread 0.24–0.67 s and kept the card waiting for its
-    /// work 0.5–1.1 s after the tap (the films of 2026-12-04).
+    /// Galeria made soon after the start, so the first way in is as quick
+    /// as the next (Mateusz 2026-12-04 22:29 UTC: "popraw także to czekanie
+    /// po starcie"). Chosen first, its tab built it then, which held the
+    /// main thread 0.24–0.67 s and kept the card waiting for its work
+    /// 0.5–1.1 s after the tap (the films of 2026-12-04).
     ///
-    /// The tab's own view, laid in the window under everything at the
-    /// screen's size (off the screen, its safe area was none and its pages
-    /// were laid out for another height), till Galeria's work is shown there
-    /// (`ready`) or 4 s pass. Meanwhile Galeria is not up (`onScreen`): no
-    /// looks are counted, nothing cut ahead, the joke not asked, the phone
-    /// not turned with it.
-    static func prebuild() async {
+    /// SwiftUI builds a tab only once it is chosen (the tab bar's view
+    /// controllers are empty hosts till then: the probe of 2026-12-04), so
+    /// it is chosen, under a picture of the screen as it is: once no finger
+    /// has touched it for a while, Galeria is chosen, made and laid at its
+    /// work, and the tab left is chosen again before the picture goes.
+    /// Meanwhile Galeria is not up (`onScreen`): no looks are counted,
+    /// nothing cut ahead, the joke not asked, the phone not turned with it.
+    static func prebuild(choose: @escaping (Bool) -> Void) async {
+        guard !ready, !playing, cover == nil else { return }
+        TouchClock.install()
+        // A quiet moment: no finger for 1.2 s (the picture would hold a
+        // scroll still), given up after 20 s.
+        let giveUp = ContinuousClock.now + .seconds(20)
+        while TouchClock.since < 1.2 || TouchClock.down {
+            guard ContinuousClock.now < giveUp, !Task.isCancelled else { return }
+            try? await Task.sleep(for: .milliseconds(200))
+        }
         let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-        guard !ready, !playing, prebuilt == nil,
+        guard !ready, !playing, UIApplication.shared.applicationState == .active,
               let window = scenes.first?.keyWindow ?? scenes.first?.windows.first,
-              let tabs = tabController(in: window.rootViewController),
-              tabs.selectedIndex != 0,
-              let gallery = tabs.viewControllers?.first
-        else { return GalleryLog.note("prebuild: no tab to build") }
-        gallery.loadViewIfNeeded()
-        let view = gallery.view!
-        guard view.window == nil else { return GalleryLog.note("prebuild: already in a window") }
-        GalleryLog.note("prebuild: \(type(of: gallery)) under the app")
+              let shot = window.snapshotView(afterScreenUpdates: false)
+        else { return }
+        let start = ContinuousClock.now
+        GalleryLog.note("prebuild: Galeria chosen under a picture of the screen")
+        shot.frame = window.bounds
+        // Touches go to the picture, not to Galeria under it.
+        shot.isUserInteractionEnabled = true
+        shot.accessibilityElementsHidden = true
+        window.addSubview(shot)
+        cover = shot
         prebuilding = true
-        view.frame = window.bounds
-        view.isUserInteractionEnabled = false
-        view.accessibilityElementsHidden = true
-        window.insertSubview(view, at: 0)
-        prebuilt = view
-        view.setNeedsLayout()
-        view.layoutIfNeeded()
-        let until = ContinuousClock.now + .seconds(4)
-        while !ready, prebuilt != nil, ContinuousClock.now < until {
-            try? await Task.sleep(for: .milliseconds(50))
+        choose(true)
+        let until = ContinuousClock.now + .seconds(3)
+        while !ready, ContinuousClock.now < until {
+            try? await Task.sleep(for: .milliseconds(16))
         }
-        GalleryLog.note("prebuild: \(ready ? "ready" : "not ready")")
-        endPrebuild()
-    }
-
-    /// The view made under the app given back to its tab.
-    static func endPrebuild() {
-        guard let view = prebuilt else { return }
-        prebuilt = nil
-        view.removeFromSuperview()
-        view.isUserInteractionEnabled = true
-        view.accessibilityElementsHidden = false
+        GalleryLog.note("prebuild: \(ready ? "ready" : "not ready") after \(ContinuousClock.now - start)")
+        choose(false)
+        // The tab left drawn again before its picture goes.
+        try? await Task.sleep(for: .milliseconds(50))
         prebuilding = false
-    }
-
-    private static func tabController(in controller: UIViewController?) -> UITabBarController? {
-        guard let controller else { return nil }
-        if let tabs = controller as? UITabBarController { return tabs }
-        for child in controller.children {
-            if let tabs = tabController(in: child) { return tabs }
-        }
-        return tabController(in: controller.presentedViewController)
+        shot.removeFromSuperview()
+        GalleryLog.note("prebuild: done after \(ContinuousClock.now - start)")
     }
 
     /// Called as the tab is chosen, in place of the change (`change`):
     /// the screen as it is now is what steps back, and the tab changes
     /// once it is taken.
     static func play(then change: @escaping () -> Void) {
-        endPrebuild()
         let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
         guard !playing, !inGrid, !UIAccessibility.isReduceMotionEnabled,
               let window = scenes.first?.keyWindow ?? scenes.first?.windows.first,
@@ -362,5 +352,62 @@ enum GalleryEntry {
             if let found = find(type, in: sub) { return found }
         }
         return nil
+    }
+}
+
+/// When a finger last touched the screen: Galeria is made ahead only in a
+/// quiet moment (`GalleryEntry.prebuild`). Never takes a touch.
+@MainActor
+enum TouchClock {
+    private static var last = ContinuousClock.now
+    private static var fingers = 0
+    private static var installed = false
+
+    static var since: Double {
+        let gone = ContinuousClock.now - last
+        return Double(gone.components.seconds) + Double(gone.components.attoseconds) / 1e18
+    }
+
+    static var down: Bool { fingers > 0 }
+
+    static func install() {
+        guard !installed else { return }
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        guard let window = scenes.first?.keyWindow ?? scenes.first?.windows.first else { return }
+        installed = true
+        window.addGestureRecognizer(Watcher())
+    }
+
+    fileprivate static func touched(_ count: Int) {
+        last = .now
+        fingers = max(0, fingers + count)
+    }
+
+    private final class Watcher: UIGestureRecognizer, UIGestureRecognizerDelegate {
+        init() {
+            super.init(target: nil, action: nil)
+            cancelsTouchesInView = false
+            delaysTouchesBegan = false
+            delaysTouchesEnded = false
+            delegate = self
+        }
+
+        override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+            TouchClock.touched(touches.count)
+        }
+
+        override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
+            TouchClock.touched(-touches.count)
+            if touches.count >= (event.allTouches?.count ?? 0) { state = .failed }
+        }
+
+        override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) {
+            TouchClock.touched(-touches.count)
+            if touches.count >= (event.allTouches?.count ?? 0) { state = .failed }
+        }
+
+        func gestureRecognizer(_: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith _: UIGestureRecognizer) -> Bool {
+            true
+        }
     }
 }
