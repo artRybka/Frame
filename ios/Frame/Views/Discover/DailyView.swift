@@ -402,7 +402,10 @@ struct DailyView: View {
                     // composition's sheet) stop at the study's column, not
                     // under the work (run 49 on the Mac: the line across the
                     // whole screen, the sheet touching the work).
-                    .clipShape(LeftEdge(leeway: 12))
+                    // A shadow's few points kept; nothing nearer the work
+                    // than its column (the reviewer: the sheet 20 points
+                    // from the work, the columns 28 apart).
+                    .clipShape(LeftEdge(leeway: 4))
             }
         } else {
             VStack(alignment: .leading, spacing: 6) {

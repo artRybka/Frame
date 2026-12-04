@@ -274,9 +274,13 @@ struct PlaylistsView: View {
 
     /// From the screen's top on its side, as Odkrywaj.
     private static let sideTop: CGFloat = 20
-    /// The "+" with no bar: where the bar had it (run 41, 18 Pro Max).
+    /// The "+" with no bar: where the bar had it (run 41, 18 Pro Max),
+    /// a little further into the corner: at 38 it touched "Teraz
+    /// prezentowane"'s corner, the card running to the page's edge 82
+    /// points in (the reviewer's note on run 50). At 26 a 13 point gap,
+    /// the button well inside the screen's rounded corner.
     private static let sidePlusTop: CGFloat = 24
-    private static let sidePlusTrailing: CGFloat = 38
+    private static let sidePlusTrailing: CGFloat = 26
 
     /// New playlists come from the "+" at the top only (Mateusz
     /// 2026-11-09: no "Nowa playlista" tile).
