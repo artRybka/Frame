@@ -49,18 +49,31 @@ struct PlaylistsView: View {
     var body: some View {
         NavigationStack(path: $path) {
             ScrollView {
-                VStack(alignment: .leading, spacing: 26) {
-                    // On its side it is the grid's first card (`GridCard.playing`).
-                    if !nowInGrid { nowPlaying }
-                    // Every card is as tall as the others (`CardCaption`): rows of
-                    // different heights made the lazy grid jump while scrolling.
-                    CardsGrid(
-                        items: gridItems, cells: gridCells, revision: gridRevision, previews: gridPreviews,
-                        menus: gridMenus, open: openCard,
-                        arranged: { cards in Task { await model.arrangeCards(withPlaying(cards)) } },
-                        deleting: $deleting, delete: { playlist in Task { await delete(playlist) } },
-                        playing: nowInGrid ? playingCard : nil
-                    )
+                VStack(alignment: .leading, spacing: SuggestionsView.headingGap) {
+                    // On its side the first row as low as Odkrywaj's first cards,
+                    // under their heading (Mateusz 2026-12-04 20:54: "w
+                    // playlistach 1 wiersz kafelków zacznij na wysokości jak
+                    // kafelki w odkrywaj (niżej)"): the room of a heading as
+                    // Odkrywaj's, with none shown (2026-12-03 21:33: "bez
+                    // nagłówka").
+                    if barless {
+                        SeeAllHeader(title: "Playlisty")
+                            .hidden()
+                            .accessibilityHidden(true)
+                    }
+                    VStack(alignment: .leading, spacing: 26) {
+                        // On its side it is the grid's first card (`GridCard.playing`).
+                        if !nowInGrid { nowPlaying }
+                        // Every card is as tall as the others (`CardCaption`): rows of
+                        // different heights made the lazy grid jump while scrolling.
+                        CardsGrid(
+                            items: gridItems, cells: gridCells, revision: gridRevision, previews: gridPreviews,
+                            menus: gridMenus, open: openCard,
+                            arranged: { cards in Task { await model.arrangeCards(withPlaying(cards)) } },
+                            deleting: $deleting, delete: { playlist in Task { await delete(playlist) } },
+                            playing: nowInGrid ? playingCard : nil
+                        )
+                    }
                 }
                 .environment(\.parallaxLift, scrolled)
                 .pageWidth()

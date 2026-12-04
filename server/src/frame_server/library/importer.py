@@ -90,6 +90,13 @@ TASTE_SOURCES = (
 #: Collection's paintings are often about medicine (operations, diseases),
 #: so it is asked for artists and themes but not for random paintings.
 DRAW_SOURCES = (*(s for s in TASTE_SOURCES if s not in ("wellcome", "wikiart")), "paris")
+#: Seconds a museum may take over a page of the catalogue's draws (30 for
+#: everything else): Paris Musées and the CMA took the whole 30 at 19 of
+#: their pages on the night of 2026-12-03, ten minutes of a batch of 107
+#: (Mateusz 2026-12-04: „Nie czekać na wolne muzea”, „Wszystkie 3 ok”).
+#: Such a wait counts against the museum (``hosts.drawing``): three in a
+#: row and it rests, its turns going to the others.
+DRAW_WAIT = 15.0
 #: Museums that can be asked for their most important works.
 HIGHLIGHT_SOURCES = ("met", "cma", "mnw", "mnk")
 #: What an older reading of the Rijksmuseum's records kept for a type or a
@@ -239,6 +246,9 @@ class Job:
         self.each: Callable[[list[str]], None] | None = None
         self.group = 0
         self._handed: set[str] = set()
+        #: Of :attr:`skipped`, those left out only once their picture came
+        #: (black-and-white copies of paintings); the rest cost no picture.
+        self.grey = 0
 
     def part(self, description: str) -> Job:
         """A part of this job with its own count, told to end with it."""
@@ -697,7 +707,9 @@ class Importer:
             }
         )
 
-    def stream(self, source: str, query: str, kind: Kind = "any") -> Iterator[Item]:
+    def stream(
+        self, source: str, query: str, kind: Kind = "any", wait: float | None = None
+    ) -> Iterator[Item]:
         """A museum's search results, page after page (of ``kind``, when
         one), through the kept pages (:meth:`search`). Until 1.145.36 the
         catalogue's and the cards' playlists' searches asked the museum
@@ -709,7 +721,9 @@ class Importer:
         page = 1
         while True:
             try:
-                total, items = self.search(source, query, limit=size, page=page, kind=kind)
+                total, items = self.search(
+                    source, query, limit=size, page=page, kind=kind, wait=wait
+                )
             except Exception as err:
                 err.add_note(source)  # whoever stops asking says which museum
                 raise
@@ -1327,12 +1341,15 @@ class Importer:
                 split += [replace(share, share=share.share * (1 - part)), named[share.key]]
             shares = split
         shared = Shared(count, rng) if shares else None
-        with self.http() as http:
+        with self.http() as http, self.http() as quick:
+            # The museums are not waited for long (DRAW_WAIT); Wikidata's
+            # questions take their time.
+            quick.timeout = httpx.Timeout(DRAW_WAIT)
 
             def source(key: str) -> Museum:
                 if key == wikidata_draws.KEY:
                     return wikidata_draws.WikidataDraws(http, access=self.access())
-                return museum(key, http, self.access())
+                return museum(key, quick, self.access())
 
             # Sources needing a key or a download are left out without them.
             offered = set(self.sources())
@@ -1351,7 +1368,7 @@ class Importer:
             # (Mateusz 2026-12-01: WikiArt as a step of its own).
             if "wikiart" in offered and not walled_off("wikiart"):
                 draw.append("wikiart")
-            streams = [self.stream(s, a) for a in artists for s in taste]
+            streams = [self.stream(s, a, wait=DRAW_WAIT) for a in artists for s in taste]
             # The artists the catalogue lacks, by name (Mateusz 2026-12-02).
             for share, creator in gaps:
                 into = named.get(share.key)
@@ -1360,7 +1377,7 @@ class Importer:
                     if shared is not None and into is not None:
                         shared.add(stream, into, key)
                     streams.append(stream)
-            streams += [self.stream(s, q) for s, q in queries if s in offered]
+            streams += [self.stream(s, q, wait=DRAW_WAIT) for s, q in queries if s in offered]
             if shared is None:
                 streams += [
                     source(s).random_draw(Discovery(kind=kind), rng) for kind in kinds for s in draw
@@ -1417,7 +1434,8 @@ class Importer:
             wdd = wikidata_draws.WikidataDraws(http, access=self.access())
             found.append(("wdd", wdd.by_artist(creator.qid, rng, share.kind)))
         if "wikiart" in draw and fits("wikiart", share):
-            found.append(("wikiart", _made_by(self.stream("wikiart", creator.name), creator)))
+            works = self.stream("wikiart", creator.name, wait=DRAW_WAIT)
+            found.append(("wikiart", _made_by(works, creator)))
         if share.kind != "painting":
             museums = [s for s in draw if s in MUSEUMS and fits(s, share)]
             picked = (yields or Yields(None)).pick(share, museums, rng)
@@ -1431,7 +1449,8 @@ class Importer:
         another; one that stops answering is left for the next."""
         for source in sources:
             try:
-                yield from _made_by(self.stream(source, by_artist(creator.name), kind), creator)
+                works = self.stream(source, by_artist(creator.name), kind, wait=DRAW_WAIT)
+                yield from _made_by(works, creator)
             except Exception as err:
                 log.log(_told(err), "%s stopped answering for %s: %s", source, creator.name, err)
 
@@ -1625,13 +1644,15 @@ class Importer:
                     job.failed += 1
                     continue
                 # Black-and-white copies of paintings only show once analysed.
+                grey = is_grey_copy(analysed)
                 if (
-                    is_grey_copy(analysed)
+                    grey
                     or not after(analysed)
                     or (shared is not None and not shared.keeps(stream, analysed))
                 ):
                     self.cache.remove(item)
                     job.skipped += 1
+                    job.grey += grey
                     continue
                 worse = self.library.twin(analysed)  # pooled, from a less reliable source
                 kept = analysed.model_copy(update={"pooled": pooled})

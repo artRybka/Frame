@@ -108,7 +108,7 @@ FAILING_REST = 10 * 60.0
 #: search of 2026-11-09, each costing the search its wait.
 SILENT_STREAK = 3
 #: Seconds of waiting for an answer below which a timeout is ours, not the
-#: host's.
+#: host's (unless the background asked: :func:`drawing`).
 PATIENT = 20.0
 #: A part that fails again within WALL_MEMORY after its rest rests twice
 #: as long at the first error, up to FAILING_MAX, and is not asked meanwhile:
@@ -240,6 +240,14 @@ DEFERRABLE = frozenset(
 )
 #: How much slower the deferrable background asks a paced host.
 BACKGROUND_SLOWER = 2.0
+
+
+def drawing() -> bool:
+    """Whether the requests sent now are the background's own work (or a
+    night's task asked for by day): a short wait it chose
+    (``importer.DRAW_WAIT``) runs out on a host that is slow, not on an
+    owner who would not wait."""
+    return deferrable() or purpose() == ASKED_NOW
 
 
 def deferrable() -> bool:
@@ -398,7 +406,12 @@ class GuardedClient(httpx.Client):
             # A wait we cut short ourselves (a hint asked while typing) is
             # no sign of a host that is down.
             read = (request.extensions.get("timeout") or {}).get("read")
-            impatient = isinstance(err, httpx.ReadTimeout) and read is not None and read < PATIENT
+            impatient = (
+                isinstance(err, httpx.ReadTimeout)
+                and read is not None
+                and read < PATIENT
+                and not drawing()
+            )
             if not impatient:
                 self._host_guard.unanswered(request.url)
             raise
