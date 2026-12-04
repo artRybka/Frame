@@ -31,6 +31,14 @@ enum GalleryEntry {
     static let pageDark: CGFloat = 0.75
     /// The longest the card waits for Galeria's work.
     static let patience: Duration = .milliseconds(900)
+    /// How long the page takes to step back, and the card to rise: short,
+    /// the way in is a step and not a show (Mateusz 2026-12-04: "Wejście w
+    /// moduł Galeria - jest trochę za wolne", the animation itself; it took
+    /// 0.4 s and 0.3 s + 0.6 s before).
+    static let stepBack: TimeInterval = 0.28
+    static let riseTime: TimeInterval = 0.42
+    /// The least the page is seen stepping back before the card comes.
+    static let least: Duration = .milliseconds(150)
 
     private static var playing = false
 
@@ -85,17 +93,20 @@ enum GalleryEntry {
         window.addSubview(back)
         if let bar { window.addSubview(bar) }
         let start = ContinuousClock.now
+        // Galeria ready already at the tap (chosen before, or warmed): its
+        // pages lie at the work, and the card need not wait for them.
+        let readyAtTap = ready
 
-        UIView.animate(withDuration: 0.4, delay: 0, options: [.curveEaseOut]) {
+        UIView.animate(withDuration: stepBack, delay: 0, options: [.curveEaseOut]) {
             page.transform = CGAffineTransform(scaleX: pageScale, y: pageScale)
             page.layer.cornerRadius = corner
             shade.alpha = pageDark
         }
         if let bar {
-            UIView.animate(withDuration: 0.3, delay: 0, options: [.curveEaseOut]) {
+            UIView.animate(withDuration: 0.22, delay: 0, options: [.curveEaseOut]) {
                 bar.transform = CGAffineTransform(translationX: 0, y: bar.bounds.height + 60)
             }
-            UIView.animate(withDuration: 0.22, delay: 0.04, options: [.curveEaseIn]) { bar.alpha = 0 }
+            UIView.animate(withDuration: 0.16, delay: 0.03, options: [.curveEaseIn]) { bar.alpha = 0 }
         }
         // The page and the bar on their way before Galeria is made: made
         // in the same turn, the first time it held the main thread up to
@@ -115,9 +126,9 @@ enum GalleryEntry {
             // still scrolling to it in the card: the probe's third run),
             // and the tabs' own cross-fade over (Odkrywaj was seen fading
             // in the card: the fourth).
-            if ready { try? await Task.sleep(for: .milliseconds(120)) }
-            let least = start + .milliseconds(300)
-            if ContinuousClock.now < least { try? await Task.sleep(until: least, clock: .continuous) }
+            if ready, !readyAtTap { try? await Task.sleep(for: .milliseconds(120)) }
+            let soonest = start + least
+            if ContinuousClock.now < soonest { try? await Task.sleep(until: soonest, clock: .continuous) }
             GalleryLog.note("entry: the card rises\(ready ? "" : ", its work not shown yet")")
             // The card: a picture of the app as it lies under the page, so
             // the app itself never moves. Moved, its safe area changed on
@@ -164,7 +175,7 @@ enum GalleryEntry {
 
     private static func rise(_ view: UIView, then done: @escaping () -> Void) {
         UIView.animate(
-            withDuration: 0.6, delay: 0, usingSpringWithDamping: 1, initialSpringVelocity: 0, options: []
+            withDuration: riseTime, delay: 0, usingSpringWithDamping: 1, initialSpringVelocity: 0, options: []
         ) {
             view.transform = .identity
         } completion: { _ in
