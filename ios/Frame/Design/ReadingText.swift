@@ -74,9 +74,30 @@ struct ReadingText: UIViewRepresentable {
         view.invalidateIntrinsicContentSize()
     }
 
+    /// Asked with no width or an endless one (a row of columns asking how
+    /// wide it would be): as wide as a page is read at, never the whole
+    /// text in one line.
+    static let ideal: CGFloat = 600
+    /// Asked narrower than this (a row asking how narrow it could be): its
+    /// height at this width, never one letter in a line.
+    static let narrowest: CGFloat = 120
+
+    // Always answered here, never left to UIKit (nil): asked without a
+    // width, a text view lays its whole text out in one line, and TextKit 2
+    // took seconds over a long "O dziele" in one line, each time the card's
+    // two columns on its side (an HStack) asked how wide and how narrow its
+    // text column could be: with every scrolled frame, with every turn, and
+    // twice in the background for the app switcher's pictures, where the
+    // watchdog killed 1.145.530 (his phone's report of 2026-12-04 19:15,
+    // its main thread in `-[UITextView _intrinsicSizeWithinSize:]`; the
+    // card turned on its side froze half turned, 19:57).
     func sizeThatFits(_ proposal: ProposedViewSize, uiView: UITextView, context: Context) -> CGSize? {
-        guard let width = proposal.width, width.isFinite, width > 0 else { return nil }
-        if lines != nil {
+        let asked = proposal.width.flatMap { $0.isFinite ? max($0, 0) : nil }
+        let shown = asked ?? Self.ideal
+        let width = max(shown, Self.narrowest)
+        // Cut to its sentences only at a width it is laid out at, never at
+        // one a row merely asks about.
+        if lines != nil, let asked, asked >= Self.narrowest {
             // The sentences that fit depend on the width, known only here.
             let coordinator = context.coordinator
             if coordinator.width != width {
@@ -86,8 +107,23 @@ struct ReadingText: UIViewRepresentable {
             let clip = coordinator.clip(lines: lines)
             if coordinator.shownClip != clip { coordinator.show(clip, in: uiView) }
         }
+        // Measured once for each width: TextKit 2 lays a long text out
+        // anew for every question, and a page asking again and again (in
+        // the background, for the app switcher's picture) ran past the
+        // watchdog's ten seconds measuring "O dziele" (1.145.530, his
+        // phone's report of 2026-12-04 19:15).
+        let coordinator = context.coordinator
+        if let known = coordinator.heights[width] { return CGSize(width: shown, height: known) }
+        let start = CACurrentMediaTime()
         let fitted = uiView.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude))
-        return CGSize(width: width, height: ceil(fitted.height))
+        let height = ceil(fitted.height)
+        if coordinator.heights.count > 32 { coordinator.heights.removeAll() }
+        coordinator.heights[width] = height
+        let took = CACurrentMediaTime() - start
+        if took > 0.03 {
+            GalleryLog.trace("reading text: \(coordinator.full.length) letters at \(Int(width)) pt took \(Int(took * 1000)) ms")
+        }
+        return CGSize(width: shown, height: height)
     }
 
     func makeCoordinator() -> Coordinator { Coordinator() }
@@ -110,6 +146,8 @@ struct ReadingText: UIViewRepresentable {
         var cut: SentenceClip.Clip?
         /// What the view was given last, so a selection stays across layouts.
         var shownClip: SentenceClip.Clip?
+        /// Its height at each width asked, for what it shows now.
+        var heights: [CGFloat: CGFloat] = [:]
 
         func clip(lines: Int?) -> SentenceClip.Clip {
             guard let lines else { return SentenceClip.Clip(text: full, lines: 0) }
@@ -123,6 +161,7 @@ struct ReadingText: UIViewRepresentable {
 
         func show(_ clip: SentenceClip.Clip, in view: UITextView) {
             shownClip = clip
+            heights.removeAll()
             view.textContainer.maximumNumberOfLines = clip.lines
             view.textContainer.lineBreakMode = clip.lines > 0 ? .byTruncatingTail : .byWordWrapping
             view.attributedText = clip.text
@@ -133,6 +172,12 @@ struct ReadingText: UIViewRepresentable {
 /// A text view whose selection copies with plain spaces: what is pasted
 /// elsewhere (Notatki, a search) carries no no-break spaces (`Typography`).
 private final class CopyPlainTextView: UITextView {
+    /// Sized by SwiftUI alone (`sizeThatFits`): UIKit's own guess at its
+    /// size lays the whole text out again, with no width in one line.
+    override var intrinsicContentSize: CGSize {
+        CGSize(width: UIView.noIntrinsicMetric, height: UIView.noIntrinsicMetric)
+    }
+
     override func copy(_ sender: Any?) {
         guard let range = selectedTextRange, let selected = text(in: range), !selected.isEmpty else {
             super.copy(sender)

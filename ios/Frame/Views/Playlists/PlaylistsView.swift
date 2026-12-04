@@ -50,34 +50,16 @@ struct PlaylistsView: View {
         NavigationStack(path: $path) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 26) {
-                    if let active, model.playlists.contains(where: { $0.id == active.id }) {
-                        NavigationLink(value: active.id) {
-                            NowPlayingCard(playlist: active)
-                        }
-                        .buttonStyle(.plain)
-                    } else if let active, active.ownWorks == true {
-                        // "Kolekcja prywatna" on the frame: opens the collection.
-                        NavigationLink(value: OwnWorksRoute()) {
-                            NowPlayingCard(playlist: active)
-                        }
-                        .buttonStyle(.plain)
-                    } else if let active {
-                        // Someone else's, not shared: nothing to open, so no arrow.
-                        NowPlayingCard(playlist: active, opens: false)
-                    } else if suggestionsActive {
-                        NavigationLink(value: SuggestionsRoute()) {
-                            NowPlayingCard(title: "Propozycje dnia", subtitle: "z „Dziś dla Ciebie”") {
-                                CoverSlideshow(slides: model.suggestionCover.prefix(4).map(CoverSlideshow.Slide.init))
-                            }
-                        }
-                        .buttonStyle(.plain)
-                    }
+                    // On its side it is the grid's first card (`GridCard.playing`).
+                    if !nowInGrid { nowPlaying }
                     // Every card is as tall as the others (`CardCaption`): rows of
                     // different heights made the lazy grid jump while scrolling.
                     CardsGrid(
                         items: gridItems, cells: gridCells, revision: gridRevision, previews: gridPreviews,
-                        menus: gridMenus, open: openCard, arranged: { cards in Task { await model.arrangeCards(cards) } },
-                        deleting: $deleting, delete: { playlist in Task { await delete(playlist) } }
+                        menus: gridMenus, open: openCard,
+                        arranged: { cards in Task { await model.arrangeCards(withPlaying(cards)) } },
+                        deleting: $deleting, delete: { playlist in Task { await delete(playlist) } },
+                        playing: nowInGrid ? playingCard : nil
                     )
                 }
                 .environment(\.parallaxLift, scrolled)
@@ -171,13 +153,96 @@ struct PlaylistsView: View {
         }
     }
 
+    /// "Teraz prezentowane" above the grid: the playlist on the frame (or
+    /// Propozycje) opens its page; its cover's works one at a time
+    /// (`CoverSlideshow`).
+    @ViewBuilder
+    private var nowPlaying: some View {
+        if let active, model.playlists.contains(where: { $0.id == active.id }) {
+            NavigationLink(value: active.id) {
+                playing(active)
+            }
+            .buttonStyle(.plain)
+        } else if let active, active.ownWorks == true {
+            // "Kolekcja prywatna" on the frame: opens the collection.
+            NavigationLink(value: OwnWorksRoute()) {
+                playing(active)
+            }
+            .buttonStyle(.plain)
+        } else if let active {
+            // Someone else's, not shared: nothing to open, so no arrow.
+            playing(active, opens: false)
+        } else if suggestionsActive {
+            NavigationLink(value: SuggestionsRoute()) {
+                NowPlayingCard(title: "Propozycje dnia", subtitle: "z „Dziś dla Ciebie”") {
+                    CoverSlideshow(slides: model.suggestionCover.prefix(4).map(CoverSlideshow.Slide.init))
+                }
+            }
+            .buttonStyle(.plain)
+        }
+    }
+
+    /// The same as the grid's first card on its side: the grid opens it and
+    /// holds its menu, and its cover is the works two by two, as the card it
+    /// stands for had them (the sketch "A bez podpisu").
+    @ViewBuilder
+    private var playingCell: some View {
+        if let active {
+            playing(active, opens: playingCard != nil, inGrid: true)
+        } else if suggestionsActive {
+            NowPlayingCard(title: "Propozycje dnia", subtitle: "z „Dziś dla Ciebie”", inGrid: true) {
+                SuggestionsCover(works: Array(model.suggestionCover.prefix(4)))
+            }
+        }
+    }
+
+    private func playing(_ playlist: PlaylistSummary, opens: Bool = true, inGrid: Bool = false) -> some View {
+        NowPlayingCard(title: playlist.name, subtitle: playlist.countText, opens: opens, inGrid: inGrid) {
+            if inGrid {
+                Collage(itemIDs: playlist.coverItemIds, title: playlist.name)
+            } else {
+                CoverSlideshow(slides: playlist.coverItemIds.map(CoverSlideshow.Slide.init), title: playlist.name)
+            }
+        }
+    }
+
+    /// On its side "Teraz prezentowane" is in the grid, in the place of the
+    /// first two cards (Mateusz 2026-12-04 18:03 and 18:04).
+    private var nowInGrid: Bool { onSide && (active != nil || suggestionsActive) }
+
+    /// The grid's card that "Teraz prezentowane" stands for: on its side it
+    /// is not shown again among the others; `.playing` has its menu.
+    private var playingCard: GridCard? {
+        if suggestionsActive { return .suggestions }
+        guard let active else { return nil }
+        if model.playlists.contains(where: { $0.id == active.id }) { return .card(active.id) }
+        return active.ownWorks == true ? .card(AppModel.ownWorksCard) : nil
+    }
+
+    /// The cards as moved in the grid, with the one on the frame (not in it
+    /// on its side) back after the card it followed.
+    private func withPlaying(_ cards: [Int]) -> [Int] {
+        guard let id = playingCard?.movable, !cards.contains(id) else { return cards }
+        let before = model.cards
+        var all = cards
+        if let at = before.firstIndex(of: id), let previous = before[..<at].last(where: { all.contains($0) }),
+           let place = all.firstIndex(of: previous) {
+            all.insert(id, at: place + 1)
+        } else {
+            all.insert(id, at: 0)
+        }
+        return all
+    }
+
     /// Propozycje first, then the playlists and "Kolekcja prywatna" in the
     /// order I put them (Mateusz 2026-11-22: his own works' card could not
     /// be moved), "Ukryte" last (each person's own, Mateusz 2026-11-20).
     /// New playlists come from the "+" at the top only (Mateusz 2026-11-09:
     /// no "Nowa playlista" tile).
     private var gridItems: [GridCard] {
-        [.suggestions] + model.cards.map(GridCard.card) + [.hidden]
+        let all: [GridCard] = [.suggestions] + model.cards.map(GridCard.card) + [.hidden]
+        guard nowInGrid else { return all }
+        return [.playing] + all.filter { $0 != playingCard }
     }
 
     private var gridCells: [GridCard: AnyView] {
@@ -185,6 +250,8 @@ struct PlaylistsView: View {
         for card in gridItems {
             let view: AnyView
             switch card {
+            case .playing:
+                view = AnyView(playingCell)
             case .suggestions:
                 view = AnyView(SuggestionsCard(works: model.suggestionCover, subtitle: suggestionsLine, isActive: suggestionsActive))
             case .hidden:
@@ -209,7 +276,7 @@ struct PlaylistsView: View {
         hasher.combine(model.suggestionCover.map(\.item.id))
         hasher.combine(suggestionsLine)
         hasher.combine(suggestionsActive)
-        hasher.combine(active?.id)
+        hasher.combine(active)
         return hasher.finalize()
     }
 
@@ -219,43 +286,57 @@ struct PlaylistsView: View {
     private var gridPreviews: [GridCard: AnyView] {
         var previews: [GridCard: AnyView] = [:]
         for card in gridItems {
-            switch card {
-            case .suggestions:
-                previews[card] = AnyView(CardMenuPreview(title: "Propozycje dnia", subtitle: suggestionsLine) {
-                    SuggestionsCover(works: model.suggestionCover)
-                }.environment(model))
-            case .hidden:
-                break
-            case let .card(id) where id == AppModel.ownWorksCard:
-                previews[card] = AnyView(OwnWorksMenuPreview(items: model.ownWorks).environment(model))
-            case let .card(id):
-                if let playlist = ordered.first(where: { $0.id == id }) {
-                    previews[card] = AnyView(PlaylistMenuPreview(playlist: playlist).environment(model))
-                }
-            }
+            previews[card] = preview(standing(for: card))
         }
         return previews
+    }
+
+    private func preview(_ card: GridCard?) -> AnyView? {
+        guard let card else { return nil }
+        switch card {
+        case .playing, .hidden:
+            return nil
+        case .suggestions:
+            return AnyView(CardMenuPreview(title: "Propozycje dnia", subtitle: suggestionsLine) {
+                SuggestionsCover(works: model.suggestionCover)
+            }.environment(model))
+        case let .card(id) where id == AppModel.ownWorksCard:
+            return AnyView(OwnWorksMenuPreview(items: model.ownWorks).environment(model))
+        case let .card(id):
+            return ordered.first(where: { $0.id == id }).map { AnyView(PlaylistMenuPreview(playlist: $0).environment(model)) }
+        }
     }
 
     private var gridMenus: [GridCard: UIMenu] {
         var menus: [GridCard: UIMenu] = [:]
         for card in gridItems {
-            switch card {
-            case .suggestions:
-                menus[card] = suggestionsMenu
-            case .hidden:
-                break
-            case let .card(id) where id == AppModel.ownWorksCard:
-                menus[card] = ownWorksMenu
-            case let .card(id):
-                if let playlist = ordered.first(where: { $0.id == id }) { menus[card] = menu(playlist) }
-            }
+            menus[card] = cardMenu(standing(for: card))
         }
         return menus
     }
 
+    private func cardMenu(_ card: GridCard?) -> UIMenu? {
+        guard let card else { return nil }
+        switch card {
+        case .playing, .hidden:
+            return nil
+        case .suggestions:
+            return suggestionsMenu
+        case let .card(id) where id == AppModel.ownWorksCard:
+            return ownWorksMenu
+        case let .card(id):
+            return ordered.first(where: { $0.id == id }).map(menu)
+        }
+    }
+
+    /// The card itself, or for "Teraz prezentowane" the one it stands for.
+    private func standing(for card: GridCard) -> GridCard? {
+        card == .playing ? playingCard : card
+    }
+
     private func openCard(_ card: GridCard) {
         switch card {
+        case .playing: if let playing = playingCard { openCard(playing) }
         case .suggestions: path.append(SuggestionsRoute())
         case .hidden: path.append(HiddenRoute())
         case let .card(id) where id == AppModel.ownWorksCard: path.append(OwnWorksRoute())
@@ -616,55 +697,54 @@ extension PlaylistKind {
 /// "Teraz prezentowane", the name and, at the bottom, the count next to the
 /// arrow. The card is always a third as tall as it is wide, so a long name
 /// shrinks a little and then ends in an ellipsis instead of growing it.
+/// On its side it is in the grid (`inGrid`; before 1.145.531 a lower card
+/// above it, its cover two thirds of it wide).
 struct NowPlayingCard<Cover: View>: View {
     let title: String
     let subtitle: String
     /// Whether the card opens a page; only then it carries the arrow.
     var opens = true
+    /// In the grid on its side, in the place of its first two cards
+    /// (Mateusz 2026-12-04 18:03, "A bez podpisu"): as big as the page makes
+    /// it, as tall as a card's picture; the cover square as a card's is, and
+    /// the corners theirs.
+    var inGrid = false
     @ViewBuilder let cover: Cover
-    /// On its side (the phone turned, `Turning.everywhere`): lower, its
-    /// cover two thirds of the card wide, and no row of the playlist's next
-    /// works (Mateusz 2026-12-03 10:29: "przy teraz prezentowane bez rzędu
-    /// miniatur"; 15:00: "dzieło na 2/3 szerokości, a nie jak teraz 1/3").
-    @Environment(\.verticalSizeClass) private var vertical
 
-    private static var shape: RoundedRectangle { RoundedRectangle(cornerRadius: 14, style: .continuous) }
-
-    /// The card's height on its side, and how much of its width the cover takes.
-    static var sideHeight: CGFloat { 176 }
-    static var sideCover: CGFloat { 2.0 / 3.0 }
+    private var shape: RoundedRectangle {
+        RoundedRectangle(cornerRadius: inGrid ? CardsGrid.radius : 14, style: .continuous)
+    }
 
     var body: some View {
-        let side = vertical == .compact
-        area(side)
+        area
             .overlay {
                 GeometryReader { geo in
                     let height = geo.size.height
                     HStack(spacing: 0) {
                         cover
-                            .frame(width: side ? geo.size.width * Self.sideCover : height, height: height)
+                            .frame(width: height, height: height)
                             .clipped()
                         text
                             .padding(.leading, 16)
-                            .padding(.trailing, 12)
-                            .padding(.vertical, 11)
+                            .padding(.trailing, inGrid ? 14 : 12)
+                            .padding(.vertical, inGrid ? 15 : 11)
                             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                     }
                 }
             }
             .background(Theme.card)
-            .clipShape(Self.shape)
-            .overlay(Self.shape.strokeBorder(Theme.hairline))
+            .clipShape(shape)
+            .overlay(shape.strokeBorder(Theme.hairline))
             .shadow(color: .black.opacity(0.06), radius: 16, y: 8)
-            .padding(.top, 6)
+            .padding(.top, inGrid ? 0 : 6)
             .accessibilityElement(children: .combine)
     }
 
-    /// Upright a third as tall as it is wide; on its side as tall as `sideHeight`.
+    /// A third as tall as it is wide; in the grid as big as it is given.
     @ViewBuilder
-    private func area(_ side: Bool) -> some View {
-        if side {
-            Color.clear.frame(maxWidth: .infinity).frame(height: Self.sideHeight)
+    private var area: some View {
+        if inGrid {
+            Color.clear.frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
             Color.clear.aspectRatio(3, contentMode: .fit)
         }
@@ -693,14 +773,6 @@ struct NowPlayingCard<Cover: View>: View {
                     CardArrow()
                 }
             }
-        }
-    }
-}
-
-extension NowPlayingCard where Cover == CoverSlideshow {
-    init(playlist: PlaylistSummary, opens: Bool = true) {
-        self.init(title: playlist.name, subtitle: playlist.countText, opens: opens) {
-            CoverSlideshow(slides: playlist.coverItemIds.map(CoverSlideshow.Slide.init), title: playlist.name)
         }
     }
 }

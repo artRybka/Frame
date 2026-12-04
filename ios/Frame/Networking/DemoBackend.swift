@@ -696,8 +696,13 @@ actor DemoBackend: FrameBackend {
         Dzięki temu jasne owoce i biel tkaniny wysuwają się do przodu, a cała scena nabiera ciężaru. \
         To ostatnie zdanie notki kończy się tutaj.
         """
+        // `-demoLongNote N`: the note N times over, as long as a museum's
+        // own description with its translation (the card on its side froze
+        // on one, 2026-12-04).
+        let times = max(UserDefaults.standard.integer(forKey: "demoLongNote"), 1)
+        let full = Array(repeating: note, count: times).joined(separator: "\n\n")
         let text = PolishText(
-            title: item.title, frame: note, full: note, medium: item.medium, date: item.dateText,
+            title: item.title, frame: note, full: full, medium: item.medium, date: item.dateText,
             artistNote: item.artistBio, written: "note", sources: ["dane muzeum", "obraz"]
         )
         return PolishView(status: "ready", text: text)
