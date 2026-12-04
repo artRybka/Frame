@@ -174,6 +174,7 @@ struct DailyTile: View {
 /// for on a work's card (`route.study`). A tap on the picture opens it on the
 /// whole screen to zoom into.
 struct DailyView: View {
+    @Environment(\.verticalSizeClass) private var vertical
     @Environment(AppModel.self) private var model
     let route: DailyRoute
     @State private var work: DailyWork?

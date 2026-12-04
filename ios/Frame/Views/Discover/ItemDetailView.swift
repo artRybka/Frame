@@ -127,14 +127,14 @@ struct ItemDetailView: View {
     /// On its side (Galeria turned): two columns, the work at the left,
     /// staying where it is while the rest scrolls at the right (Mateusz
     /// 2026-12-03 00:10: "na pewno trzeba dorobić kartę w 2 kolumnach").
-    @State private var seen = CardSides.now
+    @State private var laid = CardSides.now
     @Environment(\.verticalSizeClass) private var vertical
     /// Two columns on its side by the phone's turn (the size class), not by
     /// the scroll's own shape: the study, laid out so, stayed in two
     /// columns turned upright and the app never came back from the turn
     /// (Mateusz 2026-12-04 07:04, 0x8BADF00D; run 52 on the Mac).
     private var sides: CardSides {
-        var sides = seen
+        var sides = laid
         sides.on = vertical == .compact
         if !sides.on { sides.down = 0 }
         return sides
@@ -247,7 +247,7 @@ struct ItemDetailView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .animation(.easeOut(duration: 0.3), value: showsCard)
             }
-            .modifier(CardScroll(lift: $scrolled, sides: $seen, covered: correctingCut || retakingOwn, leave: leave) { letGoDrawnDown() })
+            .modifier(CardScroll(lift: $scrolled, sides: $laid, covered: correctingCut || retakingOwn, leave: leave) { letGoDrawnDown() })
             .task {
                 // CI screenshots: "Podobne wyglądem" at the card's end, once
                 // the card and the row are in (whatever the Polish texts do).
