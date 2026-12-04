@@ -10,8 +10,23 @@ import SwiftUI
 /// load, and only the cards and works on screen fetch their pictures.
 struct SuggestionsView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.verticalSizeClass) private var vertical
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var loading = false
+    /// How tall the cards of "Dziś dla Ciebie" are, for the study among them.
+    @State private var cardHeight: CGFloat?
     @Binding var path: NavigationPath
+
+    /// Between the cards of a group's row.
+    static let rowSpacing: CGFloat = 12
+
+    /// On its side the study of the day is the first card of "Dziś dla
+    /// Ciebie", two cards wide, when that group opens the page: its heading
+    /// is then the page's top (Mateusz 2026-12-04 18:04, the sketch
+    /// "Odkrywaj - super"). Otherwise, and upright, it is the band on top.
+    private var studyInRow: Bool {
+        vertical == .compact && model.daily != nil && groups.first?.name == DiscoverLayout.weekly
+    }
 
     private var rows: [SuggestionRow] { model.suggestionRows ?? [] }
     /// "Motyw dnia" is a card of "Dziś dla Ciebie"; "Dla Ciebie" (still the
@@ -48,7 +63,7 @@ struct SuggestionsView: View {
 
     var body: some View {
         LazyVStack(alignment: .leading, spacing: 28) {
-            if let daily = model.daily { DailyTile(work: daily) }
+            if let daily = model.daily, !studyInRow { DailyTile(work: daily) }
             if rows.isEmpty && themes.isEmpty && !loading {
                 EmptyStateView(
                     title: "Propozycje są w drodze",
@@ -57,6 +72,7 @@ struct SuggestionsView: View {
                 )
             }
             ForEach(groups) { group in
+                let study = studyInRow && group.name == DiscoverLayout.weekly ? model.daily : nil
                 VStack(alignment: .leading, spacing: 12) {
                     NavigationLink(value: ThemeGroupRoute(name: group.name)) {
                         SeeAllHeader(title: group.name, size: 22, weight: .semibold)
@@ -65,13 +81,20 @@ struct SuggestionsView: View {
                     // One row per group, so all groups and the rows of works
                     // below fit in a few screens.
                     ScrollView(.horizontal, showsIndicators: false) {
-                        LazyHStack(alignment: .top, spacing: 12) {
+                        LazyHStack(alignment: .top, spacing: Self.rowSpacing) {
+                            if let study {
+                                DailyTile(work: study, inRow: true)
+                                    .frame(width: DailyTile.rowWidth, height: cardHeight ?? DailyTile.rowHeight)
+                            }
                             ForEach(group.themes) { theme in
                                 NavigationLink(value: theme) {
                                     ThemeCard(theme: theme) {
                                         _ = await ThemeActions.makePlaylist(theme, play: false, model: model)
                                     }
-                                    .frame(width: 172)
+                                    .frame(width: ThemeCard.width)
+                                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
+                                        if study != nil { cardHeight = height }
+                                    }
                                 }
                                 .buttonStyle(.plain)
                                 .drawWeekArtistAgainMenu(theme)
@@ -82,6 +105,9 @@ struct SuggestionsView: View {
                     }
                     .scrollClipDisabled()
                     .edgeToEdgeRow()
+                    // Turned, the row starts again from its first card: the
+                    // study comes in (or goes) before the others.
+                    .id(study != nil)
                 }
             }
             ForEach(otherRows.filter { $0.key != DiscoverLayout.zoom }) { row in rowView(row) }
@@ -99,6 +125,9 @@ struct SuggestionsView: View {
             await model.refreshDiscover()
             loading = false
         }
+        // The study only grows with the cards (they stretch to the row), so
+        // other letters measure them anew.
+        .onChange(of: typeSize) { cardHeight = nil }
         .onChange(of: rows.first?.items.first?.id) { _, first in
             guard ["detail", "original"].contains(LaunchRoute.screen), path.isEmpty, let first else { return }
             let items = rows.first?.items ?? []
@@ -265,6 +294,9 @@ struct ThemeCard: View {
     let theme: ArtTheme
     var make: () async -> Void
     @State private var making = false
+    /// Its width in a group's row, and its corners.
+    static let width: CGFloat = 172
+    static let corner: CGFloat = 12
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -314,9 +346,9 @@ struct ThemeCard: View {
             .frame(maxHeight: .infinity, alignment: .top)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.card, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Theme.hairline))
+        .background(Theme.card, in: RoundedRectangle(cornerRadius: Self.corner, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: Self.corner, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: Self.corner, style: .continuous).strokeBorder(Theme.hairline))
     }
 
     /// Four works side by side in two rows; plain paper where the catalogue

@@ -43,6 +43,10 @@ struct CardsGrid: UIViewRepresentable {
     /// A playlist whose deletion waits for a yes: asked on its card.
     @Binding var deleting: PlaylistSummary?
     let delete: (PlaylistSummary) -> Void
+    /// Places left open at the grid's start for a card the page lays over
+    /// them: "Teraz prezentowane" on its side, in the place of the first
+    /// two (Mateusz 2026-12-04 18:03, "A bez podpisu").
+    var skip = 0
 
     static let columnSpacing: CGFloat = 16
     static let rowSpacing: CGFloat = 22
@@ -51,7 +55,7 @@ struct CardsGrid: UIViewRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator() }
 
     func makeUIView(context: Context) -> UICollectionView {
-        let view = Grid(frame: .zero, collectionViewLayout: Self.layout())
+        let view = Grid(frame: .zero, collectionViewLayout: Self.layout(context.coordinator))
         view.backgroundColor = .clear
         view.isScrollEnabled = false
         view.clipsToBounds = false  // the cards' shadows
@@ -66,17 +70,20 @@ struct CardsGrid: UIViewRepresentable {
 
     func updateUIView(_ view: UICollectionView, context: Context) {
         context.coordinator.grid = self
-        context.coordinator.show(items, revision: revision)
+        context.coordinator.show(items, revision: revision, skip: skip)
         if let deleting { context.coordinator.confirm(deleting) }
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, uiView: UICollectionView, context: Context) -> CGSize? {
         guard let width = proposal.width, width > 0 else { return nil }
-        let count = Self.columns(width: width)
-        let rows = (items.count + count - 1) / count
-        let height = CGFloat(rows) * Self.cellHeight(width: width)
-            + CGFloat(max(rows - 1, 0)) * Self.rowSpacing
-        return CGSize(width: width, height: height)
+        return CGSize(width: width, height: Self.height(width: width, count: items.count, skip: skip))
+    }
+
+    /// As tall as the rows of `count` cards after `skip` open places.
+    static func height(width: CGFloat, count: Int, skip: Int) -> CGFloat {
+        let columns = Self.columns(width: width)
+        let rows = (count + skip + columns - 1) / columns
+        return CGFloat(rows) * cellHeight(width: width) + CGFloat(max(rows - 1, 0)) * rowSpacing
     }
 
     /// Two cards to a row upright, four on its side (the phone turned,
@@ -96,10 +103,12 @@ struct CardsGrid: UIViewRepresentable {
         (side(width: width) + 10 + Caption.height).rounded(.up)
     }
 
-    private static func layout() -> UICollectionViewCompositionalLayout {
-        UICollectionViewCompositionalLayout { _, environment in
+    private static func layout(_ coordinator: Coordinator) -> UICollectionViewCompositionalLayout {
+        UICollectionViewCompositionalLayout { [weak coordinator] _, environment in
             let width = environment.container.effectiveContentSize.width
             let height = cellHeight(width: width)
+            let (skip, count) = MainActor.assumeIsolated { (coordinator?.skip ?? 0, coordinator?.count ?? 0) }
+            if skip > 0 { return skipping(skip, count: count, width: width) }
             let item = NSCollectionLayoutItem(layoutSize: .init(
                 widthDimension: .absolute(side(width: width)), heightDimension: .absolute(height)
             ))
@@ -112,6 +121,27 @@ struct CardsGrid: UIViewRepresentable {
             section.interGroupSpacing = rowSpacing
             return section
         }
+    }
+
+    /// Every card in one group laid out by hand, `skip` places in: the
+    /// first row is shorter by them, the others are whole.
+    private static func skipping(_ skip: Int, count: Int, width: CGFloat) -> NSCollectionLayoutSection {
+        let columns = Self.columns(width: width)
+        let side = Self.side(width: width)
+        let height = cellHeight(width: width)
+        let frames = (0 ..< count).map { index in
+            let place = index + skip
+            return CGRect(
+                x: CGFloat(place % columns) * (side + columnSpacing),
+                y: CGFloat(place / columns) * (height + rowSpacing),
+                width: side, height: height
+            )
+        }
+        let group = NSCollectionLayoutGroup.custom(layoutSize: .init(
+            widthDimension: .fractionalWidth(1),
+            heightDimension: .absolute(Self.height(width: width, count: count, skip: skip))
+        )) { _ in frames.map(NSCollectionLayoutGroupCustomItem.init(frame:)) }
+        return NSCollectionLayoutSection(group: group)
     }
 
     /// The caption's height at the reader's text size, measured once for each.
@@ -151,6 +181,9 @@ struct CardsGrid: UIViewRepresentable {
         /// The playlist asked about now, so it is asked once.
         private var asking: Int?
         private var drawn: Int?
+        /// What the layout goes by: the places left open and the cards.
+        private(set) var skip = 0
+        private(set) var count = 0
 
         func attach(_ view: UICollectionView) {
             self.view = view
@@ -172,17 +205,23 @@ struct CardsGrid: UIViewRepresentable {
         /// The cards as the page has them: moved ones go to their places
         /// (softly, when the order changed elsewhere: "Przesuń na
         /// początek"), every one drawn anew. Not while one is in the finger.
-        func show(_ items: [GridCard], revision: Int) {
+        /// Turned, at once: the card on the frame leaves the grid on its side.
+        func show(_ items: [GridCard], revision: Int, skip: Int) {
             guard let source, let view, !view.hasActiveDrag, !view.hasActiveDrop else { return }
             let shown = source.snapshot().itemIdentifiers
-            guard shown != items || drawn != revision else { return }
+            let moved = skip != self.skip
+            guard shown != items || drawn != revision || moved else { return }
+            self.skip = skip
+            count = items.count
             var snapshot = NSDiffableDataSourceSnapshot<Int, GridCard>()
             snapshot.appendSections([0])
             snapshot.appendItems(items)
-            let animate = !shown.isEmpty && shown != items && view.window != nil
+            let animate = !shown.isEmpty && shown != items && view.window != nil && !moved
             if drawn != revision { snapshot.reconfigureItems(items.filter(shown.contains)) }
             drawn = revision
             source.apply(snapshot, animatingDifferences: animate)
+            // Laid out by hand, the places follow the count and the gap.
+            if skip > 0 || moved { view.collectionViewLayout.invalidateLayout() }
         }
 
         // MARK: Tap and hold

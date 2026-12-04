@@ -10,13 +10,19 @@ import UniformTypeIdentifiers
 /// Held, the owner can draw another one (`drawDailyAgainMenu`).
 struct DailyTile: View {
     let work: DailyWork
+    /// The first card of "Dziś dla Ciebie" on its side, two cards wide and
+    /// as tall as they are (`rowWidth`; Mateusz 2026-12-04 18:04, the sketch
+    /// "Odkrywaj - super"): the picture at the left half, the words at the
+    /// right. Its height is the row's, given from outside.
+    var inRow = false
     /// On its side (the phone turned, `Turning.everywhere`): the picture at
     /// the left, the words at the right (Mateusz 2026-12-03 10:29,
     /// "Odkrywaj - ok", the sketch of the banner in two columns).
     @Environment(\.verticalSizeClass) private var vertical
 
+    private var artist: String { Names.artist(work.item.item.artist) }
     private var byline: String {
-        [Names.artist(work.item.item.artist), work.item.item.dateText].filter { !$0.isEmpty }.joined(separator: " · ")
+        [artist, work.item.item.dateText].filter { !$0.isEmpty }.joined(separator: " · ")
     }
 
     /// Where Claude said the picture is about, to crop around.
@@ -29,6 +35,12 @@ struct DailyTile: View {
     static let glowBoost = 1.35
     /// The card's height on its side: about half the screen, as the sketch had it.
     static let sideHeight: CGFloat = 196
+    /// In the row: the place of two theme cards and the space between them.
+    static let rowWidth: CGFloat = 2 * ThemeCard.width + SuggestionsView.rowSpacing
+    /// Its picture: a little under half of it, as the sketch had it.
+    static let rowPicture: CGFloat = (rowWidth / 2 - 5).rounded()
+    /// Its height until the cards beside it are measured.
+    static let rowHeight: CGFloat = 160
 
     /// The work's original, the sharper copy its card found too, as the
     /// study's page asks for it (`DailyView.originalRef`).
@@ -124,10 +136,57 @@ struct DailyTile: View {
         }
     }
 
+    /// In the row its corners are the cards' beside it.
+    private var corner: CGFloat { inRow ? ThemeCard.corner : Theme.corner }
+
+    /// The words in the row, in a column about as wide as a theme card: the
+    /// title in two lines, who and when (in two when they do not fit one),
+    /// the teaser in what is left and the arrow at the foot.
+    private var rowWords: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(bound: work.title)
+                .font(.serif(21, weight: .semibold))
+                .foregroundStyle(Theme.ink)
+                .lineLimit(2)
+                .minimumScaleFactor(0.85)
+                .multilineTextAlignment(.leading)
+                .layoutPriority(2)
+            ViewThatFits(in: .horizontal) {
+                Text(bound: byline).lineLimit(1)
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(bound: artist).lineLimit(1)
+                    Text(bound: work.item.item.dateText).lineLimit(1)
+                }
+            }
+            .font(.caption)
+            .foregroundStyle(Theme.inkSoft)
+            .layoutPriority(1)
+            HStack(alignment: .bottom, spacing: 8) {
+                Text(bound: work.teaser)
+                    .font(.serif(14))
+                    .foregroundStyle(Theme.ink.opacity(0.85))
+                    .multilineTextAlignment(.leading)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                CardArrow()
+            }
+            .padding(.top, 6)
+        }
+    }
+
     var body: some View {
         NavigationLink(value: DailyRoute(day: nil)) {
             Group {
-                if vertical == .compact {
+                if inRow {
+                    HStack(spacing: 0) {
+                        picture.frame(width: Self.rowPicture)
+                        rowWords
+                            .padding(.leading, 13)
+                            .padding(.trailing, 11)
+                            .padding(.top, 12)
+                            .padding(.bottom, 10)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    }
+                } else if vertical == .compact {
                     HStack(spacing: 0) {
                         picture
                         words(side: true)
@@ -146,18 +205,18 @@ struct DailyTile: View {
                     }
                 }
             }
-            .background(Theme.card, in: RoundedRectangle(cornerRadius: Theme.corner, style: .continuous))
-            .clipShape(RoundedRectangle(cornerRadius: Theme.corner, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: Theme.corner, style: .continuous).strokeBorder(Theme.hairline))
+            .background(Theme.card, in: RoundedRectangle(cornerRadius: corner, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: corner, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: corner, style: .continuous).strokeBorder(Theme.hairline))
             // The glossy coat of "Pod lupą": a diagonal streak that runs
             // with the phone's turn (Mateusz 2026-11-12).
             .overlay {
                 GlassSheen(peak: 0.65)
-                    .clipShape(RoundedRectangle(cornerRadius: Theme.corner, style: .continuous))
+                    .clipShape(RoundedRectangle(cornerRadius: corner, style: .continuous))
             }
-            .contentShape(RoundedRectangle(cornerRadius: Theme.corner, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: corner, style: .continuous))
             // Standing a little over the page, as "Pod lupą" cards do.
-            .liftedCard(cornerRadius: Theme.corner)
+            .liftedCard(cornerRadius: corner)
         }
         .buttonStyle(.plain)
         .accessibilityHint("Studium dnia")
