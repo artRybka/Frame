@@ -4,13 +4,15 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import contextvars
 import logging
 import random
 import threading
 import time
 from collections import Counter
 from collections.abc import Awaitable, Callable, Iterable, Iterator
-from concurrent.futures import Future
+from concurrent import futures
+from concurrent.futures import Future, ThreadPoolExecutor
 from datetime import UTC, date, datetime, timedelta
 from functools import partial
 from pathlib import Path
@@ -229,6 +231,11 @@ GROUP = 10
 #: for the last group of a run, seconds.
 WAY_FOR = 6.0
 GROUP_SPARE = 15.0
+#: Groups taken in that wait for their way, at most, while the next is
+#: drawn (Mateusz 2026-12-04: the next ten drawn while the ten before go
+#: through their way, „Wszystkie 3 ok”): the draws wait when the ways fall
+#: this far behind.
+WAYS_WAITING = 2
 # A picture that waited for the panel and was shown this close before a
 # change takes that change's place (``postpone``): as long as the economy
 # mode's early change (``panel_app.CHANGE_EARLY_DEEP``).
@@ -1785,10 +1792,13 @@ class Player:
             for key, (_, taken) in tally.items():
                 took[key.partition("@")[0]] += taken
             log.info(
-                "catalogue: batch of %d works, by share %s; %d left after their picture",
+                "catalogue: batch of %d works, by share %s; %d left out before their "
+                "picture, %d black-and-white copies after it, %d pictures not fetched",
                 job.done,
                 ", ".join(f"{k} {n}" for k, n in sorted(took.items())) or "none",
-                job.skipped,
+                job.skipped - job.grey,
+                job.grey,
+                job.failed,
             )
             self.trim_other_art()
             if not job.over.is_set():
@@ -1818,32 +1828,40 @@ class Player:
         while the night lasts; a full one nothing. How many batches.
 
         The works go on in groups of :data:`GROUP`: ten are taken in, then
-        go through their copies, picture and facts (``Way.through``) before
-        the next ten are drawn (Mateusz 2026-12-01: „czy kroki nie powinny
-        iść dzieło po dziele?… po 10”), so that whatever the time, what
-        came in has its way behind it. No more are drawn once the time left
-        is what the last group's way needs; a batch under way when the time
-        is over ends with the works it has (``Job.over``): begun two
-        minutes before its step's end, one went on for forty (2026-12-01),
-        and nothing after it had its turn. After each group what is paid
-        for is asked about them, too, without waiting
-        (``Way.asked_along``)."""
+        go through their copies, picture and facts (``Way.through``;
+        Mateusz 2026-12-01: „czy kroki nie powinny iść dzieło po dziele?…
+        po 10”), so that whatever the time, what came in has its way
+        behind it. A group's way goes in a thread of its own while the next
+        ten are drawn (Mateusz 2026-12-04), one group after another, the
+        draws waiting once :data:`WAYS_WAITING` groups wait for theirs; a
+        batch ends when the ways of all its groups are gone. No more are
+        drawn once the time left is what the waiting groups' ways need; a
+        batch under way when the time is over ends with the works it has
+        (``Job.over``): begun two minutes before its step's end, one went
+        on for forty (2026-12-01), and nothing after it had its turn. After
+        each group what is paid for is asked about them, too, without
+        waiting (``Way.asked_along``)."""
         batches = 0
         self.night_took = 0
-        mark = time.monotonic()
-        spent, through = 0.0, 0  # seconds and works of the groups gone through
+        through = 0  # works of the batch's groups gone through
+        lock = threading.Lock()
+        room = threading.Semaphore(WAYS_WAITING + 1)
+        ways: list[Future[None]] = []
+        pool = ThreadPoolExecutor(1, thread_name_prefix="job-catalogue-way")
 
-        def each(ids: list[str]) -> None:
-            nonlocal mark, spent, through
+        def way(ids: list[str]) -> None:
+            nonlocal through
             began = time.monotonic()
-            took = self.service.way.through(ids, night.quiet)
-            self.service.way.asked_along(ids, night)
+            try:
+                took = self.service.way.through(ids, night.quiet)
+                self.service.way.asked_along(ids, night)
+            except Exception:
+                log.exception("night: a group's way")
+                return
             now = time.monotonic()
-            way = (now - began) / len(ids)
-            self._way_pace = (self._way_pace + way) / 2
-            spent += now - mark
-            through += len(ids)
-            mark = now
+            with lock:
+                self._way_pace = (self._way_pace + (now - began) / len(ids)) / 2
+                through += len(ids)
             log.info(
                 "night: %d new works through their way in %.0f s: %s",
                 len(ids),
@@ -1851,43 +1869,72 @@ class Player:
                 ", ".join(f"{k} {n}" for k, n in took.items()) or "nothing waited",
             )
 
-        while batches < NIGHT_BATCHES and night.quiet():
-            count = CATALOGUE_BATCH
-            if night.works is not None:  # he asked for about this many, by day
-                left = night.works - self.night_took
-                if left < GROUP:
+        def each(ids: list[str]) -> None:
+            # Asked for by day (``ASKED_NOW``), its way is too.
+            ctx = contextvars.copy_context()
+            while not (held := room.acquire(timeout=1.0)) and night.quiet():
+                pass
+
+            def run() -> None:
+                try:
+                    ctx.run(way, ids)
+                finally:
+                    if held:
+                        room.release()
+
+            try:
+                ways.append(pool.submit(run))
+            except RuntimeError:  # a batch left behind, after the night's end
+                run()
+
+        def waiting() -> int:
+            return sum(not w.done() for w in ways)
+
+        try:
+            while batches < NIGHT_BATCHES and night.quiet():
+                count = CATALOGUE_BATCH
+                if night.works is not None:  # he asked for about this many, by day
+                    left = night.works - self.night_took
+                    if left < GROUP:
+                        break
+                    count = min(CATALOGUE_BATCH, max(left, BATCH_LEAST))
+                job = self.grow_catalogue(night=True, each=each, count=count)
+                if job is None:
                     break
-                count = min(CATALOGUE_BATCH, max(left, BATCH_LEAST))
-            mark = time.monotonic()
-            job = self.grow_catalogue(night=True, each=each, count=count)
-            if job is None:
-                break
-            batches += 1
-            began = time.monotonic()
-            told: float | None = None
-            while not job.finished:  # in its own thread, gently for the museums
-                stopped = not night.sleep(5.0)
-                # What the last group's way needs is kept for it.
-                kept = self._way_pace * GROUP + GROUP_SPARE
-                if told is None and (stopped or time.monotonic() >= night.deadline - kept):
-                    job.over.set()
-                    told = time.monotonic()
-                    log.info("night: catalogue's time is over, its batch ends with what it has")
-                # It ends between two works; one held up by its museum is
-                # not waited for longer.
-                if stopped or (told is not None and time.monotonic() - told > kept + BATCH_ENDS_IN):
+                batches += 1
+                began = time.monotonic()
+                told: float | None = None
+                kept = 0.0
+                while not job.finished:  # in its own thread, gently for the museums
+                    stopped = not night.sleep(5.0)
+                    # What the waiting groups' ways need is kept for them.
+                    kept = self._way_pace * GROUP * (waiting() + 1) + GROUP_SPARE
+                    if told is None and (stopped or time.monotonic() >= night.deadline - kept):
+                        job.over.set()
+                        told = time.monotonic()
+                        log.info("night: catalogue's time is over, its batch ends with what it has")
+                    # It ends between two works; one held up by its museum is
+                    # not waited for longer.
+                    if stopped or (
+                        told is not None and time.monotonic() - told > kept + BATCH_ENDS_IN
+                    ):
+                        break
+                # The batch's groups through their way before the next.
+                futures.wait(list(ways))
+                ways.clear()
+                took = len(job.item_ids)
+                self.night_took += took
+                paced(self.library, time.monotonic() - began, through)
+                through = 0
+                log.info(
+                    "night: catalogue took in %d works in %.0f min",
+                    took,
+                    (time.monotonic() - began) / 60,
+                )
+                if told is not None:
                     break
-            took = len(job.item_ids)
-            self.night_took += took
-            paced(self.library, spent, through)
-            spent, through = 0.0, 0
-            log.info(
-                "night: catalogue took in %d works in %.0f min",
-                took,
-                (time.monotonic() - began) / 60,
-            )
-            if told is not None:
-                break
+        finally:
+            pool.shutdown(wait=True)
         return batches
 
     def _copies_once(self) -> None:
