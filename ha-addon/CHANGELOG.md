@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.145.529
+
+- Poziomo: na karcie dzieła i w studium przewijany tekst dochodzi do samej
+  góry ekranu, bez wygaszania pod paskiem.
+
 ## 1.145.528
 
 - Poziomo: studium dzieła otwarte w poziomie i obrócone do pionu już nie
