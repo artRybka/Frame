@@ -72,6 +72,9 @@ enum LaunchRoute {
     /// `-cardSidesByShape YES`: the card in two columns by its scroll's
     /// shape, as before 1.145.528 (the probe, to compare).
     static let cardSidesByShape = UserDefaults.standard.bool(forKey: "cardSidesByShape")
+    /// `-detailAt <n>`: "detail" opens the n-th work of Odkrywaj's first
+    /// row, not the first (the probe: works of other shapes on their side).
+    static let detailAt = UserDefaults.standard.integer(forKey: "detailAt")
 }
 
 struct RootView: View {

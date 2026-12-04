@@ -1759,7 +1759,8 @@ struct ItemDetailView: View {
             ForEach(ViewMode.allCases, id: \.self) { Text($0.rawValue).tag($0) }
         }
         .pickerStyle(.segmented)
-        .frame(maxWidth: 260)
+        .controlSize(sides.on ? .small : .regular)
+        .frame(maxWidth: sides.on ? 200 : 260)
         .disabled(true)
     }
 
@@ -1768,13 +1769,18 @@ struct ItemDetailView: View {
     /// artist and the buttons, off the work (variant D, Mateusz 2026-12-04
     /// 14:57: "przełącznik pomiędzy autorem a »Pokaż na ramce«"; 14:31:
     /// "Przeszkadza mi to, że przełącznik nachodzi na dzieło").
+    /// On its side small, as it was on the work: in full, with "W ramie",
+    /// it wanted about 289 points (the columns' loop of run 57 on the Mac),
+    /// more than the text's column has on a phone with its screen enlarged
+    /// (260).
     private func switcher(_ item: Item) -> some View {
         HStack(spacing: 12) {
             Picker("Widok", selection: $view.animation(.easeInOut)) {
                 ForEach(ViewMode.allCases, id: \.self) { Text($0.rawValue).tag($0) }
             }
             .pickerStyle(.segmented)
-            .frame(maxWidth: 260)
+            .controlSize(sides.on ? .small : .regular)
+            .frame(maxWidth: sides.on ? 200 : 260)
             // Beside it, only where there is a frame to show (variant C).
             if view == .original, let look = item.framed {
                 FrameToggle(look: look, on: wide) { toggleFrame(item) }
@@ -2824,6 +2830,20 @@ struct CardColumns<Picture: View, Rest: View>: View {
 
     var body: some View {
         if sides.on {
+            VStack(alignment: .leading, spacing: 0) {
+            // The two columns' width as it is offered, never as their
+            // content makes it: measured on the columns themselves, a text
+            // column wider than its share by a point (likely the switch,
+            // `switcher`) made them wider, the work's column wider with
+            // them, and so on: "span 792.0 ↔ 792.87" 2,100 times as
+            // the card turned upright, the app never idle (run 57 on the
+            // Mac, `testTurnedUprightAgain`).
+            Color.clear
+                .frame(height: 0)
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
+                    GalleryLog.trace("card columns: span \(width)")
+                    span = width
+                }
             HStack(alignment: .top, spacing: Self.gap) {
                 // Less than half: the card's buttons want the room (the
                 // probe's run 6: "Dodaj do kolejki" ran out of its box).
@@ -2849,9 +2869,6 @@ struct CardColumns<Picture: View, Rest: View>: View {
                     // (Mateusz 2026-12-04 11:46: "Niech treść przy
                     // przewijaniu dochodzi do góry ekranu. Bez gradientu").
             }
-            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
-                GalleryLog.trace("card columns: span \(width)")
-                span = width
             }
         } else {
             VStack(alignment: .leading, spacing: 24) {

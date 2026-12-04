@@ -1152,7 +1152,9 @@ final class GalleryProbeTests: XCTestCase {
             shot("\(name)-3-folded")
             if screen == "detail" {
                 // The long title, tapped: whole, then three lines again.
-                let title = app.staticTexts.allElementsBoundByIndex.first { $0.label.hasPrefix("Mitsuke") }
+                let title = app.staticTexts.allElementsBoundByIndex.first {
+                    $0.label.count > 60 && $0.frame.minX > window.frame.width * 0.4 && $0.frame.minY < 300
+                }
                 mark(app, "\(name): title \(title.map { "\($0.frame)" } ?? "missing")")
                 if let title {
                     title.tap()
@@ -1195,6 +1197,20 @@ final class GalleryProbeTests: XCTestCase {
             sleep(3)
             mark(app, "\(name): Playlisty chosen, menu \(menu.exists ? "STILL THERE" : "gone")")
             shot("\(name)-8-playlists")
+            app.terminate()
+        }
+        // Works of other shapes, opened on their side.
+        for at in 1 ... 4 {
+            let app = XCUIApplication()
+            app.launchArguments = [
+                "-demo", "YES", "-screen", "detail", "-detailAt", "\(at)", "-turnEverywhere", "YES",
+                "-galleryLog", "\(Self.folder)/gallery-fold-shapes.log", "-galleryTrace", "YES",
+            ]
+            device.orientation = .landscapeLeft
+            app.launch()
+            sleep(8)
+            mark(app, "fold-shape-\(at): on its side")
+            shot("fold-shape-\(at)")
             app.terminate()
         }
     }
