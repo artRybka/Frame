@@ -33,6 +33,7 @@ struct GalleryView: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.displayScale) private var displayScale
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.verticalSizeClass) private var vertical
     /// The works not seen yet when the app was last left: shown at once on
     /// the next launch while the server is asked for more (Mateusz
     /// 2026-11-23: "czarny ekran zaraz po otwarciu").
@@ -286,10 +287,11 @@ struct GalleryView: View {
             .animation(.easeInOut(duration: 0.2), value: shown?.id)
             .sensoryFeedback(.impact(weight: .medium), trigger: ticks)
             .toolbarVisibility(.hidden, for: .navigationBar)
-            // Over the card on its side too, with icons alone (Mateusz
-            // 2026-12-03 08:34: "zostają guziki. Nie wygląda to źle").
+            // Over the card upright; on its side the card has it folded at
+            // its lower left (`TabFold`, Mateusz 2026-12-04 15:08, in place
+            // of 2026-12-03 08:34: "zostają guziki").
             .toolbarVisibility(
-                (bars || !path.isEmpty) && !joke.shown ? .visible : .hidden,
+                (path.isEmpty ? bars : vertical != .compact) && !joke.shown ? .visible : .hidden,
                 for: .tabBar
             )
             .statusBarHidden(!bars)

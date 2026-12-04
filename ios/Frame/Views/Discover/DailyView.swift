@@ -263,14 +263,13 @@ struct DailyView: View {
             // page stayed in its two columns, and the app never came back
             // from the turn (Mateusz 2026-12-04 07:04, 1.145.527:
             // 0x8BADF00D; run 52 on the Mac, `testTurnedUprightAgain`).
+            // The work's column from the scroll's whole height, steady
+            // while its bars come in after the page (`CardSides.tall`).
             .onScrollGeometryChange(for: CardSides.self) { geometry in
-                CardSides(
-                    on: true,
-                    room: CardSides.steadyRoom(geometry),
-                    down: geometry.contentOffset.y + geometry.contentInsets.top
-                )
+                CardSides(geometry, on: true)
             } action: { _, now in
-                GalleryLog.trace("study sides: room \(now.room), down \(now.down)")
+                GalleryLog.trace("study sides: room \(now.room), above \(now.above), below \(now.below), down \(now.down)")
+                CardSides.seeHome()
                 seen = now
             }
             // Nothing fades under the bar on its side: the work stands at
@@ -293,6 +292,10 @@ struct DailyView: View {
         .paperPage(glow: glow, lift: scrolled)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { pageWidth = $0 }
         .titleUpright("Studium dzieła")
+        // On its side no tab bar: folded at the lower left, the work as
+        // tall as the screen (Mateusz 2026-12-04 15:09: "menu zwińmy także
+        // w studium dzieła"; 15:10).
+        .foldsTabs()
         .navigationBarTitleDisplayMode(.inline)
         // No title in the bar, only its buttons over the page (Mateusz
         // 2026-11-03); the title stays for the back button's menu and VoiceOver.
@@ -887,7 +890,8 @@ struct DailyView: View {
             .picturePress(enabled: work != nil) { zoomed = true }
             .accessibilityAddTraits(work != nil ? .isButton : [])
             .accessibilityHint(Text(work != nil ? "Otwiera obraz na całym ekranie" : ""))
-            .padding(.top, 6)
+            // On its side its column has its own margins (`CardSides.top`).
+            .padding(.top, sides.on ? 0 : 6)
     }
 
     /// As the work's card asks for its original, so the one it showed is
@@ -1509,7 +1513,8 @@ struct DailyView: View {
                 if !work.onFrame.isEmpty { prose(work.onFrame, size: 15) }
             }
             if !model.isGuest {  // a guest sends nothing to the frame
-                HStack(spacing: 12) {
+                // On its side one under the other, as on the card.
+                FittingActions(stacked: sides.on) {
                     showButton(work)
                     queueButton(work)
                 }

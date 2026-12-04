@@ -128,6 +128,10 @@ struct ItemDetailView: View {
     /// staying where it is while the rest scrolls at the right (Mateusz
     /// 2026-12-03 00:10: "na pewno trzeba dorobić kartę w 2 kolumnach").
     @State private var laid = CardSides.now
+    /// The title's column, for a long title on its side (`titleBlock`).
+    @State private var titleWidth: CGFloat = 0
+    /// A long title on its side, tapped: whole.
+    @State private var titleWhole = false
     @Environment(\.verticalSizeClass) private var vertical
     /// Two columns on its side by the phone's turn (the size class), not by
     /// the scroll's own shape: the study, laid out so, stayed in two
@@ -316,6 +320,9 @@ struct ItemDetailView: View {
         .task(id: itemID) { await makeEdgeGlow() }
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { cardToolbar }
+        // On its side no tab bar: folded at the lower left, the work as
+        // tall as the screen (variant D, Mateusz 2026-12-04 15:08).
+        .foldsTabs(cardTurns)
         .task(id: itemID) { await load() }
         .task(id: item?.fragmentsID ?? itemID) { await loadFragments() }
         .task(id: itemID) { await loadDetails() }
@@ -591,12 +598,19 @@ struct ItemDetailView: View {
     }
 
     private func loaded(_ item: Item) -> some View {
-        CardColumns(sides: sides, aspect: CGFloat(aspect(item))) {
+        CardColumns(sides: sides, aspect: CGFloat(aspect(item)), restLeast: CardColumns<EmptyView, EmptyView>.restStacked) {
             picture(item)
         } rest: {
             Group {
             titleBlock(item).id("title")
             Group {
+            // On its side between the artist and the buttons, off the work.
+            if sides.on {
+                VStack(alignment: .leading, spacing: 10) {
+                    switcher(item)
+                    frameNote
+                }
+            }
             actions(item)
             if !item.colors.isEmpty { palette(item).id("palette") }
             // A tile set is looked at in full screen, not listed.
@@ -708,7 +722,10 @@ struct ItemDetailView: View {
     /// laid out as the card will be, so the work fades in over them.
     private var loading: some View {
         let peek = ItemPeeks.tiles[itemID]
-        return CardColumns(sides: sides, aspect: CGFloat(peek?.summary.aspectRatio ?? 4.0 / 3.0)) {
+        return CardColumns(
+            sides: sides, aspect: CGFloat(peek?.summary.aspectRatio ?? 4.0 / 3.0),
+            restLeast: CardColumns<EmptyView, EmptyView>.restStacked
+        ) {
             VStack(spacing: 12) {
                 Color.clear
                     .aspectRatio(CGFloat(peek?.summary.aspectRatio ?? 4.0 / 3.0), contentMode: .fit)
@@ -735,15 +752,15 @@ struct ItemDetailView: View {
                         }
                     }
                     .background { farGlowBehind }
-                    // On the work, going with it on its way in.
-                    .overlay(alignment: .bottom) {
-                        if sides.on { onTheWork(waitingSwitcher(onWork: true)) }
-                    }
                     .modifier(arriving)
                     .pictureBox(maxHeight: sides.pictureMost)
-                if !sides.on { waitingSwitcher(onWork: false) }
+                if !sides.on {
+                    waitingSwitcher
+                        .modifier(LeftBehind(leave: leave))
+                        .modifier(restOfCard)
+                }
             }
-            .padding(.top, 8)
+            .padding(.top, sides.on ? 0 : 8)
         } rest: {
             Group {
             if let summary = peek?.summary {
@@ -751,7 +768,11 @@ struct ItemDetailView: View {
             } else {
                 TitleSkeleton()
             }
-            FittingActions {
+            if sides.on {
+                waitingSwitcher
+                    .modifier(LeftBehind(leave: leave))
+            }
+            FittingActions(stacked: sides.on) {
                 Button {} label: { Label("Pokaż na ramce", systemImage: "photo.fill") }
                     .buttonStyle(ActionButtonStyle(prominent: true))
                 Button {} label: { Label("Dodaj do kolejki", systemImage: QueueButton.symbol) }
@@ -1732,51 +1753,46 @@ struct ItemDetailView: View {
 
     // MARK: Sections
 
-    /// The switch on the work's lower edge, small, on glass.
-    private func onTheWork(_ switcher: some View) -> some View {
-        switcher
-            .controlSize(.small)
-            .padding(5)
-            .glassEffect(.regular, in: Capsule())
-            // The glass with its words, never an empty pill first (the
-            // reviewer's note on the film of 9bc7e807).
-            .modifier(restOnWork)
-            .padding(.bottom, 8)
-    }
-
-    /// On the work it only fades in: the work brings it.
-    private var restOnWork: RestOfCard {
-        RestOfCard(shown: arrived, animation: arrival.map(CardArrival.rest) ?? .default, leave: leave)
-    }
-
     /// The switch while the work is on its way.
-    private func waitingSwitcher(onWork: Bool) -> some View {
+    private var waitingSwitcher: some View {
         Picker("Widok", selection: .constant(ViewMode.original)) {
             ForEach(ViewMode.allCases, id: \.self) { Text($0.rawValue).tag($0) }
         }
         .pickerStyle(.segmented)
-        .frame(maxWidth: onWork ? 200 : 260)
+        .frame(maxWidth: 260)
         .disabled(true)
-        .modifier(LeftBehind(leave: leave))
-        .modifier(onWork ? RestOfCard(shown: true, animation: .default) : restOfCard)
     }
 
-    /// "Oryginał" / "Na ramce", and the frame's switch beside it.
-    private func switcher(_ item: Item, onWork: Bool) -> some View {
+    /// "Oryginał" / "Na ramce", and the frame's switch beside it: under
+    /// the work upright, on its side in the text's column between the
+    /// artist and the buttons, off the work (variant D, Mateusz 2026-12-04
+    /// 14:57: "przełącznik pomiędzy autorem a »Pokaż na ramce«"; 14:31:
+    /// "Przeszkadza mi to, że przełącznik nachodzi na dzieło").
+    private func switcher(_ item: Item) -> some View {
         HStack(spacing: 12) {
             Picker("Widok", selection: $view.animation(.easeInOut)) {
                 ForEach(ViewMode.allCases, id: \.self) { Text($0.rawValue).tag($0) }
             }
             .pickerStyle(.segmented)
-            .frame(maxWidth: onWork ? 200 : 260)
+            .frame(maxWidth: 260)
             // Beside it, only where there is a frame to show (variant C).
             if view == .original, let look = item.framed {
                 FrameToggle(look: look, on: wide) { toggleFrame(item) }
                     .transition(.opacity.combined(with: .scale(scale: 0.8)))
             }
         }
-        .modifier(LeftBehind(leave: leave))
-        .modifier(onWork ? RestOfCard(shown: true, animation: .default) : restOfCard)
+    }
+
+    /// What the frame's view says of itself, under the switch.
+    @ViewBuilder
+    private var frameNote: some View {
+        if view == .frame {
+            Text(bound: frameHint)
+                .font(.caption)
+                .foregroundStyle(Theme.inkSoft)
+                .multilineTextAlignment(sides.on ? .leading : .center)
+                .contentTransition(.opacity)
+        }
     }
 
     private func picture(_ item: Item) -> some View {
@@ -1850,32 +1866,22 @@ struct ItemDetailView: View {
                 }
             }
             .background { farGlowBehind }
-            // On its side the switch lies on the work's lower edge: the work
-            // is as tall as the screen leaves it (the reviewer's note of
-            // 2026-12-03 on Mateusz's "możliwie największe"). Before the
-            // work's way in, so that it comes with the work, not waiting
-            // beside it (the probe's film of 02a6ed4f).
-            .overlay(alignment: .bottom) {
-                if sides.on { onTheWork(switcher(item, onWork: true)) }
-            }
             .modifier(arriving)
             .pictureBox(maxHeight: sides.pictureMost)
             .layoutProbe("group")
+            // On its side the switch is in the text's column (`loaded`).
             if !sides.on {
-                switcher(item, onWork: false)
-            }
-            if view == .frame {
-                Text(bound: frameHint)
-                    .font(.caption)
-                    .foregroundStyle(Theme.inkSoft)
-                    .multilineTextAlignment(.center)
-                    .contentTransition(.opacity)
+                switcher(item)
+                    .modifier(LeftBehind(leave: leave))
+                    .modifier(restOfCard)
+                frameNote
             }
             // A work shown with its colours corrected or drawn again says
             // so by its title only (Mateusz 2026-11-16: "Wystarczą ikonki
             // przy tytule"); the full screen shows it with and without.
         }
-        .padding(.top, 8)
+        // On its side its column has its own margins (`CardSides.top`).
+        .padding(.top, sides.on ? 0 : 8)
         .fullScreenCover(item: $opened) { screen in
             switch screen {
             case .original:
@@ -2047,10 +2053,16 @@ struct ItemDetailView: View {
             // Teraz); a photo keeps its date on a line of its own.
             let photo = item.kind == .photo
             let date = photo ? item.photoLine : nonEmpty(shownPolish?.date) ?? item.dateText
+            let said = peeking ? original ?? shown : shown
+            // On its side a title three lines would not hold at its size
+            // has a smaller one, and three lines, whole on a tap: the
+            // buttons under it stay on the screen (variant D, the
+            // reviewer's note on the sketches of 2026-12-04).
+            let long = sides.on && CGFloat(said.count) * 30 * 0.5 > 3 * max(titleWidth, 200)
             TitleWithYear(
-                title: peeking ? original ?? shown : shown,
+                title: said,
                 date: photo ? "" : date,
-                font: .serif(30, weight: .semibold),
+                font: .serif(long ? 24 : 30, weight: .semibold),
                 // "Pod lupą": its picture's tiles are laid on it while the
                 // full screen zooms in (a Commons tile set has places).
                 zoom: item.isFragment ? nil : Fragments.depth(fragments, scale: displayScale),
@@ -2060,14 +2072,18 @@ struct ItemDetailView: View {
                 cropped: item.isCropped,
                 cleaned: item.cleanedShown != nil
             )
+                .lineLimit(long && !titleWhole ? 3 : nil)
                 .fixedSize(horizontal: false, vertical: true)
                 // The museum's title fades into the Polish one.
                 .contentTransition(.opacity)
                 // Opened in Polish: a light passes over it once, a hint
                 // that a hold does something. Not when Polish fades in later.
                 .titleGlint(enabled: original != nil && !peeking)
-                // Held: the museum's own, until held again.
-                .titlePeek(enabled: original != nil, peeking: $peeking)
+                // Held: the museum's own, until held again. Tapped, a long
+                // one on its side whole or in three lines again.
+                .titlePeek(enabled: original != nil, peeking: $peeking, onTap: long ? {
+                    withAnimation(.easeInOut(duration: 0.25)) { titleWhole.toggle() }
+                } : nil)
             if let part = Fragments.label(item) { TagLabel(text: part) }
             // Nationality and years right under the name, as on Teraz.
             let bio = nonEmpty(shownPolish?.artistNote) ?? item.artistBio
@@ -2090,6 +2106,8 @@ struct ItemDetailView: View {
                     .contentTransition(.opacity)
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { titleWidth = $0 }
     }
 
     private func title(_ item: Item) -> String {
@@ -2110,7 +2128,7 @@ struct ItemDetailView: View {
     private func actions(_ item: Item) -> some View {
         VStack(spacing: 12) {
             if !model.isGuest {  // a guest sends nothing to the frame
-                FittingActions {
+                FittingActions(stacked: sides.on) {
                     showButton
                     queueButton(item)
                 }
@@ -2538,13 +2556,10 @@ private struct CardScroll: ViewModifier {
                 // of a 402 high screen: the probe's film of 2026-12-03).
                 // Whether it lies on its side is the card's (`sides`): the
                 // scroll's shape only for the probe (`-cardSidesByShape`).
-                CardSides(
-                    on: geometry.containerSize.width > geometry.containerSize.height,
-                    room: geometry.containerSize.height,
-                    down: geometry.contentOffset.y + geometry.contentInsets.top
-                )
+                CardSides(geometry, on: geometry.containerSize.width > geometry.containerSize.height)
             } action: { _, now in
-                GalleryLog.trace("card sides: shape on \(now.on), room \(now.room), down \(now.down)")
+                GalleryLog.trace("card sides: shape on \(now.on), room \(now.room), above \(now.above), below \(now.below), down \(now.down)")
+                CardSides.seeHome()
                 sides = now
             }
             // Nothing fades under the bar on its side: the work stands at
@@ -2602,12 +2617,47 @@ struct CardSides: Equatable {
     /// How far the card is scrolled from its top (points; less than 0
     /// drawn down past it).
     var down: CGFloat = 0
+    /// What the bar covers at the page's top (points): on its side the
+    /// work's column goes up over it.
+    var above: CGFloat = 0
+    /// What covers the page's foot (points).
+    var below: CGFloat = 0
+
+    /// On its side the work has the screen's whole height, the tab bar
+    /// folded (`TabFold`): from 12 points under the screen's top, beside
+    /// the back button, to 10 over the home indicator (variant D, Mateusz
+    /// 2026-12-04 15:08; 15:10: "w studium dzieła wielkość dzieła także
+    /// można zwiększyć").
+    static let top: CGFloat = 12
+    static let foot: CGFloat = 10
+
+    /// How far the work's column goes up over the page's top on its side.
+    var lift: CGFloat { on ? max(above - Self.top, 0) : 0 }
+
+    /// The work's column on its side: the scroll's whole height (the room
+    /// between the bars and what they cover) less the margins and the home
+    /// indicator. The same whether the bars are there yet or not: the
+    /// page's insets come only at the end of its way in (run 52 on the
+    /// Mac: none at its foot until then).
+    var tall: CGFloat { max(room + above + below - Self.top - Self.foot - Self.home, 0) }
 
     /// The work's picture: upright no taller than on every card; on its
-    /// side as tall as the room (less the padding over it and a margin; the
-    /// switch lies on its lower edge).
+    /// side as tall as its column.
     var pictureMost: CGFloat {
-        on ? max(room - 8 - 4, 160) : 460
+        on ? max(tall, 160) : 460
+    }
+
+    /// The home indicator's room at the screen's foot on its side (the
+    /// window's safe area, 21 points on the 18 Pro Max), as last seen.
+    nonisolated(unsafe) static var home: CGFloat = 21
+
+    /// The home indicator's room seen again (the phone may have been
+    /// upright when the page was made).
+    @MainActor static func seeHome() {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        guard let window = scenes.first?.keyWindow ?? scenes.first?.windows.first,
+              window.bounds.width > window.bounds.height else { return }
+        home = window.safeAreaInsets.bottom
     }
 
     /// As the screen is now, before the scroll view has said: the card
@@ -2620,31 +2670,30 @@ struct CardSides: Equatable {
         guard let window = scenes.first?.keyWindow ?? scenes.first?.windows.first else { return CardSides() }
         let size = window.bounds.size, safe = window.safeAreaInsets
         guard size.width > size.height else { return CardSides() }
+        home = safe.bottom
         // The bar at the top, small on its side.
-        return CardSides(on: true, room: size.height - safe.top - safe.bottom - 44)
+        return CardSides(on: true, room: size.height - safe.top - safe.bottom - 44, above: safe.top + 44, below: safe.bottom)
+    }
+
+    /// As the scroll view says it (`onScrollGeometryChange`).
+    init(on: Bool = false, room: CGFloat = 0, down: CGFloat = 0, above: CGFloat = 0, below: CGFloat = 0) {
+        self.on = on
+        self.room = room
+        self.down = down
+        self.above = above
+        self.below = below
+    }
+
+    init(_ geometry: ScrollGeometry, on: Bool) {
+        self.init(
+            on: on, room: geometry.containerSize.height,
+            down: geometry.contentOffset.y + geometry.contentInsets.top,
+            above: geometry.contentInsets.top, below: geometry.contentInsets.bottom
+        )
     }
 
     /// How far down the work's column goes to stay where it is.
     var pinned: CGFloat { on ? max(down, 0) : 0 }
-
-    /// The height seen between the bars on a page whose bar comes in after
-    /// it (`SteadyUnderTheBar`), steady meanwhile: the scroll's whole height
-    /// less what the bars cover at rest. Gone by what they covered the
-    /// moment, the study's work grew and shrank as its bar showed (Mateusz
-    /// 2026-12-04 07:04: "guziki u góry wchodzą po chwili skalując dzieło z
-    /// lewej i skacze"; run 52 on the Mac: 362, 220, then 298 points as the
-    /// bar came in, the tab bar's 64 at the foot only with it).
-    static func steadyRoom(_ geometry: ScrollGeometry) -> CGFloat {
-        let insets = geometry.contentInsets
-        guard geometry.containerSize.width > geometry.containerSize.height else {
-            return geometry.containerSize.height
-        }
-        if insets.bottom > 0 { foot = insets.bottom }
-        return geometry.containerSize.height + insets.bottom - max(insets.bottom, foot)
-    }
-
-    /// What the tab bar covers at the foot on its side, once seen.
-    nonisolated(unsafe) static var foot: CGFloat = 64
 }
 
 /// The card's two actions side by side, with only their icons where their
@@ -2653,6 +2702,9 @@ struct CardSides: Equatable {
 /// Chosen by the room, not by the words of the moment ("Wysyłam…",
 /// "Wysłano" would switch the row while it sends; the reviewer's note).
 struct FittingActions<Content: View>: View {
+    /// One under the other, in full (the card on its side: its text's
+    /// column narrower, the work wider; variant D, Mateusz 2026-12-04).
+    var stacked = false
     @ViewBuilder let content: () -> Content
     @State private var narrow = false
 
@@ -2660,12 +2712,17 @@ struct FittingActions<Content: View>: View {
     static var least: CGFloat { 330 }
 
     var body: some View {
-        VStack(spacing: 0) {
-            Color.clear
-                .frame(height: 0)
-                .onGeometryChange(for: Bool.self) { $0.size.width < Self.least } action: { narrow = $0 }
-            HStack(spacing: 12) { content() }
-                .labelStyle(ActionLabelStyle(iconOnly: narrow))
+        if stacked {
+            VStack(spacing: 12) { content() }
+                .labelStyle(ActionLabelStyle())
+        } else {
+            VStack(spacing: 0) {
+                Color.clear
+                    .frame(height: 0)
+                    .onGeometryChange(for: Bool.self) { $0.size.width < Self.least } action: { narrow = $0 }
+                HStack(spacing: 12) { content() }
+                    .labelStyle(ActionLabelStyle(iconOnly: narrow))
+            }
         }
     }
 }
@@ -2707,15 +2764,20 @@ struct CardColumns<Picture: View, Rest: View>: View {
     /// The work's shape (width over height): its column is as wide as the
     /// work is at the column's height.
     var aspect: CGFloat = 4.0 / 3.0
+    /// The text's column no narrower than this (the study's `restLeast`,
+    /// the card's `restStacked`).
+    var textLeast: CGFloat = 320
     let picture: Picture
     let rest: Rest
     @State private var span = CardColumns<EmptyView, EmptyView>.spanNow
 
     init(
-        sides: CardSides, aspect: CGFloat, @ViewBuilder picture: () -> Picture, @ViewBuilder rest: () -> Rest
+        sides: CardSides, aspect: CGFloat, restLeast: CGFloat = CardColumns<EmptyView, EmptyView>.restLeast,
+        @ViewBuilder picture: () -> Picture, @ViewBuilder rest: () -> Rest
     ) {
         self.sides = sides
         self.aspect = aspect
+        textLeast = restLeast
         self.picture = picture()
         self.rest = rest()
     }
@@ -2727,17 +2789,27 @@ struct CardColumns<Picture: View, Rest: View>: View {
     /// width, "Dodaj do kolejki" ran out of its box), and never more than
     /// half (Mateusz 2026-12-03 00:50: "Dzieło pokazywane z lewej powinno
     /// być możliwie największe").
-    /// The text's column, no narrower than "POKAŻ NA RAMCE" and "DODAJ DO
-    /// KOLEJKI" side by side in full (Mateusz 2026-12-03 08:34: "ograniczmy
-    /// podział … tak, żeby guziki zawsze miały pełny tekst").
-    static var restLeast: CGFloat { 380 }
+    /// The text's column on its side, its buttons one under the other in
+    /// full (once side by side in 380 points; Mateusz 2026-12-03 08:34:
+    /// "ograniczmy podział … tak, żeby guziki zawsze miały pełny tekst").
+    /// The study's: its text read in lines not much shorter than upright
+    /// (362 points), the work larger than in 380 (Mateusz 2026-12-04
+    /// 15:10: "w studium dzieła wielkość dzieła także można zwiększyć").
+    static var restLeast: CGFloat { 320 }
+    /// The card's, its buttons one under the other on its side: no
+    /// narrower than "DODAJ DO KOLEJKI" in full, so a wide work has up to
+    /// 60% of the width (variant D, Mateusz 2026-12-04 15:08: 459 points
+    /// of the 18 Pro Max's 956, some 380 before).
+    static var restStacked: CGFloat { 260 }
     /// A tall work's column is as narrow as the work, and the text has the
     /// rest (the reviewer's note of 2026-12-03: a fixed column left a
     /// portrait work an empty column round it).
     /// `width` is the two columns' own, between the card's margins (the
     /// scroll view's was wider by the safe area: the text had 240 points of
     /// a Pro Max on its side and its buttons were cut, 2026-12-03).
-    static func column(of width: CGFloat, aspect: CGFloat, tallest: CGFloat) -> CGFloat {
+    static func column(
+        of width: CGFloat, aspect: CGFloat, tallest: CGFloat, restLeast: CGFloat = CardColumns<EmptyView, EmptyView>.restLeast
+    ) -> CGFloat {
         let most = max(min(width - restLeast - gap, width * 0.6), width * 0.3)
         return min(max(aspect * tallest, width * 0.3), most)
     }
@@ -2756,12 +2828,17 @@ struct CardColumns<Picture: View, Rest: View>: View {
                 // Less than half: the card's buttons want the room (the
                 // probe's run 6: "Dodaj do kolejki" ran out of its box).
                 // In the middle of the height seen, standing still.
+                // From under the screen's top to over the home indicator,
+                // the work in its middle (`CardSides.tall`): up over the
+                // page's top by the bar's height, laid out no taller than
+                // the page under it (a short card scrolled no further).
                 VStack(spacing: 0) { picture }
-                    .frame(minHeight: max(sides.room - 16, 0), alignment: .center)
-                    .frame(width: Self.column(of: span, aspect: max(aspect, 0.1), tallest: sides.pictureMost))
+                    .frame(minHeight: sides.tall, alignment: .center)
+                    .frame(width: Self.column(of: span, aspect: max(aspect, 0.1), tallest: sides.pictureMost, restLeast: textLeast))
                     // The work's own shape known once it is here: the column
                     // goes to it, not jumps (the film of 02a6ed4f).
                     .animation(.easeInOut(duration: 0.3), value: aspect)
+                    .frame(height: max(sides.tall - sides.lift, 0), alignment: .bottom)
                     .offset(y: sides.pinned)
                     .zIndex(1)
                 VStack(alignment: .leading, spacing: 24) { rest }

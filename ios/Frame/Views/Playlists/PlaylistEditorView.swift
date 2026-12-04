@@ -244,6 +244,8 @@ struct PlaylistEditorView: View {
             .task(id: playlist.kind == .album ? album.url : "") { await checkAlbum() }
         }
         .opensStudies(on: $path)
+        // A sheet: its cards and studies keep the bar they have (`TabFold`).
+        .environment(\.tabFold, nil)
     }
 
     // MARK: Sections

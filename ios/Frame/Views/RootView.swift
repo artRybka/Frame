@@ -83,6 +83,28 @@ struct RootView: View {
     enum Screen: Hashable {
         case gallery, now, discover, search, playlists
 
+        /// Its name in the tab bar.
+        var name: String {
+            switch self {
+            case .gallery: "Galeria"
+            case .discover: "Odkrywaj"
+            case .playlists: "Playlisty"
+            case .now: "Ramka"
+            case .search: "Szukaj"
+            }
+        }
+
+        /// Its icon in the tab bar (and in the bar folded on its side).
+        var icon: String {
+            switch self {
+            case .gallery: "rectangle.portrait.on.rectangle.portrait.angled"
+            case .discover: "square.grid.2x2"
+            case .playlists: "rectangle.stack"
+            case .now: "photo.fill"
+            case .search: "magnifyingglass"
+            }
+        }
+
         /// The frame's own pages (once the tab "Ramka"), pushed on "Ramka".
         static let frameScreens: Set<String> = [
             "frame", "notices", "connection", "battery", "schedule", "schedule-economy",
@@ -131,6 +153,14 @@ struct RootView: View {
         vertical == .compact ? "" : name
     }
 
+    /// The tabs as the bar folded on its side shows them (`TabFold`): the
+    /// card and the study there have no tab bar.
+    private func fold(_ screen: Screen) -> TabFold {
+        let tabs: [Screen] = model.isGuest ? [.gallery, .discover, .playlists] : [.gallery, .discover, .playlists, .now]
+        let selection = tabSelection
+        return TabFold(current: screen, tabs: tabs) { selection.wrappedValue = $0 }
+    }
+
     var body: some View {
         // Szukaj is the system search tab: on its own at the bottom, the
         // other tabs fold into one as its glass field opens. On its side
@@ -147,16 +177,25 @@ struct RootView: View {
             // On its side the bar has its icons alone (Mateusz 2026-12-03
             // 08:34: "zostawmy je także w innych sytuacjach, ale bez tekstów
             // (same ikony)").
-            Tab(tabName("Galeria"), systemImage: "rectangle.portrait.on.rectangle.portrait.angled", value: Screen.gallery) {
+            Tab(tabName(Screen.gallery.name), systemImage: Screen.gallery.icon, value: Screen.gallery) {
                 // A swipe to the left on a work there: Odkrywaj.
                 GalleryView { tab = .discover }
+                    .environment(\.tabFold, fold(.gallery))
             }
-            Tab(tabName("Odkrywaj"), systemImage: "square.grid.2x2", value: Screen.discover) { DiscoverView() }
-            Tab(tabName("Playlisty"), systemImage: "rectangle.stack", value: Screen.playlists) { PlaylistsView() }
+            Tab(tabName(Screen.discover.name), systemImage: Screen.discover.icon, value: Screen.discover) {
+                DiscoverView().environment(\.tabFold, fold(.discover))
+            }
+            Tab(tabName(Screen.playlists.name), systemImage: Screen.playlists.icon, value: Screen.playlists) {
+                PlaylistsView().environment(\.tabFold, fold(.playlists))
+            }
             if !model.isGuest {
-                Tab(tabName("Ramka"), systemImage: "photo.fill", value: Screen.now) { NowView() }
+                Tab(tabName(Screen.now.name), systemImage: Screen.now.icon, value: Screen.now) {
+                    NowView().environment(\.tabFold, fold(.now))
+                }
             }
-            Tab(tabName("Szukaj"), systemImage: "magnifyingglass", value: Screen.search, role: .search) { SearchView() }
+            Tab(tabName(Screen.search.name), systemImage: Screen.search.icon, value: Screen.search, role: .search) {
+                SearchView().environment(\.tabFold, fold(.search))
+            }
         }
         // Cards and the send bar, in a window above the app (over sheets too).
         .background { NoticeWindowInstaller(model: model) }
