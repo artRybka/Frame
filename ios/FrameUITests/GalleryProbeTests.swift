@@ -1001,6 +1001,156 @@ final class GalleryProbeTests: XCTestCase {
         }
     }
 
+    /// Turned upright again on every page (Mateusz 2026-12-04 07:04: "Apka
+    /// się crashuje … gdy jestem w studium dzieła i przekręcę telefon z
+    /// poziomu do pionu"; 0x8BADF00D, a layout in the turn that did not end
+    /// in ten seconds). Each page on its side, scrolled, then turned upright
+    /// and back: how long the app took to go idle after each turn.
+    func testTurnedUprightAgain() throws {
+        try? FileManager.default.createDirectory(atPath: Self.folder, withIntermediateDirectories: true)
+        let device = XCUIDevice.shared
+        defer { device.orientation = .portrait }
+        // Entered on its side first (run 52: the study entered so never
+        // came back from the turn upright), then turned there.
+        let screens: [(screen: String, scrolls: Int, extra: [String])] = [
+            ("discover", 0, ["-pushDaily", "3"]), ("discover", 3, ["-pushDaily", "3"]),
+            ("detail", 1, ["-onSide"]), ("discover-theme", 1, ["-onSide"]), ("playlist", 1, ["-onSide"]),
+            ("daily", 0, []), ("daily", 9, []), ("detail", 2, []), ("discover-theme", 1, []),
+            ("playlist", 1, []), ("discover", 1, []), ("playlists", 1, []), ("frame", 1, []),
+        ]
+        for (n, entry) in screens.enumerated() {
+            let app = XCUIApplication()
+            app.launchArguments = [
+                "-demo", "YES", "-screen", entry.screen, "-turnEverywhere", "YES",
+                "-galleryLog", "\(Self.folder)/gallery-upright.log", "-galleryTrace", "YES",
+            ] + entry.extra.filter { $0 != "-onSide" }
+            let name = String(format: "up-%02d-%@-%d", n, entry.screen, entry.scrolls)
+            // Entered on its side: turned first, opened after.
+            let enteredOnSide = entry.extra.contains("-pushDaily") || entry.extra.contains("-onSide")
+            device.orientation = enteredOnSide ? .landscapeLeft : .portrait
+            app.launch()
+            mark(app, "\(name): launched")
+            sleep(enteredOnSide ? 3 : 7)
+            if enteredOnSide {
+                // The way in, frame by frame.
+                for frame in 0 ..< 6 {
+                    shot("\(name)-w\(frame)")
+                    usleep(150_000)
+                }
+                sleep(3)
+            } else {
+                device.orientation = .landscapeLeft
+                sleep(4)
+            }
+            let window = app.windows.firstMatch
+            for _ in 0 ..< entry.scrolls {
+                window.coordinate(withNormalizedOffset: CGVector(dx: 0.75, dy: 0.78)).press(
+                    forDuration: 0.05,
+                    thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.75, dy: 0.3)),
+                    withVelocity: .fast, thenHoldForDuration: 0
+                )
+                sleep(1)
+            }
+            sleep(1)
+            mark(app, "\(name): on its side")
+            shot("\(name)-a-side")
+            let turns: [UIDeviceOrientation] = [.portrait, .landscapeRight, .portrait, .landscapeLeft, .portrait]
+            for (turn, way) in turns.enumerated() {
+                device.orientation = way
+                let start = Date()
+                _ = app.tabBars.firstMatch.exists
+                mark(app, String(
+                    format: "%@: turn %d, idle after %.1f s, app %@", name, turn + 1, Date().timeIntervalSince(start),
+                    app.state == .runningForeground ? "running" : "NOT RUNNING"
+                ))
+                sleep(2)
+                shot("\(name)-t\(turn + 1)")
+            }
+            app.terminate()
+        }
+    }
+
+    /// The card opened upright and turned on its side (run 53: the tour
+    /// never came back from that turn): by the size class and, to compare,
+    /// by the scroll's shape (`-cardSidesByShape`), turned a few moments
+    /// after it opened.
+    func testCardTurnedOnItsSide() throws {
+        continueAfterFailure = true
+        try? FileManager.default.createDirectory(atPath: Self.folder, withIntermediateDirectories: true)
+        let device = XCUIDevice.shared
+        defer { device.orientation = .portrait }
+        for way in ["size", "shape"] {
+            for wait: UInt32 in [7, 4, 10] {
+                let app = XCUIApplication()
+                app.launchArguments = [
+                    "-demo", "YES", "-screen", "detail", "-turnEverywhere", "YES",
+                    "-galleryLog", "\(Self.folder)/gallery-card-\(way)-\(wait).log", "-galleryTrace", "YES",
+                ] + (way == "shape" ? ["-cardSidesByShape", "YES"] : [])
+                device.orientation = .portrait
+                app.launch()
+                sleep(wait)
+                let name = "card-\(way)-\(wait)"
+                mark(app, "\(name): upright")
+                device.orientation = .landscapeLeft
+                let start = Date()
+                let idle = app.tabBars.firstMatch.waitForExistence(timeout: 20) || app.navigationBars.firstMatch.exists
+                mark(app, String(
+                    format: "%@: turned on its side, answered %@ after %.1f s", name, idle ? "yes" : "NO",
+                    Date().timeIntervalSince(start)
+                ))
+                sleep(2)
+                shot("\(name)-side")
+                device.orientation = .portrait
+                let back = Date()
+                _ = app.navigationBars.firstMatch.waitForExistence(timeout: 20)
+                mark(app, String(format: "%@: upright again after %.1f s", name, Date().timeIntervalSince(back)))
+                app.terminate()
+            }
+        }
+    }
+
+    /// Szukaj on its side, a group opened and something in it tapped
+    /// (Mateusz 2026-12-04 07:04: "nie da się klikać (nic wybrać) wewnątrz
+    /// grup"): the colour picked, the group's "Wyczyść" lit.
+    func testSzukajPanelTappedOnItsSide() throws {
+        try? FileManager.default.createDirectory(atPath: Self.folder, withIntermediateDirectories: true)
+        let device = XCUIDevice.shared
+        defer { device.orientation = .portrait }
+        // Upright first: what a pick does where it always worked.
+        for way in ["upright", "below", "system"] {
+            let app = XCUIApplication()
+            app.launchArguments = [
+                "-demo", "YES", "-screen", "search", "-turnEverywhere", "YES",
+                "-galleryLog", "\(Self.folder)/gallery-panel.log",
+            ] + (way == "below" ? ["-searchOnSide", "below"] : [])
+            device.orientation = .portrait
+            app.launch()
+            sleep(6)
+            if way != "upright" { device.orientation = .landscapeLeft }
+            sleep(4)
+            for group in ["Kolor", "Technika"] {
+                let button = app.buttons[group]
+                mark(app, "panel \(way): \(group) \(button.exists ? "\(button.frame)" : "missing")")
+                guard button.exists else { continue }
+                button.tap()
+                sleep(2)
+                let pick = app.buttons[group == "Kolor" ? "Czerwień" : "Olej"]
+                let clear = app.buttons["Wyczyść"]
+                mark(app, "panel \(way): \(group) open, pick \(pick.exists ? "\(pick.frame)" : "missing"), clear enabled \(clear.exists && clear.isEnabled)")
+                if pick.exists { pick.tap() }
+                sleep(2)
+                mark(app, "panel \(way): \(group) picked, clear enabled \(clear.exists && clear.isEnabled), selected \(pick.exists && pick.isSelected)")
+                shot("panel-\(way)-\(group)")
+                if clear.exists, clear.isEnabled { clear.tap() }
+                sleep(1)
+                let done = app.buttons["Gotowe"]
+                if done.exists { done.tap() }
+                sleep(2)
+            }
+            app.terminate()
+        }
+    }
+
     private func away(_ app: XCUIApplication, _ what: String) {
         XCUIDevice.shared.press(.home)
         sleep(12)

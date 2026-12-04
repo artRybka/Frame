@@ -55,19 +55,21 @@ extension SideHeading where Trailing == EmptyView {
 
 extension View {
     /// The page's title in its bar upright, none on its side (its name is
-    /// on the page there, `SideHeading`).
-    func titleUpright(_ title: String) -> some View {
-        modifier(TitleUpright(title: title))
+    /// on the page there, `SideHeading`). `root`: a tab's first page, whose
+    /// top on its side is its own (`upWithoutTheBar`).
+    func titleUpright(_ title: String, root: Bool = false) -> some View {
+        modifier(TitleUpright(title: title, root: root))
     }
 }
 
 private struct TitleUpright: ViewModifier {
     @Environment(\.verticalSizeClass) private var vertical
     let title: String
+    let root: Bool
 
     func body(content: Content) -> some View {
         content
-            .steadyUnderTheBar()
+            .modifier(SteadyUnderTheBar(root: root))
             .navigationTitle(vertical == .compact ? "" : title)
     }
 }
@@ -76,7 +78,7 @@ extension View {
     /// A page opened on a stack, on its side: where the bar ends, also on
     /// the way in.
     func steadyUnderTheBar() -> some View {
-        modifier(SteadyUnderTheBar())
+        modifier(SteadyUnderTheBar(root: false))
     }
 }
 
@@ -85,56 +87,82 @@ extension View {
 /// gives it 54 and only at the end 78 (run 39 on the Mac: "side heading
 /// top" 78, 54, then 78 0.55 s later, with a bar on the page below or
 /// none): the page dropped as it arrived (Mateusz 2026-12-03 21:55:
-/// "nagle wszystko trochę opada w dół"). For a moment after it shows the
-/// page keeps the most the bar has covered, then goes by the system again
-/// (a search under the bar opening and closing moves it).
+/// "nagle wszystko trochę opada w dół").
 ///
 /// Its bar did the same over a tab's page with none (`upWithoutTheBar`):
 /// laid out from the screen's very top on the way in, 24 points lower at
 /// its end (Mateusz 2026-12-04 00:11, his film: the back button came down
 /// as the page arrived). There the page comes in with no bar, and its bar
-/// shows once it is in, where it stays; the page keeps the bar's room all
-/// along (`restingTop`).
+/// shows once it is in, where it stays.
+///
+/// The page's top on its side is its own, not the system's: where the bar
+/// rests (`restingTop`), whether the bar is there yet or not. Kept by what
+/// the system gave, a step behind it, the page still went down and up as
+/// the bar showed, and the study's work grew and shrank with the height
+/// left to it (Mateusz 2026-12-04 07:04: "guziki u góry wchodzą po chwili
+/// skalując dzieło z lewej i skacze", "guzik cofnij który przesuwa
+/// wszystko w dół"). Only more than that moves it (a search's field under
+/// the bar).
+///
+/// Nothing fades under the bar on its side: no words are there, and the
+/// works went under a blur (Mateusz 2026-12-04 07:04: "Gradient zawsze
+/// musi być za tekstem").
 private struct SteadyUnderTheBar: ViewModifier {
     @Environment(\.verticalSizeClass) private var vertical
     @Environment(\.overBarless) private var overBarless
+    /// A tab's first page: its top is its own on its side.
+    let root: Bool
     /// What the system gives the page under the bar now.
     @State private var given: CGFloat = 0
-    /// What the page keeps.
-    @State private var kept: CGFloat = 0
-    /// Until when it keeps the most, after it shows.
-    @State private var holding = Date.distantPast
+    /// Since when the page shows (the bar is at rest a while after).
+    @State private var since = Date.distantFuture
     /// How many pages over the tab's page with no bar this one came: 1 is
     /// the first, its bar waits for the way in to end.
     @State private var level: Int?
     @State private var arrived = false
+    /// The page's top on its side, fixed while it shows.
+    @State private var top = SteadyUnderTheBar.restingTop
 
-    private static let hold: TimeInterval = 1.2
     /// The way in, as the system's push takes it (0.53 s on his film).
     private static let wayIn: Duration = .milliseconds(560)
-    /// Where the bar ends on its side, once seen (78 on the 18 Pro Max).
-    @MainActor private static var restingTop: CGFloat = 78
+    /// Where the bar ends on its side, once seen (78 on the 18 Pro Max);
+    /// kept, so the first page after a launch has it too (the reviewer's
+    /// note: a phone with a lower bar would have the first page lower).
+    nonisolated(unsafe) private static var restingTop: CGFloat = {
+        let kept = UserDefaults.standard.double(forKey: "sideBarRest")
+        return kept > 0 ? kept : 78
+    }() {
+        didSet {
+            guard restingTop != oldValue else { return }
+            UserDefaults.standard.set(Double(restingTop), forKey: "sideBarRest")
+        }
+    }
 
     func body(content: Content) -> some View {
-        let side = vertical == .compact
+        let compact = vertical == .compact
+        let side = compact && !root
         let waiting = side && (level ?? overBarless) == 1 && !arrived
         content
-            .safeAreaPadding(.top, side ? max(kept - given, 0) : 0)
-            // What scrolls up under the bar's buttons fades there, as on the
-            // work's card (run 49 on the Mac: a playlist's sort and titles
-            // went under them sharp).
-            .scrollEdgeEffectStyle(side ? .soft : nil, for: .top)
+            .safeAreaPadding(.top, side ? max(top, given) : 0)
+            .ignoresSafeArea(.container, edges: side ? .top : [])
+            .scrollEdgeEffectHidden(compact, for: .top)
             .toolbarVisibility(waiting ? .hidden : .automatic, for: .navigationBar)
-            .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.top } action: { top in
-                given = top
-                kept = side && Date.now < holding ? max(kept, top) : top
-                if side, !waiting, Date.now >= holding, top > 0 { Self.restingTop = top }
-                GalleryLog.trace("steady top: given \(top), kept \(kept), bar waits \(waiting)")
+            // What the system gives (outside the page's own top).
+            .background {
+                Color.clear
+                    .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.top } action: { now in
+                        given = now
+                        // The bar at rest: where it ends, for the next pages.
+                        if side, !waiting, Date.now.timeIntervalSince(since) > 1.2, (60 ... 100).contains(now) {
+                            Self.restingTop = now
+                        }
+                        GalleryLog.trace("steady top: given \(now), top \(top), bar waits \(waiting)")
+                    }
             }
             .onAppear {
-                holding = .now.addingTimeInterval(Self.hold)
                 if level == nil { level = overBarless }
-                kept = side && level == 1 && !arrived ? max(given, Self.restingTop) : given
+                if since == .distantFuture { since = .now }
+                top = Self.restingTop
                 guard !arrived else { return }
                 Task {
                     try? await Task.sleep(for: Self.wayIn)
@@ -142,7 +170,7 @@ private struct SteadyUnderTheBar: ViewModifier {
                     GalleryLog.trace("steady top: the way in ended, the bar shows")
                 }
             }
-            .onChange(of: vertical) { kept = given }
+            .onChange(of: vertical) { top = Self.restingTop }
             .background { if GalleryLog.tracing { BarTrace() } }
     }
 }

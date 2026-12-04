@@ -66,6 +66,12 @@ enum LaunchRoute {
     /// `-pushTheme <seconds>`: Odkrywaj opens its first theme by itself
     /// that long after it shows (the probe times the way in).
     static let pushTheme = UserDefaults.standard.double(forKey: "pushTheme")
+    /// `-pushDaily <seconds>`: Odkrywaj opens the study of the day by itself
+    /// (the probe: the way into it on its side, timed).
+    static let pushDaily = UserDefaults.standard.double(forKey: "pushDaily")
+    /// `-cardSidesByShape YES`: the card in two columns by its scroll's
+    /// shape, as before 1.145.528 (the probe, to compare).
+    static let cardSidesByShape = UserDefaults.standard.bool(forKey: "cardSidesByShape")
 }
 
 struct RootView: View {

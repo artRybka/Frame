@@ -55,7 +55,7 @@ struct DiscoverView: View {
             .refreshable { await model.refreshDiscover(force: true) }
             // The colours of the study of the day glow behind its card, as in "Teraz".
             .paperPage(glow: model.daily?.item.item.colors ?? [], lift: scrolled)
-            .titleUpright("Odkrywaj")
+            .titleUpright("Odkrywaj", root: true)
             .serverLinkBadge()
             .toolbar {
                 if model.isGuest {

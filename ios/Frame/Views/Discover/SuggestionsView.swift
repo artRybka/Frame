@@ -122,6 +122,14 @@ struct SuggestionsView: View {
             GalleryLog.note("pushing a theme")
             path.append(theme)
         }
+        // The probe: the way into the study of the day (`-pushDaily <seconds>`).
+        .task(id: model.daily?.day) {
+            guard LaunchRoute.pushDaily > 0, model.daily?.day != nil else { return }
+            try? await Task.sleep(for: .seconds(LaunchRoute.pushDaily))
+            guard path.isEmpty else { return }
+            GalleryLog.note("pushing the study of the day")
+            path.append(DailyRoute(day: nil))
+        }
     }
 
     @ViewBuilder

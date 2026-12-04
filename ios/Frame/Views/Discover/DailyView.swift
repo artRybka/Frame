@@ -174,6 +174,7 @@ struct DailyTile: View {
 /// for on a work's card (`route.study`). A tap on the picture opens it on the
 /// whole screen to zoom into.
 struct DailyView: View {
+    @Environment(\.verticalSizeClass) private var vertical
     @Environment(AppModel.self) private var model
     let route: DailyRoute
     @State private var work: DailyWork?
@@ -233,7 +234,14 @@ struct DailyView: View {
     /// scrolled at the right (Mateusz 2026-12-04 00:43: "Zweryfikuj widok
     /// poziomy studium dzieła"; across the whole width a work was taller
     /// than the screen and the lines of the text some 790 points long).
-    @State private var sides = CardSides.now
+    @State private var seen = CardSides.now
+    /// Two columns on its side (`seen` while upright says nothing).
+    private var sides: CardSides {
+        var sides = seen
+        sides.on = vertical == .compact
+        if !sides.on { sides.down = 0 }
+        return sides
+    }
     /// The study's column on its side, once laid out.
     @State private var restWidth: CGFloat = 0
 
@@ -249,17 +257,27 @@ struct DailyView: View {
                     .animation(.easeOut(duration: 0.4), value: coming == nil)
             }
             .glowLift($scrolled)
+            // On its side by the phone's turn (the size class), not by the
+            // scroll's own shape: entered on its side and turned upright,
+            // the scroll still said it was wider than tall (757 high), the
+            // page stayed in its two columns, and the app never came back
+            // from the turn (Mateusz 2026-12-04 07:04, 1.145.527:
+            // 0x8BADF00D; run 52 on the Mac, `testTurnedUprightAgain`).
             .onScrollGeometryChange(for: CardSides.self) { geometry in
                 CardSides(
-                    on: geometry.containerSize.width > geometry.containerSize.height,
-                    room: geometry.containerSize.height,
-                    down: geometry.contentOffset.y + geometry.contentInsets.top
+                    on: true,
+                    room: CardSides.steadyRoom(geometry),
+                    down: geometry.contentOffset.y + geometry.contentInsets.top,
+                    top: geometry.contentInsets.top
                 )
             } action: { _, now in
-                sides = now
+                GalleryLog.trace("study sides: room \(now.room), down \(now.down)")
+                seen = now
             }
-            // The text scrolls up under the bar's buttons: softened there.
-            .scrollEdgeEffectStyle(sides.on ? .soft : nil, for: .top)
+            // Nothing fades under the bar on its side: the work stands at
+            // the top of its column (Mateusz 2026-12-04 07:04: "Gradient
+            // zawsze musi być za tekstem").
+            .scrollEdgeEffectHidden(vertical == .compact, for: .top)
             .onChange(of: work) { _, work in
                 if let work { DailyPeeks.keep(work, for: route) }
             }

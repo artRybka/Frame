@@ -127,7 +127,18 @@ struct ItemDetailView: View {
     /// On its side (Galeria turned): two columns, the work at the left,
     /// staying where it is while the rest scrolls at the right (Mateusz
     /// 2026-12-03 00:10: "na pewno trzeba dorobić kartę w 2 kolumnach").
-    @State private var sides = CardSides.now
+    @State private var laid = CardSides.now
+    @Environment(\.verticalSizeClass) private var vertical
+    /// Two columns on its side by the phone's turn (the size class), not by
+    /// the scroll's own shape: the study, laid out so, stayed in two
+    /// columns turned upright and the app never came back from the turn
+    /// (Mateusz 2026-12-04 07:04, 0x8BADF00D; run 52 on the Mac).
+    private var sides: CardSides {
+        var sides = laid
+        sides.on = LaunchRoute.cardSidesByShape ? laid.on : vertical == .compact
+        if !sides.on { sides.down = 0 }
+        return sides
+    }
     /// The work's fragments, or its whole work's on a fragment's card
     /// (`FragmentStrip`); nil until asked, none for most works.
     @State private var fragments: FragmentsView?
@@ -236,7 +247,7 @@ struct ItemDetailView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .animation(.easeOut(duration: 0.3), value: showsCard)
             }
-            .modifier(CardScroll(lift: $scrolled, sides: $sides, covered: correctingCut || retakingOwn, leave: leave) { letGoDrawnDown() })
+            .modifier(CardScroll(lift: $scrolled, sides: $laid, covered: correctingCut || retakingOwn, leave: leave) { letGoDrawnDown() })
             .task {
                 // CI screenshots: "Podobne wyglądem" at the card's end, once
                 // the card and the row are in (whatever the Polish texts do).
@@ -2510,6 +2521,7 @@ enum FramePositionProbe {
 /// (`CardLeave`). One modifier on the card's body, which the compiler
 /// can only just type-check as it is.
 private struct CardScroll: ViewModifier {
+    @Environment(\.verticalSizeClass) private var vertical
     @Binding var lift: CGFloat
     @Binding var sides: CardSides
     /// The cut or the camera over the card: upright (`Turning.coverUp`).
@@ -2524,17 +2536,22 @@ private struct CardScroll: ViewModifier {
                 // The container is the height seen already, between the
                 // bars (less its insets again, the work had some 160 points
                 // of a 402 high screen: the probe's film of 2026-12-03).
+                // Whether it lies on its side is the card's (`sides`): the
+                // scroll's shape only for the probe (`-cardSidesByShape`).
                 CardSides(
                     on: geometry.containerSize.width > geometry.containerSize.height,
                     room: geometry.containerSize.height,
-                    down: geometry.contentOffset.y + geometry.contentInsets.top
+                    down: geometry.contentOffset.y + geometry.contentInsets.top,
+                    top: geometry.contentInsets.top
                 )
             } action: { _, now in
+                GalleryLog.trace("card sides: shape on \(now.on), room \(now.room), down \(now.down), top \(now.top)")
                 sides = now
             }
-            // On its side the text scrolls up under the bar's buttons:
-            // softened there (the reviewer's note of 2026-12-03).
-            .scrollEdgeEffectStyle(sides.on ? .soft : nil, for: .top)
+            // Nothing fades under the bar on its side: the work stands at
+            // the top of its column, and a blur went over it (Mateusz
+            // 2026-12-04 07:04: "Gradient zawsze musi być za tekstem").
+            .scrollEdgeEffectHidden(vertical == .compact, for: .top)
     }
 
     @ViewBuilder
@@ -2586,6 +2603,8 @@ struct CardSides: Equatable {
     /// How far the card is scrolled from its top (points; less than 0
     /// drawn down past it).
     var down: CGFloat = 0
+    /// Where the bar ends, from the scroll's top (its inset there).
+    var top: CGFloat = 0
 
     /// The work's picture: upright no taller than on every card; on its
     /// side as tall as the room (less the padding over it and a margin; the
@@ -2610,6 +2629,25 @@ struct CardSides: Equatable {
 
     /// How far down the work's column goes to stay where it is.
     var pinned: CGFloat { on ? max(down, 0) : 0 }
+
+    /// The height seen between the bars on a page whose bar comes in after
+    /// it (`SteadyUnderTheBar`), steady meanwhile: the scroll's whole height
+    /// less what the bars cover at rest. Gone by what they covered the
+    /// moment, the study's work grew and shrank as its bar showed (Mateusz
+    /// 2026-12-04 07:04: "guziki u góry wchodzą po chwili skalując dzieło z
+    /// lewej i skacze"; run 52 on the Mac: 362, 220, then 298 points as the
+    /// bar came in, the tab bar's 64 at the foot only with it).
+    static func steadyRoom(_ geometry: ScrollGeometry) -> CGFloat {
+        let insets = geometry.contentInsets
+        guard geometry.containerSize.width > geometry.containerSize.height else {
+            return geometry.containerSize.height
+        }
+        if insets.bottom > 0 { foot = insets.bottom }
+        return geometry.containerSize.height + insets.bottom - max(insets.bottom, foot)
+    }
+
+    /// What the tab bar covers at the foot on its side, once seen.
+    nonisolated(unsafe) static var foot: CGFloat = 64
 }
 
 /// The card's two actions side by side, with only their icons where their
@@ -2660,6 +2698,36 @@ struct GlowStopsRight: ViewModifier {
             // gap: no seam (the reviewer's note on the film of 02a6ed4f).
             .padding(.trailing, on ? -24 : -2000)
         }
+    }
+}
+
+/// On its side the text column goes out a little above where the bar ends,
+/// as it is scrolled up under the bar's buttons: there is no blur under the
+/// bar on its side (it went over the work at the left), and the words ran
+/// sharp into the buttons (run 53 on the Mac: "Fudżi" under the heart).
+/// Whatever runs out of the column to the left or right stays as it was.
+struct UnderTheBar: View {
+    /// Where the bar ends, from the screen's top.
+    let bar: CGFloat
+    /// How tall the way out is.
+    static let fade: CGFloat = 14
+
+    var body: some View {
+        GeometryReader { geometry in
+            // Where the way out begins, in the column: above its top while
+            // the column is at rest (its first line whole; the reviewer's
+            // note: held at 0 it dimmed the eyebrow unscrolled).
+            let begins = bar > 0 ? bar - Self.fade - geometry.frame(in: .global).minY : -Self.fade
+            VStack(spacing: 0) {
+                LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom)
+                    .frame(height: Self.fade)
+                Color.black
+            }
+            .offset(y: begins)
+        }
+        .padding(.leading, -2000)
+        .padding(.trailing, -400)
+        .padding(.bottom, -400)
     }
 }
 
@@ -2732,8 +2800,15 @@ struct CardColumns<Picture: View, Rest: View>: View {
                 VStack(alignment: .leading, spacing: 24) { rest }
                     .padding(.top, 8)
                     .frame(maxWidth: .infinity, alignment: .leading)
+                    // Under the bar's buttons the text goes out, the work
+                    // never fades (Mateusz 2026-12-04 07:04: "Gradient
+                    // zawsze musi być za tekstem").
+                    .mask { UnderTheBar(bar: sides.top) }
             }
-            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { span = $0 }
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
+                GalleryLog.trace("card columns: span \(width)")
+                span = width
+            }
         } else {
             VStack(alignment: .leading, spacing: 24) {
                 picture

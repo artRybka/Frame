@@ -183,8 +183,10 @@ struct NowView: View {
                 // bars kept the bar and the page laying each other out again
                 // (runs 17 and 19 on the Mac: never idle).
                 scroller(withHero: !onSide)
-                    // The cards scrolled under the bar's buttons fade there.
-                    .scrollEdgeEffectStyle(onSide ? .soft : nil, for: .top)
+                    // Nothing fades under the bar on its side: Ramka's picture
+                    // stands at the left (Mateusz 2026-12-04 07:04: "Gradient
+                    // zawsze musi być za tekstem").
+                    .scrollEdgeEffectHidden(onSide, for: .top)
                     .overlay(alignment: .leading) {
                         if onSide {
                             hero
