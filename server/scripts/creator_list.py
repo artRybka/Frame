@@ -8,6 +8,7 @@ Wikipedias write of them; with their English and Polish names and how many
 Wikipedias write of them.
 
     uv run python scripts/creator_list.py [counts.json]
+    uv run python scripts/creator_list.py --traits   # countries, movements only
 
 ``counts.json``: the counts of an earlier run (written beside it), so that
 only the names are asked again.
@@ -159,7 +160,47 @@ def names(http: httpx.Client, qids: list[str]) -> dict[str, tuple[str, str, int]
     return out
 
 
+def traits(http: httpx.Client, qids: list[str]) -> dict[str, tuple[str, str]]:
+    """qid → (the country the artist was born in, as it is now (P19, P17);
+    the movements he belongs to (P135), "|"-joined), :data:`NAMED` at a
+    time (stage 2 of the plan, 2026-12-04)."""
+    out: dict[str, tuple[str, str]] = {}
+    for start in range(0, len(qids), NAMED):
+        values = " ".join(f"wd:{q}" for q in qids[start : start + NAMED])
+        query = (
+            "SELECT ?a (SAMPLE(?c) AS ?country) "
+            '(GROUP_CONCAT(DISTINCT ?m; separator="|") AS ?moves) '
+            "WHERE { VALUES ?a { " + values + " } "
+            "OPTIONAL { ?a wdt:P19/wdt:P17 ?c. } OPTIONAL { ?a wdt:P135 ?m. } } GROUP BY ?a"
+        )
+        for cells in _ask(http, query) or []:
+            cells = [*cells, "", ""][:3]
+            country = _qid(cells[1]) if cells[1] else ""
+            moves = "|".join(_qid(m) for m in cells[2].strip('"').split("|") if m)
+            out[_qid(cells[0])] = (country, moves)
+        print("traits", start, len(out), flush=True)
+        time.sleep(2)
+    return out
+
+
+def add_traits(http: httpx.Client) -> None:
+    """The shipped list with :func:`traits` added (or asked again)."""
+    with gzip.open(SHIPPED, "rt", encoding="utf-8") as f:
+        rows = [line.rstrip("\n").split("\t") for line in f]
+    body = [r[:6] + [""] * (6 - len(r[:6])) for r in rows[1:] if len(r) > 1]
+    found = traits(http, sorted({r[1] for r in body}))
+    with gzip.open(SHIPPED, "wt", encoding="utf-8") as f:
+        f.write("share\tqid\tname\twikis\tworks\tpl\tcountry\tmovements\n")
+        for r in body:
+            country, moves = found.get(r[1], ("", ""))
+            f.write("\t".join([*r, country, moves]) + "\n")
+
+
 def main() -> None:
+    if sys.argv[1:] == ["--traits"]:
+        with httpx.Client(headers={"User-Agent": USER_AGENT}) as http:
+            add_traits(http)
+        return
     with httpx.Client(headers={"User-Agent": USER_AGENT}) as http:
         if len(sys.argv) > 1 and Path(sys.argv[1]).exists():
             found = json.loads(Path(sys.argv[1]).read_text())
@@ -174,14 +215,16 @@ def main() -> None:
         }
         everyone = sorted({q for works in listed.values() for q in works} - NOBODY)
         known = names(http, everyone)
+        traited = traits(http, everyone)
     rows = 0
     with gzip.open(SHIPPED, "wt", encoding="utf-8") as f:
-        f.write("share\tqid\tname\twikis\tworks\tpl\n")
+        f.write("share\tqid\tname\twikis\tworks\tpl\tcountry\tmovements\n")
         for key in sorted(listed):
             for qid, n in sorted(listed[key].items(), key=lambda kv: -kv[1]):
                 if qid in known:
                     en, pl, wikis = known[qid]
-                    f.write(f"{key}\t{qid}\t{en}\t{wikis}\t{n}\t{pl}\n")
+                    country, moves = traited.get(qid, ("", ""))
+                    f.write(f"{key}\t{qid}\t{en}\t{wikis}\t{n}\t{pl}\t{country}\t{moves}\n")
                     rows += 1
     print(rows, "rows,", len(known), "artists named")
 
