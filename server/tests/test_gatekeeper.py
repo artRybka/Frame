@@ -364,6 +364,51 @@ def test_the_review_list_in_the_app(
     assert item is not None and not item.seen_as
 
 
+def test_one_choice_for_many_works_of_the_review_list(
+    service: FrameService,
+    fake: FakeAnthropic,  # noqa: F811
+) -> None:
+    """Mateusz 2026-12-04: „W »do sprawdzenia« potrzebuje opcji grupowego
+    oznaczania decyzji”."""
+    from frame_server.web import create_app
+
+    app = create_app(service.settings)
+    app.state.service = service
+    for n in range(1, 6):
+        _work(service, f"louvre:{n}", title=f"Tył {n}", pooled=True)
+        service.library.update(f"louvre:{n}", seen_as="back")
+    state = service.gatekeeper.state()
+    state["written"] = [
+        {"id": f"louvre:{n}", "at": "2026-12-02T11:24:00+00:00", "seen_as": "back"}
+        for n in range(1, 6)
+    ]
+    service.gatekeeper._save(state)
+    _work(service, "met:9", title="Pejzaż")
+    service.audit.state()  # the audit's list: one finding
+    audit = service.audit.state()
+    audit["written"] = [{"id": "met:9", "at": "2026-12-02T03:00:00+00:00", "problems": []}]
+    service.audit._save(audit)
+    with TestClient(app) as client:
+        ask = {"action": "dismiss", "item_ids": ["louvre:1", "louvre:2", "met:9"]}
+        after = client.post("/api/ai/review/many", json=ask).json()
+        assert [e["item"]["id"] for e in after["set_aside"]] == ["louvre:3", "louvre:4", "louvre:5"]
+        assert after["findings"] == []
+        ask = {"action": "bring_back", "item_ids": ["louvre:3", "louvre:3", "gone:1"]}
+        after = client.post("/api/ai/review/many", json=ask).json()
+        assert [e["item"]["id"] for e in after["set_aside"]] == ["louvre:4", "louvre:5"]
+        after = client.post(
+            "/api/ai/review/many", json={"action": "hide", "item_ids": ["louvre:4"]}
+        ).json()
+        assert [e["item"]["id"] for e in after["set_aside"]] == ["louvre:5"]
+        bad = client.post("/api/ai/review/many", json={"action": "eat", "item_ids": []})
+        assert bad.status_code == 422
+    dismissed, back, hidden = (service.library.get(f"louvre:{n}") for n in (1, 3, 4))
+    assert dismissed is not None and dismissed.seen_as == "back"  # the call stands
+    assert back is not None and not back.seen_as
+    assert "louvre:3" in service.gatekeeper.kept_by_owner()  # never asked again
+    assert hidden is not None and hidden.excluded
+
+
 # -- O1: the background's questions at night ---------------------------------------------------
 
 

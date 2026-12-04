@@ -2598,6 +2598,15 @@ actor DemoBackend: FrameBackend {
                 seenAs: "room", seenAsName: "Zdjęcie sali albo ściany z dziełem",
                 why: "Obraz na ścianie galerii, obok drzwi i ławka."
             )]
+            // Backs of paintings (2026-12-03: 62 of them at once), for
+            // "Zaznacz" and its groups.
+            for (n, work) in works.dropFirst(3).prefix(3).enumerated() {
+                review.setAside.append(AiReview.Entry(
+                    item: work.summary, at: "2026-12-02T11:2\(n):00+00:00", by: "gatekeeper",
+                    seenAs: "back", seenAsName: "Tył obrazu, deski albo blejtramu",
+                    why: "Odwrocie płótna na blejtramie z etykietami i numerem."
+                ))
+            }
         }
         if works.count > 1 {
             review.findings = [AiReview.Entry(
@@ -2662,6 +2671,10 @@ actor DemoBackend: FrameBackend {
         reviewValue.findings.removeAll { $0.item.id == itemID }
         reviewValue.setAside.removeAll { $0.item.id == itemID }
         return reviewValue
+    }
+
+    func reviewMany(_ choice: ReviewChoice, itemIDs: [String]) async throws -> AiReview {
+        try await reviewOneByOne(choice, itemIDs: itemIDs)
     }
 
     func proposePolish(itemID: String) async throws -> PolishDraft {

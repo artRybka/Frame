@@ -479,6 +479,17 @@ class Gatekeeper(CriticNight):
             return False  # a museum's own work only as a cover or an empty page
         return self.library.update(item.id, seen_as=claim["seen_as"]) is not None
 
+    def bring_back_many(self, item_ids: list[str]) -> list[str]:
+        """:meth:`bring_back` of many works at once; those brought back."""
+        found = [i for i in item_ids if self.library.get(i) is not None]
+        for item_id in found:
+            self.library.update(item_id, seen_as="")
+        self.forget_many(set(found))
+        state = self.state()
+        state["kept"] = sorted({*(state.get("kept") or []), *found})
+        self._save(state)
+        return found
+
     def bring_back(self, item_id: str) -> bool:
         """The owner's "Przywróć": the work in the catalogue again, never
         asked about again."""

@@ -4,12 +4,12 @@ from __future__ import annotations
 
 import logging
 import time
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 import anthropic
 import httpx
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
 from ..ai import AiConfigUpdate, AiUnavailable, KeyRejected, Progress, costs
@@ -679,6 +679,35 @@ async def dismiss(item_id: str, svc: Svc) -> Review:
     svc.gatekeeper.forget_written(item_id)
     svc.audit.forget_written(item_id)
     return await run_in_threadpool(_review, svc)
+
+
+class ReviewMany(BaseModel):
+    #: "bring_back" (the gatekeeper's: back in the catalogue for good),
+    #: "dismiss" (off the list: "Zgadza się", "Sprawdzone") or "hide"
+    #: (out of the catalogue and off the list).
+    action: Literal["bring_back", "dismiss", "hide"]
+    item_ids: list[str] = Field(max_length=5000)
+
+
+@router.post("/review/many", response_model=Review)
+async def review_many(ask: ReviewMany, svc: Svc) -> Review:
+    """One choice for many works of "Do sprawdzenia" at once (Mateusz
+    2026-12-04: „potrzebuje opcji grupowego oznaczania decyzji"): every
+    work's state written once, not once a work."""
+    ids = list(dict.fromkeys(ask.item_ids))
+
+    def run() -> Review:
+        if ask.action == "bring_back":
+            svc.gatekeeper.bring_back_many(ids)
+        elif ask.action == "hide":
+            for item_id in svc.review_fixes.hide_many(ids):
+                svc.player.item_changed(item_id)
+        else:
+            svc.gatekeeper.forget_many(set(ids))
+            svc.audit.forget_many(set(ids))
+        return _review(svc)
+
+    return await run_in_threadpool(run)
 
 
 class ReviewFix(BaseModel):

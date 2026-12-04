@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.145.534
+
+- „Do sprawdzenia”: grupowe decyzje. „Zaznacz” w pasku u góry pozwala
+  wybrać wiele dzieł naraz, także całą grupę strażnika (np. wszystkie
+  „Tył obrazu…”), i jednym dotknięciem przywrócić je, potwierdzić albo
+  ukryć.
+
 ## 1.145.533
 
 - Szukaj, „Nowe w katalogu”: wyniki przychodzą szybciej, bo serwer

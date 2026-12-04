@@ -308,6 +308,16 @@ class ReviewFixes:
         self.gatekeeper.forget_written(item_id)
         return updated
 
+    def hide_many(self, item_ids: list[str]) -> list[str]:
+        """:meth:`hide` of many works at once; those hidden."""
+        found = [i for i in item_ids if self.library.get(i) is not None]
+        at = _now()
+        for item_id in found:
+            self.library.set_hidden(OWNER_ID, item_id, True, at=at)
+        self.audit.forget_many(set(found))
+        self.gatekeeper.forget_many(set(found))
+        return found
+
     # -- the gatekeeper's notes in Polish ---------------------------------------------------
 
     def untranslated(self) -> list[dict[str, Any]]:
