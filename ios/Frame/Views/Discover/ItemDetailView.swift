@@ -2541,11 +2541,10 @@ private struct CardScroll: ViewModifier {
                 CardSides(
                     on: geometry.containerSize.width > geometry.containerSize.height,
                     room: geometry.containerSize.height,
-                    down: geometry.contentOffset.y + geometry.contentInsets.top,
-                    top: geometry.contentInsets.top
+                    down: geometry.contentOffset.y + geometry.contentInsets.top
                 )
             } action: { _, now in
-                GalleryLog.trace("card sides: shape on \(now.on), room \(now.room), down \(now.down), top \(now.top)")
+                GalleryLog.trace("card sides: shape on \(now.on), room \(now.room), down \(now.down)")
                 sides = now
             }
             // Nothing fades under the bar on its side: the work stands at
@@ -2603,8 +2602,6 @@ struct CardSides: Equatable {
     /// How far the card is scrolled from its top (points; less than 0
     /// drawn down past it).
     var down: CGFloat = 0
-    /// Where the bar ends, from the scroll's top (its inset there).
-    var top: CGFloat = 0
 
     /// The work's picture: upright no taller than on every card; on its
     /// side as tall as the room (less the padding over it and a margin; the
@@ -2701,36 +2698,6 @@ struct GlowStopsRight: ViewModifier {
     }
 }
 
-/// On its side the text column goes out a little above where the bar ends,
-/// as it is scrolled up under the bar's buttons: there is no blur under the
-/// bar on its side (it went over the work at the left), and the words ran
-/// sharp into the buttons (run 53 on the Mac: "Fudżi" under the heart).
-/// Whatever runs out of the column to the left or right stays as it was.
-struct UnderTheBar: View {
-    /// Where the bar ends, from the screen's top.
-    let bar: CGFloat
-    /// How tall the way out is.
-    static let fade: CGFloat = 14
-
-    var body: some View {
-        GeometryReader { geometry in
-            // Where the way out begins, in the column: above its top while
-            // the column is at rest (its first line whole; the reviewer's
-            // note: held at 0 it dimmed the eyebrow unscrolled).
-            let begins = bar > 0 ? bar - Self.fade - geometry.frame(in: .global).minY : -Self.fade
-            VStack(spacing: 0) {
-                LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom)
-                    .frame(height: Self.fade)
-                Color.black
-            }
-            .offset(y: begins)
-        }
-        .padding(.leading, -2000)
-        .padding(.trailing, -400)
-        .padding(.bottom, -400)
-    }
-}
-
 /// The card's work and the rest of it: one under the other, or on its side
 /// two columns, the work at the left standing still while the rest is
 /// scrolled at the right (Mateusz 2026-12-03 00:10: "na pewno trzeba
@@ -2800,10 +2767,10 @@ struct CardColumns<Picture: View, Rest: View>: View {
                 VStack(alignment: .leading, spacing: 24) { rest }
                     .padding(.top, 8)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    // Under the bar's buttons the text goes out, the work
-                    // never fades (Mateusz 2026-12-04 07:04: "Gradient
-                    // zawsze musi być za tekstem").
-                    .mask { UnderTheBar(bar: sides.top) }
+                    // Scrolled up, the text goes on to the screen's top,
+                    // sharp under the bar's buttons, with nothing fading
+                    // (Mateusz 2026-12-04 11:46: "Niech treść przy
+                    // przewijaniu dochodzi do góry ekranu. Bez gradientu").
             }
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
                 GalleryLog.trace("card columns: span \(width)")
