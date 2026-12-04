@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.145.533
+
+- Szukaj, „Nowe w katalogu”: wyniki przychodzą szybciej, bo serwer
+  szuka najpierw w dziełach z ostatnich dni i sięga dalej w przeszłość
+  tylko wtedy, gdy ich brakuje.
+
 ## 1.145.532
 
 - Dobór katalogu pilnuje krajów i kierunków: lista twórców ma kraj
