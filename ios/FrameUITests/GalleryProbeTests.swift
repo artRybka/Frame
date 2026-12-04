@@ -1070,6 +1070,45 @@ final class GalleryProbeTests: XCTestCase {
         }
     }
 
+    /// The card opened upright and turned on its side (run 53: the tour
+    /// never came back from that turn): by the size class and, to compare,
+    /// by the scroll's shape (`-cardSidesByShape`), turned a few moments
+    /// after it opened.
+    func testCardTurnedOnItsSide() throws {
+        continueAfterFailure = true
+        try? FileManager.default.createDirectory(atPath: Self.folder, withIntermediateDirectories: true)
+        let device = XCUIDevice.shared
+        defer { device.orientation = .portrait }
+        for way in ["size", "shape"] {
+            for wait: UInt32 in [7, 4, 10] {
+                let app = XCUIApplication()
+                app.launchArguments = [
+                    "-demo", "YES", "-screen", "detail", "-turnEverywhere", "YES",
+                    "-galleryLog", "\(Self.folder)/gallery-card-\(way)-\(wait).log", "-galleryTrace", "YES",
+                ] + (way == "shape" ? ["-cardSidesByShape", "YES"] : [])
+                device.orientation = .portrait
+                app.launch()
+                sleep(wait)
+                let name = "card-\(way)-\(wait)"
+                mark(app, "\(name): upright")
+                device.orientation = .landscapeLeft
+                let start = Date()
+                let idle = app.tabBars.firstMatch.waitForExistence(timeout: 20) || app.navigationBars.firstMatch.exists
+                mark(app, String(
+                    format: "%@: turned on its side, answered %@ after %.1f s", name, idle ? "yes" : "NO",
+                    Date().timeIntervalSince(start)
+                ))
+                sleep(2)
+                shot("\(name)-side")
+                device.orientation = .portrait
+                let back = Date()
+                _ = app.navigationBars.firstMatch.waitForExistence(timeout: 20)
+                mark(app, String(format: "%@: upright again after %.1f s", name, Date().timeIntervalSince(back)))
+                app.terminate()
+            }
+        }
+    }
+
     /// Szukaj on its side, a group opened and something in it tapped
     /// (Mateusz 2026-12-04 07:04: "nie da się klikać (nic wybrać) wewnątrz
     /// grup"): the colour picked, the group's "Wyczyść" lit.

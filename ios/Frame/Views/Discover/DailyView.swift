@@ -267,7 +267,8 @@ struct DailyView: View {
                 CardSides(
                     on: true,
                     room: CardSides.steadyRoom(geometry),
-                    down: geometry.contentOffset.y + geometry.contentInsets.top
+                    down: geometry.contentOffset.y + geometry.contentInsets.top,
+                    top: geometry.contentInsets.top
                 )
             } action: { _, now in
                 GalleryLog.trace("study sides: room \(now.room), down \(now.down)")

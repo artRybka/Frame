@@ -135,7 +135,7 @@ struct ItemDetailView: View {
     /// (Mateusz 2026-12-04 07:04, 0x8BADF00D; run 52 on the Mac).
     private var sides: CardSides {
         var sides = laid
-        sides.on = vertical == .compact
+        sides.on = LaunchRoute.cardSidesByShape ? laid.on : vertical == .compact
         if !sides.on { sides.down = 0 }
         return sides
     }
@@ -2536,13 +2536,16 @@ private struct CardScroll: ViewModifier {
                 // The container is the height seen already, between the
                 // bars (less its insets again, the work had some 160 points
                 // of a 402 high screen: the probe's film of 2026-12-03).
-                // Whether it lies on its side is the card's (`sides`).
+                // Whether it lies on its side is the card's (`sides`): the
+                // scroll's shape only for the probe (`-cardSidesByShape`).
                 CardSides(
-                    on: true,
+                    on: geometry.containerSize.width > geometry.containerSize.height,
                     room: geometry.containerSize.height,
-                    down: geometry.contentOffset.y + geometry.contentInsets.top
+                    down: geometry.contentOffset.y + geometry.contentInsets.top,
+                    top: geometry.contentInsets.top
                 )
             } action: { _, now in
+                GalleryLog.trace("card sides: shape on \(now.on), room \(now.room), down \(now.down), top \(now.top)")
                 sides = now
             }
             // Nothing fades under the bar on its side: the work stands at
@@ -2600,6 +2603,8 @@ struct CardSides: Equatable {
     /// How far the card is scrolled from its top (points; less than 0
     /// drawn down past it).
     var down: CGFloat = 0
+    /// Where the bar ends, from the scroll's top (its inset there).
+    var top: CGFloat = 0
 
     /// The work's picture: upright no taller than on every card; on its
     /// side as tall as the room (less the padding over it and a margin; the
@@ -2696,6 +2701,33 @@ struct GlowStopsRight: ViewModifier {
     }
 }
 
+/// On its side the text column goes out a little above where the bar ends,
+/// as it is scrolled up under the bar's buttons: there is no blur under the
+/// bar on its side (it went over the work at the left), and the words ran
+/// sharp into the buttons (run 53 on the Mac: "Fudżi" under the heart).
+/// Whatever runs out of the column to the left or right stays as it was.
+struct UnderTheBar: View {
+    /// Where the bar ends, from the screen's top.
+    let bar: CGFloat
+    /// How tall the way out is.
+    static let fade: CGFloat = 14
+
+    var body: some View {
+        GeometryReader { geometry in
+            let gone = max(bar - Self.fade - geometry.frame(in: .global).minY, 0)
+            VStack(spacing: 0) {
+                Color.clear.frame(height: gone)
+                LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom)
+                    .frame(height: bar > 0 ? Self.fade : 0)
+                Color.black
+            }
+        }
+        .padding(.leading, -2000)
+        .padding(.trailing, -400)
+        .padding(.bottom, -400)
+    }
+}
+
 /// The card's work and the rest of it: one under the other, or on its side
 /// two columns, the work at the left standing still while the rest is
 /// scrolled at the right (Mateusz 2026-12-03 00:10: "na pewno trzeba
@@ -2765,8 +2797,15 @@ struct CardColumns<Picture: View, Rest: View>: View {
                 VStack(alignment: .leading, spacing: 24) { rest }
                     .padding(.top, 8)
                     .frame(maxWidth: .infinity, alignment: .leading)
+                    // Under the bar's buttons the text goes out, the work
+                    // never fades (Mateusz 2026-12-04 07:04: "Gradient
+                    // zawsze musi być za tekstem").
+                    .mask { UnderTheBar(bar: sides.top) }
             }
-            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { span = $0 }
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
+                GalleryLog.trace("card columns: span \(width)")
+                span = width
+            }
         } else {
             VStack(alignment: .leading, spacing: 24) {
                 picture
