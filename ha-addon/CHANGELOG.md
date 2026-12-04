@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.145.532
+## 1.145.534
 
 - Poziomo, Playlisty: pierwszy rząd kafelków zaczyna się na tej samej
   wysokości co karty w Odkrywaj.
@@ -11,6 +11,19 @@
 - Poziomo, powrót z karty do Galerii pociągnięciem w dół: łuna rozchodzi
   się na cały ekran, a tekst gaśnie. Nie ma już płaskiego pola z krawędzią
   obok dzieła.
+
+## 1.145.533
+
+- Szukaj, „Nowe w katalogu”: wyniki przychodzą szybciej, bo serwer
+  szuka najpierw w dziełach z ostatnich dni i sięga dalej w przeszłość
+  tylko wtedy, gdy ich brakuje.
+
+## 1.145.532
+
+- Dobór katalogu pilnuje krajów i kierunków: lista twórców ma kraj
+  urodzenia i kierunki z Wikidaty. W każdym udziale najpierw idą twórcy
+  z krajów i kierunków, których katalog ma mniej niż źródła, a pytania
+  jednej partii krążą między krajami, zamiast brać kilku Francuzów z rzędu.
 
 ## 1.145.531
 
