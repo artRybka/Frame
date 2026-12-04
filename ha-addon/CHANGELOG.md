@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.145.536
+
+- Nocne dobieranie katalogu jest szybsze: następna dziesiątka dzieł jest
+  dobierana, gdy poprzednia przechodzi swoją ścieżkę (kopie, obraz,
+  fakty). Gdy obróbka zostaje w tyle o dwie dziesiątki, dobieranie czeka.
+- Muzeum, które w nocnym dobieraniu nie odpowiada przez 15 s (zamiast
+  30 s), liczy się jako wolne; po trzech takich razach z rzędu odpoczywa,
+  a jego kolej biorą inne źródła.
+- Dziennik partii rozdziela dzieła odrzucone przed pobraniem obrazu,
+  czarno-białe kopie odrzucone po nim i obrazy, których nie udało się
+  pobrać.
+
 ## 1.145.535
 
 - Galeria: wejście z innej karty jest szybsze, a karta dzieła wjeżdża

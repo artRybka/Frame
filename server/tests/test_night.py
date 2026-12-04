@@ -511,6 +511,59 @@ def test_new_works_go_through_their_way_ten_at_a_time(service, monkeypatch) -> N
     assert time.monotonic() - began < 5 and jobs[2].over.is_set()
 
 
+def test_the_next_ten_are_drawn_while_the_ten_before_go_their_way(service, monkeypatch) -> None:
+    # Mateusz 2026-12-04 („Wszystkie 3 ok”): the draws wait for no way but
+    # when the ways fall WAYS_WAITING groups behind.
+    from frame_server import player as player_module
+    from frame_server.library.importer import Job
+
+    player = service.player
+    monkeypatch.setattr(player_module, "GROUP_SPARE", 0.0)
+    monkeypatch.setattr(Night, "sleep", lambda self, seconds: not self.stop.wait(0.02))
+    player._way_pace = 0.0
+    drawn_while: list[int] = []
+    went: list[list[str]] = []
+    jobs: list[Job] = []
+
+    def through(ids, quiet):
+        time.sleep(0.2)
+        drawn_while.append(len(jobs[0].item_ids))
+        went.append(list(ids))
+        return {}
+
+    monkeypatch.setattr(service.way, "through", through)
+    monkeypatch.setattr(service.way, "asked_along", lambda came, night: None)
+    most = [0]
+
+    def grow(night: bool = False, each=None, count: int = 0) -> Job:
+        job = Job(id="j", description="catalogue")
+        job.each, job.group = each, player_module.GROUP
+        jobs.append(job)
+
+        def work() -> None:
+            while not job.over.is_set() and len(job.item_ids) < 60:
+                job.item_ids.append(f"w{len(job.item_ids)}")
+                job.hand()
+                waiting = len(job.item_ids) // 10 - len(went)
+                most[0] = max(most[0], waiting)
+                time.sleep(0.002)
+            job.hand(whole=True)
+            job.finished = True
+
+        threading.Thread(target=work, daemon=True).start()
+        return job
+
+    monkeypatch.setattr(player, "grow_catalogue", grow)
+    whole = Night(threading.Event(), time.monotonic() + 60, asked=True, works=60)
+    assert player.grow_at_night(whole) == 1
+    # More were drawn while the first ten went their way, in order still.
+    assert drawn_while[0] > 10
+    assert [w for group in went for w in group] == jobs[0].item_ids
+    # The way under way and those waiting, never more.
+    assert most[0] <= player_module.WAYS_WAITING + 2
+    assert player.night_took == 60
+
+
 def test_a_job_hands_its_works_over_in_groups(museums) -> None:  # noqa: F811
     from dataclasses import asdict
 
