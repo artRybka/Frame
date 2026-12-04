@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.145.528
+
+- Poziomo: studium dzieła otwarte w poziomie i obrócone do pionu już nie
+  wyłącza aplikacji.
+- Szukaj w poziomie: w otwartej grupie (Kolor, Technika…) znów można
+  wybierać.
+- Poziomo: pod paskiem u góry nic się nie rozmywa i nie zasłania dzieł
+  (Playlisty, listy Odkrywaj, studium, karta dzieła, Ramka). W studium i na
+  karcie tekst prawej kolumny znika tuż nad paskiem, dzieło z lewej zostaje
+  całe.
+- Poziomo: po wejściu w studium albo w listę z Odkrywaj nic się nie
+  przesuwa, gdy pojawiają się przyciski paska; dzieło w studium nie zmienia
+  rozmiaru.
+
 ## 1.145.527
 
 - Poziomo, po przeglądzie krytyka: „+” w Playlistach już nie dotyka
