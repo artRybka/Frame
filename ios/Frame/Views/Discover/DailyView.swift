@@ -475,7 +475,16 @@ struct DailyView: View {
                 picture(work)
             } rest: {
                 rest()
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    // The width the column is given, never its content's:
+                    // the size drawing, the sheet and the frame's preview
+                    // are as wide as this, so once a wider column was
+                    // measured (before the work's own shape came, the
+                    // column at a guessed one) they held it there, the text
+                    // past the screen's right edge and the work pushed
+                    // under the back button (Mateusz 2026-12-04 19:20, a
+                    // wide landscape's study). `minWidth` too: with `maxWidth`
+                    // alone the frame takes a wider content's width.
+                    .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
                     .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { restWidth = $0 }
                     // Rows running to the page's edges (the life's line, the
                     // composition's sheet) stop at the study's column, not

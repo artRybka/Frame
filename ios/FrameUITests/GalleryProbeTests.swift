@@ -1119,16 +1119,16 @@ final class GalleryProbeTests: XCTestCase {
         try? FileManager.default.createDirectory(atPath: Self.folder, withIntermediateDirectories: true)
         let device = XCUIDevice.shared
         defer { device.orientation = .portrait }
-        for at in 0 ..< 12 {
+        for index in 0 ..< 12 {
             let app = XCUIApplication()
             app.launchArguments = [
-                "-demo", "YES", "-screen", "detail", "-detailAt", "\(at)", "-turnEverywhere", "YES",
-                "-galleryLog", "\(Self.folder)/gallery-each-\(at).log", "-galleryTrace", "YES",
+                "-demo", "YES", "-screen", "detail", "-detailAt", "\(index)", "-turnEverywhere", "YES",
+                "-galleryLog", "\(Self.folder)/gallery-each-\(index).log", "-galleryTrace", "YES",
             ]
             device.orientation = .portrait
             app.launch()
             sleep(6)
-            let name = "each-\(at)"
+            let name = "each-\(index)"
             let title = app.navigationBars.firstMatch.exists ? "bar" : "no bar"
             mark(app, "\(name): upright (\(title))")
             device.orientation = .landscapeLeft

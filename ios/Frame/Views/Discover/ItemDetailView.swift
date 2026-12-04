@@ -2924,7 +2924,11 @@ struct CardColumns<Picture: View, Rest: View>: View {
                     .zIndex(1)
                 VStack(alignment: .leading, spacing: 24) { rest }
                     .padding(.top, 8)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    // Never wider than it is given: a content wider than
+                    // its column (a width held from before) widened the two
+                    // columns past the screen, the work under the back
+                    // button (the study of 2026-12-04 19:20).
+                    .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
                     // Scrolled up, the text goes on to the screen's top,
                     // sharp under the bar's buttons, with nothing fading
                     // (Mateusz 2026-12-04 11:46: "Niech treść przy
