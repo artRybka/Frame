@@ -130,6 +130,9 @@ struct ItemDetailView: View {
     @State private var laid = CardSides.now
     /// The title's column, for a long title on its side (`titleBlock`).
     @State private var titleWidth: CGFloat = 0
+    /// On its side: the title wants more than three lines at its own size
+    /// (`TitleFits`).
+    @State private var titleOver = false
     /// A long title on its side, tapped: whole.
     @State private var titleWhole = false
     @Environment(\.verticalSizeClass) private var vertical
@@ -2064,7 +2067,7 @@ struct ItemDetailView: View {
             // has a smaller one, and three lines, whole on a tap: the
             // buttons under it stay on the screen (variant D, the
             // reviewer's note on the sketches of 2026-12-04).
-            let long = sides.on && CGFloat(said.count) * 30 * 0.5 > 3 * max(titleWidth, 200)
+            let long = sides.on && titleOver
             TitleWithYear(
                 title: said,
                 date: photo ? "" : date,
@@ -2080,6 +2083,22 @@ struct ItemDetailView: View {
             )
                 .lineLimit(long && !titleWhole ? 3 : nil)
                 .fixedSize(horizontal: false, vertical: true)
+                // Whether three lines hold it at 30 points, laid out
+                // hidden at the column's width: guessed from its letters, a
+                // title of 125 took four (run 59 on the Mac, "fold-shape-1").
+                .background(alignment: .topLeading) {
+                    if sides.on, titleWidth > 0 {
+                        TitleFits(over: $titleOver) {
+                            TitleWithYear(
+                                title: said, date: photo ? "" : date, font: .serif(30, weight: .semibold),
+                                zoom: item.isFragment ? nil : Fragments.depth(fragments, scale: displayScale),
+                                lowSide: lowSide, restored: item.sharper?.isPro == true,
+                                cropped: item.isCropped, cleaned: item.cleanedShown != nil
+                            )
+                        }
+                        .frame(width: titleWidth, alignment: .topLeading)
+                    }
+                }
                 // The museum's title fades into the Polish one.
                 .contentTransition(.opacity)
                 // Opened in Polish: a light passes over it once, a hint
@@ -2544,6 +2563,31 @@ enum FramePositionProbe {
 /// far a finger has drawn it past its top, and the finger lifting
 /// (`CardLeave`). One modifier on the card's body, which the compiler
 /// can only just type-check as it is.
+/// Whether a text wants more than three lines where it is: laid out twice,
+/// hidden, in three lines and whole, and their heights compared.
+private struct TitleFits<Content: View>: View {
+    @Binding var over: Bool
+    @ViewBuilder let content: () -> Content
+    @State private var three: CGFloat = 0
+    @State private var whole: CGFloat = 0
+
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            content()
+                .lineLimit(3)
+                .fixedSize(horizontal: false, vertical: true)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { three = $0 }
+            content()
+                .fixedSize(horizontal: false, vertical: true)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { whole = $0 }
+        }
+        .hidden()
+        .accessibilityHidden(true)
+        .allowsHitTesting(false)
+        .onChange(of: whole > three + 1, initial: true) { _, now in over = now }
+    }
+}
+
 private struct CardScroll: ViewModifier {
     @Environment(\.verticalSizeClass) private var vertical
     @Binding var lift: CGFloat
