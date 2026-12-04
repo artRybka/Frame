@@ -91,13 +91,9 @@ extension View {
     /// not an empty one over the page: that took every tap under it, 24 to
     /// 78 points from the top (run 42), and turned upright the page stayed
     /// under a small bar.
-    /// `edge`: a bar of the page's own at its top (Szukaj's row of groups,
-    /// a `safeAreaBar`) keeps the scroll's edge under it, so what is
-    /// scrolled there fades (run 50 on the Mac: "3 dzieła" sharp over the
-    /// row at the screen's top).
-    func upWithoutTheBar(_ up: Bool, edge: Bool = false) -> some View {
+    func upWithoutTheBar(_ up: Bool) -> some View {
         ignoresSafeArea(.container, edges: up ? .top : [])
-            .scrollEdgeEffectHidden(up && !edge, for: .top)
+            .scrollEdgeEffectHidden(up, for: .top)
             .toolbarVisibility(up ? .hidden : .automatic, for: .navigationBar)
     }
 }

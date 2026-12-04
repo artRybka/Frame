@@ -64,6 +64,8 @@ struct MuseumSearchView: View {
     /// A group open: on its side it hangs over the page, which steps back
     /// under it (`GroupPanelOpen`).
     @State private var groupOpen = false
+    /// On its side, where the row of groups ends on the screen (`RowFade`).
+    @State private var rowEnd: CGFloat = 0
     /// Where the squares start, from the top of the scrolled content.
     @State private var squaresTop: CGFloat = 0
     /// Where the results are scrolled to: back to the top for a new search.
@@ -210,6 +212,10 @@ struct MuseumSearchView: View {
             guard new > old else { return nil }
             return new == PullForMore.count ? .impact(weight: .medium) : .selection
         }
+        // On its side what is scrolled up behind the row of groups fades out
+        // there, and nothing shows over the row (run 49 on the Mac: "3
+        // dzieła" sharp at the screen's top); the glows behind stay.
+        .mask { RowFade(on: onSide, end: rowEnd) }
         // Behind the works, under the scrolled page, in their colours once they are here.
         .background { SearchGlow(amongWorks: worksShown, found: foundColours, drift: glowDrift).ignoresSafeArea() }
         .paperPage()
@@ -227,19 +233,20 @@ struct MuseumSearchView: View {
         // (gone, they would leave a band there or move the page); while
         // typing the suggestions are over the keyboard instead. With the
         // field down in the tab bar, at the very top of the screen.
-        // A bar of the scroll view's (`safeAreaBar`): the results scrolled
-        // under it fade there, and none show over it (run 49 on the Mac:
-        // "3 dzieła" over the row, at the screen's top).
-        .safeAreaBar(edge: .top, spacing: 0) {
+        // An inset of the page's own, not a bar of the scroll view's
+        // (`safeAreaBar`): that one took no taps below its row, and an open
+        // group hangs there (Mateusz 2026-12-04 07:04: "nie da się klikać
+        // (nic wybrać) wewnątrz grup").
+        .safeAreaInset(edge: .top, spacing: 0) {
             if onSide {
                 groupsBar
                     .padding(.top, groupsUp ? Self.topUp : 6)
                     .opacity(lookup.suggesting(fieldFocused) ? 0 : 1)
+                    .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { rowEnd = $0 }
             }
         }
-        .scrollEdgeEffectStyle(onSide ? .soft : nil, for: .top)
         .onPreferenceChange(GroupPanelOpen.self) { open in groupOpen = open }
-        .upWithoutTheBar(groupsUp, edge: true)
+        .upWithoutTheBar(groupsUp)
         .background {
             SearchFieldPlace(typing: fieldFocused) { below in
                 guard LaunchRoute.searchOnSide != "below", below != fieldBelow else { return }
@@ -1031,5 +1038,27 @@ private struct PlaylistCorner: ViewModifier {
                 .contentShape(Circle())
         }
         .accessibilityLabel("Utwórz playlistę z tego wyszukiwania")
+    }
+}
+
+/// The results on its side, fading out as they go up behind Szukaj's row of
+/// groups at the top: gone above its middle, whole below it (only the
+/// results: the glows behind them stay).
+private struct RowFade: View {
+    let on: Bool
+    /// Where the row ends, in the screen's points.
+    let end: CGFloat
+
+    var body: some View {
+        GeometryReader { geometry in
+            let row = on ? max(end - geometry.frame(in: .global).minY, 0) : 0
+            VStack(spacing: 0) {
+                Color.clear.frame(height: row * 0.45)
+                LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom)
+                    .frame(height: row * 0.55)
+                Color.black
+            }
+        }
+        .ignoresSafeArea()
     }
 }

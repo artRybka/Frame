@@ -106,7 +106,7 @@ struct PlaylistsView: View {
             .paperPage(glow: glow, lift: scrolled, colours: 4)
             // On its side the "+" alone in the bar (Mateusz 2026-12-03
             // 21:33: "bez nagłówka").
-            .titleUpright("Playlisty")
+            .titleUpright("Playlisty", root: true)
             .serverLinkBadge()
             .toolbar {
                 toolbar

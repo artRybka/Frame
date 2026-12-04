@@ -127,7 +127,18 @@ struct ItemDetailView: View {
     /// On its side (Galeria turned): two columns, the work at the left,
     /// staying where it is while the rest scrolls at the right (Mateusz
     /// 2026-12-03 00:10: "na pewno trzeba dorobić kartę w 2 kolumnach").
-    @State private var sides = CardSides.now
+    @State private var seen = CardSides.now
+    @Environment(\.verticalSizeClass) private var vertical
+    /// Two columns on its side by the phone's turn (the size class), not by
+    /// the scroll's own shape: the study, laid out so, stayed in two
+    /// columns turned upright and the app never came back from the turn
+    /// (Mateusz 2026-12-04 07:04, 0x8BADF00D; run 52 on the Mac).
+    private var sides: CardSides {
+        var sides = seen
+        sides.on = vertical == .compact
+        if !sides.on { sides.down = 0 }
+        return sides
+    }
     /// The work's fragments, or its whole work's on a fragment's card
     /// (`FragmentStrip`); nil until asked, none for most works.
     @State private var fragments: FragmentsView?
@@ -236,7 +247,7 @@ struct ItemDetailView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .animation(.easeOut(duration: 0.3), value: showsCard)
             }
-            .modifier(CardScroll(lift: $scrolled, sides: $sides, covered: correctingCut || retakingOwn, leave: leave) { letGoDrawnDown() })
+            .modifier(CardScroll(lift: $scrolled, sides: $seen, covered: correctingCut || retakingOwn, leave: leave) { letGoDrawnDown() })
             .task {
                 // CI screenshots: "Podobne wyglądem" at the card's end, once
                 // the card and the row are in (whatever the Polish texts do).
@@ -2510,6 +2521,7 @@ enum FramePositionProbe {
 /// (`CardLeave`). One modifier on the card's body, which the compiler
 /// can only just type-check as it is.
 private struct CardScroll: ViewModifier {
+    @Environment(\.verticalSizeClass) private var vertical
     @Binding var lift: CGFloat
     @Binding var sides: CardSides
     /// The cut or the camera over the card: upright (`Turning.coverUp`).
@@ -2524,17 +2536,19 @@ private struct CardScroll: ViewModifier {
                 // The container is the height seen already, between the
                 // bars (less its insets again, the work had some 160 points
                 // of a 402 high screen: the probe's film of 2026-12-03).
+                // Whether it lies on its side is the card's (`sides`).
                 CardSides(
-                    on: geometry.containerSize.width > geometry.containerSize.height,
+                    on: true,
                     room: geometry.containerSize.height,
                     down: geometry.contentOffset.y + geometry.contentInsets.top
                 )
             } action: { _, now in
                 sides = now
             }
-            // On its side the text scrolls up under the bar's buttons:
-            // softened there (the reviewer's note of 2026-12-03).
-            .scrollEdgeEffectStyle(sides.on ? .soft : nil, for: .top)
+            // Nothing fades under the bar on its side: the work stands at
+            // the top of its column, and a blur went over it (Mateusz
+            // 2026-12-04 07:04: "Gradient zawsze musi być za tekstem").
+            .scrollEdgeEffectHidden(vertical == .compact, for: .top)
     }
 
     @ViewBuilder
@@ -2610,6 +2624,25 @@ struct CardSides: Equatable {
 
     /// How far down the work's column goes to stay where it is.
     var pinned: CGFloat { on ? max(down, 0) : 0 }
+
+    /// The height seen between the bars on a page whose bar comes in after
+    /// it (`SteadyUnderTheBar`), steady meanwhile: the scroll's whole height
+    /// less what the bars cover at rest. Gone by what they covered the
+    /// moment, the study's work grew and shrank as its bar showed (Mateusz
+    /// 2026-12-04 07:04: "guziki u góry wchodzą po chwili skalując dzieło z
+    /// lewej i skacze"; run 52 on the Mac: 362, 220, then 298 points as the
+    /// bar came in, the tab bar's 64 at the foot only with it).
+    static func steadyRoom(_ geometry: ScrollGeometry) -> CGFloat {
+        let insets = geometry.contentInsets
+        guard geometry.containerSize.width > geometry.containerSize.height else {
+            return geometry.containerSize.height
+        }
+        if insets.bottom > 0 { foot = insets.bottom }
+        return geometry.containerSize.height + insets.bottom - max(insets.bottom, foot)
+    }
+
+    /// What the tab bar covers at the foot on its side, once seen.
+    nonisolated(unsafe) static var foot: CGFloat = 64
 }
 
 /// The card's two actions side by side, with only their icons where their

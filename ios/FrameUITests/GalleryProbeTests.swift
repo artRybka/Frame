@@ -1010,20 +1010,23 @@ final class GalleryProbeTests: XCTestCase {
         try? FileManager.default.createDirectory(atPath: Self.folder, withIntermediateDirectories: true)
         let device = XCUIDevice.shared
         defer { device.orientation = .portrait }
+        // Entered on its side first (run 52: the study entered so never
+        // came back from the turn upright), then turned there.
         let screens: [(screen: String, scrolls: Int, extra: [String])] = [
-            ("daily", 0, []), ("daily", 3, []), ("daily", 9, []), ("discover", 0, ["-pushDaily", "3"]),
-            ("detail", 2, []), ("discover-theme", 1, []), ("playlist", 1, []), ("discover", 1, []),
-            ("playlists", 1, []), ("frame", 1, []),
+            ("discover", 0, ["-pushDaily", "3"]), ("discover", 3, ["-pushDaily", "3"]),
+            ("detail", 1, ["-onSide"]), ("discover-theme", 1, ["-onSide"]), ("playlist", 1, ["-onSide"]),
+            ("daily", 0, []), ("daily", 9, []), ("detail", 2, []), ("discover-theme", 1, []),
+            ("playlist", 1, []), ("discover", 1, []), ("playlists", 1, []), ("frame", 1, []),
         ]
         for (n, entry) in screens.enumerated() {
             let app = XCUIApplication()
             app.launchArguments = [
                 "-demo", "YES", "-screen", entry.screen, "-turnEverywhere", "YES",
                 "-galleryLog", "\(Self.folder)/gallery-upright.log", "-galleryTrace", "YES",
-            ] + entry.extra
+            ] + entry.extra.filter { $0 != "-onSide" }
             let name = String(format: "up-%02d-%@-%d", n, entry.screen, entry.scrolls)
-            // The study entered on its side: turned first, opened after.
-            let enteredOnSide = entry.extra.contains("-pushDaily")
+            // Entered on its side: turned first, opened after.
+            let enteredOnSide = entry.extra.contains("-pushDaily") || entry.extra.contains("-onSide")
             device.orientation = enteredOnSide ? .landscapeLeft : .portrait
             app.launch()
             mark(app, "\(name): launched")
@@ -1074,7 +1077,8 @@ final class GalleryProbeTests: XCTestCase {
         try? FileManager.default.createDirectory(atPath: Self.folder, withIntermediateDirectories: true)
         let device = XCUIDevice.shared
         defer { device.orientation = .portrait }
-        for way in ["below", "system"] {
+        // Upright first: what a pick does where it always worked.
+        for way in ["upright", "below", "system"] {
             let app = XCUIApplication()
             app.launchArguments = [
                 "-demo", "YES", "-screen", "search", "-turnEverywhere", "YES",
@@ -1083,7 +1087,7 @@ final class GalleryProbeTests: XCTestCase {
             device.orientation = .portrait
             app.launch()
             sleep(6)
-            device.orientation = .landscapeLeft
+            if way != "upright" { device.orientation = .landscapeLeft }
             sleep(4)
             for group in ["Kolor", "Technika"] {
                 let button = app.buttons[group]
