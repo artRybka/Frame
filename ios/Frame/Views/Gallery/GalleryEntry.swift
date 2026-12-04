@@ -42,10 +42,75 @@ enum GalleryEntry {
 
     private static var playing = false
 
+    /// Galeria made before its tab is first chosen (`prebuild`): its view
+    /// lies under the app, in the window, while it lays out its pages.
+    static private(set) var prebuilding = false
+    private static weak var prebuilt: UIView?
+
+    /// Galeria made under the app soon after the start, so the first way in
+    /// is as quick as the next (Mateusz 2026-12-04 22:29 UTC: "popraw także
+    /// to czekanie po starcie"). Chosen first, its tab built it then, which
+    /// held the main thread 0.24–0.67 s and kept the card waiting for its
+    /// work 0.5–1.1 s after the tap (the films of 2026-12-04).
+    ///
+    /// The tab's own view, laid in the window under everything at the
+    /// screen's size (off the screen, its safe area was none and its pages
+    /// were laid out for another height), till Galeria's work is shown there
+    /// (`ready`) or 4 s pass. Meanwhile Galeria is not up (`onScreen`): no
+    /// looks are counted, nothing cut ahead, the joke not asked, the phone
+    /// not turned with it.
+    static func prebuild() async {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        guard !ready, !playing, prebuilt == nil,
+              let window = scenes.first?.keyWindow ?? scenes.first?.windows.first,
+              let tabs = tabController(in: window.rootViewController),
+              tabs.selectedIndex != 0,
+              let gallery = tabs.viewControllers?.first
+        else { return GalleryLog.note("prebuild: no tab to build") }
+        gallery.loadViewIfNeeded()
+        let view = gallery.view!
+        guard view.window == nil else { return GalleryLog.note("prebuild: already in a window") }
+        GalleryLog.note("prebuild: \(type(of: gallery)) under the app")
+        prebuilding = true
+        view.frame = window.bounds
+        view.isUserInteractionEnabled = false
+        view.accessibilityElementsHidden = true
+        window.insertSubview(view, at: 0)
+        prebuilt = view
+        view.setNeedsLayout()
+        view.layoutIfNeeded()
+        let until = ContinuousClock.now + .seconds(4)
+        while !ready, prebuilt != nil, ContinuousClock.now < until {
+            try? await Task.sleep(for: .milliseconds(50))
+        }
+        GalleryLog.note("prebuild: \(ready ? "ready" : "not ready")")
+        endPrebuild()
+    }
+
+    /// The view made under the app given back to its tab.
+    static func endPrebuild() {
+        guard let view = prebuilt else { return }
+        prebuilt = nil
+        view.removeFromSuperview()
+        view.isUserInteractionEnabled = true
+        view.accessibilityElementsHidden = false
+        prebuilding = false
+    }
+
+    private static func tabController(in controller: UIViewController?) -> UITabBarController? {
+        guard let controller else { return nil }
+        if let tabs = controller as? UITabBarController { return tabs }
+        for child in controller.children {
+            if let tabs = tabController(in: child) { return tabs }
+        }
+        return tabController(in: controller.presentedViewController)
+    }
+
     /// Called as the tab is chosen, in place of the change (`change`):
     /// the screen as it is now is what steps back, and the tab changes
     /// once it is taken.
     static func play(then change: @escaping () -> Void) {
+        endPrebuild()
         let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
         guard !playing, !inGrid, !UIAccessibility.isReduceMotionEnabled,
               let window = scenes.first?.keyWindow ?? scenes.first?.windows.first,

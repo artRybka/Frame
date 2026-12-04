@@ -284,6 +284,9 @@ struct RootView: View {
             guard tab != .gallery else { return }
             try? await Task.sleep(for: .seconds(2))
             await GalleryView.warm(model.backend)
+            // Galeria itself made too: the first way into it as quick as the next.
+            guard tab != .gallery else { return }
+            await GalleryEntry.prebuild()
         }
         .task {
             // The crop models ready before a card asks them (the owner's cards cut).

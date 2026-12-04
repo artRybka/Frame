@@ -302,7 +302,12 @@ struct GalleryView: View {
         // Its stock waits while another tab is up: the covers there go
         // first (Mateusz 2026-11-27: "Miniaturki okładek playlist i w
         // odkrywaj wczytują się wolniej").
-        .onAppear { ImageLoader.holdAhead(false); onScreen = true; cutAhead() }
+        .onAppear {
+            // Made under the app before it is chosen (`GalleryEntry.prebuild`):
+            // laid out, not up.
+            guard !GalleryEntry.prebuilding else { return GalleryLog.note("appears, made ahead") }
+            ImageLoader.holdAhead(false); onScreen = true; cutAhead()
+        }
         // It turns with the phone, and so do the cards opened from it,
         // laid in two columns on their side (`Turning`).
         .onChange(of: onScreen, initial: true) { _, up in Turning.galleryUp = up }
@@ -1536,7 +1541,12 @@ struct GalleryView: View {
     /// the first, Galeria held the third).
     private func begin() async {
         guard !begun else { return }
-        defer { begun = true }
+        // Not begun when cut short: Galeria made under the app and given
+        // back to its tab before it lay at its work (`GalleryEntry.prebuild`)
+        // begins again as it comes up; begun then, it began on the first
+        // work, never asked to the one it starts with.
+        var whole = true
+        defer { if whole { begun = true } }
         guard works.count > 1 else { return }
         let at = Self.startIndex(of: works)
         let id = works[at].id
@@ -1548,11 +1558,13 @@ struct GalleryView: View {
         }
         for _ in 0 ..< 60 where !(area.height > 0 && flow.tall >= CGFloat(at + 1) * area.height - 1) {
             try? await Task.sleep(for: .milliseconds(25))
+            if Task.isCancelled { whole = false; return }
         }
         withTransaction(Self.quiet) { position = id }
         var asked = 1
         for _ in 0 ..< 20 {
             try? await Task.sleep(for: .milliseconds(30))
+            if Task.isCancelled { whole = false; return }
             guard position == id, !lies(at: id) else { break }
             // Asked again, by way of the work before: the same id set
             // twice is no change, and no scroll.
