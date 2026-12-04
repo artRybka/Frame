@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.145.526
+
+- Ramka znów się otwiera: w 1.145.524 wejście w kartę wyłączało aplikację
+  (w pionie i w poziomie). Przed wysłaniem do TestFlight sprawdzane jest
+  teraz, czy żaden ekran nie zajmie więcej pamięci, niż telefon na to daje.
+- Szukaj w poziomie z polem na dole: podpowiedzi stoją nad polem, nie na
+  nim; muzea w dwóch kolumnach zamiast trzech.
+- Studium dzieła w poziomie jak karta dzieła: dzieło z lewej (stoi w
+  miejscu), tekst z prawej.
+- W poziomie lista z Odkrywaj i playlista już nie skaczą po wejściu:
+  pasek z przyciskiem wstecz pokazuje się, gdy strona już weszła, i nic
+  nie opada.
+- Poziomo, drobiazgi: tekst przewijany pod przyciskami paska łagodnie
+  znika; w Szukaj otwarta grupa przyciemnia stronę pod sobą, wybrane grupy
+  nie prześwitują przez nią, a wyniki znikają pod rzędem grup.
+
 ## 1.145.525
 
 - Galeria: nowy film żartu (Rembrandt), mniejszy plik.

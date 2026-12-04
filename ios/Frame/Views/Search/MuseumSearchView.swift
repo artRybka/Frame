@@ -61,6 +61,9 @@ struct MuseumSearchView: View {
     /// On its side the system put the field in the tab bar, at the bottom
     /// (`SearchFieldPlace`; `-searchOnSide below` for the simulator).
     @State private var fieldBelow = LaunchRoute.searchOnSide == "below"
+    /// A group open: on its side it hangs over the page, which steps back
+    /// under it (`GroupPanelOpen`).
+    @State private var groupOpen = false
     /// Where the squares start, from the top of the scrolled content.
     @State private var squaresTop: CGFloat = 0
     /// Where the results are scrolled to: back to the top for a new search.
@@ -147,6 +150,11 @@ struct MuseumSearchView: View {
             .padding(.horizontal, Theme.gutter)
             .padding(.bottom, SearchView.bottomPadding)
             .coordinateSpace(.named(SearchView.content))
+            // On its side under an open group (over the page): a line half
+            // under the panel's edge read as cut (run 49 on the Mac, "Brak
+            // dzieł spełniających kryteria" under Kolor).
+            .opacity(onSide && groupOpen ? 0.15 : 1)
+            .animation(.easeOut(duration: 0.2), value: groupOpen)
         }
         .scrollPosition($position)
         .scrollDismissesKeyboard(.immediately)
@@ -219,14 +227,19 @@ struct MuseumSearchView: View {
         // (gone, they would leave a band there or move the page); while
         // typing the suggestions are over the keyboard instead. With the
         // field down in the tab bar, at the very top of the screen.
-        .safeAreaInset(edge: .top, spacing: 0) {
+        // A bar of the scroll view's (`safeAreaBar`): the results scrolled
+        // under it fade there, and none show over it (run 49 on the Mac:
+        // "3 dzieła" over the row, at the screen's top).
+        .safeAreaBar(edge: .top, spacing: 0) {
             if onSide {
                 groupsBar
                     .padding(.top, groupsUp ? Self.topUp : 6)
                     .opacity(lookup.suggesting(fieldFocused) ? 0 : 1)
             }
         }
-        .upWithoutTheBar(groupsUp)
+        .scrollEdgeEffectStyle(onSide ? .soft : nil, for: .top)
+        .onPreferenceChange(GroupPanelOpen.self) { open in groupOpen = open }
+        .upWithoutTheBar(groupsUp, edge: true)
         .background {
             SearchFieldPlace(typing: fieldFocused) { below in
                 guard LaunchRoute.searchOnSide != "below", below != fieldBelow else { return }
@@ -242,8 +255,12 @@ struct MuseumSearchView: View {
         // results, the groups narrowing them (Mateusz 2026-11-13).
         .termSuggestions(
             lookup, tokens: tokens, focused: $fieldFocused,
-            // On its side the field is at the top, not over the keyboard.
-            overKeyboard: onSide ? TermFacetBar.underNothing : TermFacetBar.overField
+            // On its side the field is at the top, not over the keyboard,
+            // unless it lies in the tab bar: then it rides over the keyboard
+            // as upright, and the suggestions stand over it (Mateusz
+            // 2026-12-04 00:11, 1.145.524: "podpowiedzi nachodzą na pasek
+            // szukaj").
+            overKeyboard: onSide && !fieldBelow ? TermFacetBar.underNothing : TermFacetBar.overField
         )
         .task {
             guard let status = try? await model.backend.looksStatus() else { return }

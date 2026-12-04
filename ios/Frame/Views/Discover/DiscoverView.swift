@@ -89,6 +89,11 @@ struct DiscoverView: View {
                 StudiesGridView()
             }
         }
+        // The first page opened over this one with no bar shows its own
+        // once it is in (`SteadyUnderTheBar`). On the stack, not on its
+        // first page: from there it never reached the pages opened over it
+        // (run 48 on the Mac: "bar waits false" all along the way in).
+        .environment(\.overBarless, barless ? path.count : 0)
         .opensStudies(on: $path)
         .onChange(of: model.suggestionsOpened) { path = NavigationPath() }
         // The artist of the week from a notification: its theme, loaded if need be.

@@ -602,7 +602,14 @@ struct TermFacetBar: View {
             .frame(maxWidth: .infinity, minHeight: 44)
             .foregroundStyle(on ? Theme.paper : Theme.ink)
             .contentShape(Capsule())
-            .glassEffect(on ? Glass.regular.tint(Theme.ink).interactive() : Glass.regular.interactive(), in: .capsule)
+            // In one row under an open group the row keeps its room unseen
+            // (`opacity`), but glass does not go with opacity: the picked
+            // ones' dark glass showed through the panel (run 49 on the Mac).
+            .glassEffect(
+                oneRow && grown ? Glass.identity
+                    : on ? Glass.regular.tint(Theme.ink).interactive() : Glass.regular.interactive(),
+                in: .capsule
+            )
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frames[facet] = $0 }
         }
         .buttonStyle(.plain)
@@ -1213,8 +1220,10 @@ struct TermFacetPanel: View {
             }
             .pickerStyle(.segmented)
             // Bands with the museums' works, on the panel's glass (szkic 4;
-            // no counts nor notes under them, Mateusz 2026-11-08).
-            PlaceBands(tokens: $tokens, out: out, filter: filter, columns: wide ? 3 : 1)
+            // no counts nor notes under them, Mateusz 2026-11-08). On its side
+            // in two columns (Mateusz 2026-12-04 00:43: "grupa muzeów w
+            // szukaj - daj tam 2 a nie 3 kolumny").
+            PlaceBands(tokens: $tokens, out: out, filter: filter, columns: wide ? 2 : 1)
         }
     }
 }

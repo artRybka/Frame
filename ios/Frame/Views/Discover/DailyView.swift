@@ -228,6 +228,14 @@ struct DailyView: View {
     /// The work's fragments (a scroll's parts, a Commons tile set), once
     /// asked; none for most works.
     @State private var fragments: FragmentsView?
+    /// On its side the page is laid as the work's card is, in two columns
+    /// (`CardColumns`): the work at the left standing still, the study
+    /// scrolled at the right (Mateusz 2026-12-04 00:43: "Zweryfikuj widok
+    /// poziomy studium dzieła"; across the whole width a work was taller
+    /// than the screen and the lines of the text some 790 points long).
+    @State private var sides = CardSides.now
+    /// The study's column on its side, once laid out.
+    @State private var restWidth: CGFloat = 0
 
     var body: some View {
         ScrollViewReader { proxy in
@@ -241,6 +249,17 @@ struct DailyView: View {
                     .animation(.easeOut(duration: 0.4), value: coming == nil)
             }
             .glowLift($scrolled)
+            .onScrollGeometryChange(for: CardSides.self) { geometry in
+                CardSides(
+                    on: geometry.containerSize.width > geometry.containerSize.height,
+                    room: geometry.containerSize.height,
+                    down: geometry.contentOffset.y + geometry.contentInsets.top
+                )
+            } action: { _, now in
+                sides = now
+            }
+            // The text scrolls up under the bar's buttons: softened there.
+            .scrollEdgeEffectStyle(sides.on ? .soft : nil, for: .top)
             .onChange(of: work) { _, work in
                 if let work { DailyPeeks.keep(work, for: route) }
             }
@@ -322,8 +341,7 @@ struct DailyView: View {
         if let coming {
             // On its way: the picture and the title, and only that it is
             // being prepared; nothing of its text (Mateusz 2026-11-15).
-            VStack(alignment: .leading, spacing: 6) {
-                picture(work)
+            laid(work) {
                 VStack(alignment: .leading, spacing: 0) {
                     comingLabel
                     StudyComingCard(state: coming.activityState)
@@ -337,8 +355,7 @@ struct DailyView: View {
             // placeholder's thumbnail and the page's picture, faded one over
             // the other, blinked it.
             // The label 12 pt under the picture (6 here, 6 its own).
-            VStack(alignment: .leading, spacing: 6) {
-                picture(work)
+            laid(work) {
                 ZStack(alignment: .top) {
                     if let work {
                         content(work)
@@ -368,6 +385,36 @@ struct DailyView: View {
             .frame(maxWidth: .infinity)
             .padding(.top, 80)
         }
+    }
+
+    /// The picture and the study under it; on its side beside it, as on the
+    /// work's card.
+    @ViewBuilder
+    private func laid<Rest: View>(_ work: DailyWork?, @ViewBuilder rest: () -> Rest) -> some View {
+        if sides.on {
+            CardColumns(sides: sides, aspect: shape(work)) {
+                picture(work)
+            } rest: {
+                rest()
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { restWidth = $0 }
+                    // Rows running to the page's edges (the life's line, the
+                    // composition's sheet) stop at the study's column, not
+                    // under the work (run 49 on the Mac: the line across the
+                    // whole screen, the sheet touching the work).
+                    .clipShape(LeftEdge(leeway: 12))
+            }
+        } else {
+            VStack(alignment: .leading, spacing: 6) {
+                picture(work)
+                rest()
+            }
+        }
+    }
+
+    /// The work's shape (width over height), from the page or what was known before it.
+    private func shape(_ work: DailyWork?) -> CGFloat {
+        (work?.item.item ?? peek?.item).map { aspect($0) } ?? 1.5
     }
 
     /// The colours glowing at the top: those of the tile or card it was
@@ -761,10 +808,17 @@ struct DailyView: View {
     /// as tall as the picture's shape makes it. Sized from the page itself,
     /// not from what the column around it holds yet: laid out by the shape
     /// alone it loaded narrower than the page and sometimes stayed so.
+    /// On its side, as large as its column and the height seen let it.
     @ViewBuilder
     private func pictureBox(_ ratio: CGFloat) -> some View {
         let width = pageWidth - 2 * Theme.gutter
-        if width > 0 {
+        if sides.on {
+            let column = CardColumns<EmptyView, EmptyView>.column(
+                of: CardColumns<EmptyView, EmptyView>.spanNow, aspect: max(ratio, 0.1), tallest: sides.pictureMost
+            )
+            let height = min(sides.pictureMost, column / max(ratio, 0.1))
+            Color.clear.frame(width: height * ratio, height: height)
+        } else if width > 0 {
             Color.clear.frame(width: width, height: width / ratio)
         } else {
             Color.clear.frame(maxWidth: .infinity).aspectRatio(ratio, contentMode: .fit)
@@ -781,7 +835,7 @@ struct DailyView: View {
         let under = peek?.thumb ?? work?.item.thumb
         let underFallback = peek != nil ? peek?.fallback : work?.item.thumbFallback
         let item = work?.item.item ?? peek?.item
-        return pictureBox(item.map { aspect($0) } ?? 1.5)
+        return pictureBox(shape(work))
             .overlay {
                 if let under {
                     ArtImage(
@@ -1084,7 +1138,7 @@ struct DailyView: View {
             }
             // The sheet is made for the first take's field: a take with
             // another field (older analyses had two) goes on the picture.
-            let column: CGFloat? = pageWidth > 0 ? pageWidth - 2 * Theme.gutter : nil
+            let column: CGFloat? = pageWidth > 0 ? columnWidth : nil
             if let drawn = work.compositionDrawn, shown.field == takes.first?.field, drawn.sheet != drawnFailed {
                 // The sheet an image model drew for the take (Mateusz
                 // 2026-11-12 22:14: "Jest świetnie. Wdrażamy.").
@@ -1444,9 +1498,17 @@ struct DailyView: View {
         }
     }
 
-    /// The page's column, less its margins; a guess before the page is measured.
+    /// The page's column, less its margins; a guess before the page is
+    /// measured. On its side the study's column, at the work's right.
     private var columnWidth: CGFloat {
-        pageWidth > 0 ? pageWidth - 2 * Theme.gutter : 340
+        if sides.on {
+            if restWidth > 0 { return restWidth }
+            let span = CardColumns<EmptyView, EmptyView>.spanNow
+            return max(span - CardColumns<EmptyView, EmptyView>.column(
+                of: span, aspect: max(shape(work), 0.1), tallest: sides.pictureMost
+            ) - CardColumns<EmptyView, EmptyView>.gap, 240)
+        }
+        return pageWidth > 0 ? pageWidth - 2 * Theme.gutter : 340
     }
 
     /// The work framed as the frame will show it, in the frame's shape and
@@ -1801,6 +1863,17 @@ enum DailyPeeks {
 /// one (some run to 150 characters) is in plain letters, hard to read in
 /// capitals. Held, the artist looks for their other works on Szukaj, as in
 /// "O autorze".
+/// A clip at a view's left edge (less `leeway`) alone: above, below and
+/// to the right it lets everything be drawn.
+struct LeftEdge: Shape {
+    var leeway: CGFloat = 0
+
+    func path(in rect: CGRect) -> Path {
+        let far: CGFloat = 100_000
+        return Path(CGRect(x: rect.minX - leeway, y: rect.minY - far, width: rect.width + leeway + far, height: rect.height + 2 * far))
+    }
+}
+
 struct StudyLabel: View {
     var title: String
     var byline: String
