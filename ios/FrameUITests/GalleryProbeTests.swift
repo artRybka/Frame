@@ -1160,6 +1160,72 @@ final class GalleryProbeTests: XCTestCase {
         }
     }
 
+    /// Cards with a long "O dziele" (`-demoLongNote 5`, some 4,500 letters,
+    /// as a museum's description with its translation) turned on their
+    /// side from upright and opened on their side (Mateusz 2026-12-04
+    /// 19:57: the card turned froze half turned, the one opened on its side
+    /// stayed small; 1.145.530 was killed by the watchdog measuring that
+    /// text): how long the app takes to answer each step. The log's
+    /// "reading text" lines say each measuring that took long.
+    func testLongNoteCardsOnTheirSide() throws {
+        continueAfterFailure = true
+        try? FileManager.default.createDirectory(atPath: Self.folder, withIntermediateDirectories: true)
+        let device = XCUIDevice.shared
+        defer { device.orientation = .portrait }
+        for index in 0 ..< 6 {
+            for onSide in [false, true] {
+                let app = XCUIApplication()
+                let name = "long-\(index)-\(onSide ? "opened-on-its-side" : "turned")"
+                app.launchArguments = [
+                    "-demo", "YES", "-screen", "detail", "-detailAt", "\(index)", "-turnEverywhere", "YES",
+                    "-demoLongNote", "5",
+                    "-galleryLog", "\(Self.folder)/gallery-\(name).log", "-galleryTrace", "YES",
+                ]
+                device.orientation = onSide ? .landscapeLeft : .portrait
+                var start = Date()
+                app.launch()
+                if onSide {
+                    let idle = app.navigationBars.firstMatch.waitForExistence(timeout: 30)
+                    mark(app, String(
+                        format: "%@: opened, answered %@ after %.1f s", name, idle ? "yes" : "NO",
+                        Date().timeIntervalSince(start)
+                    ))
+                    sleep(4)
+                } else {
+                    sleep(6)
+                    mark(app, "\(name): upright")
+                    device.orientation = .landscapeLeft
+                    start = Date()
+                    let idle = app.navigationBars.firstMatch.waitForExistence(timeout: 30)
+                    mark(app, String(
+                        format: "%@: on its side, answered %@ after %.1f s", name, idle ? "yes" : "NO",
+                        Date().timeIntervalSince(start)
+                    ))
+                    sleep(3)
+                }
+                shot("\(name)-side")
+                let window = app.windows.firstMatch
+                func at(_ x: CGFloat, _ y: CGFloat) -> XCUICoordinate {
+                    window.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y))
+                }
+                for scroll in 1 ... 3 {
+                    start = Date()
+                    at(0.75, 0.85).press(forDuration: 0.05, thenDragTo: at(0.75, 0.15), withVelocity: .fast, thenHoldForDuration: 0)
+                    _ = app.navigationBars.firstMatch.exists
+                    mark(app, String(format: "%@: scrolled %d, answered after %.1f s", name, scroll, Date().timeIntervalSince(start)))
+                    sleep(1)
+                }
+                shot("\(name)-side-scrolled")
+                away(app, "\(name) on its side")
+                device.orientation = .portrait
+                start = Date()
+                _ = app.navigationBars.firstMatch.waitForExistence(timeout: 30)
+                mark(app, String(format: "%@: upright again after %.1f s", name, Date().timeIntervalSince(start)))
+                app.terminate()
+            }
+        }
+    }
+
     /// The card and the study on their side with the tab bar folded at the
     /// lower left (variant D, Mateusz 2026-12-04 15:08): the circle under
     /// the back button, unfolded, folded by a tap beside it, a tab chosen
