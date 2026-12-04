@@ -493,6 +493,8 @@ enum GalleryLog {
         if traced { note(what()) }
     }
 
+    @MainActor static var tracing: Bool { traced }
+
     @MainActor static func note(_ what: @autoclosure () -> String) {
         guard let path else { return }
         // The clock's own time, as the probe's steps and the film have it.

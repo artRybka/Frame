@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// On its side (`Turning.everywhere`) a page has no title in its bar: the
 /// tabs' pages none at all, a page opened from Odkrywaj its name at the top
@@ -112,5 +113,61 @@ private struct SteadyUnderTheBar: ViewModifier {
                 kept = given
             }
             .onChange(of: vertical) { kept = given }
+            .background { if GalleryLog.tracing { BarTrace() } }
+    }
+}
+
+/// The probe's film of the way in (`-galleryTrace YES`): where the bar and
+/// its first button are, frame by frame, for 1.5 s after the page shows
+/// (Mateusz 2026-12-04 00:11: on its side the back button came down 24
+/// points at the end of the way into a list).
+private struct BarTrace: UIViewRepresentable {
+    func makeUIView(context: Context) -> Tracer {
+        let tracer = Tracer()
+        tracer.isUserInteractionEnabled = false
+        return tracer
+    }
+
+    func updateUIView(_ tracer: Tracer, context: Context) {}
+
+    final class Tracer: UIView {
+        private var link: CADisplayLink?
+        private var until = Date.distantPast
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            link?.invalidate()
+            link = nil
+            guard window != nil else { return }
+            until = .now.addingTimeInterval(1.5)
+            let link = CADisplayLink(target: self, selector: #selector(step))
+            link.add(to: .main, forMode: .common)
+            self.link = link
+        }
+
+        @objc private func step() {
+            guard Date.now < until, let window else {
+                link?.invalidate()
+                link = nil
+                return
+            }
+            var next: UIResponder? = self
+            while let responder = next, !(responder is UINavigationController) { next = responder.next }
+            guard let stack = next as? UINavigationController else { return }
+            let bar = stack.navigationBar
+            let button = Self.buttons(in: bar).first.map { "\($0.convert($0.bounds, to: window))" } ?? "none"
+            GalleryLog.note(
+                "bar at \(bar.convert(bar.bounds, to: window)), hidden \(stack.isNavigationBarHidden), "
+                    + "first button \(button), pages \(stack.viewControllers.count)"
+            )
+        }
+
+        private static func buttons(in view: UIView) -> [UIView] {
+            view.subviews.flatMap { sub -> [UIView] in
+                guard !sub.isHidden, sub.alpha > 0.05 else { return [] }
+                if String(describing: type(of: sub)).contains("Button"), sub.bounds.width > 10 { return [sub] }
+                return buttons(in: sub)
+            }
+        }
     }
 }
