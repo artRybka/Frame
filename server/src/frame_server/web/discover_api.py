@@ -1312,12 +1312,8 @@ def _new_hit(svc: FrameService) -> TermHit:
     frame's day): the owner's only, never a museum's search."""
     start = datetime.combine(local.today(), day_time(), local.zone())
     since = start.astimezone(UTC).isoformat(timespec="seconds")
-    _, items = svc.library.query(PlaylistRules(terms=[MINE_NEW]), sort="recent")
-    today = 0
-    for item in items:
-        if item.added_at < since:
-            break
-        today += 1
+    # Today's alone, not the whole catalogue in order (Mateusz 2026-12-04).
+    today = len(svc.library.newest(PlaylistRules(terms=[MINE_NEW]), since))
     return TermHit(
         kind="mine", key=MINE_NEW, name="Nowe w katalogu", detail="od najnowszych", count=today
     )
