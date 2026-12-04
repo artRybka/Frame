@@ -475,6 +475,7 @@ struct SuggestionsPage: View {
         }
         .paperPage()
         .navigationBarTitleDisplayMode(.inline)
+        .steadyUnderTheBar()
         .refreshable { await model.refreshDayPicks() }
         .task { await model.refreshDayPicks() }
     }

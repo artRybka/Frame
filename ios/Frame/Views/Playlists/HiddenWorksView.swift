@@ -31,6 +31,9 @@ struct HiddenWorksView: View {
         }
         .paperPage()
         .navigationBarTitleDisplayMode(.inline)
+        // On its side the page does not drop as it arrives (Mateusz
+        // 2026-12-04 00:11, 1.145.524: a playlist's page fell 24 points).
+        .steadyUnderTheBar()
         .refreshable { await model.refreshPlaylists() }
         .task(id: model.libraryRevision) {
             loading = model.hidden.isEmpty

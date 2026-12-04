@@ -111,6 +111,15 @@ jobs:
           CODE_SIGNING_ALLOWED=NO
           MARKETING_VERSION="${{ steps.version.outputs.version }}"
           CURRENT_PROJECT_VERSION="${{ steps.version.outputs.build }}"
+      - name: No stack frame the phone cannot hold
+        # 1.145.524 crashed on opening Ramka: optimised, NowView's body kept
+        # a whole page on the stack and overflowed the main thread's 1 MB
+        # (the simulator's Debug build never shows it). The archive's
+        # binary is stripped: the names come from its dSYM.
+        run: |
+          app="$RUNNER_TEMP/Frame.xcarchive/Products/Applications/Frame.app"
+          dsym="$RUNNER_TEMP/Frame.xcarchive/dSYMs/Frame.app.dSYM/Contents/Resources/DWARF/Frame"
+          python3 scripts/stack-frames.py "$app/Frame" --dsym "$dsym"
       - name: Keep the entitlements for the export
         # The archive is unsigned, so it carries no entitlements, and the
         # export signs with what the archived app says it needs: an ad-hoc

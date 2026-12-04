@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.145.526
+
+- Ramka znów się otwiera: w 1.145.524 wejście w kartę wyłączało aplikację
+  (w pionie i w poziomie). Przed wysłaniem do TestFlight sprawdzane jest
+  teraz, czy żaden ekran nie zajmie więcej pamięci, niż telefon na to daje.
+- Szukaj w poziomie z polem na dole: podpowiedzi stoją nad polem, nie na
+  nim.
+- Playlisty w poziomie: strona playlisty (i Propozycje dnia, Własne dzieła,
+  Ukryte) już nie opada o kawałek na końcu wejścia.
+
 ## 1.145.525
 
 - Galeria: nowy film żartu (Rembrandt), mniejszy plik.

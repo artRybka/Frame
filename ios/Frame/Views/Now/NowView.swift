@@ -170,50 +170,7 @@ struct NowView: View {
 
     var body: some View {
         NavigationStack(path: $path) {
-            ZStack {
-                // Stays put while the texts below scroll: it belongs to the hero.
-                PaperGlowBackground(swatches: Array((shownItem?.colors ?? browsed?.summary.colors ?? []).prefix(3)))
-                // On its side (the phone turned, `Turning.everywhere`): the
-                // frame's picture stands still in the middle of the screen's
-                // height at the left, the rest scrolls at the right (Mateusz
-                // 2026-12-03 11:15: "podgląd ramki zawsze na środku ekranu
-                // (góra-dół) teraz 'fruwa'"; 11:44 "ramka - ok"). The scroll
-                // view is the whole screen's, as upright, and the picture lies
-                // over it: a scroll view only as tall as the room between the
-                // bars kept the bar and the page laying each other out again
-                // (runs 17 and 19 on the Mac: never idle).
-                scroller(withHero: !onSide)
-                    .overlay(alignment: .leading) {
-                        if onSide {
-                            hero
-                                .frame(width: sideHeroWidth)
-                                .padding(.leading, Theme.gutter)
-                                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
-                                    GalleryLog.note("ramka: picture on its side \(frame)")
-                                }
-                                // A frame standing up from under "Następna zmiana"
-                                // nearly to the screen's foot, past the bars
-                                // (`sideStandingTop`).
-                                .padding(.top, model.isPortrait ? Self.sideStandingTop : 0)
-                                .frame(maxHeight: .infinity, alignment: model.isPortrait ? .top : .center)
-                                .ignoresSafeArea(.container, edges: model.isPortrait ? .vertical : [])
-                        }
-                    }
-                // When the frame changes next, on the buttons' line at the
-                // left (the sketch he took, 11:44). Not an item of the bar:
-                // with one the bar and the page laid each other out again
-                // and again, the app never idle (run 21 on the Mac: two ways
-                // in the bar stalled, out of it none did).
-                // A frame standing up has it under the work's card (`sideLines`).
-                if onSide, !model.isPortrait, offset == 0, undelivered == nil {
-                    TimelineView(.everyMinute) { _ in scheduleOnBar }
-                        .padding(.leading, Theme.gutter)
-                        .padding(.top, Self.sideLineTop)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                        .ignoresSafeArea(edges: .top)
-                        .allowsHitTesting(player?.hold != nil)
-                }
-            }
+            stage()
             .onGeometryChange(for: CGSize.self) { proxy in
                 CGSize(
                     width: proxy.size.width,
@@ -378,25 +335,70 @@ struct NowView: View {
         .opensStudies(on: $path)
     }
 
+    /// The page under the bar: the scrolled texts and, on its side, the
+    /// frame's picture over them. Built and type-erased in a function of its
+    /// own, as are its biggest parts (`scrolled`, `hero`, `belowHero`):
+    /// optimised, the body's long chain of modifiers kept every step of the
+    /// whole page on the stack at once, and in 1.145.524 opening Ramka took
+    /// more than the main thread has ("Thread stack size exceeded"; the
+    /// simulator's Debug build, with eight times the stack, never showed
+    /// it). `ios/scripts/stack-frames.py` stops such a build on its way to
+    /// TestFlight.
+    @inline(never)
+    private func stage() -> AnyView {
+        AnyView(
+            ZStack {
+                // Stays put while the texts below scroll: it belongs to the hero.
+                PaperGlowBackground(swatches: Array((shownItem?.colors ?? browsed?.summary.colors ?? []).prefix(3)))
+                // On its side (the phone turned, `Turning.everywhere`): the
+                // frame's picture stands still in the middle of the screen's
+                // height at the left, the rest scrolls at the right (Mateusz
+                // 2026-12-03 11:15: "podgląd ramki zawsze na środku ekranu
+                // (góra-dół) teraz 'fruwa'"; 11:44 "ramka - ok"). The scroll
+                // view is the whole screen's, as upright, and the picture lies
+                // over it: a scroll view only as tall as the room between the
+                // bars kept the bar and the page laying each other out again
+                // (runs 17 and 19 on the Mac: never idle).
+                scroller(withHero: !onSide)
+                    .overlay(alignment: .leading) {
+                        if onSide {
+                            hero
+                                .frame(width: sideHeroWidth)
+                                .padding(.leading, Theme.gutter)
+                                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
+                                    GalleryLog.note("ramka: picture on its side \(frame)")
+                                }
+                                // A frame standing up from under "Następna zmiana"
+                                // nearly to the screen's foot, past the bars
+                                // (`sideStandingTop`).
+                                .padding(.top, model.isPortrait ? Self.sideStandingTop : 0)
+                                .frame(maxHeight: .infinity, alignment: model.isPortrait ? .top : .center)
+                                .ignoresSafeArea(.container, edges: model.isPortrait ? .vertical : [])
+                        }
+                    }
+                // When the frame changes next, on the buttons' line at the
+                // left (the sketch he took, 11:44). Not an item of the bar:
+                // with one the bar and the page laid each other out again
+                // and again, the app never idle (run 21 on the Mac: two ways
+                // in the bar stalled, out of it none did).
+                // A frame standing up has it under the work's card (`sideLines`).
+                if onSide, !model.isPortrait, offset == 0, undelivered == nil {
+                    TimelineView(.everyMinute) { _ in scheduleOnBar }
+                        .padding(.leading, Theme.gutter)
+                        .padding(.top, Self.sideLineTop)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                        .ignoresSafeArea(edges: .top)
+                        .allowsHitTesting(player?.hold != nil)
+                }
+            }
+        )
+    }
+
     /// The page's scroll view: the frame's picture on top (upright), then
     /// what it shows, the notes, the work's card and the strips.
     private func scroller(withHero: Bool) -> some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 22) {
-                if withHero { hero }
-                belowHero
-            }
-            .pageWidth()
-            // On its side the frame's picture lies at the left (`body`).
-            .padding(.leading, withHero ? Theme.gutter : Theme.gutter + sideHeroWidth + Self.sideGap)
-            .padding(.trailing, withHero ? Theme.gutter : Self.sideTrailing)
-            .padding(.top, 4)
-            // On its side, under the buttons' line and above the tab bar
-            // (`sideTop`).
-            .padding(.top, withHero ? 0 : max(Self.sideContentTop - sideTop, 0))
-            .padding(.bottom, withHero ? 40 : 100)
-            .animation(.easeInOut, value: model.displayProgress == nil)
-            .animation(.easeInOut(duration: 0.4), value: model.player == nil)
+            scrolled(withHero: withHero)
         }
         // On its side the cards reach past the safe area at the right, as
         // far as the island lets them (`sideTrailing`).
@@ -420,9 +422,38 @@ struct NowView: View {
         }
     }
 
-    /// Everything under the frame's picture.
+    /// What scrolls: the frame's picture upright, and everything under it.
+    /// Type-erased in a function of its own (`stage`).
+    @inline(never)
+    private func scrolled(withHero: Bool) -> AnyView {
+        AnyView(
+            VStack(alignment: .leading, spacing: 22) {
+                if withHero { hero }
+                belowHero
+            }
+            .pageWidth()
+            // On its side the frame's picture lies at the left (`body`).
+            .padding(.leading, withHero ? Theme.gutter : Theme.gutter + sideHeroWidth + Self.sideGap)
+            .padding(.trailing, withHero ? Theme.gutter : Self.sideTrailing)
+            .padding(.top, 4)
+            // On its side, under the buttons' line and above the tab bar
+            // (`sideTop`).
+            .padding(.top, withHero ? 0 : max(Self.sideContentTop - sideTop, 0))
+            .padding(.bottom, withHero ? 40 : 100)
+            .animation(.easeInOut, value: model.displayProgress == nil)
+            .animation(.easeInOut(duration: 0.4), value: model.player == nil)
+        )
+    }
+
+    /// Everything under the frame's picture, type-erased in a function of
+    /// its own (`stage`).
+    private var belowHero: AnyView { erasedBelowHero() }
+
+    @inline(never)
+    private func erasedBelowHero() -> AnyView { AnyView(belowHeroParts) }
+
     @ViewBuilder
-    private var belowHero: some View {
+    private var belowHeroParts: some View {
         if intro == .waiting, model.player == nil, !connectionFailed {
             Greeting()
                 .transition(.opacity)
@@ -612,7 +643,14 @@ struct NowView: View {
             && heroRef != nil && loadedHero == heroRef && !inFlight
     }
 
-    private var hero: some View {
+    /// The frame's picture, type-erased in a function of its own (`stage`):
+    /// upright in the scrolled page, on its side over it.
+    private var hero: AnyView { erasedHero() }
+
+    @inline(never)
+    private func erasedHero() -> AnyView { AnyView(heroPicture) }
+
+    private var heroPicture: some View {
         let aspect: CGFloat = model.isPortrait ? 9.0 / 16.0 : 16.0 / 9.0
         return FramedArtwork(
                 ref: heroRef, aspectRatio: aspect,

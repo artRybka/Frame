@@ -242,8 +242,12 @@ struct MuseumSearchView: View {
         // results, the groups narrowing them (Mateusz 2026-11-13).
         .termSuggestions(
             lookup, tokens: tokens, focused: $fieldFocused,
-            // On its side the field is at the top, not over the keyboard.
-            overKeyboard: onSide ? TermFacetBar.underNothing : TermFacetBar.overField
+            // On its side the field is at the top, not over the keyboard,
+            // unless it lies in the tab bar: then it rides over the keyboard
+            // as upright, and the suggestions stand over it (Mateusz
+            // 2026-12-04 00:11, 1.145.524: "podpowiedzi nachodzą na pasek
+            // szukaj").
+            overKeyboard: onSide && !fieldBelow ? TermFacetBar.underNothing : TermFacetBar.overField
         )
         .task {
             guard let status = try? await model.backend.looksStatus() else { return }
