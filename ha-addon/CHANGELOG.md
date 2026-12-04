@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.145.533
+
+- Szukaj, „Nowe w katalogu”: wyniki przychodzą szybciej, bo serwer
+  szuka najpierw w dziełach z ostatnich dni i sięga dalej w przeszłość
+  tylko wtedy, gdy ich brakuje.
+
+## 1.145.532
+
+- Dobór katalogu pilnuje krajów i kierunków: lista twórców ma kraj
+  urodzenia i kierunki z Wikidaty. W każdym udziale najpierw idą twórcy
+  z krajów i kierunków, których katalog ma mniej niż źródła, a pytania
+  jednej partii krążą między krajami, zamiast brać kilku Francuzów z rzędu.
+
 ## 1.145.531
 
 - Poziomo, Odkrywaj: studium dnia jest pierwszą kartą rzędu „Dziś dla
