@@ -6,9 +6,12 @@
   (w pionie i w poziomie). Przed wysłaniem do TestFlight sprawdzane jest
   teraz, czy żaden ekran nie zajmie więcej pamięci, niż telefon na to daje.
 - Szukaj w poziomie z polem na dole: podpowiedzi stoją nad polem, nie na
-  nim.
-- Playlisty w poziomie: strona playlisty (i Propozycje dnia, Własne dzieła,
-  Ukryte) już nie opada o kawałek na końcu wejścia.
+  nim; muzea w dwóch kolumnach zamiast trzech.
+- Studium dzieła w poziomie jak karta dzieła: dzieło z lewej (stoi w
+  miejscu), tekst z prawej.
+- W poziomie lista z Odkrywaj i playlista już nie skaczą po wejściu:
+  pasek z przyciskiem wstecz pokazuje się, gdy strona już weszła, i nic
+  nie opada.
 
 ## 1.145.525
 
