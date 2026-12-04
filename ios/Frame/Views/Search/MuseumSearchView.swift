@@ -215,7 +215,7 @@ struct MuseumSearchView: View {
         // On its side what is scrolled up behind the row of groups fades out
         // there, and nothing shows over the row (run 49 on the Mac: "3
         // dzieła" sharp at the screen's top); the glows behind stay.
-        .mask { RowFade(on: onSide, end: rowEnd) }
+        .modifier(RowFade(on: onSide, end: rowEnd))
         // Behind the works, under the scrolled page, in their colours once they are here.
         .background { SearchGlow(amongWorks: worksShown, found: foundColours, drift: glowDrift).ignoresSafeArea() }
         .paperPage()
@@ -349,8 +349,7 @@ struct MuseumSearchView: View {
             }
             // CI screenshots: "Szukaj podobnych" from a work's card, by
             // subject and style or one of them (`-likeBy`).
-            if LaunchRoute.screen == "search-like", rules.like.isEmpty,
-               let work = try? await model.backend.items(LibraryQuery(rules: PlaylistRules(kinds: [.artwork]), limit: 12)).items.dropFirst(3).first {
+            if LaunchRoute.screen == "search-like", rules.like.isEmpty, let work = await likedForScreenshot() {
                 model.likeTitles[SearchToken.likeName(work.id)] = work.title
                 var asked = PlaylistRules()
                 asked.like = work.id
@@ -596,6 +595,13 @@ struct MuseumSearchView: View {
 
     /// "Szukaj zdjęciem": the photograph to the server, its key the
     /// search's only chip, "Podobne do zdjęcia".
+    /// CI screenshots: the work "Szukaj podobnych" starts from.
+    private func likedForScreenshot() async -> ItemSummary? {
+        let query = LibraryQuery(rules: PlaylistRules(kinds: [.artwork]), limit: 12)
+        let page = try? await model.backend.items(query)
+        return page?.items.dropFirst(3).first
+    }
+
     private func searchPhoto(_ picture: Data) {
         photoAsking = picture
         Task {
@@ -1044,12 +1050,16 @@ private struct PlaylistCorner: ViewModifier {
 /// The results on its side, fading out as they go up behind Szukaj's row of
 /// groups at the top: gone above its middle, whole below it (only the
 /// results: the glows behind them stay).
-private struct RowFade: View {
+private struct RowFade: ViewModifier {
     let on: Bool
     /// Where the row ends, in the screen's points.
     let end: CGFloat
 
-    var body: some View {
+    func body(content: Content) -> some View {
+        content.mask { mask }
+    }
+
+    private var mask: some View {
         GeometryReader { geometry in
             let row = on ? max(end - geometry.frame(in: .global).minY, 0) : 0
             VStack(spacing: 0) {
