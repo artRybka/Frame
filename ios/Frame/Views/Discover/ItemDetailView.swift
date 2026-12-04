@@ -2803,14 +2803,17 @@ extension EnvironmentValues {
 /// The work's glow on its side fades out under the right column, where
 /// the text is (Mateusz 2026-12-03 07:15: "gradient łuny nachodzi na teksty
 /// w prawej kolumnie"); only the glow, never the work on its way.
-/// Whole over the work and from there gently gone a good way under the
-/// text, with no line where it starts or ends (2026-12-04 20:54: "łunę
-/// wygaś delikatniej, wejdź nią dalej pod tekst. Teraz urywa się za
-/// ostro"; it had faded from 116 points inside the work to 24 past it).
+/// One fading over the whole screen, from its left edge to its right, with
+/// no line anywhere (2026-12-04 22:26: "Łuny nadal odcinają się za ostro.
+/// Szczególnie widać to w trybie ciemnym. Najlepiej jeżeli łuna będzie
+/// płynnie zanikać od lewej do prawej strony ekranu"; whole to the work's
+/// right edge and from there down to what the text reads on in 76 points,
+/// a light print's on the dark page was cut).
 /// Under the text it is no stronger than the text reads on (`under`): a
 /// light print's cream glow under the light text of the dark page, or a
-/// dark painting's under the dark text of the light one, fades sooner
-/// (run 65 on the Mac: "Japanese, 1797–1858" lost on a Hiroshige's).
+/// dark painting's under the dark text of the light one, fades sooner, all
+/// the way from the left (run 65 on the Mac: "Japanese, 1797–1858" lost
+/// on a Hiroshige's).
 struct GlowStopsRight: ViewModifier {
     let on: Bool
     /// Drawn back to Galeria (`CardLeave`): the glow goes out over the
@@ -2825,50 +2828,66 @@ struct GlowStopsRight: ViewModifier {
     var strength: Double = 1
     @Environment(\.colorScheme) private var scheme
 
-    /// Where its fading starts, inside the work (hidden by it).
-    static let inside: CGFloat = 48
-    /// How far past the work's right edge it goes on fading.
-    static let reach: CGFloat = 220
-    /// Drawn all the way back: past any screen's right edge.
-    static let screen: CGFloat = 1600
+    /// Past the screen's edges, whatever the glow's reach.
+    static let beyond: CGFloat = 2000
 
     func body(content: Content) -> some View {
-        let back = leave?.share ?? 0
-        let reach = Self.reach + (Self.screen - Self.reach) * back
+        let back = Double(leave?.share ?? 0)
         let under = Self.under(edges, spread: spread, strength: strength, dark: scheme == .dark)
-        let most = under + (1 - under) * Double(back)
-        let width = Self.inside + reach
         content.mask {
-            HStack(spacing: 0) {
-                Color.black
-                LinearGradient(
-                    stops: Self.stops(text: (Self.inside + CardColumns<EmptyView, EmptyView>.gap) / width, most: most),
-                    startPoint: .leading, endPoint: .trailing
-                )
-                .frame(width: on ? width : 0)
+            if on {
+                GeometryReader { box in
+                    let around = Self.around(work: box.size.width)
+                    let width = max(around.left + box.size.width + around.right, 1)
+                    HStack(spacing: 0) {
+                        Color.black.frame(width: Self.beyond)
+                        LinearGradient(
+                            stops: Self.stops(text: around.text / width, under: under, back: back),
+                            startPoint: .leading, endPoint: .trailing
+                        )
+                        .frame(width: width)
+                        Color.black.opacity(back).frame(width: Self.beyond)
+                    }
+                    .frame(height: box.size.height + 2 * Self.beyond)
+                    .offset(x: -Self.beyond - around.left, y: -Self.beyond)
+                }
+            } else {
+                Color.black.padding(-Self.beyond)
             }
-            .padding(.leading, -2000)
-            .padding(.vertical, -2000)
-            .padding(.trailing, on ? -reach : -2000)
         }
     }
 
-    /// Whole to the text's start `text` of the way, gently down to `most`
-    /// there, and from it gently to nothing: halves of a cosine, flat at
-    /// each end, so no line shows where one goes into the other.
-    static func stops(text: CGFloat, most: Double) -> [Gradient.Stop] {
-        let steps = 10
-        let into = (0 ... steps).map { step -> Gradient.Stop in
+    /// The work's box on its side, how far it lies from the screen's left
+    /// edge and its right, and where the text's column starts (from the
+    /// screen's left): the two columns from the safe area's and the card's
+    /// margin (`CardColumns.spanNow`), the work in the middle of its column.
+    @MainActor static func around(work: CGFloat) -> (left: CGFloat, right: CGFloat, text: CGFloat) {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        guard let window = scenes.first?.keyWindow ?? scenes.first?.windows.first else { return (0, 0, work) }
+        let span = CardColumns<EmptyView, EmptyView>.spanNow
+        let column = max(work, span * 0.3)
+        let aside = max(column - work, 0) / 2
+        let left = window.safeAreaInsets.left + Theme.gutter + CardColumns<EmptyView, EmptyView>.clear + aside
+        let right = max(window.bounds.width - left - work, 0)
+        return (left, right, left + work + aside + CardColumns<EmptyView, EmptyView>.gap)
+    }
+
+    /// From the screen's left edge (0) to its right (1): half a cosine,
+    /// flat at both ends, so no line shows where the glow starts fading or
+    /// where it is gone. Raised to a power where under the text's start
+    /// (`text` of the way) it would be stronger than `under`: the same
+    /// curve, only gone sooner, from the left. Drawn back by `back`, it
+    /// goes to whole everywhere.
+    static func stops(text: CGFloat, under: Double, back: Double) -> [Gradient.Stop] {
+        func cosine(_ t: Double) -> Double { 0.5 * (1 + cos(.pi * t)) }
+        let atText = cosine(min(max(Double(text), 0.05), 0.95))
+        let power = atText > under ? log(max(under, 0.01)) / log(atText) : 1
+        let steps = 32
+        return (0 ... steps).map { step in
             let t = Double(step) / Double(steps)
-            let level = most + (1 - most) * 0.5 * (1 + cos(.pi * t))
-            return Gradient.Stop(color: .black.opacity(level), location: text * CGFloat(t))
+            let level = pow(cosine(t), power)
+            return Gradient.Stop(color: .black.opacity(level + (1 - level) * back), location: CGFloat(t))
         }
-        let out = (1 ... steps).map { step -> Gradient.Stop in
-            let t = Double(step) / Double(steps)
-            let level = most * 0.5 * (1 + cos(.pi * t))
-            return Gradient.Stop(color: .black.opacity(level), location: text + (1 - text) * CGFloat(t))
-        }
-        return into + out
     }
 
     /// How strong the glow may lie under the text's start (0…1): the most
