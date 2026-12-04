@@ -951,6 +951,56 @@ final class GalleryProbeTests: XCTestCase {
     /// ten seconds of laying itself out, 0x8BADF00D "scene-update watchdog").
     /// Notes whether it was still there when called back, and how long it
     /// took to answer.
+    /// The whole app on its side, screen by screen (Mateusz 2026-12-04
+    /// 00:43: "Dopracuj i przeanalizuj raz jeszcze cały tryb poziomy.
+    /// Wyklucz błędy"): each screen opened as the CI screenshots open it,
+    /// upright, then turned and scrolled down a few times. Szukaj with its
+    /// field at the bottom, as on his phone (`-searchOnSide below`).
+    func testLandscapeTour() throws {
+        try? FileManager.default.createDirectory(atPath: Self.folder, withIntermediateDirectories: true)
+        let device = XCUIDevice.shared
+        defer { device.orientation = .portrait }
+        let below = ["-searchOnSide", "below"]
+        let screens: [(screen: String, extra: [String], scrolls: Int)] = [
+            ("discover", [], 4), ("daily", [], 7), ("discover-theme", [], 2), ("discover-group", [], 1),
+            ("detail", [], 4), ("playlists", [], 2), ("playlist", [], 2), ("suggestions", [], 1),
+            ("own-works", [], 1), ("search", below, 1), ("search-typed", below, 0), ("search-subjects", below, 0),
+            ("search-techniques", below, 0), ("search-styles", below, 0), ("search-colors", below, 0),
+            ("search-tones", below, 0), ("search-museums", below, 1), ("search-chosen", below, 1),
+            ("now", ["-demoOrientation", "portrait"], 2), ("now", ["-demoOrientation", "landscape"], 2),
+            ("frame", [], 2), ("connection", [], 2),
+        ]
+        for (n, entry) in screens.enumerated() {
+            let app = XCUIApplication()
+            app.launchArguments = [
+                "-demo", "YES", "-screen", entry.screen, "-turnEverywhere", "YES",
+                "-galleryLog", "\(Self.folder)/gallery-tour.log",
+            ] + entry.extra
+            device.orientation = .portrait
+            app.launch()
+            sleep(7)
+            device.orientation = .landscapeLeft
+            sleep(4)
+            let kind = entry.extra.contains("portrait") ? "-standing" : entry.extra.contains("landscape") ? "-lying" : ""
+            let name = String(format: "tour-%02d-%@%@", n, entry.screen, kind)
+            let window = app.windows.firstMatch
+            mark(app, "\(name): on its side, bars \(app.navigationBars.allElementsBoundByIndex.map { "\($0.frame)" })")
+            shot("\(name)-a")
+            for step in 0 ..< entry.scrolls {
+                // At the right: Ramka's picture stands at the left.
+                window.coordinate(withNormalizedOffset: CGVector(dx: 0.75, dy: 0.78)).press(
+                    forDuration: 0.05,
+                    thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.75, dy: 0.3)),
+                    withVelocity: .slow, thenHoldForDuration: 0.3
+                )
+                sleep(2)
+                mark(app, "\(name): scrolled \(step + 1)")
+                shot("\(name)-b\(step + 1)")
+            }
+            app.terminate()
+        }
+    }
+
     private func away(_ app: XCUIApplication, _ what: String) {
         XCUIDevice.shared.press(.home)
         sleep(12)

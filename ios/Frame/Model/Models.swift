@@ -1254,14 +1254,17 @@ struct NowShowing: Codable, Hashable, Sendable {
     var source: String
     var created: String
     var previewUrl: String
-    var item: Item?
+    /// On the heap: a work whole is some 1.3 KB (`Boxed`).
+    @Boxed var item: Item? = nil
     /// The work's Polish title and texts, once written; nil from older servers.
     var polish: PolishText?
 }
 
+/// Copied at every read of NowView's `player`: its works and the playlist
+/// on the heap, so a copy is small (`Boxed`; 1.145.524's Ramka crash).
 struct PlayerView: Codable, Sendable {
-    var playlist: PlaylistSummary?
-    var current: NowShowing?
+    @Boxed var playlist: PlaylistSummary? = nil
+    @Boxed var current: NowShowing? = nil
     var upcoming: [ItemSummary]
     /// Those of `upcoming` added with "Dodaj do kolejki"; nil from older servers.
     var queued: [String]? = nil
@@ -1272,7 +1275,7 @@ struct PlayerView: Codable, Sendable {
     var busy: Bool
     var lastError: String?
     var progress: DisplayProgress?  // nil from older servers
-    var delivery: Delivery? = nil  // nil from older servers
+    @Boxed var delivery: Delivery? = nil  // nil from older servers
     /// When each picture of `history` went on the frame, and who put it
     /// there, by item id; nil from older servers.
     var historyMarks: [String: ShownMark]? = nil

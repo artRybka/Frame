@@ -1213,8 +1213,10 @@ struct TermFacetPanel: View {
             }
             .pickerStyle(.segmented)
             // Bands with the museums' works, on the panel's glass (szkic 4;
-            // no counts nor notes under them, Mateusz 2026-11-08).
-            PlaceBands(tokens: $tokens, out: out, filter: filter, columns: wide ? 3 : 1)
+            // no counts nor notes under them, Mateusz 2026-11-08). On its side
+            // in two columns (Mateusz 2026-12-04 00:43: "grupa muzeów w
+            // szukaj - daj tam 2 a nie 3 kolumny").
+            PlaceBands(tokens: $tokens, out: out, filter: filter, columns: wide ? 2 : 1)
         }
     }
 }

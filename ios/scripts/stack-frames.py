@@ -27,10 +27,14 @@ import sys
 MOV = re.compile(r"\bmov[z]?\s+[xw](9|15),\s*#(0x[0-9a-f]+|\d+)(?:,\s*lsl\s*#(\d+))?")
 MOVK = re.compile(r"\bmovk\s+[xw](9|15),\s*#(0x[0-9a-f]+|\d+),\s*lsl\s*#(\d+)")
 ADDRESS = re.compile(r"^([0-9a-f]{8,16})\s")
+# Another write of x9 or x15 (a size from a value witness, `mov x9, x8`):
+# the constant held before is no longer the probe's.
+WRITTEN = re.compile(r"^[0-9a-f]{8,16}\s+([a-z][a-z0-9.]*)\s+[xw](9|15)\b")
+NOT_WRITES = ("str", "stp", "stur", "cmp", "cmn", "tst", "ccmp", "cbz", "cbnz", "tbz", "tbnz", "prfm")
 
 
 def frames(binary: str) -> list[tuple[int, str, int]]:
-    """(size, function, address of the probe) for every probed frame."""
+    """(size, function, address of the probe) for every probe of a constant size."""
     text = subprocess.run(
         ["otool", "-arch", "arm64", "-tvV", binary], capture_output=True, text=True, check=True
     ).stdout
@@ -42,16 +46,22 @@ def frames(binary: str) -> list[tuple[int, str, int]]:
             # A symbol; a stripped binary has none, only its path.
             function, held = (line[:-1] if line.startswith("_") else "?"), {}
             continue
-        if m := MOV.search(line):
+        if "___chkstk_darwin" in line:
+            # `bl ___chkstk_darwin`, or `ldr x16, <___chkstk_darwin>` then `blr x16`.
+            if "9" in held or "15" in held:
+                size = held["9"] if "9" in held else held["15"] * 16
+                address = ADDRESS.match(line)
+                found.append((size, function, int(address.group(1), 16) if address else 0))
+            held = {}
+        elif m := MOV.search(line):
             held[m.group(1)] = int(m.group(2), 0) << int(m.group(3) or 0)
         elif (m := MOVK.search(line)) and m.group(1) in held:
             shift = int(m.group(3))
             held[m.group(1)] = (held[m.group(1)] & ~(0xFFFF << shift)) | (int(m.group(2), 0) << shift)
-        elif "___chkstk_darwin" in line and ("9" in held or "15" in held):
-            size = held["9"] if "9" in held else held["15"] * 16
-            address = ADDRESS.match(line)
-            found.append((size, function, int(address.group(1), 16) if address else 0))
-            held = {}
+        elif (m := WRITTEN.match(line)) and not m.group(1).startswith(NOT_WRITES):
+            held.pop(m.group(2), None)
+        elif re.search(r"\sblr?\s", line) or re.search(r"\sbr\s", line):
+            held = {}  # a call: x9 and x15 are anyone's after it
     return sorted(found, reverse=True)
 
 
