@@ -239,7 +239,7 @@ struct MuseumSearchView: View {
         }
         .scrollEdgeEffectStyle(onSide ? .soft : nil, for: .top)
         .onPreferenceChange(GroupPanelOpen.self) { open in groupOpen = open }
-        .upWithoutTheBar(groupsUp)
+        .upWithoutTheBar(groupsUp, edge: true)
         .background {
             SearchFieldPlace(typing: fieldFocused) { below in
                 guard LaunchRoute.searchOnSide != "below", below != fieldBelow else { return }
