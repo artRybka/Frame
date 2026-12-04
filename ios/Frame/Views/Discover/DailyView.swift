@@ -267,9 +267,9 @@ struct DailyView: View {
             // while its bars come in after the page (`CardSides.tall`).
             .onScrollGeometryChange(for: CardSides.self) { geometry in
                 CardSides(geometry, on: true)
-            } action: { _, now in
+            } action: { old, now in
                 GalleryLog.trace("study sides: room \(now.room), above \(now.above), below \(now.below), down \(now.down)")
-                CardSides.seeHome()
+                if !now.sameShape(as: old) { CardSides.seeHome() }
                 seen = now
             }
             // Nothing fades under the bar on its side: the work stands at
@@ -1974,5 +1974,8 @@ struct StudySheet: View {
                 }
         }
         .opensStudies(on: $path)
+        // A sheet has no tabs to fold (`TabFold`): none, wherever it is
+        // opened from (the reviewer's note).
+        .environment(\.tabFold, nil)
     }
 }

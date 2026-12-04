@@ -161,7 +161,13 @@ struct RootView: View {
     private func fold(_ screen: Screen) -> TabFold {
         let tabs: [Screen] = model.isGuest ? [.gallery, .discover, .playlists] : [.gallery, .discover, .playlists, .now]
         let selection = tabSelection
-        return TabFold(current: screen, tabs: tabs) { selection.wrappedValue = $0 }
+        let model = model
+        return TabFold(current: screen, tabs: tabs) { chosen in
+            // The page's own tab again: back to its first page, as the
+            // system's bar does (the reviewer's note).
+            if chosen == screen { model.tabChosenAgain[chosen, default: 0] += 1 }
+            selection.wrappedValue = chosen
+        }
     }
 
     var body: some View {

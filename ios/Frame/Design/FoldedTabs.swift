@@ -19,6 +19,26 @@ struct TabFold {
     /// A tab chosen: as from the system's bar (the way into Galeria, Ramka
     /// tapped again).
     let choose: @MainActor (RootView.Screen) -> Void
+
+    /// A button's side: as the back button above it.
+    static let side: CGFloat = 44
+
+    /// How far the circle lies from the screen's edge: under the back
+    /// button, as far from the edge as it is (37 of the 18 Pro Max's 62
+    /// points of safe area on its side; 34 on a phone with its screen
+    /// enlarged, whose safe area is smaller by as much).
+    static func leading(safe: CGFloat) -> CGFloat {
+        max((safe * 0.6).rounded(), 16)
+    }
+
+    /// The window's safe area on its side (none upright).
+    @MainActor static var safeSide: (side: CGFloat, bottom: CGFloat)? {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        guard let window = scenes.first?.keyWindow ?? scenes.first?.windows.first,
+              window.bounds.width > window.bounds.height else { return nil }
+        let safe = window.safeAreaInsets
+        return (max(safe.left, safe.right), safe.bottom)
+    }
 }
 
 extension EnvironmentValues {
@@ -32,6 +52,23 @@ extension View {
     /// `on`: false where the page is in a sheet.
     func foldsTabs(_ on: Bool = true) -> some View {
         modifier(FoldsTabs(on: on))
+    }
+
+    /// A tab's pages back to its first when the tab is chosen again in the
+    /// folded bar, as the system's bar does (`AppModel.tabChosenAgain`; the
+    /// reviewer's note). On the tab's stack, outside its NavigationStack.
+    func backToRoot(_ back: @escaping @MainActor () -> Void) -> some View {
+        modifier(BackToRoot(back: back))
+    }
+}
+
+private struct BackToRoot: ViewModifier {
+    @Environment(AppModel.self) private var model
+    @Environment(\.tabFold) private var fold
+    let back: @MainActor () -> Void
+
+    func body(content: Content) -> some View {
+        content.onChange(of: fold.map { model.tabChosenAgain[$0.current, default: 0] }) { _, _ in back() }
     }
 }
 
@@ -59,9 +96,10 @@ private struct FoldedTabs: View {
     let fold: TabFold
     @State private var open = false
     @Namespace private var glass
+    /// VoiceOver on the page's own tab as the bar unfolds.
+    @AccessibilityFocusState private var focused: RootView.Screen?
 
-    /// A button's side: as the back button above it.
-    private static let side: CGFloat = 44
+    private static let side = TabFold.side
     /// A tab's room in the unfolded bar.
     private static let slot: CGFloat = 56
 
@@ -83,6 +121,7 @@ private struct FoldedTabs: View {
                             .frame(width: Self.side, height: Self.side)
                             .glassEffect(.regular.interactive(), in: Circle())
                             .glassEffectID("search", in: glass)
+                            .accessibilityAction(.escape) { folding(to: nil) }
                     } else {
                         Button { unfold() } label: {
                             icon(fold.current.icon)
@@ -92,7 +131,8 @@ private struct FoldedTabs: View {
                         .buttonStyle(.plain)
                         .glassEffect(.regular.interactive(), in: Circle())
                         .glassEffectID("bar", in: glass)
-                        .accessibilityLabel(Text("Menu"))
+                        .accessibilityIdentifier("folded-tabs")
+                        .accessibilityLabel(Text("Karty"))
                         .accessibilityValue(Text(fold.current.name))
                         .accessibilityHint(Text("Rozwija pasek kart"))
                     }
@@ -121,6 +161,14 @@ private struct FoldedTabs: View {
         .padding(4)
         .glassEffect(.regular.interactive(), in: Capsule())
         .glassEffectID("bar", in: glass)
+        // VoiceOver's scrub (two fingers, a Z) folds it again.
+        .accessibilityAction(.escape) { folding(to: nil) }
+        // VoiceOver goes to the page's own tab once the bar is out.
+        .task {
+            try? await Task.sleep(for: .seconds(0.4))
+            guard !Task.isCancelled else { return }
+            focused = fold.tabs.contains(fold.current) ? fold.current : fold.tabs.first
+        }
     }
 
     private func tab(_ screen: RootView.Screen) -> some View {
@@ -132,6 +180,7 @@ private struct FoldedTabs: View {
         .buttonStyle(.plain)
         .accessibilityLabel(Text(screen.name))
         .accessibilityAddTraits(screen == fold.current ? .isSelected : [])
+        .accessibilityFocused($focused, equals: screen)
     }
 
     private func icon(_ name: String) -> some View {
@@ -150,14 +199,10 @@ private struct FoldedTabs: View {
         if let screen { fold.choose(screen) }
     }
 
-    /// Where the circle lies: under the back button, as far from the
-    /// screen's edge as it is (37 of the 18 Pro Max's 62 points of safe
-    /// area on its side; 34 on a phone with its screen enlarged, whose
-    /// safe area is smaller by as much), its foot where the tab bar's was.
+    /// Where the circle lies: under the back button (`TabFold.leading`),
+    /// its foot where the tab bar's was.
     @MainActor private static var place: (leading: CGFloat, bottom: CGFloat) {
-        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-        guard let window = scenes.first?.keyWindow ?? scenes.first?.windows.first else { return (37, 21) }
-        let safe = window.safeAreaInsets
-        return (max((max(safe.left, safe.right) * 0.6).rounded(), 16), max(safe.bottom, 12))
+        guard let safe = TabFold.safeSide else { return (37, 21) }
+        return (TabFold.leading(safe: safe.side), max(safe.bottom, 12))
     }
 }

@@ -2563,9 +2563,9 @@ private struct CardScroll: ViewModifier {
                 // Whether it lies on its side is the card's (`sides`): the
                 // scroll's shape only for the probe (`-cardSidesByShape`).
                 CardSides(geometry, on: geometry.containerSize.width > geometry.containerSize.height)
-            } action: { _, now in
+            } action: { old, now in
                 GalleryLog.trace("card sides: shape on \(now.on), room \(now.room), above \(now.above), below \(now.below), down \(now.down)")
-                CardSides.seeHome()
+                if !now.sameShape(as: old) { CardSides.seeHome() }
                 sides = now
             }
             // Nothing fades under the bar on its side: the work stands at
@@ -2656,6 +2656,12 @@ struct CardSides: Equatable {
     /// The home indicator's room at the screen's foot on its side (the
     /// window's safe area, 21 points on the 18 Pro Max), as last seen.
     nonisolated(unsafe) static var home: CGFloat = 21
+
+    /// The same page but for how far it is scrolled: the home indicator's
+    /// room is not looked for again with every point (the reviewer's note).
+    func sameShape(as other: CardSides) -> Bool {
+        on == other.on && room == other.room && above == other.above && below == other.below
+    }
 
     /// The home indicator's room seen again (the phone may have been
     /// upright when the page was made).
@@ -2821,11 +2827,22 @@ struct CardColumns<Picture: View, Rest: View>: View {
     }
 
     /// The two columns' width before they are laid out: the window's, less
-    /// its safe area and the card's margins.
+    /// its safe area, the card's margins and the room by the buttons
+    /// (`clear`).
     @MainActor static var spanNow: CGFloat {
         let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
         guard let window = scenes.first?.keyWindow ?? scenes.first?.windows.first else { return 0 }
-        return window.bounds.width - window.safeAreaInsets.left - window.safeAreaInsets.right - 40
+        return window.bounds.width - window.safeAreaInsets.left - window.safeAreaInsets.right - 2 * Theme.gutter - clear
+    }
+
+    /// On its side the back button and the folded tab bar lie at the
+    /// screen's left, over the safe area and into the card's margin: the
+    /// work starts 8 points right of them, its corners never under them (the
+    /// reviewer's note; 7 points on the 18 Pro Max, 9 on a phone with its
+    /// screen enlarged).
+    @MainActor static var clear: CGFloat {
+        guard let safe = TabFold.safeSide else { return 0 }
+        return max(TabFold.leading(safe: safe.side) + TabFold.side + 8 - safe.side - Theme.gutter, 0)
     }
 
     var body: some View {
@@ -2870,6 +2887,7 @@ struct CardColumns<Picture: View, Rest: View>: View {
                     // przewijaniu dochodzi do góry ekranu. Bez gradientu").
             }
             }
+            .padding(.leading, Self.clear)
         } else {
             VStack(alignment: .leading, spacing: 24) {
                 picture

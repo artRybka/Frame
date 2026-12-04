@@ -330,6 +330,7 @@ struct GalleryView: View {
             // Galeria's own is had anew too.
             for (id, count) in now where before[id] != count { repictured(id) }
         }
+        .backToRoot { path.removeAll() }
         .onChange(of: path) { _, now in
             // Back from the card: the work held there is cut to the screen
             // again, as when a finger lets it go.

@@ -162,6 +162,7 @@ struct PlaylistsView: View {
         // (run 48 on the Mac: "bar waits false" all along the way in).
         .environment(\.overBarless, barless ? path.count : 0)
         .opensStudies(on: $path)
+        .backToRoot { path = NavigationPath() }
         // A notification's work (`AppModel.cardToOpen`), on top of what is open.
         .onChange(of: model.cardToOpen, initial: true) { _, id in
             guard let id else { return }

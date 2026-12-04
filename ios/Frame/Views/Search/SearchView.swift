@@ -49,6 +49,7 @@ struct SearchView: View {
             built += 1
         }
         .opensStudies(on: $path)
+        .backToRoot { path = NavigationPath() }
         // Polish and English on the phone, asked once: Szukaj's words are
         // translated here (`PhoneWords`).
         .asksForPhoneWords()
