@@ -601,7 +601,10 @@ struct ItemDetailView: View {
     }
 
     private func loaded(_ item: Item) -> some View {
-        CardColumns(sides: sides, aspect: CGFloat(aspect(item)), restLeast: CardColumns<EmptyView, EmptyView>.restStacked) {
+        CardColumns(
+            sides: sides, aspect: CGFloat(aspect(item)), restLeast: CardColumns<EmptyView, EmptyView>.restStacked,
+            overGlow: true, leave: leave
+        ) {
             picture(item)
         } rest: {
             Group {
@@ -727,7 +730,7 @@ struct ItemDetailView: View {
         let peek = ItemPeeks.tiles[itemID]
         return CardColumns(
             sides: sides, aspect: CGFloat(peek?.summary.aspectRatio ?? 4.0 / 3.0),
-            restLeast: CardColumns<EmptyView, EmptyView>.restStacked
+            restLeast: CardColumns<EmptyView, EmptyView>.restStacked, overGlow: true, leave: leave
         ) {
             VStack(spacing: 12) {
                 Color.clear
@@ -752,6 +755,8 @@ struct ItemDetailView: View {
                                     .modifier(LeftBehind(leave: leave))
                                     .frame(width: box.size.width, height: box.size.height)
                             }
+                            // As on the card it turns into: no other edge.
+                            .modifier(GlowStopsRight(on: sides.on, leave: leave))
                         }
                     }
                     .background { farGlowBehind }
@@ -1701,7 +1706,7 @@ struct ItemDetailView: View {
                     .modifier(BroughtBack(leave: leave, shown: !arrived, strength: scheme == .light ? 0.62 : 1))
                     .frame(width: box.size.width, height: box.size.height)
             }
-            .modifier(GlowStopsRight(on: sides.on))
+            .modifier(GlowStopsRight(on: sides.on, leave: leave))
         }
     }
 
@@ -1870,7 +1875,7 @@ struct ItemDetailView: View {
                             .modifier(LeftBehind(leave: leave))
                             .frame(width: box.size.width, height: box.size.height)
                     }
-                    .modifier(GlowStopsRight(on: sides.on))
+                    .modifier(GlowStopsRight(on: sides.on, leave: leave))
                     .transition(.opacity)
                 }
             }
@@ -2789,25 +2794,60 @@ extension EnvironmentValues {
     @Entry var cardTurns = true
 }
 
-/// The work's glow on its side fades out before the right column, where
+/// The work's glow on its side fades out under the right column, where
 /// the text is (Mateusz 2026-12-03 07:15: "gradient łuny nachodzi na teksty
 /// w prawej kolumnie"); only the glow, never the work on its way.
+/// Whole up to the work's right edge and from there gently gone a good
+/// way under the text, with no line where it starts or ends (2026-12-04
+/// 20:54: "łunę wygaś delikatniej, wejdź nią dalej pod tekst. Teraz
+/// urywa się za ostro"; it had faded from 116 points inside the work to
+/// 24 past it, a straight edge above and below the work).
 struct GlowStopsRight: ViewModifier {
     let on: Bool
+    /// Drawn back to Galeria (`CardLeave`): over the first `drawnBack` of
+    /// the way the glow comes in from under the text to the gap, and the
+    /// text goes under the work, which grows over it (`OverTheGlow`).
+    var leave: CardLeave?
+
+    /// How far past the work's right edge the glow goes on fading.
+    static let reach: CGFloat = 220
+    /// Drawn back: short of the text, which starts `CardColumns.gap` past
+    /// the work.
+    static let near: CGFloat = 24
+    static let drawnBack: CGFloat = 0.1
+    /// A cosine's half: flat where it starts and where it ends.
+    static let stops: [Gradient.Stop] = (0 ... 12).map { step in
+        let t = Double(step) / 12
+        return Gradient.Stop(color: .black.opacity(0.5 * (1 + cos(.pi * t))), location: t)
+    }
 
     func body(content: Content) -> some View {
+        let back = min((leave?.share ?? 0) / Self.drawnBack, 1)
+        let reach = Self.reach + (Self.near - Self.reach) * back
         content.mask {
             HStack(spacing: 0) {
                 Color.black
-                LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing)
-                    .frame(width: on ? 140 : 0)
+                LinearGradient(stops: Self.stops, startPoint: .leading, endPoint: .trailing)
+                    .frame(width: on ? reach : 0)
             }
             .padding(.leading, -2000)
             .padding(.vertical, -2000)
-            // From well inside the work, where the work hides it, to the
-            // gap: no seam (the reviewer's note on the film of 02a6ed4f).
-            .padding(.trailing, on ? -24 : -2000)
+            .padding(.trailing, on ? -reach : -2000)
         }
+    }
+}
+
+/// The card's text over the work's glow, which goes on under it
+/// (`GlowStopsRight`): the work's column lies over the text's only once
+/// the card is drawn back far enough for the glow to be off the text, the
+/// work then growing over it on its way to Galeria. Read here, the way
+/// back's share redraws only this, not the card.
+struct OverTheGlow: ViewModifier {
+    let on: Bool
+    let leave: CardLeave?
+
+    func body(content: Content) -> some View {
+        content.zIndex(on && (leave?.share ?? 0) < GlowStopsRight.drawnBack ? 2 : 0)
     }
 }
 
@@ -2823,17 +2863,24 @@ struct CardColumns<Picture: View, Rest: View>: View {
     /// The text's column no narrower than this (the study's `restLeast`,
     /// the card's `restStacked`).
     var textLeast: CGFloat = 320
+    /// The text over the work's glow (the card's, `OverTheGlow`), till the
+    /// card is drawn back by `leave`.
+    var overGlow = false
+    var leave: CardLeave?
     let picture: Picture
     let rest: Rest
     @State private var span = CardColumns<EmptyView, EmptyView>.spanNow
 
     init(
         sides: CardSides, aspect: CGFloat, restLeast: CGFloat = CardColumns<EmptyView, EmptyView>.restLeast,
+        overGlow: Bool = false, leave: CardLeave? = nil,
         @ViewBuilder picture: () -> Picture, @ViewBuilder rest: () -> Rest
     ) {
         self.sides = sides
         self.aspect = aspect
         textLeast = restLeast
+        self.overGlow = overGlow
+        self.leave = leave
         self.picture = picture()
         self.rest = rest()
     }
@@ -2929,6 +2976,7 @@ struct CardColumns<Picture: View, Rest: View>: View {
                     // columns past the screen, the work under the back
                     // button (the study of 2026-12-04 19:20).
                     .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+                    .modifier(OverTheGlow(on: overGlow, leave: leave))
                     // Scrolled up, the text goes on to the screen's top,
                     // sharp under the bar's buttons, with nothing fading
                     // (Mateusz 2026-12-04 11:46: "Niech treść przy
