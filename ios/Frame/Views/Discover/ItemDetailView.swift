@@ -2714,13 +2714,16 @@ struct UnderTheBar: View {
 
     var body: some View {
         GeometryReader { geometry in
-            let gone = max(bar - Self.fade - geometry.frame(in: .global).minY, 0)
+            // Where the way out begins, in the column: above its top while
+            // the column is at rest (its first line whole; the reviewer's
+            // note: held at 0 it dimmed the eyebrow unscrolled).
+            let begins = bar > 0 ? bar - Self.fade - geometry.frame(in: .global).minY : -Self.fade
             VStack(spacing: 0) {
-                Color.clear.frame(height: gone)
                 LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom)
-                    .frame(height: bar > 0 ? Self.fade : 0)
+                    .frame(height: Self.fade)
                 Color.black
             }
+            .offset(y: begins)
         }
         .padding(.leading, -2000)
         .padding(.trailing, -400)

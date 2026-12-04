@@ -1055,13 +1055,20 @@ private struct RowFade: ViewModifier {
     /// Where the row ends, in the screen's points.
     let end: CGFloat
 
+    /// Upright no mask at all: it would cost every frame of a scroll
+    /// (the reviewer's note). The page is built anew turned anyway.
+    @ViewBuilder
     func body(content: Content) -> some View {
-        content.mask { mask }
+        if on {
+            content.mask { mask }
+        } else {
+            content
+        }
     }
 
     private var mask: some View {
         GeometryReader { geometry in
-            let row = on ? max(end - geometry.frame(in: .global).minY, 0) : 0
+            let row = max(end - geometry.frame(in: .global).minY, 0)
             VStack(spacing: 0) {
                 Color.clear.frame(height: row * 0.45)
                 LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom)

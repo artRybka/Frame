@@ -125,8 +125,18 @@ private struct SteadyUnderTheBar: ViewModifier {
 
     /// The way in, as the system's push takes it (0.53 s on his film).
     private static let wayIn: Duration = .milliseconds(560)
-    /// Where the bar ends on its side, once seen (78 on the 18 Pro Max).
-    nonisolated(unsafe) private static var restingTop: CGFloat = 78
+    /// Where the bar ends on its side, once seen (78 on the 18 Pro Max);
+    /// kept, so the first page after a launch has it too (the reviewer's
+    /// note: a phone with a lower bar would have the first page lower).
+    nonisolated(unsafe) private static var restingTop: CGFloat = {
+        let kept = UserDefaults.standard.double(forKey: "sideBarRest")
+        return kept > 0 ? kept : 78
+    }() {
+        didSet {
+            guard restingTop != oldValue else { return }
+            UserDefaults.standard.set(Double(restingTop), forKey: "sideBarRest")
+        }
+    }
 
     func body(content: Content) -> some View {
         let compact = vertical == .compact
