@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.145.538
+
+- Poziomo, karta dzieła: łuna zanika płynnie przez cały ekran, od lewej
+  krawędzi do prawej, bez krawędzi przy dziele (także jasne drzeworyty
+  w ciemnym wyglądzie). Tekst nadal da się na niej przeczytać.
+
 ## 1.145.536
 
 - Nocne dobieranie katalogu jest szybsze: następna dziesiątka dzieł jest
