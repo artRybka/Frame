@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.145.527
+
+- Poziomo, po przeglądzie krytyka: „+” w Playlistach już nie dotyka
+  rogu karty „Teraz prezentowane”; w studium dzieła arkusz kompozycji
+  nie podchodzi pod dzieło.
+
 ## 1.145.526
 
 - Ramka znów się otwiera: w 1.145.524 wejście w kartę wyłączało aplikację
