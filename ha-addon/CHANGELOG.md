@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.145.532
+
+- Poziomo, Playlisty: pierwszy rząd kafelków zaczyna się na tej samej
+  wysokości co karty w Odkrywaj.
+- Poziomo, karta dzieła: łuna gaśnie łagodniej i sięga dalej pod tekst,
+  bez ostrej krawędzi. Pod tekstem jest tylko tak mocna, żeby tekst dało
+  się przeczytać (jasne drzeworyty w ciemnym wyglądzie, ciemne obrazy
+  w jasnym).
+- Poziomo, powrót z karty do Galerii pociągnięciem w dół: łuna rozchodzi
+  się na cały ekran, a tekst gaśnie. Nie ma już płaskiego pola z krawędzią
+  obok dzieła.
+
 ## 1.145.531
 
 - Poziomo, Odkrywaj: studium dnia jest pierwszą kartą rzędu „Dziś dla
