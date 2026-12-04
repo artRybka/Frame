@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.145.535
+
+- Galeria: wejście z innej karty jest szybsze, a karta dzieła wjeżdża
+  płynnie do końca, bez doskoku na ostatnich procentach.
+
 ## 1.145.534
 
 - Poziomo, Playlisty: pierwszy rząd kafelków zaczyna się na tej samej
