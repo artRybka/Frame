@@ -31,6 +31,13 @@ struct AiReviewView: View {
     /// Works whose corrected values are being asked for, and those asked.
     @State private var suggesting: Set<String> = []
     @State private var asked: Set<String> = []
+    /// "Zaznacz": one choice for many works (Mateusz 2026-12-04: „potrzebuje
+    /// opcji grupowego oznaczania decyzji"), and the entries chosen.
+    @State private var selecting = false
+    @State private var chosen: Set<String> = []
+    @State private var choosing = false
+    @State private var confirmBack = false
+    @State private var confirmHide = false
     @MainActor private static var openedOnce = false
 
     var body: some View {
@@ -87,6 +94,22 @@ struct AiReviewView: View {
         }
         .navigationTitle("Do sprawdzenia")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if let review, !review.isEmpty {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button(selecting ? "Gotowe" : "Zaznacz") {
+                        withAnimation(.snappy) {
+                            selecting.toggle()
+                            chosen = []
+                        }
+                    }
+                    .disabled(choosing)
+                }
+            }
+        }
+        .safeAreaInset(edge: .bottom) {
+            if selecting { choiceBar }
+        }
         .refreshable { await load() }
         .task {
             await load()
@@ -137,6 +160,7 @@ struct AiReviewView: View {
     private func section(_ title: String, note: String, entries: [AiReview.Entry]) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             SectionHeader(title: title, subtitle: note)
+            if selecting { chooser(entries) }
             Card {
                 ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in
                     if index > 0 { Divider() }
@@ -148,9 +172,20 @@ struct AiReviewView: View {
 
     private func row(_ entry: AiReview.Entry) -> some View {
         HStack(alignment: .top, spacing: 12) {
+            if selecting {
+                Button { toggle(entry.id) } label: {
+                    Image(systemName: chosen.contains(entry.id) ? "checkmark.circle.fill" : "circle")
+                        .font(.title2)
+                        .foregroundStyle(chosen.contains(entry.id) ? Theme.vermilion : Theme.inkSoft)
+                        .frame(height: 88)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(Text(chosen.contains(entry.id) ? "Zaznaczone" : "Niezaznaczone"))
+            }
             thumbnail(entry)
             VStack(alignment: .leading, spacing: 4) {
-                Button { card = entry.item.id } label: {
+                Button { if selecting { toggle(entry.id) } else { card = entry.item.id } } label: {
                     VStack(alignment: .leading, spacing: 4) {
                         Text("\(Text(bound: entry.item.title.isEmpty ? "Bez tytułu" : entry.item.title)) \(Text(Image(systemName: "chevron.right")).font(.caption.weight(.semibold)).foregroundStyle(Theme.inkSoft))")
                             .font(.subheadline.weight(.semibold))
@@ -183,10 +218,11 @@ struct AiReviewView: View {
                         Text("\(Text(bound: problem.name + ":").fontWeight(.semibold)) \(problem.problem)")
                             .font(.caption)
                             .foregroundStyle(Theme.ink)
-                        remedies(entry, problem)
+                        if !selecting { remedies(entry, problem) }
                     }
                     .padding(.top, 2)
                 }
+                if !selecting {
                 HStack(spacing: 16) {
                     if entry.by == "gatekeeper" {
                         Button("Przywróć") { act(entry.id) { try await model.backend.bringBack(itemID: entry.item.id) } }
@@ -202,6 +238,7 @@ struct AiReviewView: View {
                 .tint(Theme.ink)
                 .disabled(busy.contains(entry.id))
                 .padding(.top, 2)
+                }
             }
             Spacer(minLength: 0)
         }
@@ -381,6 +418,11 @@ struct AiReviewView: View {
         do {
             review = try await model.backend.aiReview()
             failed = false
+            // Screenshots: `-reviewSelect YES` chooses what was seen as a back.
+            if UserDefaults.standard.bool(forKey: "reviewSelect"), !selecting, let review {
+                selecting = true
+                chosen = Set(review.setAside.filter { $0.seenAs == "back" }.map(\.id))
+            }
             // Screenshots: `-reviewOpen YES` opens the first picture by itself.
             if UserDefaults.standard.bool(forKey: "reviewOpen"), !Self.openedOnce,
                let first = (review?.setAside.first ?? review?.findings.first) {
@@ -396,6 +438,119 @@ struct AiReviewView: View {
             }
         } catch {
             if review == nil { failed = true }
+        }
+    }
+
+    // -- one choice for many works (Mateusz 2026-12-04) --------------------------------
+
+    private func toggle(_ id: String) {
+        if chosen.contains(id) { chosen.remove(id) } else { chosen.insert(id) }
+    }
+
+    /// "Zaznacz": a whole section, or the works the gatekeeper set aside as
+    /// one thing ("Tył obrazu…": 62 of them on 2026-12-03).
+    private func chooser(_ entries: [AiReview.Entry]) -> some View {
+        let ids = Set(entries.map(\.id))
+        let kinds = Dictionary(grouping: entries.filter { !$0.seenAsName.isEmpty }, by: \.seenAsName)
+            .sorted { $0.value.count > $1.value.count }
+        return Menu {
+            Button("Wszystkie (\(entries.count))") { chosen.formUnion(ids) }
+            if kinds.count > 1 {
+                Section("Tylko") {
+                    ForEach(kinds, id: \.key) { name, group in
+                        Button("\(name) (\(group.count))") { chosen.formUnion(group.map(\.id)) }
+                    }
+                }
+            }
+            if !chosen.isDisjoint(with: ids) {
+                Button("Odznacz wszystkie", role: .destructive) { chosen.subtract(ids) }
+            }
+        } label: {
+            Label("Zaznacz…", systemImage: "checklist")
+                .font(.subheadline.weight(.semibold))
+        }
+        .tint(Theme.ink)
+    }
+
+    /// The chosen entries, as the list has them now.
+    private var chosenEntries: [AiReview.Entry] {
+        guard let review else { return [] }
+        return (review.setAside + review.findings).filter { chosen.contains($0.id) }
+    }
+
+    private var choiceBar: some View {
+        let entries = chosenEntries
+        let setAside = entries.filter { $0.by == "gatekeeper" }.map(\.item.id)
+        let found = entries.filter { $0.by != "gatekeeper" }.map(\.item.id)
+        let all = entries.map(\.item.id)
+        return VStack(spacing: 10) {
+            HStack {
+                Text(bound: entries.isEmpty ? "Zaznacz dzieła, by wybrać dla nich jedno" : "Zaznaczone: \(entries.count)")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Theme.ink)
+                Spacer()
+                if choosing { ProgressView().controlSize(.small) }
+            }
+            if !entries.isEmpty {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) { choiceButtons(setAside: setAside, found: found, all: all) }
+                    VStack(spacing: 8) { choiceButtons(setAside: setAside, found: found, all: all) }
+                }
+            }
+        }
+        .buttonStyle(.bordered)
+        .tint(Theme.ink)
+        .padding(.horizontal, Theme.gutter)
+        .padding(.vertical, 12)
+        .frame(maxWidth: .infinity)
+        // Opaque: the rows go under it as the list scrolls.
+        .background { Theme.paper.ignoresSafeArea(edges: .bottom) }
+        .overlay(alignment: .top) { Divider() }
+        .disabled(choosing)
+    }
+
+    @ViewBuilder
+    private func choiceButtons(setAside: [String], found: [String], all: [String]) -> some View {
+        if !setAside.isEmpty {
+            Button("Przywróć (\(setAside.count))") { confirmBack = true }
+                .confirmationDialog(
+                    "Przywrócić \(setAside.count) do katalogu?", isPresented: $confirmBack, titleVisibility: .visible
+                ) {
+                    Button("Przywróć") { decide(.bringBack, setAside) }
+                } message: {
+                    Text(bound: "Wrócą do katalogu na stałe i strażnik nie będzie ich więcej oceniał.")
+                }
+        }
+        Button(found.isEmpty ? "Zgadza się" : setAside.isEmpty ? "Sprawdzone" : "Zgadza się / sprawdzone") {
+            decide(.dismiss, all)
+        }
+        if !found.isEmpty {
+            Button("Ukryj (\(found.count))", role: .destructive) { confirmHide = true }
+                .confirmationDialog(
+                    "Ukryć \(found.count) w katalogu?", isPresented: $confirmHide, titleVisibility: .visible
+                ) {
+                    Button("Ukryj", role: .destructive) { decide(.hide, found) }
+                }
+        }
+    }
+
+    private func decide(_ choice: ReviewChoice, _ ids: [String]) {
+        guard !ids.isEmpty, !choosing else { return }
+        choosing = true
+        Task {
+            defer { choosing = false }
+            do {
+                let updated = try await model.backend.reviewMany(choice, itemIDs: ids)
+                withAnimation(.snappy) {
+                    review = updated
+                    chosen = []
+                    if updated.isEmpty { selecting = false }
+                }
+                await model.loadAiSettings()
+            } catch {
+                model.notices.warn("Nie udało się", error.localizedDescription)
+                if let fresh = try? await model.backend.aiReview() { review = fresh }
+            }
         }
     }
 

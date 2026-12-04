@@ -1204,6 +1204,18 @@ struct LiveBackend: FrameBackend {
         try await send("/api/ai/review/\(escape(itemID))/hide", method: "POST")
     }
 
+    func reviewMany(_ choice: ReviewChoice, itemIDs: [String]) async throws -> AiReview {
+        struct Ask: Encodable {
+            var action: ReviewChoice
+            var itemIds: [String]
+        }
+        do {
+            return try await send("/api/ai/review/many", method: "POST", body: Ask(action: choice, itemIds: itemIDs))
+        } catch let BackendError.http(status, _) where status == 404 || status == 405 {
+            return try await reviewOneByOne(choice, itemIDs: itemIDs)  // an older server
+        }
+    }
+
     func proposePolish(itemID: String) async throws -> PolishDraft {
         try await send("/api/ai/review/\(escape(itemID))/polish", method: "POST")
     }

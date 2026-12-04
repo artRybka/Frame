@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.145.538
+
+- Poziomo, karta dzieła: łuna zanika płynnie przez cały ekran, od lewej
+  krawędzi do prawej, bez krawędzi przy dziele (także jasne drzeworyty
+  w ciemnym wyglądzie). Tekst nadal da się na niej przeczytać.
+
+## 1.145.537
+
+- „Do sprawdzenia”: grupowe decyzje. „Zaznacz” w pasku u góry pozwala
+  wybrać wiele dzieł naraz, także całą grupę strażnika (np. wszystkie
+  „Tył obrazu…”), i jednym dotknięciem przywrócić je, potwierdzić albo
+  ukryć.
+
 ## 1.145.536
 
 - Nocne dobieranie katalogu jest szybsze: następna dziesiątka dzieł jest

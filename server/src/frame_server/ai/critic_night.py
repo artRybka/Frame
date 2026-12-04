@@ -153,6 +153,14 @@ class CriticNight(CheckedNight):
         self._save(state)
         return found
 
+    def forget_many(self, item_ids: set[str]) -> None:
+        """Takes every one of ``item_ids`` off the list at once (a choice
+        in "Do sprawdzenia" for many works, Mateusz 2026-12-04)."""
+        state = self.state()
+        written = state.get("written") or []
+        state["written"] = [w for w in written if w.get("id") not in item_ids]
+        self._save(state)
+
     # -- more from the month's rest ------------------------------------------------
 
     def base_limit(self, critic: bool) -> int:

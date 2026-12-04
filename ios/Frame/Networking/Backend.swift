@@ -441,6 +441,9 @@ protocol FrameBackend: Sendable {
     func dropReviewProblem(itemID: String, field: String) async throws -> AiReview
     /// "Ukryj": the work out of the catalogue and off the list.
     func hideReviewed(itemID: String) async throws -> AiReview
+    /// One choice for many works of "Do sprawdzenia" at once (Mateusz
+    /// 2026-12-04): `bringBack`, `dismiss` or `hide`.
+    func reviewMany(_ choice: ReviewChoice, itemIDs: [String]) async throws -> AiReview
     /// "Popraw opis": the Polish texts mended by Claude, not kept yet.
     func proposePolish(itemID: String) async throws -> PolishDraft
     /// The Polish texts kept as the owner accepted or wrote them.
@@ -495,6 +498,29 @@ protocol FrameBackend: Sendable {
     func savePeopleSettings(_ settings: PeopleSettings) async throws -> People
     /// Member or guest, and studies a day (server 1.145.271).
     func setAccess(id: String, _ access: PersonAccess) async throws -> People
+}
+
+/// A choice in "Do sprawdzenia" for many works at once.
+enum ReviewChoice: String, Codable, Sendable {
+    case bringBack = "bring_back"
+    case dismiss
+    case hide
+}
+
+extension FrameBackend {
+    /// `reviewMany` one work after another: a server before 1.145.534, the demo.
+    func reviewOneByOne(_ choice: ReviewChoice, itemIDs: [String]) async throws -> AiReview {
+        var last: AiReview?
+        for id in itemIDs {
+            switch choice {
+            case .bringBack: last = try await bringBack(itemID: id)
+            case .dismiss: last = try await dismissReview(itemID: id)
+            case .hide: last = try await hideReviewed(itemID: id)
+            }
+        }
+        if let last { return last }
+        return try await aiReview()
+    }
 }
 
 extension FrameBackend {
