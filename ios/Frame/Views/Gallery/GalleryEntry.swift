@@ -36,7 +36,7 @@ enum GalleryEntry {
     /// moduł Galeria - jest trochę za wolne", the animation itself; it took
     /// 0.4 s and 0.3 s + 0.6 s before).
     static let stepBack: TimeInterval = 0.28
-    static let riseTime: TimeInterval = 0.42
+    static let riseTime: TimeInterval = 0.4
     /// The least the page is seen stepping back before the card comes.
     static let least: Duration = .milliseconds(150)
 
@@ -174,13 +174,16 @@ enum GalleryEntry {
     }
 
     private static func rise(_ view: UIView, then done: @escaping () -> Void) {
-        UIView.animate(
-            withDuration: riseTime, delay: 0, usingSpringWithDamping: 1, initialSpringVelocity: 0, options: []
+        // A curve that ends where it ends: the spring's long tail held the
+        // card at 95–98 % for 130–330 ms, and the app then sprang the rest
+        // in one frame (the film of 2026-12-04, before and after).
+        let rising = UIViewPropertyAnimator(
+            duration: riseTime, controlPoint1: CGPoint(x: 0.2, y: 0.85), controlPoint2: CGPoint(x: 0.3, y: 1)
         ) {
             view.transform = .identity
-        } completion: { _ in
-            done()
         }
+        rising.addCompletion { _ in done() }
+        rising.startAnimation()
     }
 
     private static func finish() {
