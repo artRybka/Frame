@@ -503,7 +503,9 @@ struct AiReviewView: View {
         .padding(.horizontal, Theme.gutter)
         .padding(.vertical, 12)
         .frame(maxWidth: .infinity)
-        .background(.bar)
+        // Opaque: the rows go under it as the list scrolls.
+        .background { Theme.paper.ignoresSafeArea(edges: .bottom) }
+        .overlay(alignment: .top) { Divider() }
         .disabled(choosing)
     }
 
