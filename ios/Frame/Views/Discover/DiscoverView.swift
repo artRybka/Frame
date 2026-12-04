@@ -88,6 +88,9 @@ struct DiscoverView: View {
             .navigationDestination(for: StudiesRoute.self) { _ in
                 StudiesGridView()
             }
+            // The first page opened over this one with no bar shows its own
+            // once it is in (`SteadyUnderTheBar`).
+            .environment(\.overBarless, barless ? path.count : 0)
         }
         .opensStudies(on: $path)
         .onChange(of: model.suggestionsOpened) { path = NavigationPath() }
