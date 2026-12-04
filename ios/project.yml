@@ -160,6 +160,9 @@ targets:
       base:
         # Frame imports the Tailscale and FrameScan modules: its tests see them too.
         SWIFT_INCLUDE_PATHS: $(SRCROOT)/Vendor/Tailscale/include $(SRCROOT)/Vendor/Scan/include
+        # Xcode 27.2 on the Mac would not sign the bundle without one
+        # (run 59: "the target does not have an Info.plist file").
+        GENERATE_INFOPLIST_FILE: YES
   # Driven only by ios-screenshots.yml (`only: pull-probe`), never by the
   # Frame scheme's tests: the pull at the end of "Podobne do" with a finger.
   FrameUITests:

@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.145.530
+
+- Poziomo, karta dzieła i studium: pasek kart zwinięty w jedno szklane
+  kółko z lewej, pod „Wstecz”, z ikoną bieżącej karty; stuknięcie
+  rozwija cały pasek (z osobnym kółkiem Szukaj), wybór karty albo
+  stuknięcie obok zwija go z powrotem. Bieżąca karta wybrana jeszcze raz
+  wraca do swojej pierwszej strony.
+- Poziomo: dzieło na całą wysokość ekranu, od 12 pt pod górą do 10 pt nad
+  paskiem domowym, szerokie do 60% szerokości; jego rogi nie leżą pod
+  „Wstecz” ani pod kółkiem.
+- Poziomo, karta: „Oryginał / Na ramce” z „W ramie” w kolumnie tekstu,
+  pod autorem; przyciski jeden pod drugim.
+- Poziomo, karta: długi tytuł w trzech wierszach mniejszym krojem, cały
+  po stuknięciu.
+
 ## 1.145.529
 
 - Poziomo: na karcie dzieła i w studium przewijany tekst dochodzi do samej

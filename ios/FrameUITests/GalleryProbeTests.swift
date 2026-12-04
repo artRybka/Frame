@@ -1093,7 +1093,8 @@ final class GalleryProbeTests: XCTestCase {
                 mark(app, "\(name): upright")
                 device.orientation = .landscapeLeft
                 let start = Date()
-                let idle = app.tabBars.firstMatch.waitForExistence(timeout: 20) || app.navigationBars.firstMatch.exists
+                // On its side the card has no tab bar (`TabFold`): its own bar.
+                let idle = app.navigationBars.firstMatch.waitForExistence(timeout: 20)
                 mark(app, String(
                     format: "%@: turned on its side, answered %@ after %.1f s", name, idle ? "yes" : "NO",
                     Date().timeIntervalSince(start)
@@ -1106,6 +1107,133 @@ final class GalleryProbeTests: XCTestCase {
                 mark(app, String(format: "%@: upright again after %.1f s", name, Date().timeIntervalSince(back)))
                 app.terminate()
             }
+        }
+    }
+
+    /// The card and the study on their side with the tab bar folded at the
+    /// lower left (variant D, Mateusz 2026-12-04 15:08): the circle under
+    /// the back button, unfolded, folded by a tap beside it, a tab chosen
+    /// from it; a long title tapped whole; turned upright again, the tab
+    /// bar back and the switch under the work.
+    func testFoldedTabs() throws {
+        continueAfterFailure = true
+        try? FileManager.default.createDirectory(atPath: Self.folder, withIntermediateDirectories: true)
+        let device = XCUIDevice.shared
+        defer { device.orientation = .portrait }
+        for screen in ["detail", "daily"] {
+            let app = XCUIApplication()
+            app.launchArguments = [
+                "-demo", "YES", "-screen", screen, "-turnEverywhere", "YES",
+                "-galleryLog", "\(Self.folder)/gallery-fold-\(screen).log", "-galleryTrace", "YES",
+            ]
+            device.orientation = .portrait
+            app.launch()
+            sleep(7)
+            device.orientation = .landscapeLeft
+            sleep(4)
+            let name = "fold-\(screen)"
+            let window = app.windows.firstMatch
+            let menu = app.buttons["folded-tabs"]
+            let back = app.navigationBars.firstMatch.buttons.firstMatch
+            mark(app, "\(name): on its side, menu \(menu.exists ? "\(menu.frame)" : "MISSING"), back \(back.exists ? "\(back.frame)" : "missing"), window \(window.frame)")
+            for image in app.images.allElementsBoundByIndex.prefix(6) {
+                mark(app, "\(name): image '\(image.label)' \(image.frame)")
+            }
+            shot("\(name)-1")
+            guard menu.exists else { app.terminate(); continue }
+            menu.tap()
+            sleep(1)
+            let tabs = ["Galeria", "Odkrywaj", "Playlisty", "Ramka", "Szukaj"].map { app.buttons[$0] }
+            mark(app, "\(name): unfolded, \(tabs.map { "\($0.identifier.isEmpty ? $0.label : $0.identifier) \($0.exists ? "\($0.frame)" : "missing")" })")
+            shot("\(name)-2-open")
+            window.coordinate(withNormalizedOffset: CGVector(dx: 0.75, dy: 0.5)).tap()
+            sleep(1)
+            mark(app, "\(name): tapped beside, menu \(menu.exists ? "back" : "MISSING"), Playlisty \(app.buttons["Playlisty"].exists ? "STILL THERE" : "gone")")
+            shot("\(name)-3-folded")
+            if screen == "detail" {
+                // The long title, tapped: whole, then three lines again.
+                let texts = app.staticTexts.allElementsBoundByIndex.filter {
+                    $0.label.count > 30 && $0.frame.minX > window.frame.width * 0.3 && $0.frame.minY < 300
+                }
+                let title = texts.first { $0.label.count > 60 }
+                mark(app, "\(name): title \(title.map { "\($0.frame)" } ?? "none long"), texts \(texts.prefix(4).map { "\($0.label.count) \($0.frame)" })")
+                if let title {
+                    title.tap()
+                    sleep(1)
+                    mark(app, "\(name): title tapped, \(title.frame)")
+                    shot("\(name)-4-title-whole")
+                    title.tap()
+                    sleep(1)
+                }
+                // Scrolled: the work stays, the text goes up to the top.
+                window.coordinate(withNormalizedOffset: CGVector(dx: 0.75, dy: 0.78)).press(
+                    forDuration: 0.05,
+                    thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.75, dy: 0.3)),
+                    withVelocity: .slow, thenHoldForDuration: 0.3
+                )
+                sleep(2)
+                shot("\(name)-5-scrolled")
+                // Upright: the tab bar back, the switch under the work.
+                device.orientation = .portrait
+                sleep(3)
+                mark(app, "\(name): upright again, menu \(menu.exists ? "STILL THERE" : "gone")")
+                shot("\(name)-6-upright")
+                device.orientation = .landscapeLeft
+                sleep(3)
+                mark(app, "\(name): on its side again, menu \(menu.exists ? "\(menu.frame)" : "MISSING")")
+                shot("\(name)-7-side-again")
+            } else {
+                window.coordinate(withNormalizedOffset: CGVector(dx: 0.75, dy: 0.78)).press(
+                    forDuration: 0.05,
+                    thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.75, dy: 0.3)),
+                    withVelocity: .slow, thenHoldForDuration: 0.3
+                )
+                sleep(2)
+                shot("\(name)-5-scrolled")
+            }
+            menu.tap()
+            sleep(1)
+            if screen == "detail" {
+                // The page's own tab again: back to its first page, as the
+                // system's bar does (the reviewer's note).
+                app.buttons["Odkrywaj"].tap()
+                sleep(3)
+                let backNow = app.navigationBars.firstMatch.buttons.firstMatch
+                mark(app, "\(name): Odkrywaj again, menu \(menu.exists ? "STILL THERE" : "gone"), back \(backNow.exists ? "'\(backNow.label)' STILL THERE" : "gone")")
+                shot("\(name)-8-root")
+            } else {
+                // A tab chosen from the unfolded bar: there, its own bar shown.
+                app.buttons["Playlisty"].tap()
+                sleep(3)
+                mark(app, "\(name): Playlisty chosen, menu \(menu.exists ? "STILL THERE" : "gone")")
+                shot("\(name)-8-playlists")
+            }
+            app.terminate()
+        }
+        // Works of other shapes, opened on their side.
+        for at in 1 ... 4 {
+            let app = XCUIApplication()
+            app.launchArguments = [
+                "-demo", "YES", "-screen", "detail", "-detailAt", "\(at)", "-turnEverywhere", "YES",
+                "-galleryLog", "\(Self.folder)/gallery-fold-shapes.log", "-galleryTrace", "YES",
+            ]
+            device.orientation = .landscapeLeft
+            app.launch()
+            sleep(8)
+            let window = app.windows.firstMatch
+            let texts = app.staticTexts.allElementsBoundByIndex.filter {
+                $0.label.count > 30 && $0.frame.minX > window.frame.width * 0.3 && $0.frame.minY < 300
+            }
+            mark(app, "fold-shape-\(at): on its side, texts \(texts.prefix(4).map { "\($0.label.count) \($0.frame)" })")
+            shot("fold-shape-\(at)")
+            // A long title (three lines of a smaller font): whole on a tap.
+            if let title = texts.first(where: { $0.label.count > 60 }) {
+                title.tap()
+                sleep(1)
+                mark(app, "fold-shape-\(at): title tapped, \(title.frame)")
+                shot("fold-shape-\(at)-title-whole")
+            }
+            app.terminate()
         }
     }
 

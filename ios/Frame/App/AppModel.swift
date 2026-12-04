@@ -110,6 +110,10 @@ final class AppModel {
     /// Bumped when the Teraz tab is tapped while already open: back to the
     /// picture on the frame, like the "Teraz" button.
     var nowTabTapped = 0
+    /// Bumped for a tab chosen again in the bar folded on its side
+    /// (`TabFold`): its pages back to its first, as the system's bar does
+    /// (`backToRoot`).
+    var tabChosenAgain: [RootView.Screen: Int] = [:]
     /// Bumped to open the frame's settings on "Ramka" (they were a tab of
     /// their own until Galeria, Mateusz 2026-11-23): a notification about
     /// the frame or the server.

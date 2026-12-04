@@ -96,6 +96,7 @@ struct DiscoverView: View {
         .environment(\.overBarless, barless ? path.count : 0)
         .opensStudies(on: $path)
         .onChange(of: model.suggestionsOpened) { path = NavigationPath() }
+        .backToRoot { path = NavigationPath() }
         // The artist of the week from a notification: its theme, loaded if need be.
         .onChange(of: model.themeOpenings, initial: true) { _, count in
             guard count > themeShown, let key = model.themeOpened else { return }

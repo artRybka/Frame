@@ -380,6 +380,7 @@ struct NowView: View {
             }
         }
         .opensStudies(on: $path)
+        .backToRoot { path = NavigationPath() }
     }
 
     /// The page's scroll view: the frame's picture on top (upright), then

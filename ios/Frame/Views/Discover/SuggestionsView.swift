@@ -100,7 +100,9 @@ struct SuggestionsView: View {
             loading = false
         }
         .onChange(of: rows.first?.items.first?.id) { _, first in
-            if ["detail", "original"].contains(LaunchRoute.screen), path.isEmpty, let first { path.append(first) }
+            guard ["detail", "original"].contains(LaunchRoute.screen), path.isEmpty, let first else { return }
+            let items = rows.first?.items ?? []
+            path.append(LaunchRoute.detailAt > 0 && LaunchRoute.detailAt < items.count ? items[LaunchRoute.detailAt].id : first)
         }
         .onChange(of: groups.first?.name, initial: true) { _, first in
             if LaunchRoute.screen == "discover-group", path.isEmpty, let first {  // CI screenshots
