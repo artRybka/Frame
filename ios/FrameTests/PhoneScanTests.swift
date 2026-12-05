@@ -1306,6 +1306,63 @@ final class PhoneScanTests: XCTestCase {
     static let evenBlue: [Double] = [-0.056085, -0.015943, -0.021139]
     static let evenSpread = 2.158
     static let evenSums: [Int] = [458679, 433058, 408182]
+    /// And of the work with a mount drawn below, on a dark wall in
+    /// another light: the mount tells, not the wall.
+    static let evenMountLight: [Double] = [-0.976403, -0.804359, -0.540352, -0.133037, -0.181285, -0.05003]
+    static let evenMountSpread = 1.959
+    static let evenMountSums: [Int] = [5906961, 5572748, 5296965]
+
+    /// His cows of 2026-12-05 (19:13 UTC: "Szczególną uwagę zwróć na
+    /// dzieło za szkłem (krowy)"): a white mount under glass in a deep
+    /// frame on a dark wall, which lay in the frame's shade and said the
+    /// light fell three times across the work. Where a work has a plain
+    /// light border, that tells the light (`evenness._by_border`).
+    func testAWorksOwnMountTellsTheLightAndNotTheWall() throws {
+        let rows = 320, columns = 240
+        var pixels = [UInt8](repeating: 0, count: rows * columns * 3)
+        for y in 0 ..< rows {
+            for x in 0 ..< columns {
+                let at = (y * columns + x) * 3
+                if (72 ..< 168).contains(x), (92 ..< 228).contains(y) {
+                    pixels[at] = UInt8(40 + (x * 7 + y * 3) % 120)
+                    pixels[at + 1] = UInt8(30 + (x * 5 + y * 11) % 90)
+                    pixels[at + 2] = UInt8(20 + (x * 13 + y * 7) % 70)
+                } else if (60 ..< 180).contains(x), (80 ..< 240).contains(y) {
+                    let mount = 215 - x / 4 - y / 8
+                    pixels[at] = UInt8(mount)
+                    pixels[at + 1] = UInt8(mount - 1)
+                    pixels[at + 2] = UInt8(mount - 3)
+                } else {
+                    let wall = 120 - x / 4 - y / 6
+                    pixels[at] = UInt8(wall)
+                    pixels[at + 1] = UInt8(wall)
+                    pixels[at + 2] = UInt8(wall)
+                }
+            }
+        }
+        let work: [[Double]] = [[0.25, 0.25], [0.75, 0.25], [0.75, 0.75], [0.25, 0.75]]
+        let found = try ScanCore.evenField(
+            in: pixels, rows: rows, columns: columns, work: work, surround: nil, chart: nil
+        )
+        let field = try XCTUnwrap(found)
+        XCTAssertTrue(field.border)
+        XCTAssertEqual(field.sides, 4)
+        for (one, held) in zip(field.light, Self.evenMountLight) { XCTAssertEqual(one, held, accuracy: 3e-6) }
+        XCTAssertEqual(field.spread, Self.evenMountSpread, accuracy: 0.002)
+        XCTAssertEqual(field.told["border"] as? Bool, true)
+
+        var made = pixels
+        try ScanCore.even(&made, rows: rows, columns: columns, by: field)
+        var sums = [0, 0, 0]
+        for n in 0 ..< rows * columns {
+            for c in 0 ..< 3 { sums[c] += Int(made[n * 3 + c]) }
+        }
+        for c in 0 ..< 3 { XCTAssertEqual(Double(sums[c]), Double(Self.evenMountSums[c]), accuracy: 600, "channel \(c)") }
+        // The mount's lightest and darkest corners are as light as each other now.
+        let top = Int(made[(84 * columns + 64) * 3 + 1]), foot = Int(made[(235 * columns + 175) * 3 + 1])
+        XCTAssertEqual(Int(pixels[(84 * columns + 64) * 3 + 1]) - Int(pixels[(235 * columns + 175) * 3 + 1]), 46)
+        XCTAssertLessThanOrEqual(abs(top - foot), 3)
+    }
 
     /// Mateusz 2026-12-05 17:21 UTC, of the trial on his forest: "Próba
     /// którą pokazałeś wygląda super". The room's light is told by the
@@ -1343,6 +1400,7 @@ final class PhoneScanTests: XCTestCase {
         }
         XCTAssertEqual(field.at, [0.5, 0.5])
         XCTAssertEqual(field.sides, 4)
+        XCTAssertFalse(field.border)
         XCTAssertEqual(field.spread, Self.evenSpread, accuracy: 0.002)
         XCTAssertTrue(OwnEven.uneven(field))
         XCTAssertFalse(OwnEven.uneven(nil))
@@ -1376,16 +1434,17 @@ final class PhoneScanTests: XCTestCase {
     func testWhatAScanWasMadeOfIsNamedAsTheServerKeepsIt() throws {
         let jpeg = Data([0xFF, 0xD8, 0xFF, 0xE0]), heic = Data([0, 0, 0, 0x18, 0x66, 0x74, 0x79, 0x70])
         let all = OwnSources(
-            raw: Data([1]), first: heic, sides: [jpeg, heic], trued: jpeg, merged: jpeg, note: Data("{}".utf8)
+            raw: Data([1]), first: heic, sides: [jpeg, heic], same: jpeg, trued: jpeg, merged: jpeg,
+            note: Data("{}".utf8)
         )
         XCTAssertEqual(
             all.files.map(\.name),
-            ["sources.json", "first.heic", "side1.jpg", "side2.heic", "merged.jpg", "true.jpg", "first.dng"]
+            ["sources.json", "first.heic", "side1.jpg", "side2.heic", "same.jpg", "merged.jpg", "true.jpg", "first.dng"]
         )
         let one = OwnSources(raw: nil, first: jpeg, note: Data("{}".utf8))
         XCTAssertEqual(one.files.map(\.name), ["sources.json", "first.jpg"])
         let known = try NSRegularExpression(
-            pattern: #"^(first\.(dng|heic|jpg)|true\.jpg|merged\.jpg|side[1-9]\.(heic|jpg)|sources\.json)$"#
+            pattern: #"^(first\.(dng|heic|jpg)|true\.jpg|merged\.jpg|side[1-9]\.(heic|jpg)|same\.jpg|sources\.json)$"#
         )
         for name in all.files.map(\.name) {
             XCTAssertEqual(known.numberOfMatches(in: name, range: NSRange(name.startIndex..., in: name)), 1, name)

@@ -65,6 +65,9 @@ enum PhoneScan {
         var folder: URL
         var first: URL
         var sides: [URL]
+        /// The room tracking's picture from the first's own place, where
+        /// there is one (`OwnShots.same`).
+        var same: URL?
         var rows: Int
         var columns: Int
         /// Seconds the files took to become pictures.
@@ -286,7 +289,14 @@ enum PhoneScan {
     /// `table`: the way from the phone's picture to the colours of a chart
     /// the phone read itself (`PhoneChart`); the first photograph is in
     /// them already, and each side one is put through it.
-    static func read(first: Data, sides: [Data], into folder: URL, chart: Data? = nil, table: [Float]? = nil) throws -> Read {
+    ///
+    /// `same`: the room tracking's picture from where the first was taken
+    /// (`OwnShots.same`), read and coloured as a side photograph is. A
+    /// file of it that cannot be read is no picture: the scan is made
+    /// without it.
+    static func read(
+        first: Data, sides: [Data], same: Data? = nil, into folder: URL, chart: Data? = nil, table: [Float]? = nil
+    ) throws -> Read {
         let began = ProcessInfo.processInfo.systemUptime
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         var tables: URL?
@@ -307,8 +317,20 @@ enum PhoneScan {
             if let table, tables == nil { try ScanCore.rawThrough(at, by: table) }
             sidesAt.append(at)
         }
+        var sameAt: URL?
+        if let same {
+            let at = folder.appendingPathComponent("same.npy")
+            do {
+                try autoreleasepool { _ = try write(same, into: at, least: matchSide) }
+                if let tables { try ScanCore.chart(at, by: tables) }
+                if let table, tables == nil { try ScanCore.rawThrough(at, by: table) }
+                sameAt = at
+            } catch {
+                try? FileManager.default.removeItem(at: at)
+            }
+        }
         return Read(
-            folder: folder, first: firstAt, sides: sidesAt, rows: shape.rows, columns: shape.columns,
+            folder: folder, first: firstAt, sides: sidesAt, same: sameAt, rows: shape.rows, columns: shape.columns,
             seconds: ProcessInfo.processInfo.systemUptime - began, trued: tables != nil || table != nil
         )
     }
@@ -328,7 +350,8 @@ enum PhoneScan {
         let into = read.folder.appendingPathComponent("made.npy")
         defer { try? FileManager.default.removeItem(at: into) }
         let note = try ScanCore.merge(
-            first: read.first, sides: read.sides, corners: corners.flatMap { $0 }, anyway: true, into: into
+            first: read.first, sides: read.sides, same: read.same, corners: corners.flatMap { $0 }, anyway: true,
+            into: into
         )
         var picture: Data?
         var by: OwnBend?
@@ -438,6 +461,7 @@ enum PhoneScan {
             "used": made.note.used,
             "replaced": made.picture == nil ? 0 : min(1, max(0, made.note.removed)),
             "doubt": made.note.doubt,
+            "coloured": made.note.coloured,
             "merging": merging,
             "phone": phone,
         ]
@@ -525,7 +549,7 @@ final class OwnPhoneScan {
     func make(
         _ shots: OwnShots, corners: [[Double]], chart: Data? = nil, table: [Float]? = nil, straight: OwnBend? = nil
     ) async -> PhoneScan.Made? {
-        let files = shots.files, folder = self.folder
+        let files = shots.files, folder = self.folder, same = shots.same
         guard files.count == shots.sides.count + 1 else { return nil }
         outline = shots.outline
         trace = shots.trace
@@ -534,7 +558,8 @@ final class OwnPhoneScan {
         let made = await Task.detached(priority: .userInitiated) { () -> (PhoneScan.Read, PhoneScan.Made)? in
             do {
                 let read = try PhoneScan.read(
-                    first: files[0], sides: used.map { files[$0 + 1] }, into: folder, chart: chart, table: table
+                    first: files[0], sides: used.map { files[$0 + 1] }, same: same, into: folder, chart: chart,
+                    table: table
                 )
                 let scan = try PhoneScan.make(read, corners: corners, straight: straight)
                 return (read, scan)

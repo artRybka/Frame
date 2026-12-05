@@ -34,6 +34,10 @@ final class OwnArSession: NSObject, ARSessionDelegate, @unchecked Sendable {
     /// The session cannot go on: the camera's own way takes over (on the
     /// main thread).
     var failed: (() -> Void)?
+    /// The session's picture of the work from where the first photograph
+    /// was taken, as a side photograph's file is (on the main thread; see
+    /// `sameAfter`).
+    var same: ((Data) -> Void)?
 
     /// On the looking queue: the work once pinned, when the picture was
     /// last looked at or told of, the outline in the last look, and in
@@ -54,6 +58,8 @@ final class OwnArSession: NSObject, ARSessionDelegate, @unchecked Sendable {
     /// session's camera has been given it.
     private var white: [Float]?
     private var tinted = false
+    /// And whether the picture from the first's place has been taken.
+    private var sameTaken = false
 
     /// How often the picture is looked at for the work, and how often
     /// the pinned work is told of.
@@ -64,6 +70,17 @@ final class OwnArSession: NSObject, ARSessionDelegate, @unchecked Sendable {
     /// This long after its first picture the session's camera has
     /// settled on the light, and keeps it.
     private static let settling: TimeInterval = 0.6
+    /// This long after its first picture the session's camera has the
+    /// first photograph's white balance and nearly its own light, and he
+    /// has hardly moved from where he took the first: the picture then
+    /// shows the work as the first does, reflections and all, in the
+    /// side photographs' colours. What the first has where this picture
+    /// has a colour is the way from those colours to the first's (the
+    /// core's `coloured`). His train of 2026-12-05: its yellow sun was
+    /// paler in every side photograph than in the first, which is made
+    /// of the sensor's light, and the merge took the difference for a
+    /// reflection ("Zrobiłem 2 skany. Zrewiduj je proszę", 19:13 UTC).
+    private static let sameAfter: TimeInterval = 0.3
 
     /// `quarter`: how the phone was held at the first photograph;
     /// `white`: the white balance its camera had then.
@@ -76,6 +93,7 @@ final class OwnArSession: NSObject, ARSessionDelegate, @unchecked Sendable {
             first = nil
             held = false
             tinted = false
+            sameTaken = false
             looked = .distantPast
             self.quarter = quarter
             self.white = white
@@ -112,6 +130,12 @@ final class OwnArSession: NSObject, ARSessionDelegate, @unchecked Sendable {
         let place = camera.transform.columns.3
         let eye = SIMD3<Float>(place.x, place.y, place.z)
         if let first {
+            if !sameTaken, now.timeIntervalSince(first) >= Self.sameAfter {
+                sameTaken = true
+                if let file = Self.file(frame.capturedImage, quarter: quarter) {
+                    DispatchQueue.main.async { [weak self] in self?.same?(file) }
+                }
+            }
             // The side photographs in one light, as the work is seen from
             // the front: he has hardly left it yet.
             if !held, now.timeIntervalSince(first) >= Self.settling {

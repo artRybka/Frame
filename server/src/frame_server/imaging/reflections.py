@@ -166,7 +166,21 @@ import numba
 import numpy as np
 from numpy.typing import NDArray
 
-from . import bands
+from . import bands, rawchart
+
+#: Of the work's width and of its height along each edge the side
+#: photographs' colours are not learnt from (:func:`_coloured`): the
+#: frame's side hides the work there, and a mount's shade lies on it.
+COLOURED_IN = 0.08
+#: A place where the first view is this many times further off what the
+#: other picture's colour says than the middle place is, and at least
+#: this much light off, has a reflection in one of the two: the colours
+#: are learnt without it.
+COLOURED_ODD = 3.0
+COLOURED_LEAST = 0.02
+#: With the middle place further off than this the two pictures are not
+#: one view of the work: nothing is learnt.
+COLOURED_APART = 0.03
 
 #: The long side the photographs are laid over each other at.
 MATCH_SIDE = 2400
@@ -507,6 +521,9 @@ class Merged:
     #: they share, what was ``mended``, the photograph ``whole``): what a
     #: scan's time goes on is told from his own scans.
     took: dict[str, float] = field(default_factory=dict)
+    #: The side photographs' colours were brought to the first's by a
+    #: picture from the first's own place (:func:`_coloured`).
+    coloured: bool = False
 
 
 @dataclass
@@ -531,13 +548,21 @@ class _View:
     gains: tuple[float, float, float] = (1.0, 1.0, 1.0)
 
 
-def merge(first: Image, sides: list[Image], corners: Quad, anyway: bool = False) -> Merged:
+def merge(
+    first: Image,
+    sides: list[Image],
+    corners: Quad,
+    anyway: bool = False,
+    same: Image | None = None,
+) -> Merged:
     """``first`` (RGB, H × W × 3) without the reflections ``sides`` do not
     share, within ``corners`` (the work: top left, top right, bottom
     right, bottom left, 0–1 across and down). Where the photographs do
     not show one flat work in one light it is ``first`` untouched, in
     doubt; made of them all the same when asked for ``anyway``, and in
-    doubt still."""
+    doubt still. ``same``: a picture by the side photographs' camera from
+    where the first was taken, where there is one: the side photographs'
+    colours are brought to the first's by it (:func:`_coloured`)."""
     took: dict[str, float] = {}
     last = [time.perf_counter()]
 
@@ -579,6 +604,13 @@ def merge(first: Image, sides: list[Image], corners: Quad, anyway: bool = False)
         return Merged(first, 0, 0.0, took=took)
 
     _even(views)
+    coloured = False
+    if same is not None:
+        there = _lay(front, marks, same)
+        if there is not None:
+            _even([views[0], there])
+            coloured = _coloured(views, there)
+        mark("laid")
     _hide(views)
     whole = float(views[0].light.mean())
     # What the first view alone shows goes first, and the rest is worked
@@ -641,7 +673,7 @@ def merge(first: Image, sides: list[Image], corners: Quad, anyway: bool = False)
     mark("mended")
     clean = _subtract(first, (veil, low, share), mend, swap, to_photo, quad, finer, theirs)
     mark("whole")
-    return Merged(clean, len(views) - 1, round(removed, 4), doubt, took)
+    return Merged(clean, len(views) - 1, round(removed, 4), doubt, took, coloured)
 
 
 def _kept(layer: Floats, held: Floats) -> Floats:
@@ -1162,6 +1194,58 @@ def _even(views: list[_View]) -> None:
         for c in range(3):
             view.light[..., c] /= gains[c]
         view.gains = (gains[0], gains[1], gains[2])
+
+
+def _coloured(views: list[_View], same: _View) -> bool:
+    """The side views brought to the first's colours, by what the side
+    photographs' camera made of the work from where the first was taken
+    (``same``, laid over the first and made even as they are); whether
+    it could tell.
+
+    His train in oil and sixteen cows behind glass, scanned with the
+    first photograph made of the sensor's light by a colour chart
+    (2026-12-05 19:13 UTC: "Zrobiłem 2 skany. Zrewiduj je proszę"). The
+    side photographs are the room tracking's frames: another camera's
+    way with colour than the sensor's light, and the chart's table for
+    them (:func:`.rawchart.learn`) is learnt from the phone's own picture
+    of the first, which is a third way. The train's yellow sun was 0.90,
+    0.61, 0.08 of light in the first view and 0.65, 0.48, 0.16 in each of
+    the four side views, made even: the merge took what the first had
+    over them for a reflection, and the sun came out pale (243, 206, 82
+    to 200, 179, 108), the blues dull.
+
+    The room tracking's picture from the first's own place shows the same
+    work place by place and the same reflections, so what the first has
+    where that picture has a colour is the table from its camera's
+    colours to the first's (the chart's way of learning one, here from
+    the two views), and the side views go through it. A side view itself
+    will not do for learning it: behind glass the first's reflections are
+    not in it, and a veil over a whole sky went into the table as the
+    sky's colour (his townscape under glass of November, tried so: the
+    merge left pale patches all over it). Learnt twice: the places far
+    off the first table (the hand moved between the two, and a
+    reflection with it) are left out of the second. Where the two are
+    not one view even so (:data:`COLOURED_APART`), nothing is learnt."""
+    first = views[0].light
+    ht, wd = first.shape[:2]
+    down, across = round(ht * COLOURED_IN), round(wd * COLOURED_IN)
+    inner = (slice(down, ht - down), slice(across, wd - across))
+    wanted = _srgb(first[inner].copy())
+    part = np.ascontiguousarray(_srgb(same.light[inner].copy()))
+    table = rawchart.learn(part, wanted)
+    told = rawchart.through(part, table)
+    apart = np.abs(_linear(told) - first[inner]).max(-1)
+    middle = float(np.median(apart))
+    if middle > COLOURED_APART:
+        return False
+    odd = apart > max(COLOURED_LEAST, COLOURED_ODD * middle)
+    held = wanted.copy()
+    held[odd] = told[odd]
+    table = rawchart.learn(part, held)
+    for view in views[1:]:
+        seen = np.ascontiguousarray(_srgb(view.light.copy()))
+        view.light = _linear(rawchart.through(seen, table))
+    return True
 
 
 def _reflection(views: list[_View]) -> tuple[Floats, Floats]:

@@ -92,6 +92,19 @@ GAIN_MOST = 4.0
 #: lamp and a window together do less (his train: 0.07), and a door's
 #: brown thrown on the wall beside it is no light on the work.
 TINT_MOST = 0.15
+#: The work's own plain border (a passe-partout, a sheet's bare margin):
+#: a band within the work's corners, from so much of its size in (past
+#: the shade a deep frame throws on a mount) to so much.
+BORDER_NEAR = 0.012
+BORDER_FAR = 0.05
+#: It is one where on each of the four sides so much of the band is of
+#: the band's middle colour and no darker than this (a dark mount tells
+#: of the glass before it, not of the light)…
+BORDER_SHARE = 0.7
+BORDER_LIGHT = 0.12
+#: …and where it is no more than this off the field (the middle error,
+#: log of light): paint is never so plain.
+BORDER_LEFT = 0.03
 #: How light a colour is (linear light).
 LUMA = (0.2126, 0.7152, 0.0722)
 
@@ -116,6 +129,9 @@ class Field:
     left: float
     sides: int
     spread: float
+    #: Told by the work's own plain border (a passe-partout), not by the
+    #: wall about it.
+    border: bool = False
 
     def to_json(self) -> dict[str, Any]:
         return asdict(self)
@@ -130,6 +146,7 @@ class Field:
             left=float(data["left"]),
             sides=int(data["sides"]),
             spread=float(data["spread"]),
+            border=bool(data.get("border", False)),
         )
 
 
@@ -204,21 +221,95 @@ def find(
     seen = light @ np.array(LUMA)
 
     size_ = np.array([columns, rows], np.float64)
-    outer = np.array(surround if surround is not None else work, np.float64) * size_
-    ring = _inside(_grown(outer, RING_FAR), (rows, columns)) & ~_inside(
-        _grown(outer, RING_NEAR), (rows, columns)
-    )
-    if chart is not None:
-        ring &= ~_inside(_grown(np.array(chart, np.float64) * size_, CHART_ABOUT), (rows, columns))
-    ring &= (seen > DARK) & (light.max(axis=2) < TOP) & (light.min(axis=2) > 0)
-    if int(ring.sum()) < 4 * SIDE_FEW:
+    quad = np.array(work, np.float64)
+    charted = np.array(chart, np.float64) if chart is not None else None
+    usable = (seen > DARK) & (light.max(axis=2) < TOP) & (light.min(axis=2) > 0)
+
+    told = _by_border(light, seen, usable, quad * size_)
+    border = told is not None
+    if told is None:
+        outer = np.array(surround if surround is not None else work, np.float64) * size_
+        told = _by_wall(light, usable, outer, charted * size_ if charted is not None else None)
+    if told is None:
         return None
-    ys, xs = np.nonzero(ring)
+    field, red_plane, blue_plane, left, sides = told
+
+    middle = quad.mean(axis=0)
+    at = middle
+    if charted is not None:
+        at = charted.mean(axis=0)
+        if border:
+            at = _within(quad, at)
+    places = np.vstack([quad, middle[None], (quad + np.roll(quad, -1, axis=0)) / 2])
+    logs = _poly(field, places[:, 0] - 0.5, places[:, 1] - 0.5)
+    spread = float(np.exp(logs.max() - logs.min()))
+    if spread > SPREAD_MOST:
+        return None
+    return Field(
+        light=[round(float(v), 6) for v in field],
+        red=[round(float(v), 6) for v in red_plane],
+        blue=[round(float(v), 6) for v in blue_plane],
+        at=(round(float(at[0]), 5), round(float(at[1]), 5)),
+        left=round(left, 4),
+        sides=sides,
+        spread=round(spread, 3),
+        border=border,
+    )
+
+
+Told = tuple[Floats, Floats, Floats, float, int]
+
+
+def _told(
+    light: Floats, ys: NDArray[Any], xs: NDArray[Any], terms: tuple[int, ...], most: float
+) -> tuple[Floats, Floats, Floats, float] | None:
+    """The field through the light at the places given (rows and columns
+    of ``light``), with the ``terms`` they can tell, and the planes of its
+    colour; None where they are more than ``most`` off it."""
+    rows, columns = light.shape[:2]
+    there = light[ys, xs]
+    red = np.log(there[:, 0] / there[:, 1])
+    blue = np.log(there[:, 2] / there[:, 1])
+    x = (xs + 0.5) / columns - 0.5
+    y = (ys + 0.5) / rows - 0.5
+    all_ = np.stack([np.ones_like(x), x, y, x * x, x * y, y * y], axis=1)
+    answer, weight, left = _fitted(all_[:, terms], np.log(there @ np.array(LUMA)))
+    if left > most:
+        return None
+    field = np.zeros(6)
+    field[list(terms)] = answer
+    plane = all_[:, :3] * weight[:, None]
+    red_plane, *_ = np.linalg.lstsq(plane, red * weight, rcond=None)
+    blue_plane, *_ = np.linalg.lstsq(plane, blue * weight, rcond=None)
+    red_plane[1:] = np.clip(red_plane[1:], -TINT_MOST, TINT_MOST)
+    blue_plane[1:] = np.clip(blue_plane[1:], -TINT_MOST, TINT_MOST)
+    return field, red_plane, blue_plane, left
+
+
+def _own(light: Floats, ys: NDArray[Any], xs: NDArray[Any]) -> tuple[NDArray[Any], NDArray[Any]]:
+    """Those of the places given that are of their middle colour."""
     there = light[ys, xs]
     red = np.log(there[:, 0] / there[:, 1])
     blue = np.log(there[:, 2] / there[:, 1])
     own = (np.abs(red - np.median(red)) < TINT) & (np.abs(blue - np.median(blue)) < TINT)
-    ys, xs, there, red, blue = ys[own], xs[own], there[own], red[own], blue[own]
+    return ys[own], xs[own]
+
+
+def _by_wall(
+    light: Floats, usable: NDArray[np.bool_], outer: Floats, chart: Floats | None
+) -> Told | None:
+    """The field by the wall about ``outer`` (the work's corners or its
+    frame's, in places of ``light``), a chart's place left out."""
+    rows, columns = light.shape[:2]
+    ring = _inside(_grown(outer, RING_FAR), (rows, columns)) & ~_inside(
+        _grown(outer, RING_NEAR), (rows, columns)
+    )
+    if chart is not None:
+        ring &= ~_inside(_grown(chart, CHART_ABOUT), (rows, columns))
+    ring &= usable
+    if int(ring.sum()) < 4 * SIDE_FEW:
+        return None
+    ys, xs = _own(light, *np.nonzero(ring))
 
     # Which sides of the work the wall shows on.
     x0, y0 = outer.min(axis=0)
@@ -234,39 +325,65 @@ def find(
     terms = _terms(*shown)
     if terms is None:
         return None
+    told = _told(light, ys, xs, terms, LEFT_MOST)
+    return (*told, sum(shown)) if told is not None else None
 
-    x = (xs + 0.5) / columns - 0.5
-    y = (ys + 0.5) / rows - 0.5
-    all_ = np.stack([np.ones_like(x), x, y, x * x, x * y, y * y], axis=1)
-    answer, weight, left = _fitted(all_[:, terms], np.log(there @ np.array(LUMA)))
-    if left > LEFT_MOST:
-        return None
-    field = np.zeros(6)
-    field[list(terms)] = answer
-    plane = all_[:, :3] * weight[:, None]
-    red_plane, *_ = np.linalg.lstsq(plane, red * weight, rcond=None)
-    blue_plane, *_ = np.linalg.lstsq(plane, blue * weight, rcond=None)
-    red_plane[1:] = np.clip(red_plane[1:], -TINT_MOST, TINT_MOST)
-    blue_plane[1:] = np.clip(blue_plane[1:], -TINT_MOST, TINT_MOST)
 
-    quad = np.array(work, np.float64)
-    middle = np.array(chart, np.float64).mean(axis=0) if chart is not None else quad.mean(axis=0)
-    places = np.vstack(
-        [quad, quad.mean(axis=0, keepdims=True), (quad + np.roll(quad, -1, axis=0)) / 2]
-    )
-    logs = _poly(field, places[:, 0] - 0.5, places[:, 1] - 0.5)
-    spread = float(np.exp(logs.max() - logs.min()))
-    if spread > SPREAD_MOST:
+def _by_border(light: Floats, seen: Floats, usable: NDArray[np.bool_], work: Floats) -> Told | None:
+    """The field by the work's own plain border: a passe-partout, or the
+    bare margin of a sheet (``work``: its corners in places of ``light``).
+
+    His cows of 2026-12-05 hang behind glass in a deep black frame on a
+    dark grey wall. The wall beside such a frame lies in its shade and
+    said the light fell three times across the work; the white mount
+    within said 1.75 times, and the mount is where the work is: evened by
+    the wall, the mount came out darker on the lit side than on the
+    other. A mount is of one colour as a wall is, lies in the work's own
+    plane and under its glass: where a work has one it is the better
+    gauge. None where the band inside the work's edge is no plain light
+    surface on all four sides (a painting: the wall tells)."""
+    rows, columns = light.shape[:2]
+    inner = _grown(work, -BORDER_FAR)
+    band = _inside(_grown(work, -BORDER_NEAR), (rows, columns)) & ~_inside(inner, (rows, columns))
+    ys, xs = np.nonzero(band)
+    if len(ys) < 4 * SIDE_FEW:
         return None
-    return Field(
-        light=[round(float(v), 6) for v in field],
-        red=[round(float(v), 6) for v in red_plane],
-        blue=[round(float(v), 6) for v in blue_plane],
-        at=(round(float(middle[0]), 5), round(float(middle[1]), 5)),
-        left=round(left, 4),
-        sides=sum(shown),
-        spread=round(spread, 3),
-    )
+    x0, y0 = inner.min(axis=0)
+    x1, y1 = inner.max(axis=0)
+    sides = (xs < x0, xs > x1, ys < y0, ys > y1)
+    good = usable[ys, xs] & (seen[ys, xs] >= BORDER_LIGHT)
+    if not good.any():
+        return None
+    there = light[ys[good], xs[good]]
+    red = np.log(there[:, 0] / there[:, 1])
+    blue = np.log(there[:, 2] / there[:, 1])
+    own = np.zeros(len(ys), bool)
+    own[good] = (np.abs(red - np.median(red)) < TINT) & (np.abs(blue - np.median(blue)) < TINT)
+    for side in sides:
+        count = int((own & side).sum())
+        if count < SIDE_FEW or count < BORDER_SHARE * int(side.sum()):
+            return None
+    told = _told(light, ys[own], xs[own], (0, 1, 2, 3, 4, 5), BORDER_LEFT)
+    return (*told, 4) if told is not None else None
+
+
+def _within(quad: Floats, place: Floats) -> Floats:
+    """``place`` where it lies within ``quad`` (4 × 2, convex), else where
+    the way to it from the quad's middle leaves the quad: a field told by
+    the work's border says nothing of the wall beyond it."""
+    middle = quad.mean(axis=0)
+    way = place - middle
+    reach = 1.0
+    for k in range(4):
+        a, b = quad[k], quad[(k + 1) % 4]
+        edge = b - a
+        across = way[0] * edge[1] - way[1] * edge[0]
+        if abs(across) < 1e-12:
+            continue
+        t = ((a[0] - middle[0]) * edge[1] - (a[1] - middle[1]) * edge[0]) / across
+        if 0 < t < reach:
+            reach = t
+    return middle + way * reach
 
 
 def _poly(c: NDArray[Any], x: NDArray[Any], y: NDArray[Any]) -> NDArray[Any]:

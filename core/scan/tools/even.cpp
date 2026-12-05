@@ -1,7 +1,7 @@
 // even find <photo.npy> <24 numbers>: the room's light across the photograph (rows × columns × 3 of 8
 // bits) by the wall about the work: x and y of the work's four corners, its frame's four and a colour
 // chart's four (a quad that is all -1 is none), as a line:
-//   found left sides spread at_x at_y l0 … l5 r0 r1 r2 b0 b1 b2
+//   found left sides spread at_x at_y l0 … l5 r0 r1 r2 b0 b1 b2 border
 // even apply <photo.npy> <at_x at_y l0 … l5 r0 r1 r2 b0 b1 b2>: the photograph in even light, in place.
 // By the C++ core, for tools/even.py to hold against `imaging/evenness.py`.
 #include "../include/frame_scan.h"
@@ -29,7 +29,7 @@ int main(int argc, char** argv) {
         for (double v : field.light) std::printf(" %.17g", v);
         for (double v : field.red) std::printf(" %.17g", v);
         for (double v : field.blue) std::printf(" %.17g", v);
-        std::printf("\n");
+        std::printf(" %d\n", field.border);
         return 0;
     }
     if (what == "apply" && argc == 17) {

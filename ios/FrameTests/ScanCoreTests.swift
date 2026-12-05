@@ -39,6 +39,14 @@ final class ScanCoreTests: XCTestCase {
         let note = try ScanCore.merge(first: first, sides: [side, side], corners: corners, anyway: true, into: into)
         XCTAssertEqual(note.used, 0)
         XCTAssertEqual(note.removed, 0)
+        XCTAssertFalse(note.coloured)
+        // The same with a picture from the first's own place: of a bare
+        // wall it tells no colours either.
+        let taught = try ScanCore.merge(
+            first: first, sides: [side, side], same: side, corners: corners, anyway: true, into: into
+        )
+        XCTAssertEqual(taught.used, 0)
+        XCTAssertFalse(taught.coloured)
         let made = try Data(contentsOf: into)
         let shape = try XCTUnwrap(ScanPicture.shape(of: made))
         XCTAssertEqual(shape.rows, rows)

@@ -32,6 +32,10 @@ inline constexpr int AT_A_TIME = 2;
 inline constexpr double BALANCE = 0.12;
 inline constexpr double BLOWN = 0.85;
 inline constexpr int CELL = 4;
+inline constexpr double COLOURED_APART = 0.03;
+inline constexpr double COLOURED_IN = 0.08;
+inline constexpr double COLOURED_LEAST = 0.02;
+inline constexpr double COLOURED_ODD = 3.0;
 inline constexpr int EVEN_FEW = 50;
 inline constexpr double EVEN_STRONG = 0.2;
 inline constexpr int EVEN_WIDTH = 192;
@@ -254,6 +258,11 @@ inline constexpr double WEIGHED_LEAST = 0.02;
 
 namespace frame::even {
 
+inline constexpr double BORDER_FAR = 0.05;
+inline constexpr double BORDER_LEFT = 0.03;
+inline constexpr double BORDER_LIGHT = 0.12;
+inline constexpr double BORDER_NEAR = 0.012;
+inline constexpr double BORDER_SHARE = 0.7;
 inline constexpr double CHART_ABOUT = 0.75;
 inline constexpr double DARK = 0.02;
 inline constexpr double ERROR_LEAST = 0.01;

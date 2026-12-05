@@ -70,9 +70,14 @@ def scene(
     tint: tuple[float, float] = (0.0, 0.0),
     lit: bool = True,
     seed: int = 5,
+    mount: float = 0.0,
+    shade: tuple[float, ...] | None = None,
 ) -> Scene:
     """A work on a wall in a room's light (``lit`` false: in even light,
-    as it is at the photograph's middle)."""
+    as it is at the photograph's middle). ``mount``: so much of the work
+    within its corners is a white mount about it; ``shade``: the light
+    the wall is in, where it is another than the work's (a deep frame's
+    shade on a dark wall)."""
     rng = np.random.default_rng(seed)
     light = np.empty((ROWS, COLUMNS, 3))
     light[:] = WALL
@@ -85,6 +90,11 @@ def scene(
         surround = _quad(x0 - frame, y0 - frame, x1 + frame, y1 + frame)
         _fill(light, surround, (0.12, 0.07, 0.04))
     _work(light, work, rng)
+    if mount:
+        (x0, y0), (x1, y1) = np.array(work).min(axis=0), np.array(work).max(axis=0)
+        inner = _quad(x0 + mount, y0 + mount, x1 - mount, y1 - mount)
+        _fill(light, work, (0.8, 0.8, 0.77))
+        _work(light, inner, rng)
     if chart is not None:
         _fill(light, chart, (0.03, 0.03, 0.03))
         (x0, y0), (x1, y1) = np.array(chart).min(axis=0), np.array(chart).max(axis=0)
@@ -97,12 +107,21 @@ def scene(
                 _quad(a, y0 + (y1 - y0) * 0.2, a + (x1 - x0) * 0.18, y1 - (y1 - y0) * 0.2),
                 colour,
             )
-    light *= _lit(by, tint) if lit else np.exp(by[0])
+    room = _lit(by, tint) if lit else np.exp(by[0]) * np.ones_like(light)
+    if shade is not None:
+        within = np.zeros(light.shape[:2], np.uint8)
+        outer = np.array(surround if surround is not None else work) * [COLUMNS, ROWS]
+        cv2.fillConvexPoly(within, np.round(outer).astype(np.int32), 1)
+        room = np.where((within > 0)[..., None], room, _lit(shade))
+    light *= room
     light *= rng.normal(1.0, 0.01, light.shape[:2])[..., None]
     return _code(light), work, surround, chart
 
 
 CHART = _quad(0.3, 0.04, 0.6, 0.14)
+#: A wall in a deep frame's shade: its light falls off much faster than
+#: the work's.
+SHADE = (-1.6, -1.3, -1.4, 0.3, -0.4, 0.2)
 
 #: What the phone's core is held to as well (``core/scan/tools/even.py``).
 SCENES: dict[str, Callable[[], Scene]] = {
@@ -116,6 +135,9 @@ SCENES: dict[str, Callable[[], Scene]] = {
     "blotched": lambda: scene(blotches=0.45),
     "even light": lambda: scene(by=(-0.2, 0.01, -0.02)),
     "a dark room": lambda: scene(by=(-0.2, -1.6, -1.9)),
+    "a mount": lambda: scene(mount=0.07, frame=0.03, chart=CHART, shade=SHADE),
+    "a mount, no chart": lambda: scene(mount=0.07, shade=SHADE),
+    "a narrow mount": lambda: scene(mount=0.012),
 }
 
 
@@ -213,3 +235,38 @@ def test_a_field_is_kept_as_it_was_found() -> None:
     field = evenness.find(*scene())
     assert field is not None
     assert evenness.Field.from_json(field.to_json()) == field
+
+
+def test_a_mount_tells_the_light_where_the_work_has_one_and_the_wall_is_not_asked() -> None:
+    """His cows of 2026-12-05: a white mount under glass in a deep black
+    frame on a dark wall, which lay in the frame's shade."""
+    picture, work, surround, chart = SCENES["a mount"]()
+    field = evenness.find(picture, work, surround, chart)
+    assert field is not None and field.border and field.sides == 4
+    # The light is the work's, not the wall's.
+    assert np.allclose(field.light[1:], (-0.5, -0.8, 0.3, -0.4, 0.2), atol=0.05)
+    # Nothing changes where the way to the chart leaves the work: the
+    # mount says nothing of the wall the chart stands on.
+    assert chart is not None
+    assert abs(field.at[0] - 0.45) < 0.03 and abs(field.at[1] - 0.22) < 0.02
+    made = evenness.apply(picture, field)
+    quad = np.array(work)
+    (x0, y0), (x1, y1) = quad.min(axis=0), quad.max(axis=0)
+    left, right, top, foot = x0 + 0.03, x1 - 0.03, y0 + 0.04, y1 - 0.04
+    places = [(left, top), (right, top), (left, foot), (right, foot)]
+    before, after = _wall(picture, *places), _wall(made, *places)
+    assert max(before) / min(before) > 1.6 and max(after) / min(after) < 1.05
+    # The same with no chart and no frame; a painting's own edge is no mount.
+    bare = evenness.find(*SCENES["a mount, no chart"]())
+    assert bare is not None and bare.border
+    plain = evenness.find(*scene())
+    assert plain is not None and not plain.border
+
+
+def test_a_mount_too_narrow_to_tell_leaves_it_to_the_wall() -> None:
+    field = evenness.find(*SCENES["a narrow mount"]())
+    assert field is not None and not field.border
+    # A field kept before the mount was looked at is read as the wall's.
+    said = field.to_json()
+    del said["border"]
+    assert evenness.Field.from_json(said) == field

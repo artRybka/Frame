@@ -62,6 +62,7 @@ Mat apart(const Mat& apart, int h, int w);
 std::vector<Mat> counts(const std::vector<View>& views, int h, int w, bool tone = false);
 void hide(std::vector<View>& views);
 void even(std::vector<View>& views);
+bool coloured(std::vector<View>& views, const View& same);
 std::pair<Mat, Mat> reflection(const std::vector<View>& views);
 Mat shared(const std::vector<Mat>& over, const std::vector<Mat>& across, const std::vector<Mat>& down,
            const Mat& most, const Mat& start, int steps);

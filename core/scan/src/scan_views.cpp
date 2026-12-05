@@ -184,6 +184,49 @@ void even(std::vector<View>& views) {
     }
 }
 
+bool coloured(std::vector<View>& views, const View& same) {
+    const Mat& first = views[0].light;
+    int ht = first.rows, wd = first.cols;
+    int down = pyround(ht * COLOURED_IN), across = pyround(wd * COLOURED_IN);
+    cv::Rect inner(across, down, wd - 2 * across, ht - 2 * down);
+    Mat within = first(inner);
+    Mat wanted = srgb(within);
+    Mat part = srgb(same.light(inner));
+    std::vector<float> table = learn(part, wanted);
+    Mat told = part.clone();
+    through(told, table);
+    Mat light = linear(told);
+    // How far the first is off what the other picture's colour says, place by place.
+    std::vector<float> apart(static_cast<size_t>(inner.height) * inner.width);
+    for (int y = 0; y < inner.height; y++) {
+        const float* a = light.ptr<float>(y);
+        const float* b = within.ptr<float>(y);
+        for (int x = 0; x < inner.width; x++) {
+            float most = 0;
+            for (int c = 0; c < 3; c++) most = std::max(most, std::abs(a[x * 3 + c] - b[x * 3 + c]));
+            apart[static_cast<size_t>(y) * inner.width + x] = most;
+        }
+    }
+    std::vector<float> order = apart;
+    double middle = static_cast<double>(median(order));
+    if (middle > COLOURED_APART) return false;
+    float odd = static_cast<float>(std::max(COLOURED_LEAST, COLOURED_ODD * middle));
+    Mat held = wanted.clone();
+    for (int y = 0; y < inner.height; y++) {
+        auto* h = held.ptr<cv::Vec3b>(y);
+        const auto* t = told.ptr<cv::Vec3b>(y);
+        for (int x = 0; x < inner.width; x++)
+            if (apart[static_cast<size_t>(y) * inner.width + x] > odd) h[x] = t[x];
+    }
+    table = learn(part, held);
+    for (size_t n = 1; n < views.size(); n++) {
+        Mat seen = srgb(views[n].light);
+        through(seen, table);
+        views[n].light = linear(seen);
+    }
+    return true;
+}
+
 std::pair<Mat, Mat> reflection(const std::vector<View>& views) {
     int ht = views[0].light.rows, wd = views[0].light.cols;
     size_t n = views.size();

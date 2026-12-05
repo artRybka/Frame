@@ -19,13 +19,16 @@ struct Merged {
     double removed = 0;  // the share of the first's light within the work taken off
     bool doubt = false;  // the photographs do not show one flat work in one light
     std::map<std::string, double> took;  // seconds each part took
+    bool coloured = false;  // the side photographs' colours were brought to the first's by `same`
 };
 
 /// `first` (RGB, 8 bits) without the reflections `sides` do not share,
 /// within `corners` (the work: top left, top right, bottom right, bottom
-/// left, 0–1 across and down).
+/// left, 0–1 across and down). `same`: a picture by the side
+/// photographs' camera from where the first was taken (or none): their
+/// colours are brought to the first's by it.
 Merged merge(const cv::Mat& first, const std::vector<cv::Mat>& sides,
-             const std::array<cv::Point2d, 4>& corners, bool anyway = false);
+             const std::array<cv::Point2d, 4>& corners, bool anyway = false, const cv::Mat& same = cv::Mat());
 
 /// A colour chart photographed beside the work, as the server read it:
 /// the way from a photograph's 8 bits to the colours the chart gives it
@@ -109,6 +112,7 @@ struct Even {
     double left = 0;
     int sides = 0;
     double spread = 1;
+    bool border = false;  // told by the work's own plain border, not by the wall
 };
 
 /// `evenness.find`: the field in `picture` (8 bits, sRGB) by the wall

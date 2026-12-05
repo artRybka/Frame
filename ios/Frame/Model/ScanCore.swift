@@ -22,6 +22,9 @@ enum ScanCore {
         var removed: Double
         var doubt: Bool
         var took: [String: Double]
+        /// The side photographs' colours were brought to the first's by
+        /// the picture from the first's own place (`merge`'s `same`).
+        var coloured = false
 
         /// All of it: the files read, the merge, the file written.
         var seconds: Double { took.values.reduce(0, +) }
@@ -40,8 +43,13 @@ enum ScanCore {
     /// right and bottom left, 0–1), written to `into`. All of them `.npy`
     /// files of rows × columns × RGB. `anyway`: also of photographs that
     /// show no one flat work, as the server makes the scan he chooses from.
+    /// `same`: the side photographs' camera's picture from where the first
+    /// was taken, where there is one: their colours are brought to the
+    /// first's by it (the server's `reflections._coloured`).
     /// Seconds of all the phone's cores: never on the main thread.
-    static func merge(first: URL, sides: [URL], corners: [Double], anyway: Bool, into: URL) throws -> Note {
+    static func merge(
+        first: URL, sides: [URL], same: URL? = nil, corners: [Double], anyway: Bool, into: URL
+    ) throws -> Note {
         guard corners.count == 8 else { throw Failed(told: "the work's four corners are not given") }
         var note = frame_scan_note()
         var error = [CChar](repeating: 0, count: 512)
@@ -51,8 +59,8 @@ enum ScanCore {
         let given: [UnsafePointer<CChar>?] = paths.map { UnsafePointer($0) }
         let status = given.withUnsafeBufferPointer { sides in
             frame_scan_merge_files(
-                first.path, sides.baseAddress, Int32(sides.count), corners, anyway ? 1 : 0, into.path,
-                &note, &error, size
+                first.path, sides.baseAddress, Int32(sides.count), same?.path, corners, anyway ? 1 : 0,
+                into.path, &note, &error, size
             )
         }
         guard status == 0 else { throw Failed(told: told(error)) }
@@ -228,10 +236,17 @@ enum ScanCore {
         var left: Double
         var sides: Int
         var spread: Double
+        /// Told by the work's own plain border (a passe-partout), not by
+        /// the wall: his cows under glass of 2026-12-05, whose wall lay
+        /// in their deep frame's shade.
+        var border = false
 
         /// As the server reads it (`evenness.Field.from_json`).
         var told: [String: Any] {
-            ["light": light, "red": red, "blue": blue, "at": at, "left": left, "sides": sides, "spread": spread]
+            [
+                "light": light, "red": red, "blue": blue, "at": at, "left": left, "sides": sides,
+                "spread": spread, "border": border,
+            ]
         }
 
         fileprivate var field: frame_scan_even_field {
@@ -290,7 +305,7 @@ enum ScanCore {
             red: withUnsafeBytes(of: field.red) { Array($0.bindMemory(to: Double.self)) },
             blue: withUnsafeBytes(of: field.blue) { Array($0.bindMemory(to: Double.self)) },
             at: withUnsafeBytes(of: field.at) { Array($0.bindMemory(to: Double.self)) },
-            left: field.left, sides: Int(field.sides), spread: field.spread
+            left: field.left, sides: Int(field.sides), spread: field.spread, border: field.border != 0
         )
     }
 
@@ -369,7 +384,8 @@ private extension ScanCore.Note {
             took: [
                 "read": note.read, "laid": note.laid, "own": note.own, "layer": note.layer,
                 "mended": note.mended, "whole": note.whole, "written": note.written,
-            ]
+            ],
+            coloured: note.coloured != 0
         )
     }
 }

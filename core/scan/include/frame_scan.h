@@ -14,16 +14,21 @@ typedef struct frame_scan_note {
     int doubt;      /* the photographs do not show one flat work in one light */
     /* Seconds: the files read, each part of the merge, the file written. */
     double read, laid, own, layer, mended, whole, written;
+    int coloured;   /* the side photographs' colours were brought to the first's by `same` */
 } frame_scan_note;
 
 /* `first` without the reflections the `count` photographs of `sides` do
  * not share, within `corners` (the work: x and y of its top left, top
  * right, bottom right and bottom left, 0–1 across and down), written to
  * `into`. All of them .npy files, rows × columns × 3 of 8 bits, RGB.
- * `anyway`: also of photographs that show no one flat work. Zero when it
- * went well; else what went wrong is said in `error`. */
-int frame_scan_merge_files(const char* first, const char* const* sides, int count, const double* corners,
-                           int anyway, const char* into, frame_scan_note* note, char* error, int error_size);
+ * `anyway`: also of photographs that show no one flat work. `same`: a
+ * picture by the side photographs' camera from where the first was taken
+ * (such a file, or null): their colours are brought to the first's by it
+ * (`_coloured` there). Zero when it went well; else what went wrong is
+ * said in `error`. */
+int frame_scan_merge_files(const char* first, const char* const* sides, int count, const char* same,
+                           const double* corners, int anyway, const char* into, frame_scan_note* note, char* error,
+                           int error_size);
 
 /* The photograph at `path` (.npy, rows × columns × 3 of 8 bits, RGB) in
  * the colours a colour chart gives it, in place: `tables` the file the
@@ -109,6 +114,7 @@ typedef struct frame_scan_even_field {
     double left;
     int sides;
     double spread;
+    int border; /* told by the work's own plain border (a passe-partout), not by the wall */
 } frame_scan_even_field;
 
 /* The field in `pixels` (rows × columns × 3 bytes, sRGB, the whole
