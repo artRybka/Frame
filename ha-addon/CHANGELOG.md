@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.145.545
+
+- Skan własnych dzieł: telefon po wysłaniu gotowego zdjęcia dosyła w tle
+  komplet tego, z czego skan powstał (DNG, zdjęcia aparatu, boczne,
+  notatka); serwer trzyma to 14 dni w scan-sources/ do testów jakości
+  i niczego z tym nie robi (GET /api/debug/own-sources).
+- Wzorce karty koloru według Calibrite/X-Rite po 2014 r.
+- Ostrzeżenie o słabym świetle w aparacie pojawia się wcześniej (od
+  1/20 s, ISO 1600 albo ich iloczynu 8).
+
 ## 1.145.544
 
 - Skan z kartą koloru: czerń i ciemne partie bez szarej poświaty
