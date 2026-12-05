@@ -571,6 +571,33 @@ def test_the_phone_takes_the_rooms_light_out_as_the_server_does() -> None:
     assert made.reshape(-1, 3).astype(int).sum(axis=0).tolist() == held("evenSums")
     assert abs(int(made[2, 2, 1]) - int(made[61, 45, 1])) <= 4
     assert evenness.find(picture, ((0, 0), (1, 0), (1, 1), (0, 1))) is None
+    assert not field.border
+
+    # And the work with a mount, on a dark wall in another light.
+    rows, columns = 320, 240
+    y, x = np.mgrid[0:rows, 0:columns]
+    wall = 120 - x // 4 - y // 6
+    picture = np.stack([wall, wall, wall], axis=-1)
+    mount = 215 - x // 4 - y // 8
+    within = (x >= 60) & (x < 180) & (y >= 80) & (y < 240)
+    picture[within] = np.stack([mount, mount - 1, mount - 3], axis=-1)[within]
+    inside = (x >= 72) & (x < 168) & (y >= 92) & (y < 228)
+    work = np.stack(
+        [40 + (x * 7 + y * 3) % 120, 30 + (x * 5 + y * 11) % 90, 20 + (x * 13 + y * 7) % 70],
+        axis=-1,
+    )
+    picture[inside] = work[inside]
+    picture = picture.astype(np.uint8)
+    for line in ("let mount = 215 - x / 4 - y / 8", "let wall = 120 - x / 4 - y / 6"):
+        assert line in text, line
+    field = evenness.find(picture, ((0.25, 0.25), (0.75, 0.25), (0.75, 0.75), (0.25, 0.75)))
+    assert field is not None and field.border and field.sides == 4
+    assert field.light == held("evenMountLight")
+    assert [field.spread] == held("evenMountSpread")
+    made = evenness.apply(picture, field)
+    assert made.reshape(-1, 3).astype(int).sum(axis=0).tolist() == held("evenMountSums")
+    assert abs(int(made[84, 64, 1]) - int(made[235, 175, 1])) <= 3
+    assert int(picture[84, 64, 1]) - int(picture[235, 175, 1]) == 46
 
     app = (IOS / "Frame" / "Model" / "OwnEven.swift").read_text()
     least = re.search(r"static let spreadLeast = ([\d.]+)", app)

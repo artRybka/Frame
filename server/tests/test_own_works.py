@@ -2182,6 +2182,7 @@ def test_what_the_phone_made_a_scan_of_is_kept_as_it_came(service: FrameService)
         assert client.put(f"{put}/first.dng", content=raw).json() == {"bytes": len(raw)}
         assert client.put(f"{put}/first.heic", content=b"heic").status_code == 200
         assert client.put(f"{put}/side1.heic", content=b"side").status_code == 200
+        assert client.put(f"{put}/same.jpg", content=b"same").status_code == 200
         # The work added and its photograph gone, the rest still comes.
         works.path(token).unlink()
         assert client.put(f"{put}/merged.jpg", content=first).status_code == 200
@@ -2192,6 +2193,7 @@ def test_what_the_phone_made_a_scan_of_is_kept_as_it_came(service: FrameService)
             "first.dng",
             "first.heic",
             "merged.jpg",
+            "same.jpg",
             "side1.heic",
             "sources.json",
         ]

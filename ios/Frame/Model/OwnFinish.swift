@@ -251,8 +251,10 @@ struct OwnSources: Sendable {
     /// there was one, and as the camera made it.
     var raw: Data?
     var first: Data
-    /// The side photographs' own files.
+    /// The side photographs' own files, and the room tracking's picture
+    /// from the first's own place (`OwnShots.same`).
     var sides: [Data] = []
+    var same: Data?
     /// The first in a chart's colours, and the scan of the three before
     /// he set how light it is; nil where there was none.
     var trued: Data?
@@ -265,6 +267,7 @@ struct OwnSources: Sendable {
     var files: [(name: String, data: Data)] {
         var out: [(String, Data)] = [("sources.json", note), ("first.\(Self.kind(first))", first)]
         for (n, side) in sides.prefix(9).enumerated() { out.append(("side\(n + 1).\(Self.kind(side))", side)) }
+        if let same { out.append(("same.jpg", same)) }
         if let merged { out.append(("merged.jpg", merged)) }
         if let trued { out.append(("true.jpg", trued)) }
         if let raw { out.append(("first.dng", raw)) }

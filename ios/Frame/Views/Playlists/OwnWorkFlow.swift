@@ -402,6 +402,7 @@ struct OwnWorkFlow: View {
             made.raw = shots.raw
             made.camera = file
             made.sides = shots.sides.indices.compactMap { shots.file($0 + 1) }
+            made.same = shots.same
             // (What is no number is no JSON.)
             made.taken = [
                 "angles": shots.angles.map { $0.isFinite ? $0 : 0 },
@@ -521,7 +522,7 @@ struct OwnWorkFlow: View {
             if let camera = made.camera, JSONSerialization.isValidJSONObject(noted),
                let note = try? JSONSerialization.data(withJSONObject: noted, options: [.sortedKeys]) {
                 OwnSources(
-                    raw: made.raw, first: camera, sides: made.sides,
+                    raw: made.raw, first: camera, sides: made.sides, same: made.same,
                     trued: phoneChart != nil ? made.first : nil, merged: made.made?.picture, note: note
                 ).send(token: kept.token, by: model.backend)
             }
@@ -1293,6 +1294,7 @@ struct OwnHere {
     var raw: Data?
     var camera: Data?
     var sides: [Data] = []
+    var same: Data?
     var taken: [String: Any] = [:]
 
     init(first: Data, said: OwnLensSaid?) {

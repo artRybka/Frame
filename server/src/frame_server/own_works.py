@@ -161,10 +161,11 @@ PHONE_BYTES = 200 << 20
 #: making to be tested on (Mateusz 2026-12-05 17:21 UTC: "Na pewno zbieraj
 #: sobie komplet zdjęć na potrzeby testów, najwyżej potem to wyłączymy"):
 #: the first photograph as the sensor took it and as the camera made it,
-#: the same in a chart's colours, the side ones, the scan before he set
-#: how light it is, and what the phone noted. Nothing here is made of them.
+#: the same in a chart's colours, the side ones and the room tracking's
+#: picture from the first's own place, the scan before he set how light
+#: it is, and what the phone noted. Nothing here is made of them.
 _SOURCE_FILE = re.compile(
-    r"^(first\.(dng|heic|jpg)|true\.jpg|merged\.jpg|side[1-9]\.(heic|jpg)|sources\.json)$"
+    r"^(first\.(dng|heic|jpg)|true\.jpg|merged\.jpg|side[1-9]\.(heic|jpg)|same\.jpg|sources\.json)$"
 )
 #: The most one of them may be (a ProRAW of 48 MP is some 60 to 90 MB)…
 SOURCE_BYTES = 200 << 20

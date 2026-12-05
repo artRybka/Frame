@@ -1050,3 +1050,72 @@ def test_what_is_taken_off_around_the_corners_is_held_to_what_is_within() -> Non
     # Too small a picture to have anything well within: as it is.
     small = part[:12, :12]
     assert reflections._around(small) is small
+
+
+def _paler(light: np.ndarray) -> np.ndarray:
+    """Another camera's way with colour: every colour nearer its grey,
+    the light ones the more."""
+    grey = (light @ np.float32([0.2126, 0.7152, 0.0722]))[..., None]
+    return (light + (grey - light) * (0.25 + 0.5 * np.clip(grey, 0, 1))).astype(np.float32)
+
+
+def test_side_photographs_of_another_camera_are_brought_to_the_firsts_colours() -> None:
+    """His train in oil (2026-12-05 19:13 UTC: "Zrobiłem 2 skany. Zrewiduj
+    je proszę"): the side photographs are the room tracking's frames,
+    paler in every strong colour than the first, which is made of the
+    sensor's light. The merge took what the first had over them for a
+    reflection and the sun came out pale. The tracking's picture from the
+    first's own place tells how its colours are the first's."""
+    scene = _scene()
+    glass = _glass(0.14, None, (520, 600))
+    first = _coded(scene + glass)
+    left = _coded(_paler(_from_side(scene + _glass(0.03, (560, 300, 860, 620), None), -1)) * 0.9)
+    right = _coded(_paler(_from_side(scene + _glass(0.04, None, (300, 950)), 1)) * 1.1)
+    # The hand moved a little between the first and the picture from its place.
+    moved = cv2.warpAffine(scene + glass, np.float32([[1, 0, 3], [0, 1, -2]]), (W, H))
+    same = _coded(_paler(moved) * 1.05)
+    # Far from the lamp the first has only its even veil, which stays:
+    # the work there is to come out as the first has it.
+    below = (slice(Y0 + 620, Y1 - 40), slice(X0 + 40, X1 - 40))
+
+    def off(picture: np.ndarray) -> float:
+        return float(np.abs(picture[below].astype(int) - first[below]).mean())
+
+    plain = merge(first, [left, right], CORNERS, anyway=True)
+    taught = merge(first, [left, right], CORNERS, anyway=True, same=same)
+    assert not plain.coloured and taught.coloured
+    assert taught.used == 2 and not taught.doubt
+    assert off(taught.image) < 0.5 * off(plain.image), (off(taught.image), off(plain.image))
+    assert off(taught.image) < 3
+    # And the lamp goes as it does with side photographs in the first's colours.
+    clean = _coded(scene + _glass(0.14, None, None)).astype(int)
+    lamp = (slice(540, 660), slice(440, 600))
+    assert (
+        np.abs(taught.image[lamp].astype(int) - clean[lamp]).mean()
+        < 0.35 * np.abs(first[lamp].astype(int) - clean[lamp]).mean()
+    )
+
+    # A picture of something else tells nothing: the scan is as without it.
+    rng = np.random.default_rng(3)
+    other = rng.integers(0, 255, (H // 8, W // 8, 3)).astype(np.uint8)
+    other = cv2.resize(other, (W, H), interpolation=cv2.INTER_CUBIC)
+    untold = merge(first, [left, right], CORNERS, anyway=True, same=other)
+    assert not untold.coloured and np.array_equal(untold.image, plain.image)
+
+
+def test_a_picture_that_is_not_the_firsts_view_teaches_no_colours() -> None:
+    """Tried on his townscape under glass of November with a side
+    photograph for the teacher: the first's veil over the sky went into
+    the table as the sky's colour, and pale patches came all over."""
+    scene = _scene()
+    first = _coded(scene + _glass(0.02, None, None))
+    left = _coded(_from_side(scene + _glass(0.03, None, None), -1))
+    right = _coded(_from_side(scene + _glass(0.04, None, None), 1))
+    rng = np.random.default_rng(11)
+    patches = cv2.resize(
+        rng.uniform(0, 0.5, (14, 11, 1)).astype(np.float32), (W, H), interpolation=cv2.INTER_NEAREST
+    )
+    same = _coded(scene + patches[..., None])
+    made = merge(first, [left, right], CORNERS, anyway=True, same=same)
+    assert not made.coloured
+    assert np.array_equal(made.image, merge(first, [left, right], CORNERS, anyway=True).image)

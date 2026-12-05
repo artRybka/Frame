@@ -82,92 +82,39 @@ std::vector<double> solved(const std::vector<std::array<double, 6>>& all, const 
 
 double rounded(double v, double places) { return std::round(v * places) / places; }
 
-}  // namespace
-
-Even find_even(const cv::Mat& picture, const cv::Point2d work[4], const cv::Point2d* surround,
-               const cv::Point2d* chart) {
-    if (picture.type() != CV_8UC3) throw std::runtime_error("even: the photograph is not rows × columns × 3 of 8 bits");
-    Even none;
-    double scale = std::min(1.0, double(SIDE) / std::max(picture.rows, picture.cols));
-    cv::Mat small = picture;
-    if (scale < 1) {
-        cv::Size size(std::max(1, int(std::nearbyint(picture.cols * scale))),
-                      std::max(1, int(std::nearbyint(picture.rows * scale))));
-        cv::resize(picture, small, size, 0, 0, cv::INTER_AREA);
-    }
-    const int rows = small.rows, columns = small.cols;
-    double lin[256];
-    for (int v = 0; v < 256; v++) lin[v] = linear8(v);
-
-    cv::Point2d outer[4], charted[4];
-    for (int k = 0; k < 4; k++) {
-        const cv::Point2d& p = surround ? surround[k] : work[k];
-        outer[k] = cv::Point2d(p.x * columns, p.y * rows);
-        if (chart) charted[k] = cv::Point2d(chart[k].x * columns, chart[k].y * rows);
-    }
-    cv::Mat far = inside(outer, RING_FAR, small.size()), near = inside(outer, RING_NEAR, small.size());
-    cv::Mat about = chart ? inside(charted, CHART_ABOUT, small.size()) : cv::Mat();
-
-    // The ring's places, a row after another.
+// The places a field is told by: where they are, their light and the
+// logs of its red and blue over green.
+struct Places {
     std::vector<int> xs, ys;
     std::vector<cv::Vec3d> there;
-    for (int y = 0; y < rows; y++) {
-        const auto* p = small.ptr<cv::Vec3b>(y);
-        const uchar *f = far.ptr<uchar>(y), *n = near.ptr<uchar>(y), *a = chart ? about.ptr<uchar>(y) : nullptr;
-        for (int x = 0; x < columns; x++) {
-            if (!f[x] || n[x] || (a && a[x])) continue;
-            cv::Vec3d c(lin[p[x][0]], lin[p[x][1]], lin[p[x][2]]);
-            double seen = c[0] * LUMA[0] + c[1] * LUMA[1] + c[2] * LUMA[2];
-            double most = std::max(std::max(c[0], c[1]), c[2]), least = std::min(std::min(c[0], c[1]), c[2]);
-            if (!(seen > DARK) || !(most < TOP) || !(least > 0)) continue;
-            xs.push_back(x), ys.push_back(y), there.push_back(c);
-        }
-    }
-    if (int(xs.size()) < 4 * SIDE_FEW) return none;
-    std::vector<double> red(xs.size()), blue(xs.size());
-    for (size_t i = 0; i < xs.size(); i++) {
-        red[i] = std::log(there[i][0] / there[i][1]);
-        blue[i] = std::log(there[i][2] / there[i][1]);
-    }
-    const double red_mid = median(red), blue_mid = median(blue);
-    size_t kept = 0;
-    for (size_t i = 0; i < xs.size(); i++) {
-        if (!(std::abs(red[i] - red_mid) < TINT) || !(std::abs(blue[i] - blue_mid) < TINT)) continue;
-        xs[kept] = xs[i], ys[kept] = ys[i], there[kept] = there[i], red[kept] = red[i], blue[kept] = blue[i];
-        kept++;
-    }
-    xs.resize(kept), ys.resize(kept), there.resize(kept), red.resize(kept), blue.resize(kept);
+    std::vector<double> red, blue;
 
-    // Which sides of the work the wall shows on.
-    double x0 = outer[0].x, x1 = outer[0].x, y0 = outer[0].y, y1 = outer[0].y;
-    for (int k = 1; k < 4; k++) {
-        x0 = std::min(x0, outer[k].x), x1 = std::max(x1, outer[k].x);
-        y0 = std::min(y0, outer[k].y), y1 = std::max(y1, outer[k].y);
+    size_t size() const { return xs.size(); }
+    void add(int x, int y, const cv::Vec3d& c) {
+        xs.push_back(x), ys.push_back(y), there.push_back(c);
+        red.push_back(std::log(c[0] / c[1])), blue.push_back(std::log(c[2] / c[1]));
     }
-    int count[4] = {0, 0, 0, 0};
-    for (size_t i = 0; i < kept; i++) {
-        bool beside = ys[i] >= y0 && ys[i] <= y1, over = xs[i] >= x0 && xs[i] <= x1;
-        if (beside && xs[i] < x0) count[0]++;
-        if (beside && xs[i] > x1) count[1]++;
-        if (over && ys[i] < y0) count[2]++;
-        if (over && ys[i] > y1) count[3]++;
-    }
-    const bool left = count[0] >= SIDE_FEW, right = count[1] >= SIDE_FEW, above = count[2] >= SIDE_FEW,
-               below = count[3] >= SIDE_FEW;
-    const int sides = int(left) + int(right) + int(above) + int(below);
-    // `evenness._terms`.
-    if (sides < SIDES_LEAST) return none;
-    std::vector<int> terms = {0, 1, 2};
-    if (sides >= 3) terms = {0, 1, 2, 3, 4, 5};
-    else if (left && right) terms = {0, 1, 2, 5};
-    else if (above && below) terms = {0, 1, 2, 3};
+};
 
+// What the places tell (`evenness._told`).
+struct Told {
+    bool found = false;
+    double field[6] = {0, 0, 0, 0, 0, 0};
+    std::vector<double> red, blue;
+    double left = 0;
+    int sides = 0;
+};
+
+Told told_by(const Places& places, int rows, int columns, const std::vector<int>& terms, double most) {
+    Told out;
+    const size_t kept = places.size();
     std::vector<std::array<double, 6>> all(kept);
     std::vector<double> wanted(kept);
     for (size_t i = 0; i < kept; i++) {
-        double x = (xs[i] + 0.5) / columns - 0.5, y = (ys[i] + 0.5) / rows - 0.5;
+        double x = (places.xs[i] + 0.5) / columns - 0.5, y = (places.ys[i] + 0.5) / rows - 0.5;
         all[i] = {1.0, x, y, x * x, x * y, y * y};
-        wanted[i] = std::log(there[i][0] * LUMA[0] + there[i][1] * LUMA[1] + there[i][2] * LUMA[2]);
+        const cv::Vec3d& c = places.there[i];
+        wanted[i] = std::log(c[0] * LUMA[0] + c[1] * LUMA[1] + c[2] * LUMA[2]);
     }
     // `evenness._fitted`: what is far off counts less each round.
     std::vector<double> weight(kept, 1.0), answer, off(kept);
@@ -182,27 +129,202 @@ Even find_even(const cv::Mat& picture, const cv::Point2d work[4], const cv::Poin
         error = std::max(1.4826 * median(off), ERROR_LEAST);
         for (size_t i = 0; i < kept; i++) weight[i] = 1 / std::max(1.0, off[i] / (ODD * error));
     }
-    if (error > LEFT_MOST) return none;
-    double field[6] = {0, 0, 0, 0, 0, 0};
-    for (size_t t = 0; t < terms.size(); t++) field[terms[t]] = answer[t];
+    if (error > most) return out;
+    for (size_t t = 0; t < terms.size(); t++) out.field[terms[t]] = answer[t];
     const std::vector<int> flat = {0, 1, 2};
-    auto red_plane = solved(all, flat, red, weight), blue_plane = solved(all, flat, blue, weight);
+    out.red = solved(all, flat, places.red, weight), out.blue = solved(all, flat, places.blue, weight);
     for (int k = 1; k < 3; k++) {
-        red_plane[k] = std::min(std::max(red_plane[k], -TINT_MOST), TINT_MOST);
-        blue_plane[k] = std::min(std::max(blue_plane[k], -TINT_MOST), TINT_MOST);
+        out.red[k] = std::min(std::max(out.red[k], -TINT_MOST), TINT_MOST);
+        out.blue[k] = std::min(std::max(out.blue[k], -TINT_MOST), TINT_MOST);
     }
+    out.left = error;
+    out.found = true;
+    return out;
+}
+
+// A place of the small picture in linear light, and whether anything can
+// be told by it (`usable` in `evenness.find`).
+struct Light {
+    const cv::Mat& small;
+    double lin[256];
+
+    explicit Light(const cv::Mat& picture) : small(picture) {
+        for (int v = 0; v < 256; v++) lin[v] = linear8(v);
+    }
+    cv::Vec3d at(int x, int y) const {
+        const cv::Vec3b& p = small.at<cv::Vec3b>(y, x);
+        return cv::Vec3d(lin[p[0]], lin[p[1]], lin[p[2]]);
+    }
+    static double seen(const cv::Vec3d& c) { return c[0] * LUMA[0] + c[1] * LUMA[1] + c[2] * LUMA[2]; }
+    static bool usable(const cv::Vec3d& c) {
+        double most = std::max(std::max(c[0], c[1]), c[2]), least = std::min(std::min(c[0], c[1]), c[2]);
+        return seen(c) > DARK && most < TOP && least > 0;
+    }
+};
+
+void bounds(const cv::Point2d quad[4], double& x0, double& y0, double& x1, double& y1) {
+    x0 = x1 = quad[0].x, y0 = y1 = quad[0].y;
+    for (int k = 1; k < 4; k++) {
+        x0 = std::min(x0, quad[k].x), x1 = std::max(x1, quad[k].x);
+        y0 = std::min(y0, quad[k].y), y1 = std::max(y1, quad[k].y);
+    }
+}
+
+// `evenness._by_wall`: the field by the wall about `outer`.
+Told by_wall(const Light& light, const cv::Point2d outer[4], const cv::Point2d* charted) {
+    const cv::Mat& small = light.small;
+    const int rows = small.rows, columns = small.cols;
+    cv::Mat far = inside(outer, RING_FAR, small.size()), near = inside(outer, RING_NEAR, small.size());
+    cv::Mat about = charted ? inside(charted, CHART_ABOUT, small.size()) : cv::Mat();
+
+    // The ring's places, a row after another.
+    Places ring;
+    for (int y = 0; y < rows; y++) {
+        const uchar *f = far.ptr<uchar>(y), *n = near.ptr<uchar>(y), *a = charted ? about.ptr<uchar>(y) : nullptr;
+        for (int x = 0; x < columns; x++) {
+            if (!f[x] || n[x] || (a && a[x])) continue;
+            cv::Vec3d c = light.at(x, y);
+            if (Light::usable(c)) ring.add(x, y, c);
+        }
+    }
+    if (int(ring.size()) < 4 * SIDE_FEW) return Told();
+    const double red_mid = median(ring.red), blue_mid = median(ring.blue);
+    Places own;
+    for (size_t i = 0; i < ring.size(); i++)
+        if (std::abs(ring.red[i] - red_mid) < TINT && std::abs(ring.blue[i] - blue_mid) < TINT)
+            own.add(ring.xs[i], ring.ys[i], ring.there[i]);
+
+    // Which sides of the work the wall shows on.
+    double x0, y0, x1, y1;
+    bounds(outer, x0, y0, x1, y1);
+    int count[4] = {0, 0, 0, 0};
+    for (size_t i = 0; i < own.size(); i++) {
+        bool beside = own.ys[i] >= y0 && own.ys[i] <= y1, over = own.xs[i] >= x0 && own.xs[i] <= x1;
+        if (beside && own.xs[i] < x0) count[0]++;
+        if (beside && own.xs[i] > x1) count[1]++;
+        if (over && own.ys[i] < y0) count[2]++;
+        if (over && own.ys[i] > y1) count[3]++;
+    }
+    const bool left = count[0] >= SIDE_FEW, right = count[1] >= SIDE_FEW, above = count[2] >= SIDE_FEW,
+               below = count[3] >= SIDE_FEW;
+    const int sides = int(left) + int(right) + int(above) + int(below);
+    // `evenness._terms`.
+    if (sides < SIDES_LEAST) return Told();
+    std::vector<int> terms = {0, 1, 2};
+    if (sides >= 3) terms = {0, 1, 2, 3, 4, 5};
+    else if (left && right) terms = {0, 1, 2, 5};
+    else if (above && below) terms = {0, 1, 2, 3};
+    Told told = told_by(own, rows, columns, terms, LEFT_MOST);
+    told.sides = sides;
+    return told;
+}
+
+// `evenness._by_border`: the field by the work's own plain border.
+Told by_border(const Light& light, const cv::Point2d work[4]) {
+    const cv::Mat& small = light.small;
+    const int rows = small.rows, columns = small.cols;
+    cv::Mat outer = inside(work, -BORDER_NEAR, small.size()), within = inside(work, -BORDER_FAR, small.size());
+    cv::Point2d middle(0, 0), inner[4];
+    for (int k = 0; k < 4; k++) middle += work[k];
+    middle *= 0.25;
+    for (int k = 0; k < 4; k++) inner[k] = middle + (work[k] - middle) * (1 + 2 * -BORDER_FAR);
+    double x0, y0, x1, y1;
+    bounds(inner, x0, y0, x1, y1);
+
+    // The band's places a row after another: which are any good, and
+    // which of the four sides each lies on.
+    std::vector<int> xs, ys;
+    std::vector<cv::Vec3d> there;
+    std::vector<char> good;
+    std::vector<double> red, blue;
+    for (int y = 0; y < rows; y++) {
+        const uchar *o = outer.ptr<uchar>(y), *w = within.ptr<uchar>(y);
+        for (int x = 0; x < columns; x++) {
+            if (!o[x] || w[x]) continue;
+            cv::Vec3d c = light.at(x, y);
+            bool fine = Light::usable(c) && Light::seen(c) >= BORDER_LIGHT;
+            xs.push_back(x), ys.push_back(y), there.push_back(c), good.push_back(fine);
+            if (fine) red.push_back(std::log(c[0] / c[1])), blue.push_back(std::log(c[2] / c[1]));
+        }
+    }
+    if (int(xs.size()) < 4 * SIDE_FEW || red.empty()) return Told();
+    const double red_mid = median(red), blue_mid = median(blue);
+    Places own;
+    int all[4] = {0, 0, 0, 0}, count[4] = {0, 0, 0, 0};
+    for (size_t i = 0; i < xs.size(); i++) {
+        const bool side[4] = {xs[i] < x0, xs[i] > x1, ys[i] < y0, ys[i] > y1};
+        const cv::Vec3d& c = there[i];
+        const bool its = good[i] && std::abs(std::log(c[0] / c[1]) - red_mid) < TINT &&
+                         std::abs(std::log(c[2] / c[1]) - blue_mid) < TINT;
+        for (int k = 0; k < 4; k++) all[k] += side[k], count[k] += side[k] && its;
+        if (its) own.add(xs[i], ys[i], c);
+    }
+    for (int k = 0; k < 4; k++)
+        if (count[k] < SIDE_FEW || count[k] < BORDER_SHARE * all[k]) return Told();
+    Told told = told_by(own, rows, columns, {0, 1, 2, 3, 4, 5}, BORDER_LEFT);
+    told.sides = 4;
+    return told;
+}
+
+// `evenness._within`: `place` where it lies within `quad`, else where the
+// way to it from the quad's middle leaves the quad.
+cv::Point2d within(const cv::Point2d quad[4], cv::Point2d place) {
+    cv::Point2d middle(0, 0);
+    for (int k = 0; k < 4; k++) middle += quad[k] * 0.25;
+    cv::Point2d way = place - middle;
+    double reach = 1.0;
+    for (int k = 0; k < 4; k++) {
+        const cv::Point2d &a = quad[k], edge = quad[(k + 1) % 4] - quad[k];
+        double across = way.x * edge.y - way.y * edge.x;
+        if (std::abs(across) < 1e-12) continue;
+        double t = ((a.x - middle.x) * edge.y - (a.y - middle.y) * edge.x) / across;
+        if (t > 0 && t < reach) reach = t;
+    }
+    return middle + way * reach;
+}
+
+}  // namespace
+
+Even find_even(const cv::Mat& picture, const cv::Point2d work[4], const cv::Point2d* surround,
+               const cv::Point2d* chart) {
+    if (picture.type() != CV_8UC3) throw std::runtime_error("even: the photograph is not rows × columns × 3 of 8 bits");
+    Even none;
+    double scale = std::min(1.0, double(SIDE) / std::max(picture.rows, picture.cols));
+    cv::Mat small = picture;
+    if (scale < 1) {
+        cv::Size size(std::max(1, int(std::nearbyint(picture.cols * scale))),
+                      std::max(1, int(std::nearbyint(picture.rows * scale))));
+        cv::resize(picture, small, size, 0, 0, cv::INTER_AREA);
+    }
+    const int rows = small.rows, columns = small.cols;
+    const Light light(small);
+
+    cv::Point2d own[4], outer[4], charted[4];
+    for (int k = 0; k < 4; k++) {
+        const cv::Point2d& p = surround ? surround[k] : work[k];
+        own[k] = cv::Point2d(work[k].x * columns, work[k].y * rows);
+        outer[k] = cv::Point2d(p.x * columns, p.y * rows);
+        if (chart) charted[k] = cv::Point2d(chart[k].x * columns, chart[k].y * rows);
+    }
+    Told told = by_border(light, own);
+    const bool border = told.found;
+    if (!told.found) told = by_wall(light, outer, chart ? charted : nullptr);
+    if (!told.found) return none;
 
     cv::Point2d middle(0, 0), at(0, 0);
-    for (int k = 0; k < 4; k++) middle += work[k] * 0.25;
+    for (int k = 0; k < 4; k++) middle += work[k];
+    middle *= 0.25;
     if (chart) {
-        for (int k = 0; k < 4; k++) at += chart[k] * 0.25;
+        for (int k = 0; k < 4; k++) at += chart[k];
+        at *= 0.25;
+        if (border) at = within(work, at);
     } else {
         at = middle;
     }
     double low = 0, high = 0;
     for (int k = 0; k < 9; k++) {
         cv::Point2d p = k < 4 ? work[k] : k == 4 ? middle : (work[k - 5] + work[(k - 4) % 4]) * 0.5;
-        double log = poly(field, p.x - 0.5, p.y - 0.5);
+        double log = poly(told.field, p.x - 0.5, p.y - 0.5);
         low = k ? std::min(low, log) : log, high = k ? std::max(high, log) : log;
     }
     const double spread = std::exp(high - low);
@@ -210,12 +332,13 @@ Even find_even(const cv::Mat& picture, const cv::Point2d work[4], const cv::Poin
 
     Even found;
     found.found = true;
-    for (int k = 0; k < 6; k++) found.light[k] = rounded(field[k], 1e6);
-    for (int k = 0; k < 3; k++) found.red[k] = rounded(red_plane[k], 1e6), found.blue[k] = rounded(blue_plane[k], 1e6);
+    for (int k = 0; k < 6; k++) found.light[k] = rounded(told.field[k], 1e6);
+    for (int k = 0; k < 3; k++) found.red[k] = rounded(told.red[k], 1e6), found.blue[k] = rounded(told.blue[k], 1e6);
     found.at[0] = rounded(at.x, 1e5), found.at[1] = rounded(at.y, 1e5);
-    found.left = rounded(error, 1e4);
-    found.sides = sides;
+    found.left = rounded(told.left, 1e4);
+    found.sides = told.sides;
     found.spread = rounded(spread, 1e3);
+    found.border = border;
     return found;
 }
 

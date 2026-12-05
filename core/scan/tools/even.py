@@ -41,14 +41,15 @@ for label, (photo, work, surround, chart) in scenes.items():
     began = time.perf_counter()
     said = run("find", shm / "p.npy", *flat(work), *flat(surround), *flat(chart)).split()
     took = time.perf_counter() - began
-    got = None if said[0] == "0" else [float(v) for v in said[4:]]
+    got = None if said[0] == "0" else [float(v) for v in said[4:-1]]
     if want is None or got is None:
         print(f"{label:16s} python {'none' if want is None else 'found'}, core {'none' if got is None else 'found'}")
         worst = max(worst, 0.0 if (want is None) == (got is None) else 1.0)
         continue
     apart = float(np.abs(np.array(numbers(want)) - np.array(got)).max())
-    worst = max(worst, apart)
-    print(f"{label:16s} sides {want.sides}/{said[2]} spread {want.spread}/{said[3]} left {want.left}/{said[1]}, "
+    worst = max(worst, apart, 0.0 if int(want.border) == int(said[-1]) else 1.0)
+    print(f"{label:16s} border {int(want.border)}/{said[-1]} sides {want.sides}/{said[2]} spread {want.spread}/{said[3]} "
+          f"left {want.left}/{said[1]}, "
           f"field apart {apart:.1e}, {took:.2f} s")
     began = time.perf_counter()
     run("apply", shm / "p.npy", *numbers(want))

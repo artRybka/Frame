@@ -32,6 +32,7 @@ void noted(const frame::scan::Merged& merged, frame_scan_note* note) {
     note->used = merged.used;
     note->removed = merged.removed;
     note->doubt = merged.doubt ? 1 : 0;
+    note->coloured = merged.coloured ? 1 : 0;
     note->laid = took("laid");
     note->own = took("own");
     note->layer = took("layer");
@@ -76,8 +77,9 @@ frame::scan::Bend bend_of(double k1, const double* table, int count, double cent
 
 extern "C" {
 
-int frame_scan_merge_files(const char* first, const char* const* sides, int count, const double* corners,
-                           int anyway, const char* into, frame_scan_note* note, char* error, int error_size) {
+int frame_scan_merge_files(const char* first, const char* const* sides, int count, const char* same,
+                           const double* corners, int anyway, const char* into, frame_scan_note* note, char* error,
+                           int error_size) {
     try {
         if (note) *note = frame_scan_note{};
         auto began = Clock::now();
@@ -87,10 +89,14 @@ int frame_scan_merge_files(const char* first, const char* const* sides, int coun
         if (photo.type() != CV_8UC3) return failed("the first photograph is not rows × columns × 3 of 8 bits", error, error_size);
         for (const cv::Mat& side : others)
             if (side.type() != CV_8UC3) return failed("a side photograph is not rows × columns × 3 of 8 bits", error, error_size);
+        cv::Mat beside;
+        if (same) beside = npy::load(same).mat();
+        if (same && beside.type() != CV_8UC3)
+            return failed("the picture from the first's place is not rows × columns × 3 of 8 bits", error, error_size);
         double read = since(began);
         std::array<cv::Point2d, 4> quad;
         for (int i = 0; i < 4; i++) quad[i] = cv::Point2d(corners[2 * i], corners[2 * i + 1]);
-        frame::scan::Merged merged = frame::scan::merge(photo, others, quad, anyway != 0);
+        frame::scan::Merged merged = frame::scan::merge(photo, others, quad, anyway != 0, beside);
         noted(merged, note);
         began = Clock::now();
         npy::save(into, merged.image);
@@ -212,6 +218,7 @@ int frame_scan_even_find(const unsigned char* pixels, int rows, int columns, con
         field->left = found.left;
         field->sides = found.sides;
         field->spread = found.spread;
+        field->border = found.border ? 1 : 0;
         return 0;
     } catch (const std::exception& err) {
         return failed(err.what(), error, error_size);

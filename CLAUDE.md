@@ -84,7 +84,16 @@ uv run mypy src
   Mateusz 2026-12-05 17:21 UTC): found once he has set the corners, his
   to turn off on the scan's page, taken out after the three are made one
   (a work under glass loses its reflections first) and before the
-  balance and the brightness. The chart's patches in the
+  balance and the brightness. Where the work has a plain light border
+  within its corners (a passe-partout: `evenness._by_border`), that
+  tells the light and the wall is not asked (his cows under glass of
+  2026-12-05, whose wall lay in their deep frame's shade). The side
+  photographs are the room tracking's frames, another camera's way with
+  colour than the first's sensor light: the tracking's picture from the
+  first's own place (`OwnArSession.same`, `merge`'s `same`) teaches the
+  way from their colours to the first's (`reflections._coloured`, the
+  core's `coloured`); never a side photograph itself, whose reflections
+  are not the first's (tried: a veil went in as the sky's colour). The chart's patches in the
   sensor's light are their maker's for charts made since November 2014
   (`rawchart.REFERENCE_LAB`; his is a Calibrite Passport Photo 2), the
   older sRGB table (`colorchecker.REFERENCE`) is the photographs' own

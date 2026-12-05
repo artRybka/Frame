@@ -37,6 +37,10 @@ struct OwnShots {
     /// read in that light on the phone (`PhoneChart`). `files[0]` is the
     /// phone's own picture of the same moment.
     var raw: Data? = nil
+    /// The room tracking's picture of the work from where the first was
+    /// taken (`OwnArSession.same`), as a side photograph's file is: the
+    /// side photographs' colours are brought to the first's by it.
+    var same: Data? = nil
 
     /// The file of the `index`-th photograph (0, the first), if it has one.
     func file(_ index: Int) -> Data? {
@@ -615,6 +619,10 @@ struct OwnCamera: View {
             }
         }
         ar.failed = { unpin() }
+        ar.same = { file in
+            guard pinning, scan != nil else { return }
+            scan?.same = file
+        }
         withAnimation(.easeInOut(duration: 0.2)) { pinning = true }
         // The side photographs in the first one's white balance: the
         // session's camera is given what the camera has now.
@@ -724,6 +732,9 @@ struct OwnCamera: View {
                     return
                 }
                 let had = [arc.done(left: true), arc.done(left: false)]
+                // (The picture from the first's place may have come since
+                // the shutter was pressed.)
+                if shots.same == nil { shots.same = scan?.same }
                 shots.sides.append(image)
                 shots.angles.append(at)
                 if let file { shots.files.append(file) }

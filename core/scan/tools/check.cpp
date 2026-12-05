@@ -238,6 +238,13 @@ static std::map<std::string, Step> steps() {
             for (int k = 0; k < 3; k++) held("gain", views[n].gains[k], g.at<double>(k));
         }
     };
+    s["_coloured"] = [](const Call& c) {
+        auto views = c.views("in.0");
+        bool told = coloured(views, c.view("in.1"));
+        held("told", told ? 1.0 : 0.0, c.num("out.0"));
+        for (size_t n = 1; n < views.size(); n++)
+            held("light " + std::to_string(n), views[n].light, c.mat("out.1." + std::to_string(n) + ".light"));
+    };
     s["_reflection"] = [](const Call& c) {
         auto [layer, held_] = reflection(c.views("in.0"));
         held("layer", layer, c.mat("out.0"), 1e-4);
@@ -341,11 +348,13 @@ static std::map<std::string, Step> steps() {
     };
     s["merge"] = [](const Call& c) {
         Mat corners = c.mat("in.2");
-        Merged m = merge(c.mat("in.0"), c.mats("in.1"), quad_of(corners), c.num("in.3") != 0);
+        Merged m = merge(c.mat("in.0"), c.mats("in.1"), quad_of(corners), c.num("in.3") != 0,
+                         c.has("in.4") && !c.none("in.4") ? c.mat("in.4") : Mat());
         levels("the photograph", m.image, c.mat("out.0"));
         held("used", m.used, c.num("out.1"));
         held("removed", m.removed, c.num("out.2"));
         held("doubt", m.doubt, c.num("out.3"));
+        if (c.has("out.4")) held("coloured", m.coloured, c.num("out.4"));
         for (const auto& [part, seconds] : m.took) std::printf("    %-8s %.2f s\n", part.c_str(), seconds);
     };
     s["_toned"] = [](const Call& c) {

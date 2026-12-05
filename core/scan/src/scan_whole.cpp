@@ -106,7 +106,7 @@ Mat subtract(const Mat& first, const Grain& layer, const Mat& mend_, const std::
 }
 
 Merged merge(const Mat& first, const std::vector<Mat>& sides, const std::array<cv::Point2d, 4>& corners,
-             bool anyway) {
+             bool anyway, const Mat& same) {
     using clock = std::chrono::steady_clock;
     Merged out;
     out.image = first;
@@ -149,6 +149,15 @@ Merged merge(const Mat& first, const std::vector<Mat>& sides, const std::array<c
     if (views.size() < 2) return out;
 
     even(views);
+    if (!same.empty()) {
+        // The side photographs' camera's picture from the first's own place.
+        if (auto beside = lay(front8, known, same)) {
+            std::vector<View> two = {views[0], *beside};
+            even(two);
+            out.coloured = coloured(views, two[1]);
+        }
+        mark("laid");
+    }
     hide(views);
     double whole = mean_all(views[0].light);
     Mat front = views[0].light;

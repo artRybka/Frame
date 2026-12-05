@@ -1,5 +1,6 @@
-"""golden.py <scans folder> <token prefix> <out>: one kept scan merged by the Python code, with what
+"""golden.py <scans folder> <token prefix> <out> [same]: one kept scan merged by the Python code, with what
 went into and came out of each step written down: the C++ core is held against it step by step.
+`same`: the file among the scan's that stands for the picture from the first's own place.
 
 <out>/<step>.<n>/call.txt lists the step's n-th call: one line per value, `in.<k>…` what it was given
 and `out.<k>…` what it gave back; an array is a file in <out>/arrays/ (by its content, written once).
@@ -12,7 +13,7 @@ Image.MAX_IMAGE_PIXELS = None
 from frame_server.imaging import reflections as R
 from frame_server.imaging.cut import valid
 
-STEPS = ['_marks', '_lay', '_rival', '_settled', '_fine', '_off', '_field', '_about', '_even', '_hide', '_counts',
+STEPS = ['_marks', '_lay', '_rival', '_settled', '_fine', '_off', '_field', '_about', '_even', '_coloured', '_hide', '_counts',
          '_alone', '_told', '_own', '_one', '_toned', '_outward', '_rim', '_tellings', '_from_sides',
          '_finer', '_reflection', '_apart', '_shared', '_kept', '_grain', '_mend', '_reach', '_line',
          '_carried', '_shown', '_veiled', '_level', '_around', '_subtract']
@@ -81,7 +82,7 @@ def recorded(name: str, fn):
             gave = fine
         if keep:
             # What a step changed in place is part of what it gave back.
-            after = [a for a in args if isinstance(a, list) and a and isinstance(a[0], R._View)] if name in ('_even', '_hide') else []
+            after = [a for a in args if isinstance(a, list) and a and isinstance(a[0], R._View)] if name in ('_even', '_coloured', '_hide') else []
             written(name, n, given, [gave, *after] if after else gave)
         return gave
     return wrapper
@@ -94,9 +95,12 @@ def whole(path, side=None):
     with Image.open(path) as img:
         if side is not None: img.draft('RGB', (side, side))
         return np.asarray(img.convert('RGB'))
-first = whole(folder / 'first.jpg'); sides = [whole(p, R.MATCH_SIDE) for p in sorted(folder.glob('side*.jpg'))]
+same = whole(folder / sys.argv[4], R.MATCH_SIDE) if len(sys.argv) > 4 else None
+first = whole(folder / 'first.jpg')
+sides = [whole(p, R.MATCH_SIDE) for p in sorted(folder.glob('side*.jpg')) if len(sys.argv) < 5 or p.name != sys.argv[4]]
 quad = valid(info['corners'])
-made = R.merge(first, sides, quad, True)
-written('merge', 0, [first, sides, np.array(quad, np.float64), True], [made.image, made.used, made.removed, made.doubt])
+made = R.merge(first, sides, quad, True, same)
+written('merge', 0, [first, sides, np.array(quad, np.float64), True, same],
+        [made.image, made.used, made.removed, made.doubt, made.coloured])
 print(info['token'], 'used', made.used, 'removed', made.removed, 'doubt', made.doubt, getattr(made, 'took', ''))
 print(' '.join(f'{k}×{v}' for k, v in calls.items()))
