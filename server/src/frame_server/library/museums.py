@@ -326,6 +326,12 @@ class Museum(ABC):
 
     # -- the source's dump, searched at home (library/dumps.py) -----------------
 
+    @classmethod
+    def stands_in(cls) -> bool:
+        """Whether something kept at home answers for the source while its
+        search rests behind its wall (:func:`walled_off`)."""
+        return False
+
     def _index(self) -> DumpIndex | None:
         """The index of this source's published dump, None without one."""
         return local_index(self.key, self.access.data_dir)
@@ -2875,7 +2881,10 @@ def walled_off(key: str) -> bool:
     meanwhile (Yale's LUX behind AWS's challenge, Mateusz 2026-11-29)."""
     found = MUSEUMS.get(key)
     host = urlsplit(str(getattr(found, "api", "") or "")).hostname if found else None
-    return bool(host) and guard.resting(str(host)) > 0
+    if not host or guard.resting(str(host)) <= 0:
+        return False
+    # A catalogue kept at home answers for it (Yale's YCBA, ycba_index.py).
+    return not found.stands_in()  # type: ignore[union-attr]
 
 
 def places_in(key: str) -> tuple[str, ...]:

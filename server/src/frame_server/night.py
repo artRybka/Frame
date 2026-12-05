@@ -882,7 +882,16 @@ def _utc_now() -> str:
 def tasks(service: FrameService) -> list[NightTask]:
     """The night's tasks, in the order of a work's way (:data:`STAGES`):
     first what changes the catalogue, then what is worked out from it."""
-    from .library import courtauld, dumps, louvre, met_index, nga, rijks_index
+    from .library import (
+        courtauld,
+        dumps,
+        louvre,
+        met_index,
+        nga,
+        paris_index,
+        rijks_index,
+        ycba_index,
+    )
     from .notifications import births_at_night
     from .web import discover_api
 
@@ -1007,6 +1016,23 @@ def tasks(service: FrameService) -> list[NightTask]:
         if "rijks" not in service.importer.sources():
             return 0
         return rijks_index.read_at_night(service.settings.data_dir, night.quiet, night.sleep)
+
+    def paris(night: Night) -> int:
+        """Paris Musées' collection read over its API until whole, then
+        again every two months (library/paris_index.py; Mateusz
+        2026-12-05)."""
+        token = service.importer.access().paris_token
+        if "paris" not in service.importer.sources() or not token:
+            return 0
+        return paris_index.read_at_night(service.settings.data_dir, token, night.quiet, night.sleep)
+
+    def ycba(night: Night) -> int:
+        """The Yale Center for British Art's collection read over OAI-PMH
+        until whole, then what changed every two months
+        (library/ycba_index.py; Mateusz 2026-12-05)."""
+        if "yale" not in service.importer.sources():
+            return 0
+        return ycba_index.read_at_night(service.settings.data_dir, night.quiet, night.sleep)
 
     def themes(night: Night) -> None:
         discover_api.work_out_cards(service, force=True)
@@ -1323,5 +1349,7 @@ def tasks(service: FrameService) -> list[NightTask]:
             group=cat,
             shown=PICTURE,
         ),
+        NightTask("paris index", paris, "Spis Paris Musées", group=idx, shown=INTAKE),
+        NightTask("ycba index", ycba, "Spis Yale Center for British Art", group=idx, shown=INTAKE),
         NightTask("rijks", rijks, "Spis Rijksmuseum", group=idx, shown=INTAKE),
     ]

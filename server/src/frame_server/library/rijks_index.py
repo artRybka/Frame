@@ -27,23 +27,20 @@ reads makers and titles only).
 
 from __future__ import annotations
 
-import json
 import logging
-import os
 import re
-import sqlite3
-import threading
-import time
-import zlib
 from collections.abc import Callable, Iterator
-from dataclasses import dataclass, field
+from functools import lru_cache
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from xml.etree import ElementTree
 
 import httpx
 
-from .dumps import NAMES, SCHEMA, DumpIndex, Entry, kind_order
+from .dumps import DumpIndex, Entry, kind_order
+from .paged_index import Page, PagedIndex, PlaceLost, Store
+
+__all__ = ["Store"]
 
 if TYPE_CHECKING:
     from .museums import Rijksmuseum
@@ -81,27 +78,7 @@ _ABOUT = f"{{{_RDF}}}about"
 _RESOURCE = f"{{{_RDF}}}resource"
 _LANG = "{http://www.w3.org/XML/1998/namespace}lang"
 
-STATE = """
-CREATE TABLE IF NOT EXISTS state (key TEXT PRIMARY KEY, value TEXT);
-"""
-
-
 # -- the records ------------------------------------------------------------------
-
-
-@dataclass
-class Page:
-    """One answer of ``ListRecords``."""
-
-    records: list[dict[str, Any]] = field(default_factory=list)
-    #: Ids the museum took back (deleted, or no longer in the set).
-    gone: list[str] = field(default_factory=list)
-    #: The next page's token; "" after the last.
-    token: str = ""
-    #: When the endpoint answered (the next reading's ``from``).
-    answered: str = ""
-    #: How many records the whole list holds.
-    size: int | None = None
 
 
 def _texts(node: ElementTree.Element, path: str) -> dict[str, list[str]]:
@@ -305,6 +282,7 @@ def entry(museums: tuple[Rijksmuseum, Rijksmuseum], kept: dict[str, Any]) -> Ent
     )
 
 
+@lru_cache(maxsize=1)
 def _museums() -> tuple[Rijksmuseum, Rijksmuseum]:
     from .museums import Access, Rijksmuseum
 
@@ -314,271 +292,33 @@ def _museums() -> tuple[Rijksmuseum, Rijksmuseum]:
     )
 
 
-class Store:
-    """The file a reading writes to: the works and where the reading is."""
-
-    def __init__(self, path: Path) -> None:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        fresh = not path.is_file()
-        self.db = sqlite3.connect(path, timeout=30)
-        if fresh:
-            self.db.executescript(SCHEMA)
-        self.db.executescript(STATE)
-        self.db.commit()
-
-    def get(self, key: str) -> str:
-        row = self.db.execute("SELECT value FROM state WHERE key = ?", (key,)).fetchone()
-        return str(row[0]) if row else ""
-
-    def set(self, **values: str | None) -> None:
-        for key, value in values.items():
-            if value is None:
-                self.db.execute("DELETE FROM state WHERE key = ?", (key,))
-            else:
-                self.db.execute("REPLACE INTO state VALUES (?, ?)", (key, value))
-
-    def _drop(self, n: int) -> None:
-        self.db.execute("DELETE FROM kinds WHERE n = ?", (n,))
-        self.db.execute("DELETE FROM texts WHERE rowid = ?", (n,))
-
-    def put(self, entry: Entry) -> None:
-        row = self.db.execute("SELECT n FROM works WHERE id = ?", (entry.id,)).fetchone()
-        values = (
-            entry.year,
-            int(entry.highlight),
-            int(entry.private),
-            entry.rank,
-            zlib.compress(
-                json.dumps(entry.record, separators=(",", ":"), ensure_ascii=False).encode()
-            ),
-        )
-        if row:
-            n = int(row[0])
-            self._drop(n)
-            self.db.execute(
-                "UPDATE works SET year=?, highlight=?, private=?, rank=?, record=? WHERE n=?",
-                (*values, n),
-            )
-        else:
-            cursor = self.db.execute(
-                "INSERT INTO works (id, year, highlight, private, rank, record)"
-                " VALUES (?,?,?,?,?,?)",
-                (entry.id, *values),
-            )
-            n = int(cursor.lastrowid or 0)
-        self.db.executemany(
-            "INSERT INTO kinds VALUES (?,?)", [(n, k) for k in dict.fromkeys(entry.kinds) if k]
-        )
-        self.db.execute(
-            f"INSERT INTO texts (rowid, {', '.join(NAMES)}) VALUES (?{', ?' * len(NAMES)})",
-            (n, *(entry.texts.get(name, "") or "" for name in NAMES)),
-        )
-
-    def remove(self, work: str) -> None:
-        row = self.db.execute("SELECT n FROM works WHERE id = ?", (work,)).fetchone()
-        if row:
-            self._drop(int(row[0]))
-            self.db.execute("DELETE FROM works WHERE n = ?", (int(row[0]),))
-
-    def count(self) -> int:
-        return int(self.db.execute("SELECT count(*) FROM works").fetchone()[0])
-
-    def commit(self) -> None:
-        self.db.commit()
-
-    def close(self) -> None:
-        self.db.close()
-
-
 def index_path(folder: Path) -> Path:
     """The index searched (there once the first reading is whole)."""
-    return folder / "dumps" / f"{KEY}.sqlite"
+    return INDEX.index_path(folder)
 
 
 def reading_path(folder: Path) -> Path:
     """The first reading, until it is whole."""
-    return folder / "dumps" / f"{KEY}.reading.sqlite"
+    return INDEX.reading_path(folder)
 
 
-class RijksIndex:
-    """The index, read a few hours at a time."""
-
-    def __init__(self) -> None:
-        self.lock = threading.Lock()
-        self.reading = False
-        self.failed_at = 0.0
-        self.failed_why = ""
-        self._open: dict[Path, tuple[float, DumpIndex]] = {}
-
-    def get(self, folder: Path) -> DumpIndex | None:
-        """The index under ``folder``; None until the first reading is whole."""
-        path = index_path(folder)
-        if not path.is_file():
-            return None
-        stamp = path.stat().st_mtime
-        with self.lock:
-            kept = self._open.get(path)
-            if kept is None or kept[0] != stamp:  # written to meanwhile
-                try:
-                    kept = (stamp, DumpIndex(path))
-                except sqlite3.Error as err:
-                    log.warning("rijks: index not opened: %s", err)
-                    return None
-                self._open[path] = kept
-            return kept[1]
-
-    def due(self, folder: Path, now: float | None = None) -> bool:
-        """Whether there is reading to do: the first, unfinished, or the
-        changes after REFRESH_SECONDS."""
-        path = index_path(folder)
-        if not path.is_file():
-            return True
-        try:
-            with sqlite3.connect(f"file:{path}?mode=ro", uri=True) as db:
-                rows = dict(db.execute("SELECT key, value FROM state").fetchall())
-        except sqlite3.Error:
-            return False
-        if rows.get("token"):
-            return True
-        read = rows.get("read_at", "")
-        return not read or (now or time.time()) - float(read) >= REFRESH_SECONDS
-
-    def read(
-        self,
-        folder: Path,
-        go: Callable[[], bool],
-        pause: Callable[[float], bool],
-        seconds: float = NIGHT_SECONDS,
-        http: httpx.Client | None = None,
-    ) -> int:
-        """Reads pages for ``seconds`` at most, while ``go()`` (the night's
-        quiet) lets it, ``pause`` between them; takes up the last reading
-        where it stopped. Returns how many pages it read."""
-        if not self.due(folder):
-            return 0
-        with self.lock:
-            if self.reading or time.time() - self.failed_at < 3600:
-                return 0
-            self.reading = True
-        try:
-            return self._read(folder, go, pause, seconds, http)
-        except Exception as err:
-            if isinstance(err, OaiError) and err.code == "badResumptionToken":
-                # Its place lost: the reading starts again (what it wrote stays).
-                log.warning("rijks: %s; the reading starts again", err)
-                store = Store(self._path(folder))
-                store.set(token=None)
-                store.commit()
-                store.close()
-                return 0
-            log.exception("rijks: reading the collection failed")
-            self.failed_at = time.time()
-            self.failed_why = f"{type(err).__name__}: {err}"
-            return 0
-        finally:
-            self.reading = False
-
-    def _read(
-        self,
-        folder: Path,
-        go: Callable[[], bool],
-        pause: Callable[[float], bool],
-        seconds: float,
-        http: httpx.Client | None,
-    ) -> int:
-        from .museums import client
-
-        live = index_path(folder)
-        path = self._path(folder)
-        store = Store(path)
-        museums = _museums()
-        until = time.monotonic() + seconds
-        done = 0
-        try:
-            token = store.get("token")
-            since = store.get("since") if token else store.get("next_since")
-            if not token:
-                store.set(since=since, started=None)
-            started = time.monotonic()
-            with http or client() as session:
-                for page in pages(session, since, token):
-                    for kept in page.records:
-                        found = entry(museums, kept)
-                        if found is None:
-                            store.remove(str(kept.get("id") or ""))
-                        else:
-                            store.put(found)
-                    for work in page.gone:
-                        store.remove(work)
-                    done += 1
-                    if not store.get("started"):
-                        store.set(started=page.answered)
-                    if page.size is not None:
-                        store.set(size=str(page.size))
-                    store.set(token=page.token or None)
-                    store.commit()
-                    if not page.token:
-                        self._finish(store, path, live)
-                        break
-                    if time.monotonic() >= until or not pause(PAUSE) or not go():
-                        log.info(
-                            "rijks: %d pages read in %.0f s (%d works), the rest another night",
-                            done,
-                            time.monotonic() - started,
-                            store.count(),
-                        )
-                        break
-        finally:
-            store.close()
-        return done
-
-    @staticmethod
-    def _path(folder: Path) -> Path:
-        """The file a reading writes to: the index, else the first reading."""
-        live = index_path(folder)
-        return live if live.is_file() else reading_path(folder)
-
-    def _finish(self, store: Store, path: Path, live: Path) -> None:
-        """A reading whole: the next reads what changed since it began."""
-        store.set(next_since=store.get("started"), read_at=str(time.time()), token=None)
-        store.db.execute("INSERT INTO texts (texts) VALUES ('optimize')")
-        store.commit()
-        count = store.count()
-        log.info("rijks: the collection read whole, %d works indexed", count)
-        if path != live:
-            store.close()
-            os.replace(path, live)
-        else:
-            os.utime(live)
-
-    def state(self, folder: Path) -> dict[str, Any]:
-        """For ``/api/debug/dumps``: whether there is an index, how far the
-        reading is, why the last failed."""
-        live = index_path(folder)
-        path = live if live.is_file() else reading_path(folder)
-        state: dict[str, Any] = {"key": KEY, "index": live.is_file(), "building": self.reading}
-        if self.failed_why:
-            state["failed"] = self.failed_why
-            state["failed_at"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(self.failed_at))
-        if path.is_file():
-            state["bytes"] = path.stat().st_size
-            try:
-                with sqlite3.connect(f"file:{path}?mode=ro", uri=True) as db:
-                    state["works"] = db.execute("SELECT count(*) FROM works").fetchone()[0]
-                    rows = dict(db.execute("SELECT key, value FROM state").fetchall())
-            except sqlite3.Error as err:
-                state["unreadable"] = str(err)
-                return state
-            state["reading"] = bool(rows.get("token"))
-            state["records"] = rows.get("size")
-            if rows.get("read_at"):
-                state["built"] = time.strftime(
-                    "%Y-%m-%dT%H:%M:%SZ", time.gmtime(float(rows["read_at"]))
-                )
-        return state
+def _pages(http: httpx.Client, since: str, token: str) -> Iterator[Page]:
+    try:
+        yield from pages(http, since, token)
+    except OaiError as err:
+        if err.code == "badResumptionToken":
+            raise PlaceLost(str(err)) from err
+        raise
 
 
-INDEX = RijksIndex()
+INDEX = PagedIndex(
+    KEY,
+    _pages,
+    lambda kept: entry(_museums(), kept),
+    night_seconds=NIGHT_SECONDS,
+    pause=PAUSE,
+    refresh=REFRESH_SECONDS,
+)
 
 
 def local_index(folder: Path | None) -> DumpIndex | None:
@@ -592,10 +332,4 @@ def read_at_night(data_dir: Path, go: Callable[[], bool], pause: Callable[[float
 def read_now(data_dir: Path, go: Callable[[], bool], pause: Callable[[float], bool]) -> bool:
     """A reading started now, in the background (the owner's test,
     ``/api/debug/dumps/rijks``); False while one runs."""
-    if INDEX.reading:
-        return False
-    INDEX.failed_at = 0.0
-    threading.Thread(
-        target=INDEX.read, args=(data_dir, go, pause), name="rijks-index", daemon=True
-    ).start()
-    return True
+    return INDEX.read_now(data_dir, go, pause)
