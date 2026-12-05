@@ -19,8 +19,10 @@ until 2026-12-05. The phone draws the same (``core/scan``,
 
 from __future__ import annotations
 
+import math
 from typing import Any
 
+import numba
 import numpy as np
 from numpy.typing import NDArray
 from PIL import Image
@@ -78,13 +80,53 @@ def lit(light: NDArray[Any], bright: float) -> NDArray[np.float32]:
 
 
 def apply(img: Image.Image, bright: float) -> Image.Image:
-    """``img`` (RGB, true colours) as light as ``bright`` has it."""
-    pixels = np.asarray(img.convert("RGB"))
+    """``img`` (RGB, true colours) as light as ``bright`` has it: :func:`lit`
+    of each pixel, in compiled code (a 48 MP work took the NAS 33 s in
+    numpy, Mateusz 2026-12-05 12:47 UTC)."""
+    pixels = np.ascontiguousarray(np.asarray(img.convert("RGB")))
     out = np.empty_like(pixels)
-    for row in range(0, pixels.shape[0], STRIP):
-        light = _linear(pixels[row : row + STRIP]).astype(np.float32)
-        out[row : row + STRIP] = np.round(_code(lit(light, bright))).astype(np.uint8)
+    eight = _linear(np.arange(256)).astype(np.float32)
+    _lit_pixels(pixels, out, curve(bright), LUMA.astype(np.float32), eight)
     return Image.fromarray(out)
+
+
+@numba.njit(cache=True, nogil=True, parallel=True)
+def _lit_pixels(
+    pixels: NDArray[np.uint8],
+    out: NDArray[np.uint8],
+    table: NDArray[np.float32],
+    luma: NDArray[np.float32],
+    eight: NDArray[np.float32],
+) -> None:  # pragma: no cover - compiled
+    rows, columns = pixels.shape[0], pixels.shape[1]
+    last = len(table) - 1
+    for y in numba.prange(rows):
+        for x in range(columns):
+            r = eight[pixels[y, x, 0]]
+            g = eight[pixels[y, x, 1]]
+            b = eight[pixels[y, x, 2]]
+            seen = r * luma[0] + g * luma[1] + b * luma[2]
+            at = min(max(seen, np.float32(0.0)), np.float32(1.0)) * np.float32(last)
+            low = math.floor(at)
+            high = min(low + 1, last)
+            wanted = table[low] + (table[high] - table[low]) * (at - low)
+            gain = wanted / max(seen, 1e-6) if seen > 1e-6 else 1.0
+            r = np.float32(r * gain)
+            g = np.float32(g * gain)
+            b = np.float32(b * gain)
+            # ``within``: a colour past what can be shown towards its grey.
+            grey = min(
+                max(r * luma[0] + g * luma[1] + b * luma[2], np.float32(0.0)), np.float32(1.0)
+            )
+            most = max(r, g, b)
+            least = min(r, g, b)
+            over = (most - 1) / max(most - grey, 1e-6) if most > 1 else 0.0
+            under = -least / max(grey - least, 1e-6) if least < 0 else 0.0
+            towards = min(max(max(over, under), 0.0), 1.0)
+            for c, light in ((0, r), (1, g), (2, b)):
+                v = min(max(float(light + towards * (grey - light)), 0.0), 1.0)
+                code = v * 12.92 if v <= 0.0031308 else 1.055 * v ** (1 / 2.4) - 0.055
+                out[y, x, c] = np.uint8(np.rint(255 * code))
 
 
 __all__ = ["CHART_GREYS", "DEFAULT", "PHONE_GREYS", "apply", "curve", "lit"]

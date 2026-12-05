@@ -30,10 +30,12 @@ held to (``tools/raw.py``). The server never has the sensor's light."""
 
 from __future__ import annotations
 
+import math
 from dataclasses import asdict, dataclass
 from typing import Any
 
 import cv2
+import numba
 import numpy as np
 from numpy.typing import NDArray
 
@@ -285,28 +287,47 @@ def learn(picture: NDArray[np.uint8], true_: NDArray[np.uint8]) -> NDArray[np.fl
 
 def through(picture: NDArray[np.uint8], table: NDArray[np.float32]) -> NDArray[np.uint8]:
     """``picture`` (uint8 RGB) put through ``table`` (:func:`learn`),
-    between its cells straight in each of the three ways."""
+    between its cells straight in each of the three ways (compiled: a
+    side photograph took the NAS 9 s in numpy, 2026-12-05)."""
     out = np.empty_like(picture)
-    flat = table.reshape(-1, 3).astype(np.float64)
-    for row in range(0, picture.shape[0], STRIP):
-        part = picture[row : row + STRIP].astype(np.float64) * (CELLS - 1) / 255
-        low = np.minimum(np.floor(part).astype(np.int64), CELLS - 2)
-        frac = part - low
-        light = np.zeros(part.shape, np.float64)
-        for dr in (0, 1):
-            for dg in (0, 1):
-                for db in (0, 1):
-                    weight = (
-                        (frac[..., 0] if dr else 1 - frac[..., 0])
-                        * (frac[..., 1] if dg else 1 - frac[..., 1])
-                        * (frac[..., 2] if db else 1 - frac[..., 2])
-                    )
-                    index = (
-                        ((low[..., 0] + dr) * CELLS + low[..., 1] + dg) * CELLS + low[..., 2] + db
-                    )
-                    light += weight[..., None] * flat[index]
-        out[row : row + STRIP] = np.round(_coded(light)).astype(np.uint8)
+    _through(
+        np.ascontiguousarray(picture), out, np.ascontiguousarray(table.reshape(-1, 3), np.float64)
+    )
     return out
+
+
+@numba.njit(cache=True, nogil=True, parallel=True)
+def _through(
+    picture: NDArray[np.uint8], out: NDArray[np.uint8], flat: NDArray[np.float64]
+) -> None:  # pragma: no cover - compiled
+    cells = CELLS
+    top = cells - 2
+    for y in numba.prange(picture.shape[0]):
+        for x in range(picture.shape[1]):
+            ar = picture[y, x, 0] * (cells - 1) / 255
+            ag = picture[y, x, 1] * (cells - 1) / 255
+            ab = picture[y, x, 2] * (cells - 1) / 255
+            lr = min(math.floor(ar), top)
+            lg = min(math.floor(ag), top)
+            lb = min(math.floor(ab), top)
+            ar -= lr
+            ag -= lg
+            ab -= lb
+            r = g = b = 0.0
+            for dr in range(2):
+                wr = ar if dr else 1 - ar
+                for dg in range(2):
+                    wg = ag if dg else 1 - ag
+                    for db in range(2):
+                        weight = wr * wg * (ab if db else 1 - ab)
+                        index = ((lr + dr) * cells + lg + dg) * cells + lb + db
+                        r += weight * flat[index, 0]
+                        g += weight * flat[index, 1]
+                        b += weight * flat[index, 2]
+            for c, light in ((0, r), (1, g), (2, b)):
+                v = min(max(light, 0.0), 1.0)
+                code = v * 12.92 if v <= 0.0031308 else 1.055 * v ** (1 / 2.4) - 0.055
+                out[y, x, c] = np.uint8(np.rint(code * 255))
 
 
 __all__ = ["RawChart", "find", "fit", "learn", "seen", "through", "true", "within"]

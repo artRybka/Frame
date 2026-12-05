@@ -49,6 +49,7 @@ enum PhoneChart {
         var told: Data {
             var said = chart.told
             said["table"] = table.map { (Double($0) * 100_000).rounded() / 100_000 }
+            said["seconds"] = (seconds * 100).rounded() / 100
             return (try? JSONSerialization.data(withJSONObject: said, options: [.sortedKeys])) ?? Data("{}".utf8)
         }
     }

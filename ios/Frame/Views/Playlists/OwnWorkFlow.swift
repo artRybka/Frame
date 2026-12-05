@@ -254,6 +254,13 @@ struct OwnWorkFlow: View {
             defer { finding = false }
             sending.send(shots, with: model.backend)
             do {
+                // The sensor's light read for a chart first: some seconds
+                // of the phone's, said while they pass.
+                if shots.raw != nil {
+                    findingText = "Ustawiam barwy według karty…"
+                    _ = await sending.charted()
+                    findingText = shots.sides.isEmpty ? "Szukam dzieła na zdjęciu…" : "Wysyłam zdjęcia…"
+                }
                 var sent = try await sending.photo()
                 // A chart the phone read itself: the photograph it sent is
                 // in its colours, and so is what is shown from here on.

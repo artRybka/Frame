@@ -84,7 +84,12 @@ def _now() -> str:
 def by_its_data(item: Item, made: str) -> bool:
     """Whether the work's data leave anything to offer at all, before its
     picture is looked at: no photograph, no oil too young to have yellowed,
-    nothing that is not a work."""
+    nothing that is not a work. A work of his own is offered whenever
+    its technique has something to offer, however young (Mateusz
+    2026-12-05 12:51 UTC: "Dodaj opcje „usuwania werniksu” dla własnych
+    dzieł"): he knows its varnish."""
+    if item.kind == ItemKind.OWN and item.source == "upload":
+        return made in ("oil", "paper", "opaque")
     if item.kind != ItemKind.ARTWORK or is_photograph(item):
         return False
     return not (made == "oil" and item.year is not None and item.year > VARNISH_UNTIL)

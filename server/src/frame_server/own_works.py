@@ -447,10 +447,12 @@ class OwnWorks:
                 kept["table"] = raw_chart["table"]
             path.with_suffix(RAW_CHART).write_text(json.dumps(kept))
             log.info(
-                "own photograph %s: colours set by its chart on the phone (now %.3f, %d patches)",
+                "own photograph %s: colours set by its chart on the phone"
+                " (now %.3f, %d patches, %s s)",
                 token,
                 trued.left,
                 trued.used,
+                (raw_chart or {}).get("seconds", "?"),
             )
         chart = self._chart(img) if trued is None else None
         if chart is not None:
