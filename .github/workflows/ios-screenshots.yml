@@ -329,6 +329,10 @@ jobs:
             capture own-scan 12 "own-scan-doubt-$appearance" -scanLook result -scanDoubt YES
             capture own-balance 18 "own-balance-$appearance" -scanBalance cool
             capture own-balance 18 "own-balance-none-$appearance"
+            # A colour chart the phone read itself: how light, his choice
+            # (the middle, and towards the chart's own light).
+            capture own-bright 18 "own-bright-$appearance"
+            capture own-bright 18 "own-bright-dark-$appearance" -scanBright dark
             # The description of an own work ("Opis"): its lower fields as
             # filled (the technique and the support, a field each), and a
             # title of two lines with the authors of his other works
