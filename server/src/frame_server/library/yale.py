@@ -14,11 +14,15 @@ import json
 import re
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any, ClassVar
+from urllib.parse import urlsplit
 
 import httpx
 
+from . import ycba_index
 from .dates import text_year
-from .hosts import Resting, as_asked, read_json
+from .dumps import DumpIndex
+from .dumps import match as dump_words
+from .hosts import Resting, as_asked, guard, read_json
 from .models import Item
 from .museums import Discovery, Museum
 from .records import Records, records
@@ -187,7 +191,74 @@ class YaleMuseums(Museum):
             return {"classification": {"name": names[0]}}
         return {"OR": [{"classification": {"name": n}} for n in names]}
 
+    # -- the YCBA's catalogue kept at home, while LUX rests (ycba_index.py) ----
+
+    def _index(self) -> DumpIndex | None:
+        return ycba_index.local_index(self.access.data_dir)
+
+    @classmethod
+    def stands_in(cls) -> bool:
+        """Whether the YCBA's catalogue kept at home answers while LUX
+        rests behind its wall: the draws ask Yale then too."""
+        return ycba_index.INDEX.ready()
+
+    def _at_home_now(self) -> DumpIndex | None:
+        """The YCBA's index, while LUX rests (behind AWS's challenge)."""
+        host = urlsplit(self.api).hostname or ""
+        return self._index() if guard.resting(host) > 0 else None
+
+    def _from_index_search(
+        self,
+        index: DumpIndex,
+        words: str = "",
+        *,
+        limit: int,
+        page: int,
+        kinds: tuple[str, ...] = ycba_index.PICTURES,
+        **filters: Any,
+    ) -> tuple[int, list[Item]]:
+        """A page of the index's works, each read from its manifest."""
+        total, found = index.search(
+            words,
+            kinds=kinds,
+            private_use=True,
+            offset=(page - 1) * limit,
+            limit=limit,
+            **filters,
+        )
+        ids = [str(r.get("id") or "") for r in found]
+        items: list[Item] = []
+        with ThreadPoolExecutor(4) as pool:
+            for result in pool.map(as_asked(self._fetched), ids):
+                if isinstance(result, Resting):
+                    raise result
+                if isinstance(result, Item):
+                    items.append(result)
+        return total, items
+
+    def _fetched(self, source_id: str) -> Item | Exception | None:
+        try:
+            return self.fetch(source_id)
+        except Resting as err:
+            return err
+        except httpx.HTTPError:
+            return None
+
+    def search_by(
+        self, artist: str, words: str = "", limit: int = 20, page: int = 1
+    ) -> tuple[int, list[Item]]:
+        """Works by ``artist``: in the YCBA's catalogue kept at home while
+        LUX rests (by its author), else the name among LUX's words."""
+        index = self._at_home_now()
+        if index is None or not dump_words(artist):
+            return self.search(" ".join(w for w in (words, artist) if w), limit, page)
+        also: list[tuple[str, tuple[str, ...]]] = [(artist, ("artist",))]
+        return self._from_index_search(index, words, limit=limit, page=page, also=also)
+
     def search(self, query: str, limit: int = 20, page: int = 1) -> tuple[int, list[Item]]:
+        index = self._at_home_now()
+        if index is not None and dump_words(query):
+            return self._from_index_search(index, query, limit=limit, page=page)
         terms: list[dict[str, Any]] = [self._kinds(self.pictures)]
         if query.strip():
             terms.insert(0, {"text": query.strip()})
@@ -196,6 +267,16 @@ class YaleMuseums(Museum):
     def discover(self, spec: Discovery, limit: int = 20, page: int = 1) -> tuple[int, list[Item]]:
         if spec.highlight or (spec.kind != "any" and spec.kind not in self.kinds):
             return 0, []
+        index = self._at_home_now()
+        if index is not None and not spec.style.strip():
+            return self._from_index_search(
+                index,
+                limit=limit,
+                page=page,
+                kinds=ycba_index.KINDS.get(spec.kind, ycba_index.PICTURES),
+                year_from=spec.year_from,
+                year_to=spec.year_to,
+            )
         terms: list[dict[str, Any]] = [self._kinds(self.kinds.get(spec.kind, self.pictures))]
         if spec.style.strip():
             terms.insert(0, {"text": spec.style.strip()})

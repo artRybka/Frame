@@ -14,8 +14,10 @@ import logging
 import re
 from typing import Any, ClassVar
 
+from . import paris_index
+from .dumps import DumpIndex
 from .models import Item
-from .museums import Access, Discovery, Museum, _person
+from .museums import Access, Discovery, Museum, _person, dump_words
 
 log = logging.getLogger(__name__)
 
@@ -188,7 +190,23 @@ class ParisMusees(Museum):
         values = ", ".join(_string(n) for n in names)
         return f'{{field: "field_oeuvre_types_objet.entity.name", operator: IN, value: [{values}]}}'
 
+    def _index(self) -> DumpIndex | None:
+        """The collection kept at home (library/paris_index.py), once read
+        whole."""
+        return paris_index.local_index(self.access.data_dir)
+
     def search(self, query: str, limit: int = 20, page: int = 1) -> tuple[int, list[Item]]:
+        """Works for ``query``: from the collection kept at home when it
+        finds enough, else :meth:`_search_api`."""
+        return self._at_home(
+            query,
+            limit,
+            page,
+            lambda: self._search_api(query, limit, page),
+            kinds=self.pictures,
+        )
+
+    def _search_api(self, query: str, limit: int, page: int) -> tuple[int, list[Item]]:
         """Works whose title or author holds each word of ``query`` ("Monet",
         "nymphéas monet"); while the API refuses to look at authors, the
         whole query in the title, as before."""
@@ -214,12 +232,57 @@ class ParisMusees(Museum):
         title = f'{{field: "title", operator: LIKE, value: {_string(f"%{text}%")}}}'
         return self._query([title, *conditions], limit, page)
 
+    def search_by(
+        self, artist: str, words: str = "", limit: int = 20, page: int = 1
+    ) -> tuple[int, list[Item]]:
+        """Works whose author holds each word of ``artist`` (and whose title
+        each of ``words``), the author alone asked: the name in the title or
+        the author (:meth:`search`) took the API over 30 s, and it was left
+        alone for most of the night of 2026-12-04 (Mateusz 2026-12-05:
+        „Yale, Paris Musees - sprawdzisz co z tym możemy zrobić?”)."""
+        index = self._index()
+        if index is not None and dump_words(artist):
+            # Kept whole: what it has not, the museum has not either.
+            also: list[tuple[str, tuple[str, ...]]] = [(artist, ("artist",))]
+            if words.strip():
+                also.append((words, ()))
+            return self._from_dump(
+                index, limit=limit, page=page, also=also, kinds=paris_index.TYPES
+            )
+        names = _words(artist)
+        if not names or not ParisMusees._by_author:
+            return self.search(" ".join(w for w in (words, artist) if w), limit, page)
+        conditions = [self._types(paris_index.TYPES)]
+        conditions += [
+            f'{{field: "{AUTHOR}", operator: LIKE, value: {_string(f"%{w}%")}}}' for w in names
+        ]
+        conditions += [
+            f'{{field: "title", operator: LIKE, value: {_string(f"%{w}%")}}}' for w in _words(words)
+        ]
+        found = self._ask(conditions, limit, page)
+        if found is None:
+            log.warning("Paris Musées: no search by author; titles only")
+            ParisMusees._by_author = False
+            return self.search(" ".join(w for w in (words, artist) if w), limit, page)
+        return self._found(found)
+
+    def search_artist(
+        self, artist: str, words: str = "", limit: int = 20, page: int = 1
+    ) -> tuple[int, list[Item]]:
+        """:meth:`search_by` alone: an author it has not is not asked again
+        in titles and authors both, the question it is slow at."""
+        return self.search_by(artist, words, limit, page)
+
     def discover(self, spec: Discovery, limit: int = 20, page: int = 1) -> tuple[int, list[Item]]:
         # Styles are not named in the records; nor are highlights.
         if spec.highlight or spec.style.strip():
             return 0, []
         if spec.kind != "any" and spec.kind not in self.kinds:
             return 0, []
+        index = self._index()
+        if index is not None:
+            kinds = self.kinds.get(spec.kind, self.pictures)
+            return self._from_dump(index, limit=limit, page=page, spec=spec, kinds=kinds)
         conditions = [self._types(self.kinds.get(spec.kind, self.pictures))]
         if spec.year_from is not None:
             conditions.append(
@@ -236,5 +299,8 @@ class ParisMusees(Museum):
     def fetch(self, source_id: str) -> Item | None:
         if not source_id.isdigit():
             return None
+        kept = self._from_index(source_id)
+        if kept is not None:
+            return self._map(kept)
         _, items = self._query([f'{{field: "nid", value: "{source_id}"}}'], 1, 1)
         return items[0] if items else None

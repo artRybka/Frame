@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.145.540
+
+- Studium dnia: menu „…” ma „Popraw kadr” (albo „Przytnij zdjęcie”)
+  i „Cofnij kadrowanie”, tak jak karta dzieła. Studium od razu pokazuje
+  dzieło w nowym kadrze.
+
+## 1.145.539
+
+- Spis Paris Musées na serwerze: serwer przez kilka nocy przepisuje ich
+  katalog dzieł z wolnymi obrazami (obrazy, rysunki, ryciny, plakaty),
+  a potem szukanie, dzieła autora i losowania idą do spisu bez czekania
+  na Paris. Dzieła autora są szukane po samym polu autora, także jego
+  plakaty.
+- Spis Yale Center for British Art z ich oficjalnego eksportu: gdy
+  wyszukiwarka Yale stoi za blokadą, dzieła YCBA (brytyjskie malarstwo,
+  akwarele, rysunki, ryciny) dalej są szukane, losowane i pytane po
+  nazwisku.
+
 ## 1.145.538
 
 - Poziomo, karta dzieła: łuna zanika płynnie przez cały ekran, od lewej
