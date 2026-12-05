@@ -60,7 +60,7 @@ struct OwnScanResult: View {
     /// Whether the room's light is taken out of the work, where the wall
     /// about it told that it falls unevenly (`OwnEven`; Mateusz 2026-12-05
     /// 17:21 UTC): the two pictures given are then in even light, or as
-    /// taken. nil where there is nothing to take out, and no switch.
+    /// taken. nil where there is nothing to take out, and nothing to choose.
     var even: Binding<Bool>?
     /// Back to the camera, for the three anew.
     let again: () -> Void
@@ -157,14 +157,18 @@ struct OwnScanResult: View {
                         .disabled(busy)
                 }
                 if let even {
-                    Toggle("Wyrównaj światło".bound, isOn: even)
-                        .font(.subheadline.weight(.medium))
-                        .foregroundStyle(.white.opacity(0.9))
-                        .tint(Color(red: 1, green: 0.78, blue: 0.42))
-                        .frame(maxWidth: 300)
-                        .padding(.horizontal, Theme.gutter)
-                        .padding(.top, 8)
-                        .disabled(busy)
+                    // (A switch's track was too dim on this dark page to
+                    // tell on from off: the same control as the one above.)
+                    Picker("Światło", selection: even.animation(.easeInOut(duration: OwnScanPicture.turn))) {
+                        Text("Światło jak było").tag(false)
+                        Text("Wyrównane").tag(true)
+                    }
+                    .pickerStyle(.segmented)
+                    .frame(maxWidth: 300)
+                    .padding(.horizontal, Theme.gutter)
+                    .padding(.top, 10)
+                    .disabled(busy)
+                    .accessibilityLabel("Światło na dziele")
                 }
                 Spacer(minLength: 12)
                 HStack(spacing: 12) {
