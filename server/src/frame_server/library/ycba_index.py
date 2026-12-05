@@ -166,7 +166,13 @@ def pages(http: httpx.Client, since: str = "", token: str = "") -> Iterator[Page
             params = {"verb": "ListRecords", "metadataPrefix": "lido", "set": at}
             if since:
                 params["from"] = since
-        resp = http.get(OAI, params=params, timeout=300)
+        if "resumptionToken" in params:
+            # The endpoint reads its token as it gave it ("ycba%3Aps"):
+            # sent encoded again ("%253A") it answers 500 (2026-12-05).
+            url = f"{OAI}?verb=ListRecords&resumptionToken={token}"
+            resp = http.get(url, timeout=300)
+        else:
+            resp = http.get(OAI, params=params, timeout=300)
         resp.raise_for_status()
         page = parse(resp.content)
         if not page.token and at != SETS[-1]:
