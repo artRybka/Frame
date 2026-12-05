@@ -1,5 +1,24 @@
 # Changelog
 
+## 1.145.542
+
+- Spis Yale (YCBA) czyta się dalej niż pierwszą stronę: serwer wysyła
+  znak dalszego ciągu tak, jak go dostał (podwójnie zakodowany dawał
+  błąd 500).
+- Jedna wolna odpowiedź muzeum po odpoczynku nie usypia go od razu na
+  kilka godzin (Paris Musées odpoczywało 4 h po jednym timeoucie);
+  dopiero dwie z rzędu.
+
+## 1.145.541
+
+- Własne dzieła: kartę koloru telefon czyta teraz sam, ze zdjęcia ProRAW
+  (gdzie aparat je daje), więc ciepłe barwy (pomarańcz, żółć) nie są
+  już obcięte, a jasne drewno nie różowieje. Zdjęcia z boku idą przez
+  tę samą korektę. Bez ProRAW albo bez znalezionej karty wszystko jak
+  dotąd.
+- Przy każdym skanie jest suwak jasności (od środka); serwer pamięta go
+  przy dziele i stosuje także przy ponownym składaniu.
+
 ## 1.145.540
 
 - Studium dnia: menu „…” ma „Popraw kadr” (albo „Przytnij zdjęcie”)

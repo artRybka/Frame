@@ -135,6 +135,107 @@ enum ScanCore {
         return stride(from: 0, to: points.count, by: 2).map { [points[$0], points[$0 + 1]] }
     }
 
+    /// A colour chart read in the sensor's light (Mateusz 2026-12-05):
+    /// where it lies, the matrix that takes that light to the chart's
+    /// colours, how far its patches are off then and how many counted.
+    struct RawChart: Equatable, Sendable {
+        /// x and y of its four corners (0–1 across and down).
+        var corners: [[Double]]
+        /// Row after row: true light = matrix × the sensor's light.
+        var matrix: [Double]
+        var left: Double
+        var used: Int
+
+        /// As the server reads it (`rawchart.RawChart`).
+        var told: [String: Any] {
+            [
+                "corners": corners,
+                "matrix": stride(from: 0, to: 9, by: 3).map { Array(matrix[$0 ..< $0 + 3]) },
+                "left": left,
+                "used": used,
+            ]
+        }
+    }
+
+    /// The chart in `light` (rows × columns × `channels` floats, 3 or 4:
+    /// the sensor's light, upright), as the server's `rawchart.find`; nil
+    /// where there is none whose patches can be put back.
+    static func rawChart(in light: UnsafePointer<Float>, rows: Int, columns: Int, channels: Int) throws -> RawChart? {
+        var chart = frame_scan_raw_chart()
+        var error = [CChar](repeating: 0, count: 512)
+        let size = Int32(error.count)
+        guard frame_scan_raw_find(light, Int32(rows), Int32(columns), Int32(channels), &chart, &error, size) == 0
+        else { throw Failed(told: told(error)) }
+        guard chart.found != 0 else { return nil }
+        let corners = withUnsafeBytes(of: chart.corners) { Array($0.bindMemory(to: Double.self)) }
+        let matrix = withUnsafeBytes(of: chart.matrix) { Array($0.bindMemory(to: Double.self)) }
+        return RawChart(
+            corners: stride(from: 0, to: 8, by: 2).map { [corners[$0], corners[$0 + 1]] },
+            matrix: matrix, left: chart.left, used: Int(chart.used)
+        )
+    }
+
+    /// `light` (as above) in the chart's colours, into `into` (rows ×
+    /// columns × 3 bytes, sRGB): `rawchart.true`.
+    static func rawTrue(
+        _ light: UnsafePointer<Float>, rows: Int, columns: Int, channels: Int, by chart: RawChart,
+        into: UnsafeMutablePointer<UInt8>
+    ) throws {
+        var error = [CChar](repeating: 0, count: 512)
+        let size = Int32(error.count)
+        let status = chart.matrix.withUnsafeBufferPointer { matrix in
+            frame_scan_raw_true(
+                light, Int32(rows), Int32(columns), Int32(channels), matrix.baseAddress, into, &error, size
+            )
+        }
+        guard status == 0 else { throw Failed(told: told(error)) }
+    }
+
+    /// `pixels` (rows × columns × RGB, a byte each, in a chart's colours)
+    /// as light as `bright` has it (0 the chart's … 1 the phone's), in
+    /// place: the server's `brightness.apply`.
+    static func bright(_ pixels: inout [UInt8], rows: Int, columns: Int, bright: Double) throws {
+        guard rows > 0, columns > 0, pixels.count == rows * columns * 3 else {
+            throw Failed(told: "the picture is not rows × columns × 3")
+        }
+        var error = [CChar](repeating: 0, count: 512)
+        let size = Int32(error.count)
+        let status = pixels.withUnsafeMutableBufferPointer { raw in
+            frame_scan_bright_pixels(raw.baseAddress, Int32(rows), Int32(columns), bright, &error, size)
+        }
+        guard status == 0 else { throw Failed(told: told(error)) }
+    }
+
+    /// The floats of a way from the phone's picture to a chart's colours.
+    static var rawTableCount: Int { Int(frame_scan_raw_cells()) * 3 }
+
+    /// That way (`rawchart.learn`), from `picture` (the phone's) and
+    /// `truth` (the same in the chart's colours), rows × columns × RGB both.
+    static func rawLearn(picture: [UInt8], truth: [UInt8], rows: Int, columns: Int) throws -> [Float] {
+        guard rows > 0, columns > 0, picture.count == rows * columns * 3, truth.count == picture.count else {
+            throw Failed(told: "the pictures are not rows × columns × 3")
+        }
+        var table = [Float](repeating: 0, count: rawTableCount)
+        var error = [CChar](repeating: 0, count: 512)
+        let size = Int32(error.count)
+        let status = table.withUnsafeMutableBufferPointer { into in
+            frame_scan_raw_learn(picture, truth, Int32(rows), Int32(columns), into.baseAddress, &error, size)
+        }
+        guard status == 0 else { throw Failed(told: told(error)) }
+        return table
+    }
+
+    /// The picture at `picture` (a `.npy` of rows × columns × RGB) put
+    /// through `table` (`rawLearn`), in place: `rawchart.through`.
+    static func rawThrough(_ picture: URL, by table: [Float]) throws {
+        guard table.count == rawTableCount else { throw Failed(told: "the way is not a whole table") }
+        var error = [CChar](repeating: 0, count: 512)
+        let size = Int32(error.count)
+        guard frame_scan_raw_through_file(picture.path, table, &error, size) == 0 else {
+            throw Failed(told: told(error))
+        }
+    }
+
     /// A scene made up (a work under glass with a lamp in it, photographed
     /// three times), `side` pixels long, merged: nothing read or written.
     /// For a test of the core as it is linked into the app.

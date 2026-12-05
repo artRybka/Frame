@@ -1,5 +1,6 @@
 // Made by tools/constants.py from server/src/frame_server/imaging/reflections.py
-// (and cut.py, crop_model.py, descreen.py, restorer.py): the numbers are set there (and told there why),
+// (and cut.py, crop_model.py, descreen.py, restorer.py, rawchart.py, brightness.py): the numbers are set
+// there (and told there why),
 // never here.
 #pragma once
 
@@ -226,3 +227,25 @@ inline constexpr double SOFT = 0.42;
 inline constexpr double STANDS = 3.0;
 
 }  // namespace frame::restore
+
+namespace frame::raw {
+
+inline constexpr int CANDIDATES = 3;
+inline constexpr int CELLS = 17;
+inline constexpr std::array<double, 6> CHART_GREYS{243.0, 200.0, 160.0, 122.0, 85.0, 52.0};
+inline constexpr double CLIPPED = 0.98;
+inline constexpr double DEFAULT = 0.5;
+inline constexpr double HELD = 24.0;
+inline constexpr int LEARNT_SIDE = 1024;
+inline constexpr double LEFT_MOST = 0.025;
+inline constexpr std::array<double, 3> LUMA{0.2126, 0.7152, 0.0722};
+inline constexpr double OUTLIER = 3.0;
+inline constexpr int PATCHES_LEAST = 16;
+inline constexpr std::array<double, 6> PHONE_GREYS{247.0, 228.0, 198.0, 155.0, 107.0, 48.0};
+inline constexpr std::array<std::array<int, 3>, 24> REFERENCE{{{115, 82, 68}, {194, 150, 130}, {98, 122, 157}, {87, 108, 67}, {133, 128, 177}, {103, 189, 170}, {214, 126, 44}, {80, 91, 166}, {193, 90, 99}, {94, 60, 108}, {157, 188, 64}, {224, 163, 46}, {56, 61, 150}, {70, 148, 73}, {175, 54, 60}, {231, 199, 31}, {187, 86, 149}, {8, 133, 161}, {243, 243, 242}, {200, 200, 200}, {160, 160, 160}, {122, 122, 121}, {85, 85, 85}, {52, 52, 52}}};
+inline constexpr double SEEN_SHARE = 99.5;
+inline constexpr int SEEN_SIDE = 4032;
+inline constexpr double SEEN_TOP = 0.9;
+inline constexpr int STRIP = 256;
+
+}  // namespace frame::raw

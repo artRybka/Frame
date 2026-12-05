@@ -3,6 +3,7 @@
 
 #include "npy.hpp"
 #include "scan.hpp"
+#include "constants.hpp"
 
 #include <opencv2/core/utility.hpp>
 #include <opencv2/geometry.hpp>
@@ -122,6 +123,111 @@ int frame_scan_chart_file(const char* path, const char* tables, char* error, int
         return failed(err.what(), error, error_size);
     } catch (...) {
         return failed("the chart's colours could not be put", error, error_size);
+    }
+}
+
+namespace {
+
+cv::Mat light_of(const float* light, int rows, int columns, int channels) {
+    if (!light || rows <= 0 || columns <= 0 || (channels != 3 && channels != 4))
+        throw std::runtime_error("the light is not rows × columns × 3 or 4 floats");
+    return cv::Mat(rows, columns, CV_32FC(channels), const_cast<float*>(light));
+}
+
+}  // namespace
+
+int frame_scan_raw_find(const float* light, int rows, int columns, int channels, frame_scan_raw_chart* chart,
+                        char* error, int error_size) {
+    try {
+        cv::Mat seen = light_of(light, rows, columns, channels);
+        if (channels == 4) {
+            cv::Mat three;
+            cv::cvtColor(seen, three, cv::COLOR_RGBA2RGB);
+            seen = three;
+        }
+        auto found = frame::scan::find_raw(seen);
+        if (chart) {
+            *chart = frame_scan_raw_chart{};
+            chart->found = found.found ? 1 : 0;
+            for (int k = 0; k < 4; k++) chart->corners[2 * k] = found.corners[k].x, chart->corners[2 * k + 1] = found.corners[k].y;
+            for (int i = 0; i < 9; i++) chart->matrix[i] = found.matrix(i / 3, i % 3);
+            chart->left = found.left;
+            chart->used = found.used;
+        }
+        return 0;
+    } catch (const std::exception& err) {
+        return failed(err.what(), error, error_size);
+    } catch (...) {
+        return failed("the chart could not be looked for", error, error_size);
+    }
+}
+
+int frame_scan_raw_true(const float* light, int rows, int columns, int channels, const double* matrix,
+                        unsigned char* into, char* error, int error_size) {
+    try {
+        if (!matrix || !into) return failed("no matrix or nowhere to write", error, error_size);
+        cv::Matx33d m;
+        for (int i = 0; i < 9; i++) m(i / 3, i % 3) = matrix[i];
+        cv::Mat out(rows, columns, CV_8UC3, into);
+        frame::scan::true_raw(light_of(light, rows, columns, channels), m, out);
+        if (out.data != into) return failed("the light was not written where asked", error, error_size);
+        return 0;
+    } catch (const std::exception& err) {
+        return failed(err.what(), error, error_size);
+    } catch (...) {
+        return failed("the light could not be put right", error, error_size);
+    }
+}
+
+int frame_scan_bright_pixels(unsigned char* pixels, int rows, int columns, double bright, char* error,
+                             int error_size) {
+    try {
+        if (!pixels || rows <= 0 || columns <= 0) return failed("no pixels", error, error_size);
+        cv::Mat photo(rows, columns, CV_8UC3, pixels);
+        frame::scan::bright(photo, bright);
+        return 0;
+    } catch (const std::exception& err) {
+        return failed(err.what(), error, error_size);
+    } catch (...) {
+        return failed("the brightness could not be set", error, error_size);
+    }
+}
+
+int frame_scan_raw_cells(void) { return frame::raw::CELLS * frame::raw::CELLS * frame::raw::CELLS; }
+
+int frame_scan_raw_learn(const unsigned char* picture, const unsigned char* truth, int rows, int columns,
+                         float* table, char* error, int error_size) {
+    try {
+        if (!picture || !truth || !table) return failed("no pictures or no table", error, error_size);
+        cv::Mat a(rows, columns, CV_8UC3, const_cast<unsigned char*>(picture));
+        cv::Mat b(rows, columns, CV_8UC3, const_cast<unsigned char*>(truth));
+        auto learnt = frame::scan::learn(a, b);
+        std::copy(learnt.begin(), learnt.end(), table);
+        return 0;
+    } catch (const std::exception& err) {
+        return failed(err.what(), error, error_size);
+    } catch (...) {
+        return failed("the way could not be learnt", error, error_size);
+    }
+}
+
+int frame_scan_raw_through_file(const char* path, const float* table, char* error, int error_size) {
+    try {
+        if (!table) return failed("no table", error, error_size);
+        npy::Array read = npy::load(path);
+        if (read.depth != CV_8U || read.shape.size() != 3 || read.shape[2] != 3)
+            return failed("the photograph is not rows × columns × 3 of 8 bits", error, error_size);
+        cv::Mat photo(read.shape[0], read.shape[1], CV_8UC3, read.data.data());
+        std::vector<float> cells(table, table + size_t(frame_scan_raw_cells()) * 3);
+        frame::scan::through(photo, cells);
+        npy::save(std::string(path) + ".part", photo);
+        if (std::rename((std::string(path) + ".part").c_str(), path) != 0)
+            return failed("the photograph could not be written", error, error_size);
+        return 0;
+    } catch (const std::exception& err) {
+        return failed(err.what(), error, error_size);
+    } catch (...) {
+        return failed("the photograph could not be put through the way", error, error_size);
     }
 }
 

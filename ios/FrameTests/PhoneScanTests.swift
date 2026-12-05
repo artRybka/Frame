@@ -1,4 +1,5 @@
 import ImageIO
+import UIKit
 import UniformTypeIdentifiers
 import XCTest
 @testable import Frame
@@ -969,5 +970,253 @@ final class PhoneScanTests: XCTestCase {
         let again = await scan.again(corners: corners)
         XCTAssertNil(again)
         scan.clear()
+    }
+
+    // MARK: A chart read by the phone in the sensor's light
+
+    /// The made-up sensor's light (12 × 16 × RGB floats), the matrix of a
+    /// chart read in it, and what the server's `rawchart.true` makes of
+    /// the two (coded in sRGB), then `brightness.apply` of that at 0.3. A
+    /// picture as the phone makes it (24 × 32), the same in a chart's
+    /// colours, and what `rawchart.through` makes of the first by the way
+    /// `rawchart.learn` finds between them. Held to the server by
+    /// `tests/test_scan_core.py`.
+    static let rawMatrix: [Double] = [9.5, -2.1, 0.3, -1.2, 8.8, -1.4, 0.4, -2.6, 10.1]
+    static let rawBright = 0.3
+
+    static let rawLight = """
+        CtejPI/C9TzNzEw9zczMPI/C9TzNzEw9j8L1PI/C9TzNzEw9KVwPPY/C9TzNzEw9CtcjPY/C9TzNzEw97FE4PY/C9TzNzEw9
+        zcxMPY/C9TzNzEw9rkdhPY/C9TzNzEw9j8J1PY/C9TzNzEw9uB6FPY/C9TzNzEw9KVyPPY/C9TzNzEw9mpmZPY/C9TzNzEw9
+        CtejPY/C9TzNzEw9exSuPY/C9TzNzEw97FG4PY/C9TzNzEw9zcxMPs3MTD0K1yM8CtejPHE9Cj3NzEw9zczMPHE9Cj2kcE09
+        j8L1PHE9Cj17FE49KVwPPXE9Cj1SuE49CtcjPXE9Cj0pXE897FE4PXE9Cj0AAFA9zcxMPXE9Cj3Xo1A9rkdhPXE9Cj2uR1E9
+        j8J1PXE9Cj2F61E9uB6FPXE9Cj1cj1I9KVyPPXE9Cj0zM1M9mpmZPXE9Cj0K11M9CtejPXE9Cj3helQ9exSuPXE9Cj24HlU9
+        7FG4PXE9Cj2PwlU9XI/CPXE9Cj1mZlY9CtejPJqZGT3NzEw9zczMPJqZGT17FE49j8L1PJqZGT0pXE89KVwPPZqZGT3Xo1A9
+        CtcjPZqZGT2F61E97FE4PZqZGT0zM1M9zcxMPZqZGT3helQ9rkdhPZqZGT2PwlU9j8J1PZqZGT09Clc9uB6FPZqZGT3sUVg9
+        KVyPPZqZGT2amVk9mpmZPZqZGT1I4Vo9CtejPZqZGT32KFw9exSuPZqZGT2kcF097FG4PZqZGT1SuF49XI/CPZqZGT0AAGA9
+        CtejPMP1KD3NzEw9zczMPMP1KD1SuE49j8L1PMP1KD3Xo1A9KVwPPcP1KD1cj1I9CtcjPcP1KD3helQ97FE4PcP1KD1mZlY9
+        zcxMPcP1KD3sUVg9rkdhPcP1KD1xPVo9j8J1PcP1KD32KFw9uB6FPcP1KD17FF49KVyPPcP1KD0AAGA9mpmZPcP1KD2F62E9
+        CtejPcP1KD0K12M9exSuPcP1KD2PwmU97FG4PcP1KD0Urmc9XI/CPcP1KD2amWk9CtejPOxROD3NzEw9zczMPOxROD0pXE89
+        j8L1POxROD2F61E9KVwPPexROD3helQ9CtcjPexROD09Clc97FE4PexROD2amVk9zcxMPexROD32KFw9rkdhPexROD1SuF49
+        j8J1PexROD2uR2E9uB6FPexROD0K12M9KVyPPexROD1mZmY9mpmZPexROD3D9Wg9CtejPexROD0fhWs9exSuPexROD17FG49
+        7FG4PexROD3Xo3A9XI/CPexROD0zM3M9CtejPBSuRz3NzEw9zczMPBSuRz0AAFA9j8L1PBSuRz0zM1M9KVwPPRSuRz1mZlY9
+        CtcjPRSuRz2amVk97FE4PRSuRz3NzFw9zcxMPRSuRz0AAGA9rkdhPRSuRz0zM2M9j8J1PRSuRz1mZmY9uB6FPRSuRz2amWk9
+        KVyPPRSuRz3NzGw9mpmZPRSuRz0AAHA9CtejPRSuRz0zM3M9exSuPRSuRz1mZnY97FG4PRSuRz2amXk9XI/CPRSuRz3NzHw9
+        CtejPD0KVz3NzEw9zczMPD0KVz3Xo1A9j8L1PD0KVz3helQ9KVwPPT0KVz3sUVg9CtcjPT0KVz32KFw97FE4PT0KVz0AAGA9
+        zcxMPT0KVz0K12M9rkdhPT0KVz0Urmc9j8J1PT0KVz0fhWs9uB6FPT0KVz0pXG89KVyPPT0KVz0zM3M9mpmZPT0KVz09Cnc9
+        CtejPT0KVz1I4Xo9exSuPT0KVz1SuH497FG4PT0KVz2uR4E9XI/CPT0KVz0zM4M9CtejPGZmZj3NzEw9zczMPGZmZj2uR1E9
+        j8L1PGZmZj2PwlU9KVwPPWZmZj1xPVo9CtcjPWZmZj1SuF497FE4PWZmZj0zM2M9zcxMPWZmZj0Urmc9rkdhPWZmZj32KGw9
+        j8J1PWZmZj3Xo3A9uB6FPWZmZj24HnU9KVyPPWZmZj2amXk9mpmZPWZmZj17FH49CtejPWZmZj2uR4E9exSuPWZmZj0fhYM9
+        7FG4PWZmZj2PwoU9XI/CPWZmZj0AAIg9CtejPI/CdT3NzEw9zczMPI/CdT2F61E9j8L1PI/CdT09Clc9KVwPPY/CdT32KFw9
+        CtcjPY/CdT2uR2E97FE4PY/CdT1mZmY9zcxMPY/CdT0fhWs9rkdhPY/CdT3Xo3A9j8J1PY/CdT2PwnU9uB6FPY/CdT1I4Xo9
+        KVyPPY/CdT0AAIA9mpmZPY/CdT1cj4I9CtejPY/CdT24HoU9exSuPY/CdT0Uroc97FG4PY/CdT1xPYo9XI/CPY/CdT3NzIw9
+        CtejPFyPgj3NzEw9zczMPFyPgj1cj1I9j8L1PFyPgj3sUVg9KVwPPVyPgj17FF49CtcjPVyPgj0K12M97FE4PVyPgj2amWk9
+        zcxMPVyPgj0pXG89rkdhPVyPgj24HnU9j8J1PVyPgj1I4Xo9uB6FPVyPgj3sUYA9KVyPPVyPgj0zM4M9mpmZPVyPgj17FIY9
+        CtejPVyPgj3D9Yg9exSuPVyPgj0K14s97FG4PVyPgj1SuI49XI/CPVyPgj2amZE9CtejPHE9ij3NzEw9zczMPHE9ij0zM1M9
+        j8L1PHE9ij2amVk9KVwPPXE9ij0AAGA9CtcjPXE9ij1mZmY97FE4PXE9ij3NzGw9zcxMPXE9ij0zM3M9rkdhPXE9ij2amXk9
+        j8J1PXE9ij0AAIA9uB6FPXE9ij0zM4M9KVyPPXE9ij1mZoY9mpmZPXE9ij2amYk9CtejPXE9ij3NzIw9exSuPXE9ij0AAJA9
+        7FG4PXE9ij0zM5M9XI/CPXE9ij1mZpY9AAAAAG8SAzuPwvU9zczMPIXrkT0K11M9j8L1PIXrkT1I4Vo9KVwPPYXrkT2F62E9
+        CtcjPYXrkT3D9Wg97FE4PYXrkT0AAHA9zcxMPYXrkT09Cnc9rkdhPYXrkT17FH49j8J1PYXrkT1cj4I9uB6FPYXrkT17FIY9
+        KVyPPYXrkT2amYk9mpmZPYXrkT24Ho09CtejPYXrkT3Xo5A9exSuPYXrkT32KJQ97FG4PYXrkT0Urpc9XI/CPYXrkT0zM5s9
+        """
+
+    static let rawTrued = """
+        aXOweHGxhm+xkW2xnGuypmmyr2ayt2Szv2Kzx2Czzl201Vu021i04la16FO1/6ieZnyudnuvhHmwj3ewmnWxpHOyrXGytm+z
+        vm20xmu0zWm11Ge12mS24WK352C37V24ZIWtdISugoKujoCvmX6wo32xrHuytXmzvXe0xHW1zHO203G32W+44G255mu57Gi6
+        YY6rcYysf4qtjImul4ewoYWxqoSys4Kzu4C1w362y3y30nq42Hi533a65XS863K9XZWpb5SqfZKsipGulY+vn42xqYyysoq0
+        uoi1woa3yoW40YO514G73n+85H2+6nu/Wp2nbJupe5mriJitk5aunpWwqJOysJK0uZC2wY63yIy50Iu71om83Ye+44XA6YPB
+        V6OlaaKneaCqhp+skp2unJywppqyr5m0uJe2wJW4x5S6zpK81ZC+3I/A4o3C6YvDU6qjZ6imdqeohKWrkKStm6KwpaGyrp+0
+        tp63vpy5xpu7zZm91Je/25bB4ZTE6JLGT7ChZK+kdK2ngqyqjqqtmamvo6eyrKa1taS3vaO6xaG8zJ++057B2pzD4ZvG55nI
+        S7afYbSicrOmgLKpjLCsl6+voa2yq6y1tKq4vKm6xKe9y6bA0qTC2aLF4KHH5p/KR7ydXrqhb7mkfreoirarlrSvoLOyqbK1
+        srC4u6+7w62+yqzB0arE2KjH36fJ5aXMAAAAWsCfbL6je72niLurlLqunrmyqLe1sba5ubS8wbO/ybHC0LDF167I3q3L5KvO
+        """
+
+    static let rawLit = """
+        cny+gnq/kXi/nHa/qHTAs3LAvG7AxWzBzWrB1mjB3WTC5WLB61/B813C+VrC/7Wtboa8f4W9joO+moC9pn6/sXzAunq/xHjA
+        zHbB1XPB3HHC42/C6mzD8WrE+GfE/mTFbI+6fY67jIy7mYq8pYi9r4e+uYS/woLAy4DB0n7C23zD4nrE6XfF8HXG9nPG/XDH
+        aZm4epe5iZW6l5O7opG9rY++t46/wIzAyYrC0YfD2oXE4YPF54HG73/H9X3J+3rKZKC2eJ+3hp25lJy7oJq8q5e+tZa/v5TB
+        x5LC0JDE2I/F4I3G5orI7ojJ9IbL+oTMYamzdKa1hKS3kqO6nqG7qaC9tJ6/vZ3BxprDz5jE1pbG3pXI5ZPJ7JDL8o7N+IzO
+        Xq+xca6zgqy2kKq4nai6p6e9sqW/u6TBxaLDzZ/F1J7H3JzJ45rL6pjM8JbO95TPWbavb7Syf7O0jrG3mrC5pq28sKy+uqrA
+        wqnDyqbF06XH2qPJ4aHL6J/N753Q9pvSVbysa7uvfLmyi7i1mLW5o7S6rrK+t7HBwK7Dya3F0avH2KnJ36jM56XO7qTR9KLT
+        UcKqaMCter+xiL20lbu3obq6q7i9tbbAv7TDx7PFz7HI17DL3q3N5avQ7KrS8qjVTMinZMardsSuhsKyksG1n7+5qb28s7y/
+        vLrCxbnFzrfJ1bXL3LPP47HS67DU8a7XAAAAYMupc8mtgsixkMa1nMS4p8O8scG/u8DDw77Gy7zJ07rM27nP4rfS6bbV77TY
+        """
+
+    static let rawPicture = """
+        +K2i+Kyk96mt96rC9qnW9KDY8Yu59G959VM16joHyCoLky1CXjeNPD3PQDLnah3Spgaq3QCJ+wCG/wCa+wC34QvTtibjf0Tq
+        R2DpGXjbAoPBCX+gInF8PGJbSVtES1o/9qmm9qin9Kav9KfC8qfV8J/W7Iq38HB58VQ35zwLxi4PlDFFYjyPQ0HORzflbyPR
+        pw2p2wCI+ACE/wCW+gCz4Q/NuCjdg0TmTV/nIHXbCYDCD3ugJ257QGBZS1lCTVc97pe57Ze56pe85pnG4ZvP25bK14es2nF3
+        3VpA10cdwD4jnEVUeFGXYVnOZlHhhD/Lryqk1hiC7g96+g6G+BSc5yC0xjLFmUbValrfQmrbK3DELWugPl92UFNQV002WUsw
+        5YHe5IHd3YLW04XSyIfLvoa7uH2cuG5xvF5JvVMztVM9p2BpmHKjkX7Rl3vdqGzFvVid00R65TZs9DFv+zF99jSQ4jukwka+
+        nlHTfFnZZFnGXlGeYkVuZzlAaDMjZzEd22j/2Wn/zmvwvm/crXPFnnWqlnSLlWxsmWRVoWJMqmtas3+Bu5WwxKXTy6fXzZu9
+        zIiWznNx2WJc61dW/FFb/0xp/UeA60aj0kjGt0fXn0DIkDWdiCplgSAwehoPeBgIy0v/yEz/u1P4qFzakmW4gW+YeXd8eHZs
+        f3RmjXhqpIZ6v52Y2bO67MPP88fM5r6y0a6NwpppxYlP2H4+8HY5/2xB/1xa/0+J8UO63TjXyCrNtiGfphxgmBcljhMAixIA
+        syr3sC7zpTzfklDBfmagb3yEa450bZV0d5Z+ipqMpqabyLSt6cK+/svD/8y458ahxbqDqq1jpaNFtaArzp8a5JYc7n847GJy
+        5Eax2C3byx3XvxyntCRjqi0iojAAoTAAlw25lhO2kCuqhU6WeXWAc5pydbhyfMWAiMeWmsWqssW1z8K66Ly59rWw8K+e1KqL
+        r6Z0kKVbg6c9i7QbncACrr8AtaYfs3tkrkuxqSXmqRforCW3sUJutV4nt24AuHEAfwBufwBufyJsfVRnfIpjf71mieR2lfSP
+        o/Sqseq/wtvH0sXB3ayx3pWcz4aHtIF3k4Rqdo5YZJ87Y7wVbNcAdOIAdMoSbZRdZlSzZiTxcxv3iDjGoGh7t5gyxrMHybgA
+        cAAvcQAxdCA6d1xEep1Rgtlkkv+Apf+ft/+6xfvMzeLPz8DCy52qvX2Qp2l6jmNwdGhrW3hgSZNGRL0fSOUASvkAROcSNaxd
+        KGSzKC/yPCn6X0/Nh4qGrMNBxeQZyusQcwAScwAWciYnbmQ8aqZUbuFxfv+Rmf+utf/DyejPz8/QyLTBt5mrn4KTg3CDameA
+        U2eBQXN7NI5kN7o+QOcZRf8KPPUhJcBgDX6pA0vhE0TqOGTGZZmMkMtTq+kyse8siQodhxEiezQ2ZWpSTqRxRNSQUeysdOS9
+        nsvEv7DHyaHHvp7App61iJ6qapekT4ioOXytLHqqLIyUQbFwXNpLbvU1ZPE9Qs1mGp2bAHXDAGjKFXeyO5SKX7Bkdb9NesJJ
+        qCg+oy5DikhXYHF2NZyXGr20IMTGSqzGgYe9rmu1vmu1soS5lqe/dcLFV8jMO7XVJ5ncIIbZL4rFWKOlh8SCptxonuBhc9Jx
+        ObmMB6CiAI6lAIaYFYSFL4NzO4BoPn9lw0lkvExom1x6ZHiXK5W1BKfNBKDTMHvEbU+soDSasUCbonGrgq/AX+DWRO/nLdjz
+        HrD4H430OoTlb5HOqqiz0L2ZyciHmcyBV8qCGb+FAKmEAI6CAnKBE1mBGEeAGUOA0WJ/y2SCqm6PdYGmPZS+Fp3ME4/IOWiv
+        bzyPmyR5pDV6jm6QaLOwROvPLvvkIuHtIbPuLonpTHjifX3ZsI3Nz6C9x66om72VXseEJcZ4BbFzA5B4EWmDIEaPJi6VJyiW
+        026Sz2+Tt3iYkoekapevTZ+yR5SlYHWIhFNonEBTlk9Wdn9wTbmUKuW1He7HI9LHNqa+T321amm1iGu8oXfErIjFoJW8faSp
+        ULGUK7ODHaV8J4qCPmqNVUyZYTifZDShzHKeynSdwH2asIyZoJyWkqaNi6N5lJFdoXtCom8yjHg2Y5ZQN7tzGNSSE9GdK7aT
+        UZCAdW1ziFt6jFyQhWereXTBaX7GUoi7PZCoMpKXPIyPV36ReW2Xmlyer1Khs1Civ3ejv3mhwYKXx5CNzKCAzaxvyK9Xxqg+
+        v50prpQei5YiXKQ4L7RVEbtuErB0NZdjZnlLjl8/mFBOhFFxY1ubRWW/NWvPL27HM2+0RG+gY2+WimyVsmmY12ab8WWc92Sc
+        rIKhr4OeuYqUypaH3KF556pn6K1R46g81p8rvpghl5UhZ5ouOqBBHKBSGZRWOoBIaWs4jFg0jU1LbU12QVOnH1rNGFzaJVrK
+        QVisZlaPkVaBt1iA2FqH9VyO/12R/12RmIuUm4yTp5GNupmHzqF/3aVz5aJk55hV4YtHz4A9rns2g343WIQ9NoZEKoBJPHRI
+        WmZHcVlRa1JtTFKYJlfCDlreFVjfM1TBXU+WjEputkZb0UVd4kVr70V5/EV//0WAhJODhpODkZWEoJqIsJ+LwJ6Kz5OE3YF7
+        5Wxw4FxkyVVXpltKfmZBWXA/QHJIPG1VRGZoSV+AP1ugJ13FEGDkCmHwIFzfTFaygE55skVI1Tsv4DQ13S9K1yth2Cdr2CZt
+        cplydJh0fZh8hpuJkp2Xopeht4Wk0Wqg50+Y7zmK4zF3xzpeoktHeVw9VGZIPWhkL2eJI2WvFWXSBWjwAGr/CWj/LWLfZFmj
+        oE9e00Ik7zMH6yYQ1BstvRJLsgpZsAlbZZ5oZ51qb5t2d5yJgpydk5OurXy2zl226z2w+iWi9ByK3CVouThIjk04YVtEPWJp
+        ImWaDGfKAGrvAG7/AG//A2v/MWPgcliatU1N7D0M/yoA9xoA1A0ZsQE8nwBMnABPYp9lZJ5obJx1dJ2Jf5yfkJKwrHu5zVq7
+        7Dq1/SGm9xeO4SBqvjRIkko3ZFlDPmFqH2WdCGjPAGv1AG//AHD/Amz/MmPgdViYukxJ8TwH/ygA+hgA1QoUrwA4mwBKmABN
+        """
+
+    static let rawTruth = """
+        0K2u0Kywz6m6z6rTzqnqzaDsyovIzW9/zlMwxToAqioAfy0/VTeWOj3iPTL9Xh3ljga3ugCR0gCO1gCl0gDGvgvmmyb5b0T/
+        QmD/HnjvC4PREX+sJXGCOmJcRFtCRlo8zqmyzqi0zaa9zafTy6foyp/qxorGynB/ylQzwjwAqC4FgDFDWDyYP0HgQjf7YiPk
+        jw22uQCQ0ACL1gCg0gDBvg/fnSjyckT8R1/9I3XvEYDTFnusKW6BPWBaRlk/R1c6yJfIx5fIxZfMwpnXvpviuZbctoe5uHF8
+        ulo9tkcVoz4chkVUalGhV1ngW1H2cz/dliqwtRiJyA+A0g6O0BSnwiDCqDLWhEboXlr0PmrvLHDVLmusO197SlNQT00yUUsr
+        wYHzwIHyuoLqsoXlqofdoobLnX2nnW51oF5HoVMumlM6j2Bsg3Kvfn7kgnvykGzWoVioskSAwTZwzTFz0jGDzjSZvjuwpUbO
+        iFHmbVntWlnXVVGpWEVyXDk9XTMcXDEVuWj/t2n/rmv/om/wlHPWiHW3gnSTgWxwhGRVimJLkmtbmX+In5W+pqXmrKfrrpvN
+        rYigrnN1t2JdxldW01Fc1kxs1EeHxkavskjXnEfriUDZfTWodipocSAraxoFahgArEv/qkz/n1P/kFzufmXHcW+ianeCanZw
+        b3RpenhtjYaAop2it7PJxsPizMfewr7Asa6WpZpsp4lOtn47ynY11mw+1lxb1k+RykPJujjrqirfmyGqjhxigxceexMAeRIA
+        mSr/li7/jjz0flDRbmasYnyLX455YZV5aZaEeJqVjqamqrS6xMLO1cvU1szHwsatp7qKkq1ljqNDmqAlrp8RwJYUyH80xmJ3
+        wEa/ti3vrB3rohy0miRlki0bizAAijAAgg3IghPFfSu3dE6ganWHZpp3Z7h3bcWHdseghcW3mMXEr8LJw7zIzrW+yq+ps6qT
+        lqZ5faVccqc6ebQTh8AAlb8AmqYXmXtmlUu/kSX8kRf+kyXGl0Jyml4gnG4AnXEAbwBybwBybyJwblRqbYplb71pd+R7gfSY
+        jPS3l+rPpdvYssXRuqy/u5Wnr4aPmoF8f4RtaI5ZWp83WbwMYNcAZuIAZsoIYZReW1TBWyT/Zhv/djjXimiBnJgtqLMAqrgA
+        YwAqZAAsZiA2aVxCa51Rctlmfv+Hjv+qnP/Jp/veruLir8DTrJ23oX2Zj2mAe2N0ZmhvUnhiRJNEQL0XQ+UARfkAQOcINKxe
+        KmTBKi//Oin/Vk/fdoqOk8M+p+QQq+sGZgAIZgANZSYgYmQ5XqZUYuF1bv+ahP+8mv/Uqujir8/jqrTRnJm4iYKdcnCKXmeH
+        TGeIPnOBM45mNro7PecQQf8AOvUZJ8BiFH62DEv2GUT/NmTXWpmVfctTkuktl+8mdwoVdhEbbDQyWmpSSKR1QNSZSuy5ZuTN
+        iMvVorDYqqHYop7Qjp7Edp63XpewSYi1N3y6LXq3LYyePrF0U9pKYvUwWvE6Ps1pHp2mCnXUCmjcGnfAOZSSVrBmZ79Ma8JH
+        kCg7jC5BeEhYVnF7NJyhHr3CI8TXRazXcYfNlWvEomvEmITIgqfPZ8LWT8jeObXoKZnwI4btL4rWUKOxdsSJjtxriOBjZtJ1
+        N7mVD6CuCo6xCoaiGoSML4N4OYBrO39opklmoExrhlyAWnihLJXEDaffDaDmMHvVYU+5ijSll0Cmi3G4cq/QVuDqQO/9Ltj/
+        IrD/Io3/OIT7YpHgkqjBsL2jqsiPhMyIT8qJHr+MCqmLCo6JC3KIGVmIHUeHHkOHsWKGrGSJkm6YZ4GyOpTOG53eGY/ZN2i9
+        YjyYhiR/jTWAe26ZXbO+QOviLvv6JeH/JLP/Lon/Rnj3bn3tlo3fr6DNqa61hr2fVceLJ8Z+DrF4DJB+F2mKI0aYKC6fKSig
+        sm6br2+dnHiifoewXpe9R5/AQpSxVnWQc1NrhkBTgk9WaH90R7meK+XEIe7YJtLYNabOSX3EXmnEdmvMinfVk4jWipXMbqS2
+        SrGeLLOKIaWCKYqJO2qWTkyjVziqWjStrXKpq3Soo32lloyjipygfqaWeaN/gJFeins/i28tengyWZZQNrt4HdSbGdGoLLad
+        SpCHZ214dluAelyZdGe4anTRXn7XS4jLOpC1MpKhOoyYT36aam2hhVypllKtmVCuonevonmtpIKhqZCWraCHrqxzqq9YqKg7
+        op0jlZQWeZYbU6Q0L7RVF7tyGLB5NJdlW3lKe188g1BNc1F1WVumQWXPNGviL27YMm/CQG+sWW+geGyfmGmitmamymWnz2Sn
+        k4KtloOpnoqeq5aPuqF/wqpqw61Rv6g5tZ8lopgZgpUZXJooOKA+IKBSHpRWOIBGXms0elgvek1KYU17PlO0IlrfHVzuJ1rc
+        Pli5W1aYflaInFiHtlqPzlyX1l2a1l2ag4uehoydj5GWnpmPrqGGuqV4waJmwphVvotFr4A6lXsycn4zUIQ6NYZCK4BHOnRG
+        UmZFZFlRX1JxRlKiKFfTFVrzGlj0MlTRVE+gekpym0ZcsUVevkVvyUV/00WG1kWHc5OKdZOKfpWLipqQlp+To56Sr5OLuoGB
+        wWx0vVxmqlVYjltJbmY+UXA8PXJGOm1VQGZrRF+HPFusKV3WFmD6EmH/I1z0RlbAcE5/mEVGtDsqvTQwui9JtitjtidvtiZx
+        ZZl3Zph5bpiCdZuRfp2hi5etnIWwsWqswk+iyTmSvzF8qTpgi0tFalw6TWZGOmhmL2eRJmW9GmXlDmj/Cmr/EWj/LmL0Wlmv
+        ik9gskIdyTMAxiYGsxsnoRJKmApalglcWp5rXJ1tYpt7aZyRcpyof5O8lHzFrl3Fxj2+0iWuzRySuiVrnjhGe000V1tCOmJs
+        JWWlE2fcCmr/Cm7/Cm//DGv/MWP1ZVilmk1Mxj0B1ioAzxoAsw0QlwE5iQBLhgBOWJ9oWp5rYJx6Zp2Rb5yqfZK+k3vIrlrL
+        xjrE1CGyzxeXviBtojRGfkozWllBO2FtImWoEGjiCmv/Cm//CnD/C2z/MmP1Z1iinkxHyjwA1igA0hgAtAoLlgA0hgBJgwBM
+        """
+
+    static let rawPut = """
+        0a2u0ayx0Km60KrRz6nmzaDoy4vHzm+Cz1M2xjsAqisAfi1CVDiWOz3dPDL3XR7hjQa2uwCS1ACP1wCl0wDEvgzimifzbUT6
+        QmD5JnjrH4PPIn+rLHGDPGJfRltER1o+z6mzz6i0zqa8zqfRzKflyp/mx4rFynCCy1Q4wzwAqC4AfzFGVzyYP0HcQjj1YSTg
+        jg21uQCR0QCN1wCh0wDAvg/cnCntcET2Rl/3KXXrIYDQI3urL26CP2BdR1lCSFc8yJfHyJfHxZfKwpnVvpveuZbZtoe5uHF/
+        u1pCtkgWoz4dhkVXaVGhVlndWVHxcj/ZlSuvtRmKyQ+C0w6P0RWnwyDBpzLTgkfkXVrvPmrrMHDSMmurPV99SlNSUE0zUUsr
+        wYHvwIHuuoLmsoXiqYfaoYbJnH2nnG54oF5MoVMymlM9j2BvgnKufH7ggXvtj2zToFioskSCwTdzzjF21DGGzzWavzywpEfL
+        hlHia1npWFnUVFGoWEV0XDo/XTMZXDEPuGj/t2n/rmv/oW/sk3PTh3W2gXSUgGxyg2RZimJOkWtfmH+KnpW9pqXjq6fnrZvL
+        rYihrnN4uGJhxldb1FFh10xw1UiJxkevsUnUm0jnh0DWezanditqcCAraxsAaRkAq0v/qUz/nlP/j1zqfWXFcG+ianeEaXZy
+        bnRseXhwjIaCop2jt7PIx8Pfzcfcwr7Asa6XpZpwp4lTt35Ay3Y712xE11xg10+Ty0PIujnnqSvcmyGqjh1kgxgdehQAeBMA
+        lyv/lS7/jDzvfVDPbWarYXyNX457YJV7aJaGd5qWjaamqbS6xMLN1svS18zHw8aup7qNka1qjaNImqArrp8XwZYayX87x2J6
+        wEe+ti3rqx7noh2zmSVokS0ZizAAijAAgQ3GgBTDeyy2c06ganWIZZp5Zrh6bMWJdcehhMW3l8XDr8LIxLzHz7W9yq+qs6qV
+        laZ8fKVhcqc/eLQXh8ABlL8AmqYcmHtqlEu9jyb2jxj4kibEl0J0ml4jnG4AnXEAbgB0bgB0biJybVRsbIppbr1tduR/gPSa
+        i/S4lurOpNvWscXQuqy+u5Wor4aRmYF/foRwZ45dWp88WbwOYNcAZuIAZsoMYJRiWlS/WSX/Yxz/dTnUiWiDnJgzqLMEqrgA
+        YwApYwAsZiA4aFxFa51Vcdlsff+Ljf+sm//Jp/vcreLfr8DRrJ23oH2ajmmCemN2ZmhxU3hkRpNIQr0bReUAR/kBQucROKxi
+        L2S/LS//OSr/VE/bdYqPk8NFp+Qeq+sVZQACZQAHZCcfYWQ7XqZZYeF6bf+dg/+8mf/Tqujfr8/gqbTQm5m4iIKdcXCLXmeI
+        TGeJP3OCN45pOrpAP+caQ/8OPfUkL8BmIn61HUvxIkT6OGTUWpmWfMtZkuk3l+8xdwsQdREXazU0WmpVSaR4QdSbSuy5ZeTL
+        h8vTobDWqqHWoZ7OjZ7CdZ62XZewSYi0OXy5MXq2MoyeQLF3U9pQYfU6WvFCQM1tKJ2mHnXRHmjYJXe+O5STVbBqZ79Ra8JN
+        jyk+iy5Ed0lbVnF9N5yhKL3BKcTVRazUb4fKlGvCoWvCl4THgKfNZsLUTsjbOrXlLZnsKYbpMorTUKOxdcSLjtxwh+BpZdJ5
+        OrmWIaCtH46wIIaiJ4SONIN6PIBuPn9qpUlqoExuhVyCWXihMJXCH6fcHqDiM3vSYE+4iDWklkCminG3cK/OVODmQO/4L9j/
+        JrD/J43/OYT1YZHdkajAsL2lqsiSg8yLT8qLKL+OIKmNII6KIXKJJlmJKEiHKEOHsWKHrGSLkW6ZZoGyPJTLJZ3bJI/WOWi7
+        YTyYhSWAjDaBem6ZXLO9QOvfMfv1KeH9KLP+MIn5RnjybH3plY3cr6DLqK61hb2gVMeOLsaAIrF6IZB/JWmLK0eYLi6eLymg
+        sm6cr2+dm3ijfYewXZe7R5+/Q5SxVnWRclNuhkBWgU9aZ392SLmfMOXDKO7WK9LWN6bMSH3CXWnCdWvJiXfSkojTiJXKbKS1
+        SrGeMbOMKqWEL4qKPWqWTkyjVjmpWTWsrXKpq3Soo32lloykiZyhfaaXeKOBf5FiintEi28weXg1WZZTObt7KNSdJdGpMbad
+        S5CIZm16dVuBeFyZc2e3aXTPXH7US4jIPJC0NZKhPIyYT36baW2hhFyplVKsmFCtonevonmspIKiqZCXraCJrqx3qq9dqKhB
+        op0plJQZeJYdU6Q5NLRaJbt1JrB8OJdoW3lNel8/g1BQclF3WFulQWXMNmveMm7VNW/BQW+rWG+gd2yfl2mjtmamy2Wn0GSn
+        koKslYOpnYqfq5aRuqGCw6pvxK1XwKhAtZ8soZgegpUcXJosO6BCKqBWKZRaO4BKXWs3eVgyek1NYE19P1OyKVrbJVzqLFrY
+        P1i4W1aYfFaJm1iIt1qQz1yY112b112bgouehYydjpGXnpmRrqGIu6V8waJrw5hbvotLr4A/lHs2cn43UYQ9OYZFMoBLPXRJ
+        UmZIY1lTX1JzR1KiLVfPIFruI1jvNVTOVE+geUp0m0dfsUViv0VyykWB1EWI10WJcpOMdJOMfJWNiZqSlp+Vo56Ur5ONu4GE
+        wWx3vVxqqlVcjltMbmZBUXA/P3JJPG1YQmZtRV+IPVurLl3TIGD0H2H/KFzvR1a+b06AmEVKtDwtvTU1uy9Ntixmtyhxtydz
+        ZJl5Zph7bZiEdJuSfZ2iipesm4WwsWqrw0+jyTqUwDF/qTtjiktJalw8TWZJPWhpNGeSLGW7JGXhHWj/GWr/HWj/MGLvWVmu
+        iU9is0IfyjMAxycAtBwqoBNNlwtdlgpfWp5uXJ1wYpt+aJyScJyofpO6k3zDrl3Dxj290yauzh2UuiZunTlKek03V1tEPWJu
+        LGWkIWfYG2r/GG7/GG//Gmv/M2PwZFikmk1Qxz0A1ysA0BsAtA0QlwE7iABOhgBRWJ9rWZ5uX5x8ZZ2Sbpyqe5K9knvGrVrJ
+        xzvC1SGy0BiYviBwoTVKfko2WllDPWFvKmWnIGjeGmv/GG//GHD/GWz/M2PwZliinkxLyzwA1ykA0xkAtAsHlQA3hQBLgwBP
+        """
+
+    /// Mateusz 2026-12-05 09:08 UTC: "Przeliczenie barw - zróbmy też na
+    /// telefonie … Musimy przepisać szukanie karty i korektę koloru na
+    /// telefon." The sensor's light is put in a chart's colours, lit as he
+    /// chooses, and the phone's picture put through the way it learns, as
+    /// the server would (within a level of the server's floats).
+    func testAChartReadInTheSensorsLightIsPutAsTheServerPutsIt() throws {
+        let light = try Self.held(Self.rawLight)
+        XCTAssertEqual(light.count, 12 * 16 * 3 * 4)
+        let floats = light.withUnsafeBytes { Array($0.bindMemory(to: Float.self)) }
+        let chart = ScanCore.RawChart(
+            corners: [[0, 0], [1, 0], [1, 1], [0, 1]], matrix: Self.rawMatrix, left: 0.01, used: 24
+        )
+        var trued = [UInt8](repeating: 0, count: 12 * 16 * 3)
+        try floats.withUnsafeBufferPointer { from in
+            try trued.withUnsafeMutableBufferPointer { into in
+                try ScanCore.rawTrue(from.baseAddress!, rows: 12, columns: 16, channels: 3, by: chart, into: into.baseAddress!)
+            }
+        }
+        try Self.near(trued, [UInt8](Self.held(Self.rawTrued)), "true")
+
+        // Four channels (as Core Image draws them) are the same light.
+        var four = [Float](repeating: 1, count: 12 * 16 * 4)
+        for n in 0 ..< 12 * 16 { for c in 0 ..< 3 { four[n * 4 + c] = floats[n * 3 + c] } }
+        var again = [UInt8](repeating: 0, count: trued.count)
+        try four.withUnsafeBufferPointer { from in
+            try again.withUnsafeMutableBufferPointer { into in
+                try ScanCore.rawTrue(from.baseAddress!, rows: 12, columns: 16, channels: 4, by: chart, into: into.baseAddress!)
+            }
+        }
+        XCTAssertEqual(again, trued)
+
+        var lit = trued
+        try ScanCore.bright(&lit, rows: 12, columns: 16, bright: Self.rawBright)
+        try Self.near(lit, [UInt8](Self.held(Self.rawLit)), "bright")
+        XCTAssertNotEqual(lit, trued)
+
+        let picture = try [UInt8](Self.held(Self.rawPicture)), truth = try [UInt8](Self.held(Self.rawTruth))
+        let table = try ScanCore.rawLearn(picture: picture, truth: truth, rows: 24, columns: 32)
+        XCTAssertEqual(table.count, ScanCore.rawTableCount)
+        let at = try folder().appendingPathComponent("side.npy")
+        try (ScanPicture.head(rows: 24, columns: 32) + Data(picture)).write(to: at)
+        try ScanCore.rawThrough(at, by: table)
+        let made = try Data(contentsOf: at)
+        let shape = try XCTUnwrap(ScanPicture.shape(of: made))
+        try Self.near([UInt8](made.suffix(from: made.startIndex + shape.from)), [UInt8](Self.held(Self.rawPut)), "through")
+        // A way cut short puts nothing.
+        XCTAssertThrowsError(try ScanCore.rawThrough(at, by: Array(table.prefix(100))))
+    }
+
+    /// The server is told the chart the phone read with the way for the
+    /// side photographs, as `rawchart.RawChart` and `own_works` read them.
+    func testTheServerIsToldTheChartThePhoneRead() throws {
+        let chart = ScanCore.RawChart(
+            corners: [[0.1, 0.2], [0.3, 0.2], [0.3, 0.4], [0.1, 0.4]], matrix: Self.rawMatrix, left: 0.012, used: 23
+        )
+        let made = PhoneChart.Made(
+            file: Data(), shown: UIImage(), chart: chart, table: [0.123456789, 1], seconds: 1
+        )
+        let told = try XCTUnwrap(JSONSerialization.jsonObject(with: made.told) as? [String: Any])
+        XCTAssertEqual(told["used"] as? Int, 23)
+        XCTAssertEqual(told["left"] as? Double, 0.012)
+        XCTAssertEqual((told["matrix"] as? [[Double]])?.count, 3)
+        XCTAssertEqual((told["matrix"] as? [[Double]])?[1], [-1.2, 8.8, -1.4])
+        XCTAssertEqual((told["corners"] as? [[Double]])?[2], [0.3, 0.4])
+        XCTAssertEqual(told["table"] as? [Double], [0.12346, 1])
+    }
+
+    private static func near(_ got: [UInt8], _ want: [UInt8], _ what: String) throws {
+        XCTAssertEqual(got.count, want.count, what)
+        let apart = zip(got, want).map { abs(Int($0) - Int($1)) }
+        XCTAssertLessThanOrEqual(apart.max() ?? 0, 1, what)
+        XCTAssertLessThan(Double(apart.filter { $0 > 0 }.count) / Double(max(apart.count, 1)), 0.02, what)
     }
 }

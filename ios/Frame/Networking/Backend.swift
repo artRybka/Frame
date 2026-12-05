@@ -292,8 +292,10 @@ protocol FrameBackend: Sendable {
     /// "Dodaj własne dzieło": the photograph kept a day on the server.
     /// `lens`: what the camera said of its lens for it (`OwnLens`), by
     /// which the server keeps the work straight where it agrees with what
-    /// was measured of that lens.
-    func sendOwnPhoto(_ data: Data, lens: OwnLens?) async throws -> OwnIncoming
+    /// was measured of that lens. `chart`: a colour chart the phone read
+    /// in the sensor's light and put the photograph in the colours of
+    /// (`PhoneChart.Made.told`): the server looks for none then.
+    func sendOwnPhoto(_ data: Data, lens: OwnLens?, chart: Data?) async throws -> OwnIncoming
     /// The work found in it (Opus, a few seconds); 503 without a key. A
     /// server that leaves it to the phone (`phoneCuts`) finds none.
     func findOwnWork(token: String) async throws -> OwnIncoming
@@ -634,6 +636,10 @@ extension FrameBackend {
     /// A photograph whose camera said nothing of its lens (one picked
     /// from Photos, the demo's).
     func sendOwnPhoto(_ data: Data) async throws -> OwnIncoming {
-        try await sendOwnPhoto(data, lens: nil)
+        try await sendOwnPhoto(data, lens: nil, chart: nil)
+    }
+
+    func sendOwnPhoto(_ data: Data, lens: OwnLens?) async throws -> OwnIncoming {
+        try await sendOwnPhoto(data, lens: lens, chart: nil)
     }
 }

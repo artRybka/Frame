@@ -1,12 +1,13 @@
 """constants.py > ../src/constants.hpp: the merge's numbers as `imaging/reflections.py` has them, and
 the museum crop's as `imaging/cut.py` and `imaging/crop_model.py` have them, and the restorer's as
-`imaging/descreen.py` and `restorer.py` have them, so
+`imaging/descreen.py` and `restorer.py` have them, and the colour chart read on the phone's as
+`imaging/rawchart.py` and `imaging/brightness.py` have them, so
 the C++ core cannot fall out of step with them unnoticed (`tests/test_scan_core.py` makes the file
 again and compares). Run it with the server's Python: `cd server && uv run python
 ../core/scan/tools/constants.py > ../core/scan/src/constants.hpp`."""
 
 from frame_server import restorer
-from frame_server.imaging import crop_model, cut, descreen
+from frame_server.imaging import brightness, colorchecker, crop_model, cut, descreen, rawchart
 from frame_server.imaging import reflections as R
 
 #: What of `restorer.py` the phone's restorer goes by (`scan_restore.cpp`).
@@ -18,7 +19,8 @@ RESTORER = ("COLOUR_SIGMA", "GRAIN_SIGMA", "DRAWN", "LAID_SIDE", "LAID_MATCH", "
 def text() -> str:
     lines = [
         "// Made by tools/constants.py from server/src/frame_server/imaging/reflections.py",
-        "// (and cut.py, crop_model.py, descreen.py, restorer.py): the numbers are set there (and told there why),",
+        "// (and cut.py, crop_model.py, descreen.py, restorer.py, rawchart.py, brightness.py): the numbers are set",
+        "// there (and told there why),",
         "// never here.",
         "#pragma once\n\n#include <array>\n\nnamespace frame::scan {\n",
     ]
@@ -27,7 +29,12 @@ def text() -> str:
     lines += _numbers({**{n: getattr(cut, n) for n in vars(cut)}, **{n: getattr(crop_model, n) for n in vars(crop_model)}})
     lines.append("\n}  // namespace frame::crop\n\nnamespace frame::restore {\n")
     lines += _numbers({**{n: getattr(descreen, n) for n in vars(descreen)}, **{n: getattr(restorer, n) for n in RESTORER}})
-    lines.append("\n}  // namespace frame::restore")
+    lines.append("\n}  // namespace frame::restore\n\nnamespace frame::raw {\n")
+    lines += _numbers({**{n: getattr(rawchart, n) for n in vars(rawchart)},
+                       **{n: getattr(brightness, n) for n in vars(brightness)},
+                       "LUMA": tuple(float(v) for v in rawchart.LUMA),
+                       "REFERENCE": tuple(tuple(int(v) for v in row) for row in colorchecker.REFERENCE)})
+    lines.append("\n}  // namespace frame::raw")
     return "\n".join(lines) + "\n"
 
 

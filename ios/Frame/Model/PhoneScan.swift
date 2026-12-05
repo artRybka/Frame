@@ -240,12 +240,53 @@ enum PhoneScan {
         return (rows, columns)
     }
 
+    /// A photograph's file drawn `columns` × `rows` (upright, in sRGB as
+    /// `write` reads it), rows × columns × RGB: what the phone made of a
+    /// moment, beside the same in a chart's colours (`PhoneChart`).
+    static func pixels(of file: Data, columns: Int, rows: Int) -> [UInt8]? {
+        guard columns > 0, rows > 0, let source = CGImageSourceCreateWithData(file as CFData, nil),
+              let colours = CGColorSpace(name: CGColorSpace.sRGB)
+        else { return nil }
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: max(columns, rows),
+            kCGImageSourceShouldCacheImmediately: true,
+        ]
+        guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary),
+              let context = CGContext(
+                  data: nil, width: columns, height: rows, bitsPerComponent: 8, bytesPerRow: columns * 4,
+                  space: colours, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue
+              )
+        else { return nil }
+        context.interpolationQuality = .high
+        context.draw(image, in: CGRect(x: 0, y: 0, width: columns, height: rows))
+        guard let drawn = context.data else { return nil }
+        var pixels = [UInt8](repeating: 0, count: rows * columns * 3)
+        let converted = pixels.withUnsafeMutableBytes { raw -> vImage_Error in
+            var from = vImage_Buffer(
+                data: drawn, height: vImagePixelCount(rows), width: vImagePixelCount(columns),
+                rowBytes: context.bytesPerRow
+            )
+            var to = vImage_Buffer(
+                data: raw.baseAddress, height: vImagePixelCount(rows), width: vImagePixelCount(columns),
+                rowBytes: columns * 3
+            )
+            return vImageConvert_RGBA8888toRGB888(&from, &to, vImage_Flags(kvImageNoFlags))
+        }
+        return converted == kvImageNoError ? pixels : nil
+    }
+
     /// A scan's photographs read into `folder` for the merge: the first
     /// whole, each side one as the server's merge reads its own. `chart`:
     /// what the server gives of a colour chart it read in the first one
     /// (`FrameBackend.ownChartTables`); each is then put in its colours,
     /// as the server's copies were when they came.
-    static func read(first: Data, sides: [Data], into folder: URL, chart: Data? = nil) throws -> Read {
+    ///
+    /// `table`: the way from the phone's picture to the colours of a chart
+    /// the phone read itself (`PhoneChart`); the first photograph is in
+    /// them already, and each side one is put through it.
+    static func read(first: Data, sides: [Data], into folder: URL, chart: Data? = nil, table: [Float]? = nil) throws -> Read {
         let began = ProcessInfo.processInfo.systemUptime
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         var tables: URL?
@@ -263,11 +304,12 @@ enum PhoneScan {
             let at = folder.appendingPathComponent("side\(n + 1).npy")
             try autoreleasepool { _ = try write(side, into: at, least: matchSide) }
             if let tables { try ScanCore.chart(at, by: tables) }
+            if let table, tables == nil { try ScanCore.rawThrough(at, by: table) }
             sidesAt.append(at)
         }
         return Read(
             folder: folder, first: firstAt, sides: sidesAt, rows: shape.rows, columns: shape.columns,
-            seconds: ProcessInfo.processInfo.systemUptime - began, trued: tables != nil
+            seconds: ProcessInfo.processInfo.systemUptime - began, trued: tables != nil || table != nil
         )
     }
 
@@ -317,8 +359,12 @@ enum PhoneScan {
     /// profile of its own: the server then keeps the very file).
     static func jpeg(of npy: Data) -> Data? {
         guard let (rows, columns, from) = ScanPicture.shape(of: npy) else { return nil }
-        let pixels = npy.subdata(in: (npy.startIndex + from) ..< npy.endIndex)
-        guard let provider = CGDataProvider(data: pixels as CFData),
+        return jpeg(pixels: npy.subdata(in: (npy.startIndex + from) ..< npy.endIndex), rows: rows, columns: columns)
+    }
+
+    /// Pixels (rows × columns × RGB in sRGB) as such a JPEG.
+    static func jpeg(pixels: Data, rows: Int, columns: Int) -> Data? {
+        guard pixels.count == rows * columns * 3, let provider = CGDataProvider(data: pixels as CFData),
               let image = CGImage(
                   width: columns, height: rows, bitsPerComponent: 8, bitsPerPixel: 24, bytesPerRow: columns * 3,
                   space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.none.rawValue),
@@ -473,10 +519,11 @@ final class OwnPhoneScan {
 
     /// The scan of `shots` within `corners`; nil when the phone could not
     /// make it (the server then does). `chart`: what the server gives of
-    /// the colour chart it read beside the work (`PhoneScan.read`).
+    /// the colour chart it read beside the work (`PhoneScan.read`);
+    /// `table`: the way to the colours of a chart the phone read itself.
     /// `straight`: the lens's bend, taken out of the scan (`PhoneScan.make`).
     func make(
-        _ shots: OwnShots, corners: [[Double]], chart: Data? = nil, straight: OwnBend? = nil
+        _ shots: OwnShots, corners: [[Double]], chart: Data? = nil, table: [Float]? = nil, straight: OwnBend? = nil
     ) async -> PhoneScan.Made? {
         let files = shots.files, folder = self.folder
         guard files.count == shots.sides.count + 1 else { return nil }
@@ -487,7 +534,7 @@ final class OwnPhoneScan {
         let made = await Task.detached(priority: .userInitiated) { () -> (PhoneScan.Read, PhoneScan.Made)? in
             do {
                 let read = try PhoneScan.read(
-                    first: files[0], sides: used.map { files[$0 + 1] }, into: folder, chart: chart
+                    first: files[0], sides: used.map { files[$0 + 1] }, into: folder, chart: chart, table: table
                 )
                 let scan = try PhoneScan.make(read, corners: corners, straight: straight)
                 return (read, scan)

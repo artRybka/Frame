@@ -399,3 +399,25 @@ def test_a_museum_that_stops_answering_is_named_and_a_resting_one_is_no_warning(
     told = [r for r in caplog.records if "stopped answering" in r.getMessage()]
     assert [r.levelno for r in told] == [logging.INFO]
     assert told[0].getMessage().startswith("yale stopped answering")
+
+
+def test_one_slow_answer_after_a_rest_is_no_rest_yet() -> None:
+    # Paris Musées 2026-12-05: one timeout at 08:18 after the night's rests
+    # left it alone four hours; two in a row do.
+    clocks = Clocks()
+    guard = _guard(clocks, {})
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise httpx.ReadTimeout("slow", request=request)
+
+    with guard.client(transport=httpx.MockTransport(handler), timeout=30) as http:
+        for _ in range(SILENT_STREAK):
+            with pytest.raises(httpx.ReadTimeout):
+                http.get(SMK)
+        clocks.tick(FAILING_REST)
+        with pytest.raises(httpx.ReadTimeout):
+            http.get(SMK)
+        assert guard.resting("api.smk.dk/api/v1") == 0
+        with pytest.raises(httpx.ReadTimeout):
+            http.get(SMK)
+        assert guard.resting("api.smk.dk/api/v1") == pytest.approx(2 * FAILING_REST)

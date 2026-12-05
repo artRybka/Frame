@@ -1934,3 +1934,106 @@ def test_his_earlier_scans_are_set_straight_by_themselves(
     assert OwnWorks._bend({"lens": named, "width": 6048, "height": 8064}) is None
     assert OwnWorks._bend({"lens": {"model": lens_.PHONE, "main": False}}) is None
     assert OwnWorks._bend({"lens": {"model": lens_.PHONE, "main": True}}) == measured
+
+
+def test_a_chart_the_phone_read_sets_nothing_here_and_he_chooses_how_light(
+    service: FrameService,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Mateusz 2026-12-05 09:08 UTC: "Ustawienie jasności - daj wybór przy
+    każdym skanie. Przeliczenie barw - zróbmy też na telefonie." The
+    phone reads the chart in the sensor's light and sends the photograph
+    in its colours, saying so: nothing here looks for a chart or puts it
+    in one's colours again, the phone may merge the scan in them, and the
+    work is shown as light as he chose (the middle where he did not), also
+    when it is made again of its kept photographs."""
+    import json
+
+    from frame_server.imaging import brightness, colorchecker, rawchart
+    from frame_server.own_works import RAW_CHART, SCAN_INFO, OwnWorks
+
+    told: dict[str, object] = {
+        "corners": [[0.4, 0.05], [0.6, 0.05], [0.6, 0.2], [0.4, 0.2]],
+        "matrix": [[14.0, -4.0, -0.5], [-1.7, 14.0, -3.0], [0.3, -5.0, 14.0]],
+        "left": 0.011,
+        "used": 23,
+    }
+    looked: list[int] = []
+    monkeypatch.setattr(colorchecker, "find", lambda *_: looked.append(1))
+    monkeypatch.setattr(OwnWorks, "_merge", staticmethod(lambda *_: (2, 0.01, False)))
+    plain = photo()
+    # The way from the phone's picture to the chart's colours, which the
+    # side photographs are put through as they come: here, darker.
+    darker = (np.asarray(plain).astype(np.float64) * 0.7).astype(np.uint8)
+    table = rawchart.learn(np.asarray(plain), darker)
+    told["table"] = [round(float(v), 5) for v in table.ravel()]
+
+    def light(path: Path) -> float:
+        with Image.open(path) as img:
+            return float(np.asarray(img.convert("L")).mean())
+
+    seen = [(0.2, 0.2), (0.8, 0.2), (0.8, 0.8), (0.2, 0.8)]
+    with _client(service) as client:
+        sent = client.post(
+            "/api/own/photos",
+            files={"file": ("p.jpg", _jpeg(plain))},
+            data={"chart": json.dumps(told)},
+        ).json()
+        token = sent["token"]
+        assert not looked and sent["tables"] is False and sent["phone"] is True
+        assert np.allclose(sent["chart"], told["corners"])
+        path = service.own_works.path(token)
+        assert path.with_suffix(RAW_CHART).is_file()
+        as_sent = light(path)
+        for _ in range(2):
+            client.post(f"/api/own/photos/{token}/sides", files={"file": ("s.jpg", _jpeg(plain))})
+        side = light(service.own_works.incoming / f"{token}-side1.jpg")
+        assert abs(side - light_of(Image.fromarray(darker))) < 3 and side < as_sent - 10
+        note = {"corners": seen, "used": 2, "replaced": 0.0, "trued": True}
+        merged = client.post(f"/api/own/photos/{token}/merged", data={"note": json.dumps(note)})
+        assert merged.status_code == 200, merged.text
+        assert light(path) == as_sent  # nothing here put it in a chart's colours
+        assert (
+            client.post(
+                "/api/own/works", json={"token": token, "text": TEXT, "bright": 1.5}
+            ).status_code
+            == 422
+        )
+        added = client.post(
+            "/api/own/works",
+            json={"token": token, "corners": seen, "by": "owner", "text": TEXT, "bright": 0.75},
+        )
+        assert added.status_code == 200, added.text
+    info = json.loads((service.own_works.scans / token / SCAN_INFO).read_text())
+    assert info["bright"] == 0.75 and info["raw_chart"]["used"] == 23
+    work = service.library.get(added.json()["id"])
+    assert work is not None
+    shown = light(service.images.museum_photo(work, urgent=True))
+    expected = np.asarray(brightness.apply(plain, 0.75).convert("L")).mean()
+    assert abs(shown - expected) < 3 and shown > as_sent + 3
+    # Made again of its kept photographs: as light, and no chart read late.
+    again = service.own_works.rescan(work)
+    assert abs(light(service.images.museum_photo(again, urgent=True)) - shown) < 1
+    assert not looked
+
+    # Not moved: the middle. Without a chart of the phone's: as it came.
+    with _client(service) as client:
+        for chart, wanted in ((told, brightness.DEFAULT), (None, None)):
+            data = {"chart": json.dumps(chart)} if chart else None
+            token = client.post(
+                "/api/own/photos", files={"file": ("p.jpg", _jpeg(plain))}, data=data
+            ).json()["token"]
+            added = client.post("/api/own/works", json={"token": token, "text": TEXT})
+            assert added.status_code == 200, added.text
+            work = service.library.get(added.json()["id"])
+            assert work is not None
+            got = light(service.images.museum_photo(work, urgent=True))
+            if wanted is None:
+                assert abs(got - light_of(plain)) < 2
+            else:
+                lit = np.asarray(brightness.apply(plain, wanted).convert("L")).mean()
+                assert abs(got - lit) < 3
+
+
+def light_of(img: Image.Image) -> float:
+    return float(np.asarray(img.convert("L")).mean())
