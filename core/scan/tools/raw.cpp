@@ -1,6 +1,6 @@
 // raw find <light.npy>: the colour chart in the sensor's light (rows × columns × 3 floats), as a line:
-//   found left used m00 … m22 x0 y0 … x3 y3
-// raw true <light.npy> <out.npy> m00 … m22: the light as true light, sRGB 8 bits.
+//   found left used m00 … m23 x0 y0 … x3 y3
+// raw true <light.npy> <out.npy> m00 … m23: the light as true light, sRGB 8 bits.
 // raw bright <photo.npy> <bright>: the photograph (8 bits) as light as that, in place.
 // raw learn <picture.npy> <truth.npy> <table.npy>, raw through <photo.npy> <table.npy> (in place).
 // By the C++ core, for tools/raw.py to hold against `imaging/rawchart.py` and `imaging/brightness.py`.
@@ -29,10 +29,10 @@ int main(int argc, char** argv) {
         std::printf("\n");
         return 0;
     }
-    if (what == "true" && argc == 13) {
+    if (what == "true" && argc == 16) {
         cv::Mat light = npy::load(argv[2]).mat();
-        double m[9];
-        for (int i = 0; i < 9; i++) m[i] = std::strtod(argv[4 + i], nullptr);
+        double m[12];
+        for (int i = 0; i < 12; i++) m[i] = std::strtod(argv[4 + i], nullptr);
         cv::Mat out(light.rows, light.cols, CV_8UC3);
         if (frame_scan_raw_true(light.ptr<float>(), light.rows, light.cols, light.channels(), m, out.data, error,
                                 sizeof(error)) != 0) {

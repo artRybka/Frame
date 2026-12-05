@@ -150,7 +150,7 @@ int frame_scan_raw_find(const float* light, int rows, int columns, int channels,
             *chart = frame_scan_raw_chart{};
             chart->found = found.found ? 1 : 0;
             for (int k = 0; k < 4; k++) chart->corners[2 * k] = found.corners[k].x, chart->corners[2 * k + 1] = found.corners[k].y;
-            for (int i = 0; i < 9; i++) chart->matrix[i] = found.matrix(i / 3, i % 3);
+            for (int i = 0; i < 12; i++) chart->matrix[i] = found.matrix(i / 4, i % 4);
             chart->left = found.left;
             chart->used = found.used;
         }
@@ -166,8 +166,8 @@ int frame_scan_raw_true(const float* light, int rows, int columns, int channels,
                         unsigned char* into, char* error, int error_size) {
     try {
         if (!matrix || !into) return failed("no matrix or nowhere to write", error, error_size);
-        cv::Matx33d m;
-        for (int i = 0; i < 9; i++) m(i / 3, i % 3) = matrix[i];
+        cv::Matx34d m;
+        for (int i = 0; i < 12; i++) m(i / 4, i % 4) = matrix[i];
         cv::Mat out(rows, columns, CV_8UC3, into);
         frame::scan::true_raw(light_of(light, rows, columns, channels), m, out);
         if (out.data != into) return failed("the light was not written where asked", error, error_size);

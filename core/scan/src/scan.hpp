@@ -74,7 +74,8 @@ std::vector<cv::Point2d> moved(const std::vector<cv::Point2d>& points, int width
 struct RawChart {
     bool found = false;
     std::array<cv::Point2d, 4> corners{};
-    cv::Matx33d matrix = cv::Matx33d::eye();
+    /// Three colours and the lens's veil (the fourth column).
+    cv::Matx34d matrix = cv::Matx34d::eye();
     double left = 0;
     int used = 0;
 };
@@ -82,10 +83,10 @@ struct RawChart {
 /// The chart in `light` (the sensor's, RGB floats): `rawchart.find`.
 RawChart find_raw(const cv::Mat& light);
 /// `rawchart.fit` of the patches as measured (24, the chart's order).
-bool fit_raw(const std::vector<cv::Vec3d>& measured, double top, cv::Matx33d& matrix, double& left, int& used);
+bool fit_raw(const std::vector<cv::Vec3d>& measured, double top, cv::Matx34d& matrix, double& left, int& used);
 /// `light` (RGB or RGBA floats) as true light by `matrix`, written in
 /// sRGB 8 bits into `into`: `rawchart.true`, coded and rounded.
-void true_raw(const cv::Mat& light, const cv::Matx33d& matrix, cv::Mat& into);
+void true_raw(const cv::Mat& light, const cv::Matx34d& matrix, cv::Mat& into);
 /// `photo` (8 bits, true colours) as light as `at` has it, in place:
 /// `brightness.apply`.
 void bright(cv::Mat& photo, double at);

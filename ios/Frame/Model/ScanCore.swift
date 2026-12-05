@@ -141,7 +141,9 @@ enum ScanCore {
     struct RawChart: Equatable, Sendable {
         /// x and y of its four corners (0–1 across and down).
         var corners: [[Double]]
-        /// Row after row: true light = matrix × the sensor's light.
+        /// 3 rows of 4, row after row: true light = matrix × (the sensor's
+        /// light, 1). The fourth column takes off the light the lens
+        /// spreads over the whole picture (`rawchart.RawChart`).
         var matrix: [Double]
         var left: Double
         var used: Int
@@ -150,7 +152,7 @@ enum ScanCore {
         var told: [String: Any] {
             [
                 "corners": corners,
-                "matrix": stride(from: 0, to: 9, by: 3).map { Array(matrix[$0 ..< $0 + 3]) },
+                "matrix": stride(from: 0, to: 12, by: 4).map { Array(matrix[$0 ..< $0 + 4]) },
                 "left": left,
                 "used": used,
             ]
@@ -183,6 +185,7 @@ enum ScanCore {
     ) throws {
         var error = [CChar](repeating: 0, count: 512)
         let size = Int32(error.count)
+        guard chart.matrix.count == 12 else { throw Failed(told: "the matrix is not 3 rows of 4") }
         let status = chart.matrix.withUnsafeBufferPointer { matrix in
             frame_scan_raw_true(
                 light, Int32(rows), Int32(columns), Int32(channels), matrix.baseAddress, into, &error, size

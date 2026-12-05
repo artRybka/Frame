@@ -484,7 +484,8 @@ def test_the_phone_reads_a_chart_in_the_sensors_light_as_the_server_does() -> No
     said = re.search(r"static let rawMatrix: \[Double\] = \[(.*?)\]", text)
     bright = re.search(r"static let rawBright = ([\d.]+)", text)
     assert said is not None and bright is not None
-    matrix = np.array([float(v) for v in said.group(1).split(",")]).reshape(3, 3)
+    matrix = np.array([float(v) for v in said.group(1).split(",")]).reshape(3, 4)
+    assert np.abs(matrix[:, 3]).max() > 0  # the lens's veil taken off
     chart = rawchart.RawChart(
         corners=[(0, 0), (1, 0), (1, 1), (0, 1)], matrix=matrix.tolist(), left=0.01, used=24
     )
