@@ -5,6 +5,7 @@ scan. Drawn charts in a made-up sensor's light."""
 
 from __future__ import annotations
 
+import cv2
 import numpy as np
 from PIL import Image
 from test_colorchecker import _board, _scene
@@ -63,13 +64,13 @@ def test_within_keeps_hue_and_light() -> None:
 
 
 def test_brightness_moves_greys_from_the_charts_to_the_phones() -> None:
-    greys = np.array(brightness.TRUE)
+    greys = np.array(brightness.CHART_GREYS)
     img = Image.fromarray(np.repeat(greys[None, :, None], 3, axis=2).astype(np.uint8))
-    for at, wanted in ((0.0, brightness.TRUE), (1.0, brightness.PHONE)):
+    for at, wanted in ((0.0, brightness.CHART_GREYS), (1.0, brightness.PHONE_GREYS)):
         got = np.asarray(brightness.apply(img, at))[0, :, 1].astype(float)
         assert np.abs(got - np.array(wanted)).max() <= 1.5
     half = np.asarray(brightness.apply(img, 0.5))[0, :, 1].astype(float)
-    assert np.abs(half - (np.array(brightness.TRUE) + np.array(brightness.PHONE)) / 2).max() <= 2
+    assert np.abs(half - (np.array(brightness.CHART_GREYS) + np.array(brightness.PHONE_GREYS)) / 2).max() <= 2
 
 
 def test_brightness_keeps_hue_and_saturation() -> None:
@@ -83,3 +84,32 @@ def test_brightness_keeps_hue_and_saturation() -> None:
     assert np.abs(hue(before) - hue(after)).max() < 3
     # Lighter colours carry their saturation along: the chroma does not fall.
     assert (chroma(after) >= chroma(before) * 0.98).all()
+
+
+def test_the_side_photographs_learn_the_firsts_way_to_its_charts_colours() -> None:
+    """The side photographs are the phone's pictures (no sensor's light
+    there): the first was taken both ways at once, and what the phone made
+    of each colour there and what the chart says it is are the table the
+    side ones go through."""
+    rng = np.random.default_rng(5)
+    # A painting's colours run into one another: no colour stands alone.
+    coarse = rng.integers(20, 235, (8, 10, 3)).astype(np.float32)
+    true_ = np.clip(cv2.resize(coarse, (400, 300), interpolation=cv2.INTER_CUBIC), 0, 255)
+    true_ = true_.astype(np.uint8)
+
+    def phone(img: np.ndarray) -> np.ndarray:
+        light = srgb_to_linear(img / 255)
+        light = np.clip(
+            light @ np.array([[1.2, -0.15, -0.05], [-0.1, 1.15, -0.05], [0, -0.2, 1.2]]).T, 0, 1
+        )
+        coded = np.where(light <= 0.0031308, light * 12.92, 1.055 * light ** (1 / 2.4) - 0.055)
+        return np.round(np.clip(coded**0.85 * 255, 0, 255)).astype(np.uint8)
+
+    table = rawchart.learn(phone(true_), true_)
+    # The same work from the side: its colours, a little lighter or darker.
+    side = np.clip(true_[50:250, 80:330].astype(int) + rng.integers(-6, 7, (200, 250, 1)), 0, 255)
+    side = side.astype(np.uint8)
+    back = rawchart.through(phone(side), table)
+    before = np.abs(phone(side).astype(int) - side).mean()
+    after = np.abs(back.astype(int) - side).mean()
+    assert after < before / 4 and after < 3

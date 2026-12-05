@@ -58,6 +58,53 @@ int frame_scan_straight_pixels(unsigned char* pixels, int rows, int columns, dou
 int frame_scan_lens_points(double* points, int many, int columns, int rows, double k1, const double* table,
                            int count, double centre_x, double centre_y, int back, char* error, int error_size);
 
+/* A colour chart read in the sensor's light on the phone (Mateusz
+ * 2026-12-05: "Musimy przepisać szukanie karty i korektę koloru na
+ * telefon"): `imaging/rawchart.py` and `imaging/brightness.py`.
+ *
+ * What was found: whether, its corners (x and y of four, 0–1 across and
+ * down), the matrix from the sensor's light to true light (row after
+ * row), how far its patches are off once put back, and how many counted. */
+typedef struct frame_scan_raw_chart {
+    int found;
+    double corners[8];
+    double matrix[9];
+    double left;
+    int used;
+} frame_scan_raw_chart;
+
+/* The chart in `light` (rows × columns × `channels` floats, 3 or 4, the
+ * sensor's light, a row after another; no longer than 4032 is all that is
+ * looked at): `rawchart.find`. Zero when it went well (found or not). */
+int frame_scan_raw_find(const float* light, int rows, int columns, int channels, frame_scan_raw_chart* chart,
+                        char* error, int error_size);
+
+/* `light` (as above) as true light by `matrix` (9, row after row), into
+ * `into` (rows × columns × 3 bytes, sRGB). Done strip by strip of a 48 MP
+ * photograph. */
+int frame_scan_raw_true(const float* light, int rows, int columns, int channels, const double* matrix,
+                        unsigned char* into, char* error, int error_size);
+
+/* `pixels` (rows × columns × 3 bytes, true colours) as light as `bright`
+ * (0 the chart's … 1 the phone's) has it, in place: `brightness.apply`. */
+int frame_scan_bright_pixels(unsigned char* pixels, int rows, int columns, double bright, char* error,
+                             int error_size);
+
+/* The cells a way from the phone's picture to the chart's colours has
+ * (`rawchart.CELLS` cubed, three floats each). */
+int frame_scan_raw_cells(void);
+
+/* That way (`rawchart.learn`) from `picture` and `truth` (the same
+ * photograph both ways, rows × columns × 3 bytes each) into `table`
+ * (`frame_scan_raw_cells()` × 3 floats). */
+int frame_scan_raw_learn(const unsigned char* picture, const unsigned char* truth, int rows, int columns,
+                         float* table, char* error, int error_size);
+
+/* The photograph at `path` (.npy, rows × columns × 3 of 8 bits) put
+ * through `table` (`rawchart.through`), in place: each side photograph of
+ * a scan whose first one the phone put in its chart's colours. */
+int frame_scan_raw_through_file(const char* path, const float* table, char* error, int error_size);
+
 /* A scene made up (a work under glass, a lamp in it, photographed three
  * times), `side` pixels long, merged: nothing is read or written. For a
  * test, and to time a phone without a scan at hand. */

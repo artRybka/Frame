@@ -5,7 +5,7 @@ wybór przy każdym skanie").
 A chart puts the work's colours as its patches truly are, light for
 light (:mod:`.rawchart`): a measurement, darker and flatter on a screen
 than the work looks in the room. The phone makes its greys lighter and
-its black deeper (:data:`PHONE`: the middle of his four scans of
+its black deeper (:data:`PHONE_GREYS`: the middle of his four scans of
 2026-12-05 morning). Shown his forest at three quarters of the way from
 the chart's greys to the phone's (09:05 UTC: "Chyba podbicie jasności w F
 jest za duże"), he chose to choose: ``bright`` 0 is the chart's light, 1
@@ -28,9 +28,9 @@ from PIL import Image
 from .rawchart import LUMA, within
 
 #: The chart's six greys (sRGB, white first) as they are…
-TRUE = (243.0, 200.0, 160.0, 122.0, 85.0, 52.0)
+CHART_GREYS = (243.0, 200.0, 160.0, 122.0, 85.0, 52.0)
 #: …and as his phone writes them (the middle of four scans, 2026-12-05).
-PHONE = (247.0, 228.0, 198.0, 155.0, 107.0, 48.0)
+PHONE_GREYS = (247.0, 228.0, 198.0, 155.0, 107.0, 48.0)
 #: Where he has not moved it: half way (H on his plate of 2026-12-05,
 #: recommended once three quarters was too light).
 DEFAULT = 0.5
@@ -54,8 +54,8 @@ def curve(bright: float) -> NDArray[np.float32]:
     where the phone does, straight between them in sRGB, nothing at
     nothing and white at white."""
     at = max(0.0, min(1.0, bright))
-    true_ = np.array(TRUE[::-1])
-    phone = np.array(PHONE[::-1])
+    true_ = np.array(CHART_GREYS[::-1])
+    phone = np.array(PHONE_GREYS[::-1])
     there = true_ + (phone - true_) * at
     code = _code(np.linspace(0.0, 1.0, 4096))
     out = np.interp(
@@ -87,4 +87,4 @@ def apply(img: Image.Image, bright: float) -> Image.Image:
     return Image.fromarray(out)
 
 
-__all__ = ["DEFAULT", "PHONE", "TRUE", "apply", "curve", "lit"]
+__all__ = ["DEFAULT", "PHONE_GREYS", "CHART_GREYS", "apply", "curve", "lit"]

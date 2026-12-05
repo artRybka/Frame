@@ -67,4 +67,31 @@ void straight(cv::Mat& photo, const Bend& bend);
 std::vector<cv::Point2d> moved(const std::vector<cv::Point2d>& points, int width, int height, const Bend& bend,
                                bool back = false);
 
+/// A colour chart read in the sensor's light (`imaging/rawchart.py`
+/// `RawChart`): found, its corners (0–1 across and down), the matrix from
+/// the sensor's light to true light, how far its patches are off once
+/// put back and how many counted.
+struct RawChart {
+    bool found = false;
+    std::array<cv::Point2d, 4> corners{};
+    cv::Matx33d matrix = cv::Matx33d::eye();
+    double left = 0;
+    int used = 0;
+};
+
+/// The chart in `light` (the sensor's, RGB floats): `rawchart.find`.
+RawChart find_raw(const cv::Mat& light);
+/// `rawchart.fit` of the patches as measured (24, the chart's order).
+bool fit_raw(const std::vector<cv::Vec3d>& measured, double top, cv::Matx33d& matrix, double& left, int& used);
+/// `light` (RGB or RGBA floats) as true light by `matrix`, written in
+/// sRGB 8 bits into `into`: `rawchart.true`, coded and rounded.
+void true_raw(const cv::Mat& light, const cv::Matx33d& matrix, cv::Mat& into);
+/// `photo` (8 bits, true colours) as light as `at` has it, in place:
+/// `brightness.apply`.
+void bright(cv::Mat& photo, double at);
+/// `rawchart.learn` and `rawchart.through`: the way from the phone's
+/// picture to the same in the chart's colours, and a picture put through it.
+std::vector<float> learn(const cv::Mat& picture, const cv::Mat& truth);
+void through(cv::Mat& photo, const std::vector<float>& table);
+
 }  // namespace frame::scan

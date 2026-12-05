@@ -227,4 +227,86 @@ def within(light: NDArray[Any]) -> NDArray[np.float32]:
     return np.clip(light + towards * (seen_ - light), 0.0, 1.0).astype(np.float32)
 
 
-__all__ = ["RawChart", "find", "fit", "seen", "true", "within"]
+#: The side photographs of a scan come from the phone's camera as it
+#: makes pictures (ARKit's frames: no sensor's light is to be had there),
+#: and are to be in the first's colours. The first was taken as the
+#: sensor's light and as the phone's picture at once: what the phone made
+#: of each colour there and what the chart says it is are a table
+#: (:func:`learn`), which the side ones are put through (:func:`through`).
+#: Cells along each channel's 8 bits…
+CELLS = 17
+#: …the pictures learnt from no longer than this…
+LEARNT_SIDE = 1024
+#: …and a cell with this many of their pixels is as much the cell's own
+#: as the whole picture's way (:func:`learn`).
+HELD = 24.0
+
+
+def _linear8(values: NDArray[Any]) -> NDArray[np.float64]:
+    c = np.asarray(values, np.float64) / 255
+    return np.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4)
+
+
+def _coded(light: NDArray[Any]) -> NDArray[np.float64]:
+    x = np.clip(np.asarray(light, np.float64), 0.0, 1.0)
+    return np.where(x <= 0.0031308, x * 12.92, 1.055 * x ** (1 / 2.4) - 0.055) * 255
+
+
+def learn(picture: NDArray[np.uint8], true_: NDArray[np.uint8]) -> NDArray[np.float32]:
+    """The way from the phone's ``picture`` (uint8 RGB) to ``true_`` (the
+    same photograph in the chart's colours, uint8 RGB, the same size), as
+    a table of :data:`CELLS`³ true lights (linear): the one 3 × 4 way of
+    the whole picture, and in each cell what the picture's pixels nearest
+    it are off that way, on average, held towards nothing where they are
+    few (:data:`HELD`)."""
+    h, w = picture.shape[:2]
+    step = max(1, int(np.ceil(max(h, w) / LEARNT_SIDE)))
+    seen = picture[::step, ::step].reshape(-1, 3)
+    wanted = _linear8(true_[::step, ::step].reshape(-1, 3))
+    # The whole picture's way: true light from the picture's light and one.
+    given = np.hstack([_linear8(seen), np.ones((len(seen), 1))])
+    whole, *_ = np.linalg.lstsq(given, wanted, rcond=None)
+    # What each pixel is off that way, kept in the cell nearest it.
+    off_ = wanted - given @ whole
+    at = np.round(seen.astype(np.float64) * (CELLS - 1) / 255).astype(np.int64)
+    cell = (at[:, 0] * CELLS + at[:, 1]) * CELLS + at[:, 2]
+    count = np.bincount(cell, minlength=CELLS**3).astype(np.float64)
+    sums = np.stack(
+        [np.bincount(cell, weights=off_[:, c], minlength=CELLS**3) for c in range(3)], axis=1
+    )
+    grid = np.arange(CELLS) * 255 / (CELLS - 1)
+    r, g, b = np.meshgrid(grid, grid, grid, indexing="ij")
+    centres = np.stack([r.ravel(), g.ravel(), b.ravel()], axis=1)
+    way = np.hstack([_linear8(centres), np.ones((CELLS**3, 1))]) @ whole
+    share = 1 / (count + HELD)
+    table = np.clip(way + sums * share[:, None], 0.0, 1.0)
+    return table.reshape(CELLS, CELLS, CELLS, 3).astype(np.float32)
+
+
+def through(picture: NDArray[np.uint8], table: NDArray[np.float32]) -> NDArray[np.uint8]:
+    """``picture`` (uint8 RGB) put through ``table`` (:func:`learn`),
+    between its cells straight in each of the three ways."""
+    out = np.empty_like(picture)
+    flat = table.reshape(-1, 3).astype(np.float64)
+    for row in range(0, picture.shape[0], STRIP):
+        part = picture[row : row + STRIP].astype(np.float64) * (CELLS - 1) / 255
+        low = np.minimum(np.floor(part).astype(np.int64), CELLS - 2)
+        frac = part - low
+        light = np.zeros(part.shape, np.float64)
+        for dr in (0, 1):
+            for dg in (0, 1):
+                for db in (0, 1):
+                    weight = (
+                        (frac[..., 0] if dr else 1 - frac[..., 0])
+                        * (frac[..., 1] if dg else 1 - frac[..., 1])
+                        * (frac[..., 2] if db else 1 - frac[..., 2])
+                    )
+                    index = (
+                        ((low[..., 0] + dr) * CELLS + low[..., 1] + dg) * CELLS + low[..., 2] + db
+                    )
+                    light += weight[..., None] * flat[index]
+        out[row : row + STRIP] = np.round(_coded(light)).astype(np.uint8)
+    return out
+
+
+__all__ = ["RawChart", "find", "fit", "learn", "seen", "through", "true", "within"]
