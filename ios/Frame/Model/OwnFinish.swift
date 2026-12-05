@@ -149,21 +149,26 @@ enum OwnFinish {
         /// The bend taken out of it; nil, it is as taken.
         var straight: OwnBend?
         var seconds: Double
+        /// The room's light was taken out of it (`OwnEven`).
+        var evened = false
     }
 
     /// `merged`: the scan the phone made (a plain JPEG, without `bend`
     /// where `mergedStraight` says so), else `first`, the first
     /// photograph as taken (the camera's file, or in a chart's colours).
-    /// nil where it could not be made.
+    /// `even`: the room's light to take out of it (found in the
+    /// photograph he saw, which is this one small), before the balance
+    /// and how light it is. nil where it could not be made.
     static func make(
-        first: Data, merged: Data?, mergedStraight: OwnBend?, bend: OwnBend?, balance: Double, bright: Double?
+        first: Data, merged: Data?, mergedStraight: OwnBend?, bend: OwnBend?, balance: Double, bright: Double?,
+        even: ScanCore.Even? = nil
     ) -> Made? {
         let began = ProcessInfo.processInfo.systemUptime
         let base = merged ?? first
         var straight = merged != nil ? mergedStraight : nil
         let bending = straight == nil ? bend : nil
         // The phone's own scan, with nothing more to do: as it is.
-        if merged != nil, bending == nil, abs(balance) < 1e-3, bright == nil {
+        if merged != nil, bending == nil, abs(balance) < 1e-3, bright == nil, even == nil {
             return Made(file: base, straight: straight, seconds: 0)
         }
         return autoreleasepool {
@@ -174,13 +179,19 @@ enum OwnFinish {
             if let bending, (try? ScanCore.straight(&pixels, rows: rows, columns: columns, by: bending)) != nil {
                 straight = bending
             }
+            var evened = false
+            if let even, (try? ScanCore.even(&pixels, rows: rows, columns: columns, by: even)) != nil {
+                evened = true
+            }
             OwnBalance.apply(&pixels, balance: balance)
             if let bright {
                 guard (try? ScanCore.bright(&pixels, rows: rows, columns: columns, bright: bright)) != nil
                 else { return nil }
             }
             guard let file = PhoneScan.jpeg(pixels: Data(pixels), rows: rows, columns: columns) else { return nil }
-            return Made(file: file, straight: straight, seconds: ProcessInfo.processInfo.systemUptime - began)
+            return Made(
+                file: file, straight: straight, seconds: ProcessInfo.processInfo.systemUptime - began, evened: evened
+            )
         }
     }
 }

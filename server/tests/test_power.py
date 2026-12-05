@@ -581,7 +581,10 @@ async def test_power_state_for_the_network_tile(tmp_path: Path, server_ssl: ssl.
     status = await service.status.refresh(force=True)
     assert not status.reachable and status.power_state == "standby"
     assert status.wakes_at is not None and status.wake_at is not None
-    # The server restarts while the panel sleeps: it still knows.
+    # The server restarts while the panel sleeps: it still knows. What the
+    # app was told is written by a thread a moment later, as a stop does at
+    # once: a restart that read the disk before it said "offline" on CI.
+    service.library.write_kept()
     restarted = FrameService(settings)
     assert (await restarted.status.refresh(force=True)).power_state == "standby"
     _asleep(service, deep=True)

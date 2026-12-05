@@ -77,7 +77,14 @@ uv run mypy src
   `scan-sources/` for the scan's making to be tested on (Mateusz
   2026-12-05 17:21 UTC: "Na pewno zbieraj sobie komplet zdjęć na potrzeby
   testów, najwyżej potem to wyłączymy"; `GET /api/debug/own-sources`):
-  the server makes nothing of them, ever. The chart's patches in the
+  the server makes nothing of them, ever. The room's light is taken out
+  of a scan by the wall about the work (`imaging/evenness.py`, the truth;
+  the core's `scan_even.cpp`, checked with `tools/even.py`; the app's
+  `OwnEven`, its fixture and number held by `tests/test_scan_core.py`;
+  Mateusz 2026-12-05 17:21 UTC): found once he has set the corners, his
+  to turn off on the scan's page, taken out after the three are made one
+  (a work under glass loses its reflections first) and before the
+  balance and the brightness. The chart's patches in the
   sensor's light are their maker's for charts made since November 2014
   (`rawchart.REFERENCE_LAB`; his is a Calibrite Passport Photo 2), the
   older sRGB table (`colorchecker.REFERENCE`) is the photographs' own

@@ -91,6 +91,40 @@ int frame_scan_raw_true(const float* light, int rows, int columns, int channels,
 int frame_scan_bright_pixels(unsigned char* pixels, int rows, int columns, double bright, char* error,
                              int error_size);
 
+/* The room's light taken out of a photograph of a work, told by the wall
+ * around it (Mateusz 2026-12-05 17:21 UTC): `imaging/evenness.py`.
+ *
+ * How the light goes across the photograph (`Field` there): whether a
+ * wall told it, the log of light as a polynomial of the place (x and y
+ * from -0.5 to 0.5: 1, x, y, x², x·y, y²), the logs of red and of blue
+ * over green as planes, the place where nothing changes (0–1 across and
+ * down), how far the wall is off the field, how many of the work's sides
+ * had a wall, and how many times the light differs across the work. */
+typedef struct frame_scan_even_field {
+    int found;
+    double light[6];
+    double red[3];
+    double blue[3];
+    double at[2];
+    double left;
+    int sides;
+    double spread;
+} frame_scan_even_field;
+
+/* The field in `pixels` (rows × columns × 3 bytes, sRGB, the whole
+ * photograph, at any size) by the wall about `work` (x and y of its four
+ * corners, 0–1 across and down; `surround` its frame's and `chart` a
+ * colour chart's, or null): `evenness.find`. Zero when it went well
+ * (found or not). */
+int frame_scan_even_find(const unsigned char* pixels, int rows, int columns, const double* work,
+                         const double* surround, const double* chart, frame_scan_even_field* field, char* error,
+                         int error_size);
+
+/* `pixels` (as above, the photograph the field was found in, at any
+ * size) in even light, in place: `evenness.apply`. */
+int frame_scan_even_pixels(unsigned char* pixels, int rows, int columns, const frame_scan_even_field* field,
+                           char* error, int error_size);
+
 /* The cells a way from the phone's picture to the chart's colours has
  * (`rawchart.CELLS` cubed, three floats each). */
 int frame_scan_raw_cells(void);

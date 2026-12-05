@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.145.546
+
+- Skan własnych dzieł: telefon wyrównuje nierówne światło pokoju według
+  ściany wokół dzieła (wybór „Światło jak było / Wyrównane” na stronie
+  skanu, domyślnie wyrównane); aparat podpowiada, gdy światło pada na
+  dzieło nierówno.
+
 ## 1.145.545
 
 - Skan własnych dzieł: telefon po wysłaniu gotowego zdjęcia dosyła w tle

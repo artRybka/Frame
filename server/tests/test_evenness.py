@@ -1,0 +1,215 @@
+"""The room's light taken out of a photograph of a work by the wall
+around it (``imaging/evenness.py``), on made-up walls: the same scenes
+the phone's core is held to (``core/scan/tools/even.py``)."""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+
+import cv2
+import numpy as np
+from numpy.typing import NDArray
+
+from frame_server.imaging import evenness
+from frame_server.imaging.cut import Quad
+
+Scene = tuple[NDArray[np.uint8], Quad, Quad | None, Quad | None]
+
+ROWS, COLUMNS = 640, 480
+WALL = (0.72, 0.70, 0.66)
+
+
+def _code(light: NDArray[np.float64]) -> NDArray[np.uint8]:
+    x = np.clip(light, 0, 1)
+    coded = np.where(x <= 0.0031308, x * 12.92, 1.055 * x ** (1 / 2.4) - 0.055)
+    return np.round(coded * 255).astype(np.uint8)
+
+
+def _quad(left: float, top: float, right: float, bottom: float, lean: float = 0.0) -> Quad:
+    return ((left, top + lean), (right, top), (right, bottom - lean), (left, bottom))
+
+
+def _fill(light: NDArray[np.float64], quad: Quad, colour: tuple[float, float, float]) -> None:
+    mask = np.zeros(light.shape[:2], np.uint8)
+    cv2.fillConvexPoly(mask, np.round(np.array(quad) * [COLUMNS, ROWS]).astype(np.int32), 1)
+    light[mask > 0] = colour
+
+
+def _work(light: NDArray[np.float64], quad: Quad, rng: np.random.Generator) -> None:
+    """A painting: blocks of colour within ``quad``."""
+    (x0, y0), (x1, y1) = np.array(quad).min(axis=0), np.array(quad).max(axis=0)
+    blocks = rng.uniform(0.03, 0.6, (8, 6, 3))
+    for row in range(8):
+        for column in range(6):
+            a = (x0 + (x1 - x0) * column / 6, y0 + (y1 - y0) * row / 8)
+            b = (x0 + (x1 - x0) * (column + 1) / 6, y0 + (y1 - y0) * (row + 1) / 8)
+            _fill(light, _quad(a[0], a[1], b[0], b[1]), tuple(blocks[row, column]))
+
+
+def _lit(by: tuple[float, ...], tint: tuple[float, float] = (0.0, 0.0)) -> NDArray[np.float64]:
+    """What the room's light is at each place (rows × columns × 3): the
+    log of light a polynomial ``by`` of the place, bluer down by ``tint``."""
+    y, x = np.mgrid[0:ROWS, 0:COLUMNS]
+    x = (x + 0.5) / COLUMNS - 0.5
+    y = (y + 0.5) / ROWS - 0.5
+    c = [*by, 0, 0, 0, 0, 0, 0][:6]
+    log = c[0] + c[1] * x + c[2] * y + c[3] * x * x + c[4] * x * y + c[5] * y * y
+    return np.exp(np.stack([log + tint[0] * y, log, log + tint[1] * y], axis=-1))
+
+
+#: The work, a little off square.
+WORK = _quad(0.2, 0.22, 0.8, 0.8, lean=0.01)
+
+
+def scene(
+    by: tuple[float, ...] = (-0.2, -0.5, -0.8, 0.3, -0.4, 0.2),
+    work: Quad = WORK,
+    frame: float = 0.0,
+    chart: Quad | None = None,
+    blotches: float = 0.0,
+    tint: tuple[float, float] = (0.0, 0.0),
+    lit: bool = True,
+    seed: int = 5,
+) -> Scene:
+    """A work on a wall in a room's light (``lit`` false: in even light,
+    as it is at the photograph's middle)."""
+    rng = np.random.default_rng(seed)
+    light = np.empty((ROWS, COLUMNS, 3))
+    light[:] = WALL
+    if blotches:
+        coarse = rng.uniform(1 - blotches, 1 + blotches, (16, 12, 1))
+        light *= cv2.resize(coarse, (COLUMNS, ROWS), interpolation=cv2.INTER_NEAREST)[..., None]
+    surround = None
+    if frame:
+        (x0, y0), (x1, y1) = np.array(work).min(axis=0), np.array(work).max(axis=0)
+        surround = _quad(x0 - frame, y0 - frame, x1 + frame, y1 + frame)
+        _fill(light, surround, (0.12, 0.07, 0.04))
+    _work(light, work, rng)
+    if chart is not None:
+        _fill(light, chart, (0.03, 0.03, 0.03))
+        (x0, y0), (x1, y1) = np.array(chart).min(axis=0), np.array(chart).max(axis=0)
+        for n, colour in enumerate(
+            ((0.8, 0.1, 0.1), (0.1, 0.6, 0.1), (0.1, 0.1, 0.7), (0.85, 0.85, 0.85))
+        ):
+            a = x0 + (x1 - x0) * (0.05 + 0.24 * n)
+            _fill(
+                light,
+                _quad(a, y0 + (y1 - y0) * 0.2, a + (x1 - x0) * 0.18, y1 - (y1 - y0) * 0.2),
+                colour,
+            )
+    light *= _lit(by, tint) if lit else np.exp(by[0])
+    light *= rng.normal(1.0, 0.01, light.shape[:2])[..., None]
+    return _code(light), work, surround, chart
+
+
+CHART = _quad(0.3, 0.04, 0.6, 0.14)
+
+#: What the phone's core is held to as well (``core/scan/tools/even.py``).
+SCENES: dict[str, Callable[[], Scene]] = {
+    "wall all round": lambda: scene(),
+    "framed, a chart": lambda: scene(frame=0.04, chart=CHART),
+    "walls beside": lambda: scene(work=_quad(0.25, 0.0, 0.75, 1.0)),
+    "a wall's corner": lambda: scene(work=_quad(0.3, 0.3, 1.0, 1.0)),
+    "bluer down": lambda: scene(tint=(-0.1, 0.15)),
+    "no wall": lambda: scene(work=_quad(0.0, 0.0, 1.0, 1.0)),
+    "one wall": lambda: scene(work=_quad(0.0, 0.3, 1.0, 1.0)),
+    "blotched": lambda: scene(blotches=0.45),
+    "even light": lambda: scene(by=(-0.2, 0.01, -0.02)),
+    "a dark room": lambda: scene(by=(-0.2, -1.6, -1.9)),
+}
+
+
+def _wall(picture: NDArray[np.uint8], *places: tuple[float, float]) -> list[float]:
+    """How light the wall is about each place (linear, of green)."""
+    out = []
+    for x, y in places:
+        row, column = int(y * ROWS), int(x * COLUMNS)
+        part = picture[row - 6 : row + 6, column - 6 : column + 6, 1]
+        out.append(float(evenness._linear(part).mean()))
+    return out
+
+
+ABOUT = ((0.08, 0.1), (0.92, 0.1), (0.08, 0.9), (0.92, 0.9), (0.5, 0.92), (0.08, 0.5))
+
+
+def test_a_wall_in_uneven_light_tells_how_it_goes_and_the_work_is_put_in_even_light() -> None:
+    picture, work, surround, chart = scene()
+    before = _wall(picture, *ABOUT)
+    assert max(before) / min(before) > 2
+    field = evenness.find(picture, work, surround, chart)
+    assert field is not None and field.sides == 4 and evenness.uneven(field)
+    # The field is the light the scene was made in.
+    assert np.allclose(field.light[1:], (-0.5, -0.8, 0.3, -0.4, 0.2), atol=0.04)
+    assert 1.5 < field.spread < 2.6 and field.left < 0.03
+    after = _wall(evenness.apply(picture, field), *ABOUT)
+    assert max(after) / min(after) < 1.04
+    # The work is what it is in even light, as light as at its middle.
+    flat = scene(lit=False)[0]
+    made = evenness.apply(picture, field)
+    quad = np.array(work) * [COLUMNS, ROWS]
+    (x0, y0), (x1, y1) = quad.min(axis=0).astype(int) + 8, quad.max(axis=0).astype(int) - 8
+    one = evenness._linear(made[y0:y1, x0:x1].astype(float))
+    other = evenness._linear(flat[y0:y1, x0:x1].astype(float))
+    middle = float(np.exp(-0.2 - 0.5 * (field.at[0] - 0.5) - 0.8 * (field.at[1] - 0.5))) / float(
+        np.exp(-0.2)
+    )
+    assert abs(float(np.median(one / np.maximum(other, 1e-4))) / middle - 1) < 0.06
+
+
+def test_nothing_changes_where_the_chart_stands() -> None:
+    picture, work, surround, chart = SCENES["framed, a chart"]()
+    field = evenness.find(picture, work, surround, chart)
+    assert field is not None and chart is not None
+    assert field.at == (0.45, 0.09)
+    made = evenness.apply(picture, field)
+    row, column = int(0.09 * ROWS), int(0.45 * COLUMNS)
+    assert (
+        np.abs(
+            made[row, column - 3 : column + 3].astype(int) - picture[row, column - 3 : column + 3]
+        ).max()
+        <= 1
+    )
+    # The frame is no wall: the field is as with no frame told.
+    after = _wall(made, *ABOUT)
+    assert max(after) / min(after) < 1.05
+
+
+def test_walls_on_two_sides_tell_less_and_one_wall_nothing() -> None:
+    picture, work, surround, chart = SCENES["walls beside"]()
+    beside = evenness.find(picture, work, surround, chart)
+    assert beside is not None and beside.sides == 2
+    # Across the work only a slope; the bend is along the walls.
+    assert beside.light[3] == 0 and beside.light[4] == 0 and beside.light[5] != 0
+    picture, work, surround, chart = SCENES["a wall's corner"]()
+    corner = evenness.find(picture, work, surround, chart)
+    assert corner is not None and corner.sides == 2 and corner.light[3:] == [0, 0, 0]
+    assert evenness._terms(True, False, False, False) is None
+    for name in ("no wall", "one wall"):
+        assert evenness.find(*SCENES[name]()) is None, name
+
+
+def test_a_wall_that_is_no_even_surface_or_a_room_too_dark_tells_nothing() -> None:
+    assert evenness.find(*SCENES["blotched"]()) is None
+    assert evenness.find(*SCENES["a dark room"]()) is None
+
+
+def test_even_light_is_left_alone() -> None:
+    field = evenness.find(*SCENES["even light"]())
+    assert field is not None and not evenness.uneven(field)
+    assert not evenness.uneven(None)
+
+
+def test_the_lights_colour_is_evened_with_it() -> None:
+    picture, work, surround, chart = SCENES["bluer down"]()
+    field = evenness.find(picture, work, surround, chart)
+    assert field is not None
+    assert abs(field.red[2] + 0.1) < 0.02 and abs(field.blue[2] - 0.15) < 0.02
+    made = evenness.apply(picture, field).astype(float)
+    top, foot = made[20:40, -60:-20].mean(axis=(0, 1)), made[-40:-20, -60:-20].mean(axis=(0, 1))
+    assert np.abs(top / top[1] - foot / foot[1]).max() < 0.02
+
+
+def test_a_field_is_kept_as_it_was_found() -> None:
+    field = evenness.find(*scene())
+    assert field is not None
+    assert evenness.Field.from_json(field.to_json()) == field

@@ -193,6 +193,52 @@ int frame_scan_bright_pixels(unsigned char* pixels, int rows, int columns, doubl
     }
 }
 
+int frame_scan_even_find(const unsigned char* pixels, int rows, int columns, const double* work,
+                         const double* surround, const double* chart, frame_scan_even_field* field, char* error,
+                         int error_size) {
+    try {
+        if (!pixels || rows <= 0 || columns <= 0 || !work || !field) return failed("no pixels or no work", error, error_size);
+        cv::Mat photo(rows, columns, CV_8UC3, const_cast<unsigned char*>(pixels));
+        cv::Point2d quads[3][4];
+        const double* given[3] = {work, surround, chart};
+        for (int q = 0; q < 3; q++)
+            for (int k = 0; given[q] && k < 4; k++) quads[q][k] = cv::Point2d(given[q][2 * k], given[q][2 * k + 1]);
+        auto found = frame::scan::find_even(photo, quads[0], surround ? quads[1] : nullptr, chart ? quads[2] : nullptr);
+        *field = frame_scan_even_field{};
+        field->found = found.found ? 1 : 0;
+        for (int k = 0; k < 6; k++) field->light[k] = found.light[k];
+        for (int k = 0; k < 3; k++) field->red[k] = found.red[k], field->blue[k] = found.blue[k];
+        field->at[0] = found.at[0], field->at[1] = found.at[1];
+        field->left = found.left;
+        field->sides = found.sides;
+        field->spread = found.spread;
+        return 0;
+    } catch (const std::exception& err) {
+        return failed(err.what(), error, error_size);
+    } catch (...) {
+        return failed("the light could not be looked at", error, error_size);
+    }
+}
+
+int frame_scan_even_pixels(unsigned char* pixels, int rows, int columns, const frame_scan_even_field* field,
+                           char* error, int error_size) {
+    try {
+        if (!pixels || rows <= 0 || columns <= 0 || !field) return failed("no pixels or no field", error, error_size);
+        cv::Mat photo(rows, columns, CV_8UC3, pixels);
+        frame::scan::Even by;
+        by.found = true;
+        for (int k = 0; k < 6; k++) by.light[k] = field->light[k];
+        for (int k = 0; k < 3; k++) by.red[k] = field->red[k], by.blue[k] = field->blue[k];
+        by.at[0] = field->at[0], by.at[1] = field->at[1];
+        frame::scan::even(photo, by);
+        return 0;
+    } catch (const std::exception& err) {
+        return failed(err.what(), error, error_size);
+    } catch (...) {
+        return failed("the light could not be evened", error, error_size);
+    }
+}
+
 int frame_scan_raw_cells(void) { return frame::raw::CELLS * frame::raw::CELLS * frame::raw::CELLS; }
 
 int frame_scan_raw_learn(const unsigned char* picture, const unsigned char* truth, int rows, int columns,

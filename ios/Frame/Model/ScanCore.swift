@@ -209,6 +209,109 @@ enum ScanCore {
         guard status == 0 else { throw Failed(told: told(error)) }
     }
 
+    /// How the room's light goes across a photograph, told by the wall
+    /// about the work (the server's `evenness.Field`; Mateusz 2026-12-05
+    /// 17:21 UTC, of the trial on his forest: "Próba którą pokazałeś
+    /// wygląda super").
+    struct Even: Equatable, Sendable {
+        /// The log of light as a polynomial of the place (x and y from
+        /// -0.5 to 0.5: 1, x, y, x², x·y, y²), and the logs of red and of
+        /// blue over green as planes.
+        var light: [Double]
+        var red: [Double]
+        var blue: [Double]
+        /// Where nothing changes (0–1 across and down): the chart's
+        /// middle, else the work's.
+        var at: [Double]
+        /// How far the wall is off the field, how many of the work's
+        /// sides had a wall, how many times the light differs across it.
+        var left: Double
+        var sides: Int
+        var spread: Double
+
+        /// As the server reads it (`evenness.Field.from_json`).
+        var told: [String: Any] {
+            ["light": light, "red": red, "blue": blue, "at": at, "left": left, "sides": sides, "spread": spread]
+        }
+
+        fileprivate var field: frame_scan_even_field {
+            var field = frame_scan_even_field()
+            field.found = 1
+            if light.count == 6 {
+                field.light = (light[0], light[1], light[2], light[3], light[4], light[5])
+            }
+            if red.count == 3 { field.red = (red[0], red[1], red[2]) }
+            if blue.count == 3 { field.blue = (blue[0], blue[1], blue[2]) }
+            if at.count == 2 { field.at = (at[0], at[1]) }
+            field.left = left
+            field.sides = Int32(sides)
+            field.spread = spread
+            return field
+        }
+    }
+
+    /// The room's light in `pixels` (rows × columns × RGB, a byte each:
+    /// the whole photograph, at any size) by the wall about `work` (x and
+    /// y of its four corners, 0–1 across and down; `surround` its frame's,
+    /// `chart` a colour chart's): the server's `evenness.find`. nil where
+    /// no wall tells.
+    static func evenField(
+        in pixels: [UInt8], rows: Int, columns: Int, work: [[Double]], surround: [[Double]]?, chart: [[Double]]?
+    ) throws -> Even? {
+        func flat(_ quad: [[Double]]?) -> [Double]? {
+            guard let quad, quad.count == 4, quad.allSatisfy({ $0.count == 2 }) else { return nil }
+            return quad.flatMap { $0 }
+        }
+        guard rows > 0, columns > 0, pixels.count == rows * columns * 3, let work = flat(work) else {
+            throw Failed(told: "the picture is not rows × columns × 3, or the work has no four corners")
+        }
+        let surround = flat(surround), chart = flat(chart)
+        var field = frame_scan_even_field()
+        var error = [CChar](repeating: 0, count: 512)
+        let size = Int32(error.count)
+        let status = pixels.withUnsafeBufferPointer { raw -> Int32 in
+            work.withUnsafeBufferPointer { work in
+                // (None is an empty array, told as no pointer.)
+                (surround ?? []).withUnsafeBufferPointer { surround in
+                    (chart ?? []).withUnsafeBufferPointer { chart in
+                        frame_scan_even_find(
+                            raw.baseAddress, Int32(rows), Int32(columns), work.baseAddress,
+                            surround.isEmpty ? nil : surround.baseAddress, chart.isEmpty ? nil : chart.baseAddress,
+                            &field, &error, size
+                        )
+                    }
+                }
+            }
+        }
+        guard status == 0 else { throw Failed(told: told(error)) }
+        guard field.found != 0 else { return nil }
+        return Even(
+            light: withUnsafeBytes(of: field.light) { Array($0.bindMemory(to: Double.self)) },
+            red: withUnsafeBytes(of: field.red) { Array($0.bindMemory(to: Double.self)) },
+            blue: withUnsafeBytes(of: field.blue) { Array($0.bindMemory(to: Double.self)) },
+            at: withUnsafeBytes(of: field.at) { Array($0.bindMemory(to: Double.self)) },
+            left: field.left, sides: Int(field.sides), spread: field.spread
+        )
+    }
+
+    /// `pixels` (as above: the photograph the field was found in, at any
+    /// size) in even light, in place: the server's `evenness.apply`.
+    static func even(_ pixels: inout [UInt8], rows: Int, columns: Int, by even: Even) throws {
+        guard rows > 0, columns > 0, pixels.count == rows * columns * 3 else {
+            throw Failed(told: "the picture is not rows × columns × 3")
+        }
+        guard even.light.count == 6, even.red.count == 3, even.blue.count == 3, even.at.count == 2 else {
+            throw Failed(told: "the field is not six, three, three and two numbers")
+        }
+        var field = even.field
+        var error = [CChar](repeating: 0, count: 512)
+        let size = Int32(error.count)
+        let status = pixels.withUnsafeMutableBufferPointer { raw in
+            frame_scan_even_pixels(raw.baseAddress, Int32(rows), Int32(columns), &field, &error, size)
+        }
+        guard status == 0 else { throw Failed(told: told(error)) }
+    }
+
     /// The floats of a way from the phone's picture to a chart's colours.
     static var rawTableCount: Int { Int(frame_scan_raw_cells()) * 3 }
 

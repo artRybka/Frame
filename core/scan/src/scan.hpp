@@ -95,4 +95,28 @@ void bright(cv::Mat& photo, double at);
 std::vector<float> learn(const cv::Mat& picture, const cv::Mat& truth);
 void through(cv::Mat& photo, const std::vector<float>& table);
 
+/// How the room's light goes across a photograph (`imaging/evenness.py`
+/// `Field`): the log of light as a polynomial of the place (x and y from
+/// -0.5 to 0.5: 1, x, y, x², x·y, y²), the logs of red and of blue over
+/// green as planes, the place where nothing changes, how far the wall is
+/// off the field, how many of the work's sides had a wall, and how many
+/// times the light differs across the work.
+struct Even {
+    bool found = false;
+    double light[6] = {0, 0, 0, 0, 0, 0};
+    double red[3] = {0, 0, 0}, blue[3] = {0, 0, 0};
+    double at[2] = {0.5, 0.5};
+    double left = 0;
+    int sides = 0;
+    double spread = 1;
+};
+
+/// `evenness.find`: the field in `picture` (8 bits, sRGB) by the wall
+/// about `work` (four corners, 0–1 across and down; `surround` its
+/// frame's and `chart` a colour chart's, or null).
+Even find_even(const cv::Mat& picture, const cv::Point2d work[4], const cv::Point2d* surround,
+               const cv::Point2d* chart);
+/// `evenness.apply`, in place.
+void even(cv::Mat& photo, const Even& field);
+
 }  // namespace frame::scan

@@ -1,0 +1,226 @@
+import Accelerate
+import CoreGraphics
+import CoreVideo
+import UIKit
+
+/// The room's light taken out of a photograph of his work (Mateusz
+/// 2026-12-05 16:40 UTC: "Przeanalizuj jeszcze proszę całą procedurę
+/// skanowania… zaproponuj możliwe ulepszenia dotyczące jakości finalnego
+/// skanu"; 17:21, shown the trial on his forest: "Próba którą pokazałeś
+/// wygląda super"). A colour chart sets the colours and the light for the
+/// place where it stands; his forest hung under light from the upper
+/// left, 2.7 times less of it at the lower right, so that half came out
+/// a stop too dark. The wall about the work is one colour all over: what
+/// it shows is the light alone, and the work's light is divided by it
+/// (the server's `imaging/evenness.py`, the core's `scan_even.cpp`).
+///
+/// It is found once he has set the corners, in the photograph shown, and
+/// taken out of the pictures he sees and of the one photograph made of
+/// the scan (`OwnFinish`), after the three are made one: what the side
+/// photographs take off a work under glass is taken off before. His to
+/// turn off on the scan's page (`OwnScanResult`), and not there at all
+/// where no wall tells or the light is even.
+enum OwnEven {
+    /// Light that differs less than this across the work is even
+    /// (`evenness.SPREAD_LEAST`).
+    static let spreadLeast = 1.06
+    /// The long side the wall is looked at in (the core looks at less).
+    static let lookedSide: CGFloat = 768
+    /// A frame's corners are gone by where the work lies within them,
+    /// give or take this much of the photograph.
+    static let frameSlack = 0.02
+
+    /// From how many times more light on one side of the work than on
+    /// another he is told of it at the camera, and under what he is told
+    /// no more (so that the word does not flicker).
+    static let saidFrom = 1.6
+    static let saidUntil = 1.4
+    /// The long side the camera's running picture is looked at in.
+    static let liveSide = 384
+
+    /// Whether he is told at the camera that the light is uneven, after a
+    /// look that found `spread` (nil: no wall told) when `was` was said.
+    static func said(_ spread: Double?, was: Bool) -> Bool {
+        guard let spread else { return false }
+        return spread >= (was ? saidUntil : saidFrom)
+    }
+
+    /// How many times the room's light differs across the work in one of
+    /// the camera's running pictures (the sensor's, lying on its side
+    /// when the phone is upright), by the wall about `outline` (0–1
+    /// across and down the upright screen's picture); nil where no wall
+    /// tells, or the picture is of a kind not read here.
+    static func spread(in picture: CVPixelBuffer, outline: [CGPoint]) -> Double? {
+        guard outline.count == 4, let seen = pixels(of: picture) else { return nil }
+        // Upright (u, v) lies at (v, 1 - u) of the sensor's picture.
+        let work = outline.map { [Double($0.y), 1 - Double($0.x)] }
+        let field = try? ScanCore.evenField(
+            in: seen.pixels, rows: seen.rows, columns: seen.columns, work: work, surround: nil, chart: nil
+        )
+        return field?.spread
+    }
+
+    /// A running picture's pixels (rows × columns × RGB, a byte each), no
+    /// longer than `liveSide`, each the one at its place (none averaged):
+    /// of the camera's two planes (light, and colour at half the size) or
+    /// of BGRA.
+    static func pixels(of picture: CVPixelBuffer) -> (pixels: [UInt8], rows: Int, columns: Int)? {
+        let kind = CVPixelBufferGetPixelFormatType(picture)
+        let full = kind == kCVPixelFormatType_420YpCbCr8BiPlanarFullRange
+        let video = kind == kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
+        guard full || video || kind == kCVPixelFormatType_32BGRA else { return nil }
+        guard CVPixelBufferLockBaseAddress(picture, .readOnly) == kCVReturnSuccess else { return nil }
+        defer { CVPixelBufferUnlockBaseAddress(picture, .readOnly) }
+        let width = CVPixelBufferGetWidth(picture), height = CVPixelBufferGetHeight(picture)
+        guard width > 1, height > 1 else { return nil }
+        let step = max(1, (max(width, height) + liveSide - 1) / liveSide)
+        let columns = width / step, rows = height / step
+        guard columns > 0, rows > 0 else { return nil }
+        var out = [UInt8](repeating: 0, count: rows * columns * 3)
+        func byte(_ value: Double) -> UInt8 { UInt8(min(255, max(0, value.rounded()))) }
+        if kind == kCVPixelFormatType_32BGRA {
+            guard let base = CVPixelBufferGetBaseAddress(picture) else { return nil }
+            let row = CVPixelBufferGetBytesPerRow(picture)
+            let bytes = base.assumingMemoryBound(to: UInt8.self)
+            for y in 0 ..< rows {
+                for x in 0 ..< columns {
+                    let from = y * step * row + x * step * 4, to = (y * columns + x) * 3
+                    out[to] = bytes[from + 2]
+                    out[to + 1] = bytes[from + 1]
+                    out[to + 2] = bytes[from]
+                }
+            }
+            return (out, rows, columns)
+        }
+        guard CVPixelBufferGetPlaneCount(picture) >= 2,
+              let lightBase = CVPixelBufferGetBaseAddressOfPlane(picture, 0),
+              let colourBase = CVPixelBufferGetBaseAddressOfPlane(picture, 1)
+        else { return nil }
+        let lightRow = CVPixelBufferGetBytesPerRowOfPlane(picture, 0)
+        let colourRow = CVPixelBufferGetBytesPerRowOfPlane(picture, 1)
+        let colourWidth = CVPixelBufferGetWidthOfPlane(picture, 1), colourHeight = CVPixelBufferGetHeightOfPlane(picture, 1)
+        guard colourWidth > 0, colourHeight > 0 else { return nil }
+        let light = lightBase.assumingMemoryBound(to: UInt8.self)
+        let colour = colourBase.assumingMemoryBound(to: UInt8.self)
+        // The camera's video range keeps light in 16–235 and colour in 16–240.
+        let lightGain = full ? 1.0 : 255.0 / 219.0, lightFrom = full ? 0.0 : 16.0
+        let colourGain = full ? 1.0 : 255.0 / 224.0
+        for y in 0 ..< rows {
+            for x in 0 ..< columns {
+                let px = x * step, py = y * step
+                let at = min(py / 2, colourHeight - 1) * colourRow + min(px / 2, colourWidth - 1) * 2
+                let seen = (Double(light[py * lightRow + px]) - lightFrom) * lightGain
+                let blue = (Double(colour[at]) - 128) * colourGain, red = (Double(colour[at + 1]) - 128) * colourGain
+                // (BT.709, as the camera writes its pictures.)
+                let to = (y * columns + x) * 3
+                out[to] = byte(seen + 1.5748 * red)
+                out[to + 1] = byte(seen - 0.1873 * blue - 0.4681 * red)
+                out[to + 2] = byte(seen + 1.8556 * blue)
+            }
+        }
+        return (out, rows, columns)
+    }
+
+    /// Whether there is anything to take out (`evenness.uneven`).
+    static func uneven(_ field: ScanCore.Even?) -> Bool {
+        guard let field else { return false }
+        return field.spread >= spreadLeast
+    }
+
+    /// `frame` where it is a frame about `work` (he may have moved the
+    /// work's corners since it was found); else none.
+    static func held(_ frame: [[Double]]?, about work: [[Double]]) -> [[Double]]? {
+        guard let frame, frame.count == 4, work.count == 4,
+              (frame + work).allSatisfy({ $0.count == 2 })
+        else { return nil }
+        let xs = frame.map { $0[0] }, ys = frame.map { $0[1] }
+        guard let left = xs.min(), let right = xs.max(), let top = ys.min(), let bottom = ys.max() else { return nil }
+        let within = work.allSatisfy {
+            $0[0] >= left - frameSlack && $0[0] <= right + frameSlack
+                && $0[1] >= top - frameSlack && $0[1] <= bottom + frameSlack
+        }
+        return within ? frame : nil
+    }
+
+    /// The room's light in `image` (the whole photograph, upright) by the
+    /// wall about `work` (corners on it, 0–1 across and down; `surround`
+    /// its frame's, `chart` a colour chart's); nil where no wall tells.
+    /// Never on the main thread.
+    static func find(
+        in image: UIImage, work: [[Double]], surround: [[Double]]?, chart: [[Double]]?
+    ) -> ScanCore.Even? {
+        guard let small = drawn(image, side: lookedSide) else { return nil }
+        return try? ScanCore.evenField(
+            in: small.pixels, rows: small.rows, columns: small.columns, work: work, surround: surround, chart: chart
+        )
+    }
+
+    /// `image` (the photograph the field was found in, at any size) in
+    /// even light; nil where it could not be made. Never on the main thread.
+    static func applied(_ image: UIImage, by field: ScanCore.Even) -> UIImage? {
+        guard var whole = drawn(image, side: nil) else { return nil }
+        do {
+            try ScanCore.even(&whole.pixels, rows: whole.rows, columns: whole.columns, by: field)
+        } catch {
+            return nil
+        }
+        guard let provider = CGDataProvider(data: Data(whole.pixels) as CFData),
+              let made = CGImage(
+                  width: whole.columns, height: whole.rows, bitsPerComponent: 8, bitsPerPixel: 24,
+                  bytesPerRow: whole.columns * 3, space: whole.colours,
+                  bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.none.rawValue),
+                  provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent
+              )
+        else { return nil }
+        return UIImage(cgImage: made, scale: image.scale, orientation: .up)
+    }
+
+    private struct Drawn {
+        var pixels: [UInt8]
+        var rows: Int
+        var columns: Int
+        var colours: CGColorSpace
+    }
+
+    /// `image`'s pixels (rows × columns × RGB, a byte each), whole or no
+    /// longer than `side`, in its own colours where they are plain ones
+    /// (as `OwnPicture.straight` draws a photograph).
+    private static func drawn(_ image: UIImage, side: CGFloat?) -> Drawn? {
+        // (What the steps show is upright already: `OwnWorkFlow.upright`.)
+        guard image.imageOrientation == .up, let cg = image.cgImage, cg.width > 0, cg.height > 0 else { return nil }
+        let scale = side.map { min(1, $0 / CGFloat(max(cg.width, cg.height))) } ?? 1
+        let columns = max(1, Int((CGFloat(cg.width) * scale).rounded()))
+        let rows = max(1, Int((CGFloat(cg.height) * scale).rounded()))
+        var spaces: [CGColorSpace] = []
+        if let own = cg.colorSpace, own.model == .rgb, own.supportsOutput, !own.isWideGamutRGB { spaces.append(own) }
+        if let wide = CGColorSpace(name: CGColorSpace.displayP3) { spaces.append(wide) }
+        spaces.append(CGColorSpaceCreateDeviceRGB())
+        var drawing: (context: CGContext, colours: CGColorSpace)?
+        for space in spaces where drawing == nil {
+            if let made = CGContext(
+                data: nil, width: columns, height: rows, bitsPerComponent: 8, bytesPerRow: columns * 4,
+                space: space, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue
+            ) {
+                drawing = (made, space)
+            }
+        }
+        guard let (context, colours) = drawing else { return nil }
+        context.interpolationQuality = scale < 1 ? .high : .none
+        context.draw(cg, in: CGRect(x: 0, y: 0, width: columns, height: rows))
+        guard let data = context.data else { return nil }
+        var pixels = [UInt8](repeating: 0, count: rows * columns * 3)
+        let rowBytes = context.bytesPerRow
+        let converted = pixels.withUnsafeMutableBytes { raw -> vImage_Error in
+            guard let base = raw.baseAddress else { return kvImageNullPointerArgument }
+            var from = vImage_Buffer(
+                data: data, height: vImagePixelCount(rows), width: vImagePixelCount(columns), rowBytes: rowBytes
+            )
+            var to = vImage_Buffer(
+                data: base, height: vImagePixelCount(rows), width: vImagePixelCount(columns), rowBytes: columns * 3
+            )
+            return vImageConvert_RGBA8888toRGB888(&from, &to, vImage_Flags(kvImageNoFlags))
+        }
+        guard converted == kvImageNoError else { return nil }
+        return Drawn(pixels: pixels, rows: rows, columns: columns, colours: colours)
+    }
+}

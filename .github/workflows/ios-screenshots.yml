@@ -333,6 +333,9 @@ jobs:
             # (the middle, and towards the chart's own light).
             capture own-bright 18 "own-bright-$appearance"
             capture own-bright 18 "own-bright-dark-$appearance" -scanBright dark
+            # The room's light told by the wall about the work: his to
+            # have taken out (a light made up, the demo has no wall).
+            capture own-bright 18 "own-bright-even-$appearance" -scanEven YES
             # The description of an own work ("Opis"): its lower fields as
             # filled (the technique and the support, a field each), and a
             # title of two lines with the authors of his other works

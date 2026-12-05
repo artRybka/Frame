@@ -125,6 +125,9 @@ struct OwnCamera: View {
     @State private var blindSince: Date?
     /// The camera has little light.
     @State private var dim = false
+    /// The room's light falls on the work unevenly, by the wall about its
+    /// outline in the running picture (`OwnEven.said`).
+    @State private var uneven = false
     /// What is drawn over the picture and said under it.
     @State private var look = OwnScanLook()
     /// What the helper says, held until something else has been true a moment.
@@ -184,6 +187,7 @@ struct OwnCamera: View {
         var look = OwnScanLook(number: number)
         look.manual = manual
         look.dim = dim
+        look.uneven = uneven
         look.quarter = quarter
         guard scan != nil else {
             look.live = outline
@@ -350,6 +354,10 @@ struct OwnCamera: View {
             camera.seen = { found, dark in
                 if dark != dim { dim = dark }
                 see(found)
+            }
+            camera.lit = { spread in
+                let now = OwnEven.said(spread, was: uneven)
+                if now != uneven { uneven = now }
             }
             access = await camera.start()
             // No pictures to look for the work in: he presses the shutter.
@@ -585,6 +593,7 @@ struct OwnCamera: View {
         sight = nil
         outline = nil
         dim = false
+        uneven = false
         arLive = false
         let held = heldAs
         ar.began = { tinted in
@@ -925,6 +934,13 @@ final class OwnCameraSession: NSObject, AVCapturePhotoCaptureDelegate, AVCapture
     /// right, bottom left), or none, and whether the camera has little
     /// light (on the main thread).
     var seen: (([CGPoint]?, Bool) -> Void)?
+    /// How many times the room's light differs across the work in the
+    /// running picture, by the wall about its outline (`OwnEven.spread`;
+    /// nil where no wall tells), every `lightPace` (on the main thread).
+    var lit: ((Double?) -> Void)?
+    /// On the looking queue: when the light was last looked at.
+    private var lightLooked = Date.distantPast
+    private static let lightPace: TimeInterval = 0.7
     /// The running picture is looked at (else there is no outline, ever).
     private(set) var sees = false
     /// The camera's focal length in half-widths of the upright screen's picture.
@@ -1070,6 +1086,12 @@ final class OwnCameraSession: NSObject, AVCapturePhotoCaptureDelegate, AVCapture
         let device = (connection.inputPorts.first?.input as? AVCaptureDeviceInput)?.device
         let dark = device.map { Self.dim(seconds: $0.exposureDuration.seconds, iso: Double($0.iso)) } ?? false
         DispatchQueue.main.async { [weak self] in self?.seen?(outline, dark) }
+        // How evenly the room lights the work, now and then.
+        if lit != nil, Date.now.timeIntervalSince(lightLooked) >= Self.lightPace {
+            lightLooked = .now
+            let spread = outline.flatMap { OwnEven.spread(in: picture, outline: $0) }
+            DispatchQueue.main.async { [weak self] in self?.lit?(spread) }
+        }
     }
 
     /// The rectangles in one of the camera's pictures and what Vision

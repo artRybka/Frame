@@ -57,6 +57,11 @@ struct OwnScanResult: View {
     /// How light the work is shown (0 the chart's light … 1 the phone's);
     /// nil where no chart the phone read set its colours.
     var bright: Binding<Double>?
+    /// Whether the room's light is taken out of the work, where the wall
+    /// about it told that it falls unevenly (`OwnEven`; Mateusz 2026-12-05
+    /// 17:21 UTC): the two pictures given are then in even light, or as
+    /// taken. nil where there is nothing to take out, and nothing to choose.
+    var even: Binding<Bool>?
     /// Back to the camera, for the three anew.
     let again: () -> Void
     /// On, with the scan or (`true`) with the one photograph from the
@@ -151,6 +156,20 @@ struct OwnScanResult: View {
                         .padding(.top, scanned ? 10 : 8)
                         .disabled(busy)
                 }
+                if let even {
+                    // (A switch's track was too dim on this dark page to
+                    // tell on from off: the same control as the one above.)
+                    Picker("Światło", selection: even.animation(.easeInOut(duration: OwnScanPicture.turn))) {
+                        Text("Światło jak było").tag(false)
+                        Text("Wyrównane").tag(true)
+                    }
+                    .pickerStyle(.segmented)
+                    .frame(maxWidth: 300)
+                    .padding(.horizontal, Theme.gutter)
+                    .padding(.top, 10)
+                    .disabled(busy)
+                    .accessibilityLabel("Światło na dziele")
+                }
                 Spacer(minLength: 12)
                 HStack(spacing: 12) {
                     Button("Powtórz", action: again)
@@ -181,6 +200,12 @@ struct OwnScanResult: View {
         }
         .onChange(of: chosen) { tint() }
         .onChange(of: lit) { tint() }
+        .onChange(of: even?.wrappedValue) {
+            // Other pictures: the small ones are made of them anew.
+            guard small != nil else { return }
+            small = (OwnBalance.small(before), scanned ? OwnBalance.small(after) : OwnBalance.small(before))
+            tint()
+        }
     }
 
     /// The two as they are at the balance set (untouched at none) and as
