@@ -296,13 +296,13 @@ def through(picture: NDArray[np.uint8], table: NDArray[np.float32]) -> NDArray[n
     return out
 
 
-@numba.njit(cache=True, nogil=True, parallel=True)
+@numba.njit(cache=True, nogil=True)
 def _through(
     picture: NDArray[np.uint8], out: NDArray[np.uint8], flat: NDArray[np.float64]
 ) -> None:  # pragma: no cover - compiled
     cells = CELLS
     top = cells - 2
-    for y in numba.prange(picture.shape[0]):
+    for y in range(picture.shape[0]):
         for x in range(picture.shape[1]):
             ar = picture[y, x, 0] * (cells - 1) / 255
             ag = picture[y, x, 1] * (cells - 1) / 255

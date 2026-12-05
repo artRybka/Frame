@@ -90,7 +90,7 @@ def apply(img: Image.Image, bright: float) -> Image.Image:
     return Image.fromarray(out)
 
 
-@numba.njit(cache=True, nogil=True, parallel=True)
+@numba.njit(cache=True, nogil=True)
 def _lit_pixels(
     pixels: NDArray[np.uint8],
     out: NDArray[np.uint8],
@@ -100,7 +100,7 @@ def _lit_pixels(
 ) -> None:  # pragma: no cover - compiled
     rows, columns = pixels.shape[0], pixels.shape[1]
     last = len(table) - 1
-    for y in numba.prange(rows):
+    for y in range(rows):
         for x in range(columns):
             r = eight[pixels[y, x, 0]]
             g = eight[pixels[y, x, 1]]
