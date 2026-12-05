@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.145.540
+
+- Studium dnia: menu „…” ma „Popraw kadr” (albo „Przytnij zdjęcie”)
+  i „Cofnij kadrowanie”, tak jak karta dzieła. Studium od razu pokazuje
+  dzieło w nowym kadrze.
+
 ## 1.145.539
 
 - Spis Paris Musées na serwerze: serwer przez kilka nocy przepisuje ich
