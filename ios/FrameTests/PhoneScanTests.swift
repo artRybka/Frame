@@ -1236,11 +1236,13 @@ final class PhoneScanTests: XCTestCase {
         said.zoom = 2
         XCTAssertNil(OwnLensChoice.bend(said))
         said.zoom = 1
-        said.width = 6048
+        // Held on its side.
+        (said.width, said.height) = (6048, 8064)
         XCTAssertEqual(OwnLensChoice.bend(said), OwnBend(k1: -0.023))
-        said.height = 6048
+        // Cut square: not the sensor's whole picture.
+        said.width = 8064
         XCTAssertNil(OwnLensChoice.bend(said))
-        said.height = 8064
+        said.width = 6048
         said.model = "iPhone 16 Pro Max"
         XCTAssertNil(OwnLensChoice.bend(said))
     }
