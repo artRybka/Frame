@@ -383,6 +383,15 @@ struct OwnWorkFlow: View {
             defer { finding = false }
             let began = ProcessInfo.processInfo.systemUptime
             var made = OwnHere(first: file, said: said)
+            made.raw = shots.raw
+            made.camera = file
+            made.sides = shots.sides.indices.compactMap { shots.file($0 + 1) }
+            // (What is no number is no JSON.)
+            made.taken = [
+                "angles": shots.angles.map { $0.isFinite ? $0 : 0 },
+                "trace": shots.trace.filter { $0.value.isFinite },
+            ]
+            if let outline = shots.outline { made.taken["outline"] = outline }
             var shots = shots
             var own: PhoneChart.Made?
             if let raw = shots.raw {
@@ -479,6 +488,20 @@ struct OwnWorkFlow: View {
             guard incoming?.token == waiting.token else { return false }
             made.kept = kept.token
             here = made
+            // What it was made of, after it and in no one's way.
+            var noted = told
+            noted.merge(made.taken) { said, _ in said }
+            let app = Bundle.main.infoDictionary ?? [:]
+            noted["app"] = "\(app["CFBundleShortVersionString"] ?? "?") (\(app["CFBundleVersion"] ?? "?"))"
+            noted["phone"] = ScanTrial.model
+            if let table = phoneChart?.table { noted["table"] = table.map { (Double($0) * 100_000).rounded() / 100_000 } }
+            if let camera = made.camera, JSONSerialization.isValidJSONObject(noted),
+               let note = try? JSONSerialization.data(withJSONObject: noted, options: [.sortedKeys]) {
+                OwnSources(
+                    raw: made.raw, first: camera, sides: made.sides,
+                    trued: phoneChart != nil ? made.first : nil, merged: made.made?.picture, note: note
+                ).send(token: kept.token, by: model.backend)
+            }
             // From here on the server's: the hints, the work added.
             incoming?.token = kept.token
             return true
@@ -1197,6 +1220,13 @@ struct OwnHere {
     var note: [String: Any] = [:]
     /// The server's token of the photograph sent.
     var kept: String?
+    /// What the scan was made of, for the server to keep (`OwnSources`):
+    /// the sensor's light, the camera's own first photograph, the side
+    /// ones' files, and what the camera noted of the scan.
+    var raw: Data?
+    var camera: Data?
+    var sides: [Data] = []
+    var taken: [String: Any] = [:]
 
     init(first: Data, said: OwnLensSaid?) {
         self.first = first

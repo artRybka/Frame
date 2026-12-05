@@ -40,9 +40,73 @@ import numpy as np
 from numpy.typing import NDArray
 
 from .color import linear_to_oklab
-from .colorchecker import _REFERENCE, CANDIDATES, SEEN_SIDE
+from .colorchecker import CANDIDATES, SEEN_SIDE
 
 Floats = NDArray[np.float64]
+
+#: The Classic's 24 patches as their maker measures the charts made since
+#: November 2014 (L*a*b*, D50; X-Rite's reference data, which Calibrite's
+#: charts are made to), row by row from "dark skin" to "black", white the
+#: first of the six greys. The paints of the patches were changed then:
+#: against the older sRGB table (:data:`.colorchecker.REFERENCE`, which
+#: the photographs' own way still goes by) they are 0.010 apart in OKLab
+#: on average and 0.023 at the most (blue, red, orange), as much as the
+#: whole fit leaves. His chart is a Calibrite ColorChecker Passport Photo
+#: 2 (Mateusz 2026-12-05 17:21 UTC: "kupiona miesiąc temu").
+REFERENCE_LAB = (
+    (37.54, 14.37, 14.92), (64.66, 19.27, 17.50), (49.32, -3.82, -22.54),
+    (43.46, -12.74, 22.72), (54.94, 9.61, -24.79), (70.48, -32.26, -0.37),
+    (62.73, 35.83, 56.50), (39.43, 10.75, -45.17), (50.57, 48.64, 16.67),
+    (30.10, 22.54, -20.87), (71.77, -24.13, 58.19), (71.51, 18.24, 67.37),
+    (28.37, 15.42, -49.80), (54.38, -39.72, 32.27), (42.43, 51.05, 28.62),
+    (81.80, 2.67, 80.41), (50.63, 51.28, -14.12), (49.57, -29.71, -28.32),
+    (95.19, -1.03, 2.93), (81.29, -0.57, 0.44), (66.89, -0.75, -0.06),
+    (50.76, -0.13, 0.14), (35.63, -0.46, -0.48), (20.64, 0.07, -0.46),
+)  # fmt: skip
+
+
+def _light_of(lab: tuple[tuple[float, float, float], ...]) -> tuple[tuple[float, ...], ...]:
+    """L*a*b* (D50) as linear sRGB light (D65, Bradford), to eight places:
+    a colour sRGB cannot show (the chart's cyan) has a channel below 0."""
+    l_, a, b = np.array(lab, np.float64).T
+    fy = (l_ + 16) / 116
+    fx, fz = fy + a / 500, fy - b / 200
+
+    def back(t: Floats) -> Floats:
+        return np.where(t > 6 / 29, t**3, 3 * (6 / 29) ** 2 * (t - 4 / 29))
+
+    xyz = np.stack([0.96422 * back(fx), back(fy), 0.82521 * back(fz)], axis=1)
+    bradford = np.array(
+        [
+            [0.9555766, -0.0230393, 0.0631636],
+            [-0.0282895, 1.0099416, 0.0210077],
+            [0.0122982, -0.0204830, 1.3299098],
+        ]
+    )
+    to_srgb = np.array(
+        [
+            [3.2404542, -1.5371385, -0.4985314],
+            [-0.9692660, 1.8760108, 0.0415560],
+            [0.0556434, -0.2040259, 1.0572252],
+        ]
+    )
+    light = xyz @ bradford.T @ to_srgb.T
+    return tuple(tuple(round(float(v), 8) for v in row) for row in light)
+
+
+#: The same as light (linear sRGB): what the fit takes the patches to. The
+#: core has these very numbers (``tools/constants.py``).
+REFERENCE_LIGHT = _light_of(REFERENCE_LAB)
+_REFERENCE = np.array(REFERENCE_LIGHT, np.float64)
+
+
+def patches() -> NDArray[np.uint8]:
+    """The 24 patches as sRGB shows them (24 × 3, uint8): a chart to
+    draw, for the tests and the core's tools."""
+    light = np.clip(_REFERENCE, 0.0, 1.0)
+    coded = np.where(light <= 0.0031308, light * 12.92, 1.055 * light ** (1 / 2.4) - 0.055)
+    return np.round(coded * 255).astype(np.uint8)
+
 
 #: The picture the chart is looked for in: its light so many times what
 #: makes this share of its pixels (by their brightest channel) reach
@@ -181,7 +245,7 @@ def patches_of(small: NDArray[Any], cells: Floats) -> Floats | None:
 def off(light: Floats) -> Floats:
     """How far each patch's ``light`` (true light) is from its colour."""
     there = linear_to_oklab(np.clip(light, 0.0, 1.0)).astype(np.float64)
-    true_ = linear_to_oklab(_REFERENCE).astype(np.float64)
+    true_ = linear_to_oklab(np.clip(_REFERENCE, 0.0, 1.0)).astype(np.float64)
     return np.asarray(np.linalg.norm(there - true_, axis=1))
 
 

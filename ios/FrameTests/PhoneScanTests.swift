@@ -1031,14 +1031,14 @@ final class PhoneScanTests: XCTestCase {
         """
 
     static let rawLit = """
-        ane7e3W9inO9mG+9pG2+r2u+uGm/wma/ymS/02DA2l7A4lvA6VjB8FTA9lHA/7OqZ4K7eYC7iH28lnu9onm9rHe+t3W9wHK+
-        yXC/0W6/2WvA4GnB6GfB7mPC9mDD/F7DZIu4doq5hoi6lIa7n4S8qoG8tX+9vn2+x3u/z3nA2HfB33TC53LD7XDE9G3F+2vG
-        X5W2c5O3g5G4kY+6nY27qYu8s4q9vYi/xYXAzoPB1oHC3n/D5X3F7HvG83jH+XXIXJ20cJu2gJq3j5i5nJW6ppS8sZK9u5C/
-        xI7AzY3C1IvD3YjF5IbG6oTI8oLJ+IDKWKSxbaOzfqG1jaC4mp66pZy7sJu9uZi/wpbBzJTD05PE25HG44/I6Y3J8YrL94jN
-        U6yvaquxfKi0i6e2l6W4o6S6rqK9t6C/wZ/ByZ3D0prF2ZjH4ZfJ55XL75LN9ZDPT7OtZrGweLCyh661la23oaq6q6m8tqfA
-        v6bByKTD0KHF16DI3p7K5pzM7ZnO85jQSrmqY7iudraxhbW0k7O3n7G5qq+8s66/vazBxqrEzqjG1qbJ3aXL5KLO66DQ8Z7S
-        Rb+oYL6rc7yvgruykLi1nbe4p7W7srS+u7HBxLDEza7G1K3J26vM4qjO6afR8KXTP8WlW8Spb8KsgMCxjr60mr24pru7sLm+
-        ubfBwrbEyrTH0rPK2bDN4a7Q6K3T7qvWAAAAWMmna8erfMWvi8SzmMK2o8G6rb69t73BwLvEyLrH0bfL2LbO37TR5rPU7LHY
+        ane8fHW9i3O9mXC9pW6+r2u+uWm/wma/y2S/02DA2l7A4lvA6VjB71TA9lHA/7KpZ4K7eoC7iH68lnu9onm9rXe+t3W+wHO/
+        yXC/0G6/2WvA4GnB6GbB7mPC9WDD+17DZIy5doq5hoi6lIa7n4S8qoG8tX+9vn2+x3u/z3nA13bB33TC5nLD7HDE9GzF+mrG
+        X5W2dJO3g5G4kY+6nY27qYu8s4q9vYe/xYXAzoPB1oHC3X/D5XzF63rG8njH+XXIXJ2zcJu1gJq2j5e4nJW5ppS7sZK8upC+
+        xI2/zIzB04rC3IjE44bF6oTI8YHI93/JV6SxbaOzfqG1jKC3mZ25pZu6r5q8uZi+wZbAy5PC0pLD2pDF4o7H6IzI74rK9ofM
+        U6uuaaqxe6i0iqe2l6W4oqO6raG8tp++wJ7AyJzC0ZrE2JfG4JbI55TK7pLM9JDOTrKsZrCveK+xh620lKy2oKq6q6i8taa/
+        v6XBx6PDz6HF1p/I3p3K5ZvM7JnO8pjPSrmqYretdrWwhLSzkrK2n7G4qa+7s62+vKvAxarDzqjF1aXI3KTK46LN6qDP8Z7R
+        Rb+nX72qcruvgrqykLi1nLe4p7S7sbO+urHBxLDEzK3G06zJ2qrM4qjO6afR76TTP8SlW8Opb8Gsf8Cwjb6zmry3pbq6r7m9
+        ubfAwbbDybPG0rLJ2bDM4K7P563S7arVAAAAV8ima8eqfMWui8Ozl8G2o8C6rb69tr3BwLrEyLnH0LfL17bO37TR5rLU7LDX
         """
 
     static let rawPicture = """
@@ -1283,6 +1283,40 @@ final class PhoneScanTests: XCTestCase {
         let size = try XCTUnwrap(PhoneScan.size(of: warmer.file))
         XCTAssertEqual(size.columns, 8)
         XCTAssertEqual(size.rows, 6)
+    }
+
+    /// What a scan was made of goes to the server under the names it
+    /// keeps (`_SOURCE_FILE` in `own_works.py`), the note first and the
+    /// sensor's light last (Mateusz 2026-12-05 17:21 UTC: "Na pewno
+    /// zbieraj sobie komplet zdjęć na potrzeby testów").
+    func testWhatAScanWasMadeOfIsNamedAsTheServerKeepsIt() throws {
+        let jpeg = Data([0xFF, 0xD8, 0xFF, 0xE0]), heic = Data([0, 0, 0, 0x18, 0x66, 0x74, 0x79, 0x70])
+        let all = OwnSources(
+            raw: Data([1]), first: heic, sides: [jpeg, heic], trued: jpeg, merged: jpeg, note: Data("{}".utf8)
+        )
+        XCTAssertEqual(
+            all.files.map(\.name),
+            ["sources.json", "first.heic", "side1.jpg", "side2.heic", "merged.jpg", "true.jpg", "first.dng"]
+        )
+        let one = OwnSources(raw: nil, first: jpeg, note: Data("{}".utf8))
+        XCTAssertEqual(one.files.map(\.name), ["sources.json", "first.jpg"])
+        let known = try NSRegularExpression(
+            pattern: #"^(first\.(dng|heic|jpg)|true\.jpg|merged\.jpg|side[1-9]\.(heic|jpg)|sources\.json)$"#
+        )
+        for name in all.files.map(\.name) {
+            XCTAssertEqual(known.numberOfMatches(in: name, range: NSRange(name.startIndex..., in: name)), 1, name)
+        }
+    }
+
+    /// The camera says it has little light where his forest of
+    /// 2026-12-05 was taken (1/25 s, ISO 500), not in a room by day.
+    func testLittleLightIsSaidBeforeTheDetailIsLost() {
+        XCTAssertTrue(OwnCameraSession.dim(seconds: 1.0 / 25, iso: 500))
+        XCTAssertTrue(OwnCameraSession.dim(seconds: 1.0 / 30, iso: 250))
+        XCTAssertTrue(OwnCameraSession.dim(seconds: 1.0 / 15, iso: 64))
+        XCTAssertTrue(OwnCameraSession.dim(seconds: 1.0 / 120, iso: 1600))
+        XCTAssertFalse(OwnCameraSession.dim(seconds: 1.0 / 60, iso: 200))
+        XCTAssertFalse(OwnCameraSession.dim(seconds: 1.0 / 120, iso: 80))
     }
 
     private static func near(_ got: [UInt8], _ want: [UInt8], _ what: String) throws {

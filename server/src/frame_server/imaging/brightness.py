@@ -29,8 +29,9 @@ from PIL import Image
 
 from .rawchart import LUMA, within
 
-#: The chart's six greys (sRGB, white first) as they are…
-CHART_GREYS = (243.0, 200.0, 160.0, 122.0, 85.0, 52.0)
+#: The chart's six greys (sRGB, white first) as they are: how light
+#: :data:`.rawchart.REFERENCE_LAB` has them…
+CHART_GREYS = (241.1, 201.9, 162.7, 120.8, 83.8, 49.7)
 #: …and as his phone writes them (the middle of four scans, 2026-12-05).
 PHONE_GREYS = (247.0, 228.0, 198.0, 155.0, 107.0, 48.0)
 #: Where he has not moved it: half way (H on his plate of 2026-12-05,

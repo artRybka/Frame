@@ -300,6 +300,12 @@ protocol FrameBackend: Sendable {
     /// is made of (`finished`: `Finished` in `own_works.py`, as JSON;
     /// Mateusz 2026-12-05 13:15 UTC: "Cała obróbka na telefonie").
     func sendOwnFinished(_ data: Data, finished: Data) async throws -> OwnIncoming
+    /// A file the phone made that scan of (`OwnSources`: the sensor's
+    /// light, the camera's photographs, what was noted), kept by the
+    /// server as it comes for the scan's making to be tested on (Mateusz
+    /// 2026-12-05 17:21 UTC: "Na pewno zbieraj sobie komplet zdjęć na
+    /// potrzeby testów"). `name`: `_SOURCE_FILE` in `own_works.py`.
+    func sendOwnSource(token: String, name: String, _ data: Data) async throws
     /// The work found in it (Opus, a few seconds); 503 without a key. A
     /// server that leaves it to the phone (`phoneCuts`) finds none.
     func findOwnWork(token: String) async throws -> OwnIncoming

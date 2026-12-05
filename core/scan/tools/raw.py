@@ -35,9 +35,9 @@ def found(light):
 
 
 lights = {
-    "drawn": sensed._sensed(drawn._scene(drawn._board(colorchecker.REFERENCE))),
-    "drawn, veiled": sensed._sensed(drawn._scene(drawn._board(colorchecker.REFERENCE))) + np.float32(0.0012),
-    "drawn, turned": sensed._sensed(drawn._scene(drawn._board(colorchecker.REFERENCE), turned=8)),
+    "drawn": sensed._sensed(drawn._scene(drawn._board(rawchart.patches()))),
+    "drawn, veiled": sensed._sensed(drawn._scene(drawn._board(rawchart.patches()))) + np.float32(0.0012),
+    "drawn, turned": sensed._sensed(drawn._scene(drawn._board(rawchart.patches()), turned=8)),
     "none": sensed._sensed(drawn._scene(None)),
 }
 if len(sys.argv) > 2:
@@ -66,8 +66,8 @@ for at in (0.0, 0.25, 0.5, 0.75, 1.0):
     truth = np.asarray(brightness.apply(__import__("PIL.Image").Image.fromarray(photo), at)).astype(int)
     print(f"bright {at:.2f}: {(made != truth).mean():.1e} differ, most {np.abs(made - truth).max()}")
 
-picture = drawn._photographed(drawn._scene(drawn._board(colorchecker.REFERENCE)))
-truth = drawn._scene(drawn._board(colorchecker.REFERENCE))
+picture = drawn._photographed(drawn._scene(drawn._board(rawchart.patches())))
+truth = drawn._scene(drawn._board(rawchart.patches()))
 np.save(shm / "a.npy", picture)
 np.save(shm / "b.npy", truth)
 run("learn", shm / "a.npy", shm / "b.npy", shm / "table.npy")

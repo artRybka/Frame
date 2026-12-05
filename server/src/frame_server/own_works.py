@@ -157,6 +157,19 @@ _SCAN_FILE = re.compile(r"^(first|side[1-9]|more[1-9])\.jpg$")
 _PHONE_FILE = re.compile(r"^phone\.(npy|json)$")
 #: The most a file of the phone's may be: 48 MP of three bytes each.
 PHONE_BYTES = 200 << 20
+#: What the phone made a scan of, kept as it was sent for the scan's
+#: making to be tested on (Mateusz 2026-12-05 17:21 UTC: "Na pewno zbieraj
+#: sobie komplet zdjęć na potrzeby testów, najwyżej potem to wyłączymy"):
+#: the first photograph as the sensor took it and as the camera made it,
+#: the same in a chart's colours, the side ones, the scan before he set
+#: how light it is, and what the phone noted. Nothing here is made of them.
+_SOURCE_FILE = re.compile(
+    r"^(first\.(dng|heic|jpg)|true\.jpg|merged\.jpg|side[1-9]\.(heic|jpg)|sources\.json)$"
+)
+#: The most one of them may be (a ProRAW of 48 MP is some 60 to 90 MB)…
+SOURCE_BYTES = 200 << 20
+#: …and the most scans they are kept of: the oldest go first.
+SOURCES_MOST = 40
 #: The most a scan the phone made itself may be as a file
 #: (:meth:`OwnWorks.merged_by_phone`): a JPEG of 48 MP is some ten
 #: megabytes.
@@ -446,6 +459,9 @@ class OwnWorks:
         self.incoming.mkdir(parents=True, exist_ok=True)
         #: The photographs of his scans, a folder each, for two weeks.
         self.scans = images.images.parent / "scans"
+        #: What the phone made its scans of (:data:`_SOURCE_FILE`), a
+        #: folder each, for as long: never read here but to be handed out.
+        self.sources = images.images.parent / "scan-sources"
 
     # -- the photograph waiting -----------------------------------------------------
 
@@ -1451,6 +1467,68 @@ class OwnWorks:
             raise ValueError(str(err)) from err
         return (folder / name).stat().st_size
 
+    def source_part(self, token: str, name: str) -> Path:
+        """Where a file a scan was made of is written as it comes
+        (:meth:`source_took` puts it in its place): of a photograph that
+        waits here, or of a scan some of whose files are here already."""
+        if not _TOKEN.match(token) or not _SOURCE_FILE.match(name):
+            raise LookupError("no such file of a scan")
+        waits = (self.incoming / f"{token}.jpg").is_file()
+        if not waits and not (self.sources / token).is_dir():
+            raise LookupError("the scan is no longer here")
+        return self.incoming / f"{token}-source-{name}.part"
+
+    def source_took(self, token: str, name: str) -> int:
+        """What the phone sent (:meth:`source_part`), kept as it came in
+        the scan's folder; how many bytes it is. Nothing of his
+        collection changes, and nothing is made of it here."""
+        part = self.source_part(token, name)
+        folder = self.sources / token
+        try:
+            if name.endswith(".json"):
+                note = json.loads(part.read_text())
+                if not isinstance(note, dict):
+                    raise ValueError("no note")
+                told = json.dumps(note, ensure_ascii=False, sort_keys=True)
+                log.info("scan %s: what it was made of: %s", token, told[:2000])
+            folder.mkdir(parents=True, exist_ok=True)
+            part.replace(folder / name)
+        except (OSError, ValueError) as err:
+            part.unlink(missing_ok=True)
+            raise ValueError(str(err)) from err
+        return (folder / name).stat().st_size
+
+    def kept_sources(self) -> list[dict[str, Any]]:
+        """The scans whose making is kept, newest first: what the phone
+        noted of each and its files with their sizes."""
+        found: list[dict[str, Any]] = []
+        if not self.sources.is_dir():
+            return found
+        for folder in self.sources.iterdir():
+            if not _TOKEN.match(folder.name) or not folder.is_dir():
+                continue
+            try:
+                note = json.loads((folder / "sources.json").read_text())
+            except (OSError, ValueError):
+                note = {}
+            files = {
+                p.name: p.stat().st_size
+                for p in sorted(folder.iterdir())
+                if _SOURCE_FILE.match(p.name)
+            }
+            found.append(
+                {"token": folder.name, "at": folder.stat().st_mtime, "note": note, "files": files}
+            )
+        return sorted(found, key=lambda scan: float(scan["at"]), reverse=True)
+
+    def source_file(self, token: str, name: str) -> Path:
+        if not _TOKEN.match(token) or not _SOURCE_FILE.match(name):
+            raise LookupError("no such file of a scan")
+        path = self.sources / token / name
+        if not path.is_file():
+            raise LookupError("the file is no longer here")
+        return path
+
     def find(self, token: str) -> Incoming:
         """What is known of the photograph before the phone finds the work
         in it (``phone_cuts``; Opus found it here until 2026-11-23, and its
@@ -1541,7 +1619,8 @@ class OwnWorks:
 
     def prune(self) -> None:
         """Photographs whose work was never added, after a day; a scan's
-        photographs after two weeks."""
+        photographs, and what the phone made a scan of, after two weeks
+        (of the latter no more scans than :data:`SOURCES_MOST`)."""
         old = time.time() - KEEP_SECONDS
         for path in self.incoming.iterdir():
             try:
@@ -1557,6 +1636,18 @@ class OwnWorks:
                         shutil.rmtree(folder, ignore_errors=True)
                 except OSError:
                     pass
+        if self.sources.is_dir():
+            kept: list[tuple[float, Path]] = []
+            for folder in self.sources.iterdir():
+                try:
+                    if _TOKEN.match(folder.name) and folder.is_dir():
+                        kept.append((folder.stat().st_mtime, folder))
+                except OSError:
+                    pass
+            kept.sort(reverse=True)
+            for n, (at, folder) in enumerate(kept):
+                if at < old or n >= SOURCES_MOST:
+                    shutil.rmtree(folder, ignore_errors=True)
 
     def reshape(self) -> int:
         """Once after a start: works added before their pictures took the

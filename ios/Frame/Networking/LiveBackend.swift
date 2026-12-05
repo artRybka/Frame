@@ -827,6 +827,15 @@ struct LiveBackend: FrameBackend {
         return try await perform(req)
     }
 
+    func sendOwnSource(token: String, name: String, _ data: Data) async throws {
+        var req = request("/api/own/photos/\(escape(token))/sources/\(escape(name))", method: "PUT")
+        req.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
+        req.httpBody = data
+        // A ProRAW of 48 MP is some 60 to 90 MB.
+        req.timeoutInterval = 600
+        let _: [String: Int] = try await perform(req)
+    }
+
     func findOwnWork(token: String) async throws -> OwnIncoming {
         var req = request("/api/own/photos/\(escape(token))/find", method: "POST")
         req.timeoutInterval = 120

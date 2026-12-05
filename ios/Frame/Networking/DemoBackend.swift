@@ -1953,6 +1953,8 @@ actor DemoBackend: FrameBackend {
         try await sendOwnPhoto(data, lens: nil, chart: nil)
     }
 
+    func sendOwnSource(token: String, name: String, _ data: Data) async throws {}
+
     func findOwnWork(token: String) async throws -> OwnIncoming {
         guard let image = incoming[token] else { throw BackendError.notFound }
         try await Task.sleep(for: .seconds(2.5))  // Opus takes a few seconds

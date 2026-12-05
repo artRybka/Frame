@@ -48,8 +48,9 @@ cv::Vec3d oklab(const cv::Vec3d& c) {
     return out;
 }
 
+// The chart's patches as light (`rawchart.REFERENCE_LIGHT`).
 cv::Vec3d reference(int n) {
-    return {linear8(REFERENCE[n][0]), linear8(REFERENCE[n][1]), linear8(REFERENCE[n][2])};
+    return {REFERENCE_LIGHT[n][0], REFERENCE_LIGHT[n][1], REFERENCE_LIGHT[n][2]};
 }
 
 // `rawchart.off`: how far each patch's light (true light) is from its colour.
@@ -58,7 +59,10 @@ std::vector<double> off(const std::vector<cv::Vec3d>& light) {
     for (int n = 0; n < 24; n++) {
         cv::Vec3d c;
         for (int k = 0; k < 3; k++) c[k] = std::min(std::max(light[n][k], 0.0), 1.0);
-        out[n] = cv::norm(oklab(c) - oklab(reference(n)));
+        // (What sRGB cannot show of a patch is not counted against it.)
+        cv::Vec3d r = reference(n);
+        for (int k = 0; k < 3; k++) r[k] = std::min(std::max(r[k], 0.0), 1.0);
+        out[n] = cv::norm(oklab(c) - oklab(r));
     }
     return out;
 }

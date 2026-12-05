@@ -12,7 +12,6 @@ from test_colorchecker import _board, _scene
 
 from frame_server.imaging import brightness, rawchart
 from frame_server.imaging.color import linear_to_oklab, srgb_to_linear
-from frame_server.imaging.colorchecker import REFERENCE
 
 #: A made-up sensor: its channels run into each other, its white is a
 #: lamp's, and it takes a tenth of the light (ProRAW keeps headroom).
@@ -25,7 +24,7 @@ def _sensed(scene: np.ndarray, scale: float = 0.1) -> np.ndarray:
 
 
 def test_finds_the_chart_and_puts_its_colours_back() -> None:
-    light = _sensed(_scene(_board(REFERENCE)))
+    light = _sensed(_scene(_board(rawchart.patches())))
     chart = rawchart.find(light)
     assert chart is not None
     assert chart.left < 0.01
@@ -42,7 +41,7 @@ def test_no_chart_no_fit() -> None:
 
 
 def test_a_patch_at_the_sensors_top_is_left_out() -> None:
-    patches = (srgb_to_linear(REFERENCE / 255) @ SENSOR.T * 0.1).astype(np.float64)
+    patches = (rawchart._REFERENCE @ SENSOR.T * 0.1).astype(np.float64)
     # The sensor stops at the yellow patch's red: it says nothing there.
     top = float(patches.max()) * 1.2
     patches[15, 0] = top
@@ -122,14 +121,14 @@ def test_the_veil_of_the_lens_is_taken_off_the_darks() -> None:
     spreads a little of the picture's light over all of it. A fit of
     three colours alone left the chart's black 8 levels light, and every
     dark of the work with it; the fourth column takes the veil off."""
-    patches = (srgb_to_linear(REFERENCE / 255) @ SENSOR.T * 0.1).astype(np.float64)
+    patches = (rawchart._REFERENCE @ SENSOR.T * 0.1).astype(np.float64)
     veil = np.array([0.0015, 0.0013, 0.0009])
     fitted = rawchart.fit(patches + veil, float(patches.max()) * 2)
     assert fitted is not None
     matrix, left, used = fitted
     assert matrix.shape == (3, 4) and used == 24 and left < 0.003
     black = np.hstack([patches[23] + veil, 1.0]) @ matrix.T
-    assert np.abs(brightness._code(black) - 52).max() < 1.5
+    assert np.abs(brightness._code(black) - brightness._code(rawchart._REFERENCE[23])).max() < 1.5
     # A chart kept before the veil was known puts colours as it did.
     old = rawchart.RawChart.from_json(
         {"corners": [[0, 0]] * 4, "matrix": np.eye(3).tolist(), "left": 0.01, "used": 24}
@@ -137,3 +136,26 @@ def test_the_veil_of_the_lens_is_taken_off_the_darks() -> None:
     assert np.array(old.matrix).shape == (3, 4)
     light = np.full((2, 2, 3), 0.2, np.float32)
     assert np.allclose(rawchart.true(light, old), 0.2)
+
+
+def test_the_charts_patches_are_those_made_since_2014() -> None:
+    """Mateusz 2026-12-05 17:21 UTC: "Karta to Calibrite ColorChecker
+    Passport Photo 2 kupiona miesiąc temu." The patches' paints were
+    changed in November 2014; the fit goes by what their maker measures
+    of them since (L*a*b*, D50), not by the older sRGB table, which is
+    0.010 off what sRGB shows of them in OKLab on average and 0.023 on the
+    blue."""
+    from frame_server.imaging import colorchecker
+
+    now = linear_to_oklab(np.clip(rawchart._REFERENCE, 0, 1)).astype(np.float64)
+    old = linear_to_oklab(colorchecker._REFERENCE).astype(np.float64)
+    apart = np.linalg.norm(now - old, axis=1)
+    assert 0.008 < apart.mean() < 0.012 and apart.argmax() == 12 and 0.02 < apart.max() < 0.026
+    # The white: L* 95.19, a hair yellow; the black: L* 20.64.
+    assert np.allclose(rawchart._REFERENCE[18] @ rawchart.LUMA, 0.881, atol=0.002)
+    assert np.allclose(rawchart._REFERENCE[23] @ rawchart.LUMA, 0.0314, atol=0.0005)
+    # How light the six greys are is where the brightness starts from.
+    greys = brightness._code(rawchart._REFERENCE[18:] @ rawchart.LUMA)
+    assert np.abs(greys - np.array(brightness.CHART_GREYS)).max() < 0.06
+    # A chart to draw is what sRGB shows of them.
+    assert rawchart.patches().shape == (24, 3) and rawchart.patches()[17, 0] == 0
