@@ -1,0 +1,52 @@
+// even find <photo.npy> <24 numbers>: the room's light across the photograph (rows × columns × 3 of 8
+// bits) by the wall about the work: x and y of the work's four corners, its frame's four and a colour
+// chart's four (a quad that is all -1 is none), as a line:
+//   found left sides spread at_x at_y l0 … l5 r0 r1 r2 b0 b1 b2
+// even apply <photo.npy> <at_x at_y l0 … l5 r0 r1 r2 b0 b1 b2>: the photograph in even light, in place.
+// By the C++ core, for tools/even.py to hold against `imaging/evenness.py`.
+#include "../include/frame_scan.h"
+#include "../src/npy.hpp"
+
+#include <cstdio>
+#include <cstdlib>
+#include <string>
+
+int main(int argc, char** argv) {
+    char error[512] = "";
+    std::string what = argc > 1 ? argv[1] : "";
+    if (what == "find" && argc == 27) {
+        cv::Mat photo = npy::load(argv[2]).mat();
+        double quads[24];
+        for (int i = 0; i < 24; i++) quads[i] = std::strtod(argv[3 + i], nullptr);
+        frame_scan_even_field field;
+        if (frame_scan_even_find(photo.data, photo.rows, photo.cols, quads, quads[8] < 0 ? nullptr : quads + 8,
+                                 quads[16] < 0 ? nullptr : quads + 16, &field, error, sizeof(error)) != 0) {
+            std::fprintf(stderr, "%s\n", error);
+            return 1;
+        }
+        std::printf("%d %.10g %d %.10g %.10g %.10g", field.found, field.left, field.sides, field.spread, field.at[0],
+                    field.at[1]);
+        for (double v : field.light) std::printf(" %.17g", v);
+        for (double v : field.red) std::printf(" %.17g", v);
+        for (double v : field.blue) std::printf(" %.17g", v);
+        std::printf("\n");
+        return 0;
+    }
+    if (what == "apply" && argc == 17) {
+        cv::Mat photo = npy::load(argv[2]).mat();
+        frame_scan_even_field field{};
+        field.found = 1;
+        field.at[0] = std::strtod(argv[3], nullptr), field.at[1] = std::strtod(argv[4], nullptr);
+        for (int i = 0; i < 6; i++) field.light[i] = std::strtod(argv[5 + i], nullptr);
+        for (int i = 0; i < 3; i++) field.red[i] = std::strtod(argv[11 + i], nullptr);
+        for (int i = 0; i < 3; i++) field.blue[i] = std::strtod(argv[14 + i], nullptr);
+        if (frame_scan_even_pixels(photo.data, photo.rows, photo.cols, &field, error, sizeof(error)) != 0) {
+            std::fprintf(stderr, "%s\n", error);
+            return 1;
+        }
+        npy::save(argv[2], photo);
+        return 0;
+    }
+    std::fprintf(stderr, "even find <photo.npy> <24 numbers> | even apply <photo.npy> <14 numbers>\n");
+    return 2;
+}

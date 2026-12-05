@@ -1,5 +1,5 @@
 // Made by tools/constants.py from server/src/frame_server/imaging/reflections.py
-// (and cut.py, crop_model.py, descreen.py, restorer.py, rawchart.py, brightness.py): the numbers are set
+// (and cut.py, crop_model.py, descreen.py, restorer.py, rawchart.py, brightness.py, evenness.py): the numbers are set
 // there (and told there why),
 // never here.
 #pragma once
@@ -251,3 +251,26 @@ inline constexpr int STRIP = 256;
 inline constexpr double WEIGHED_LEAST = 0.02;
 
 }  // namespace frame::raw
+
+namespace frame::even {
+
+inline constexpr double CHART_ABOUT = 0.75;
+inline constexpr double DARK = 0.02;
+inline constexpr double ERROR_LEAST = 0.01;
+inline constexpr double GAIN_MOST = 4.0;
+inline constexpr double LEFT_MOST = 0.07;
+inline constexpr std::array<double, 3> LUMA{0.2126, 0.7152, 0.0722};
+inline constexpr double ODD = 1.5;
+inline constexpr double RING_FAR = 0.45;
+inline constexpr double RING_NEAR = 0.035;
+inline constexpr int ROUNDS = 8;
+inline constexpr int SIDE = 384;
+inline constexpr int SIDES_LEAST = 2;
+inline constexpr int SIDE_FEW = 48;
+inline constexpr double SPREAD_LEAST = 1.06;
+inline constexpr double SPREAD_MOST = 4.0;
+inline constexpr double TINT = 0.1;
+inline constexpr double TINT_MOST = 0.15;
+inline constexpr double TOP = 0.97;
+
+}  // namespace frame::even

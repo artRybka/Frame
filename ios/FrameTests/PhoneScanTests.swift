@@ -1,3 +1,4 @@
+import CoreVideo
 import ImageIO
 import UIKit
 import UniformTypeIdentifiers
@@ -1279,10 +1280,93 @@ final class PhoneScanTests: XCTestCase {
             OwnFinish.make(first: jpeg, merged: nil, mergedStraight: nil, bend: nil, balance: 0.45, bright: 0.5)
         )
         XCTAssertNil(warmer.straight)
+        XCTAssertFalse(warmer.evened)
         XCTAssertNotEqual(warmer.file, jpeg)
         let size = try XCTUnwrap(PhoneScan.size(of: warmer.file))
         XCTAssertEqual(size.columns, 8)
         XCTAssertEqual(size.rows, 6)
+        // The room's light taken out of a scan that had nothing else to do.
+        let light = ScanCore.Even(
+            light: [0, -0.4, 0, 0, 0, 0], red: [0, 0, 0], blue: [0, 0, 0], at: [0.5, 0.5], left: 0.01, sides: 4,
+            spread: 1.5
+        )
+        let even = try XCTUnwrap(
+            OwnFinish.make(
+                first: Data(), merged: jpeg, mergedStraight: nil, bend: nil, balance: 0, bright: nil, even: light
+            )
+        )
+        XCTAssertTrue(even.evened)
+        XCTAssertNotEqual(even.file, jpeg)
+    }
+
+    /// What `evenness.find` and `apply` make of the wall drawn below (the
+    /// server's `tests/test_scan_core.py` draws the same and holds these).
+    static let evenLight: [Double] = [-1.001584, -0.659906, -0.878311, -0.094225, -0.244783, -0.165179]
+    static let evenRed: [Double] = [0.027548, 0.00769, 0.010199]
+    static let evenBlue: [Double] = [-0.056085, -0.015943, -0.021139]
+    static let evenSpread = 2.158
+    static let evenSums: [Int] = [458679, 433058, 408182]
+
+    /// Mateusz 2026-12-05 17:21 UTC, of the trial on his forest: "Próba
+    /// którą pokazałeś wygląda super". The room's light is told by the
+    /// wall about the work and taken out as the server's `evenness` does:
+    /// a wall lighter at the top left, a work in its middle.
+    func testTheRoomsLightIsToldByTheWallAndTakenOutAsTheServerDoes() throws {
+        let rows = 64, columns = 48
+        var pixels = [UInt8](repeating: 0, count: rows * columns * 3)
+        for y in 0 ..< rows {
+            for x in 0 ..< columns {
+                let at = (y * columns + x) * 3
+                if (12 ..< 36).contains(x), (16 ..< 48).contains(y) {
+                    pixels[at] = UInt8(40 + (x * 7 + y * 3) % 120)
+                    pixels[at + 1] = UInt8(30 + (x * 5 + y * 11) % 90)
+                    pixels[at + 2] = UInt8(20 + (x * 13 + y * 7) % 70)
+                } else {
+                    let wall = 220 - x - y
+                    pixels[at] = UInt8(wall)
+                    pixels[at + 1] = UInt8(wall - 2)
+                    pixels[at + 2] = UInt8(wall - 6)
+                }
+            }
+        }
+        let work: [[Double]] = [[0.25, 0.25], [0.75, 0.25], [0.75, 0.75], [0.25, 0.75]]
+        let found = try ScanCore.evenField(
+            in: pixels, rows: rows, columns: columns, work: work, surround: nil, chart: nil
+        )
+        let field = try XCTUnwrap(found)
+        XCTAssertEqual(field.light.count, 6)
+        XCTAssertEqual(field.red.count, 3)
+        XCTAssertEqual(field.blue.count, 3)
+        let mine = field.light + field.red + field.blue
+        for (one, held) in zip(mine, Self.evenLight + Self.evenRed + Self.evenBlue) {
+            XCTAssertEqual(one, held, accuracy: 3e-6)
+        }
+        XCTAssertEqual(field.at, [0.5, 0.5])
+        XCTAssertEqual(field.sides, 4)
+        XCTAssertEqual(field.spread, Self.evenSpread, accuracy: 0.002)
+        XCTAssertTrue(OwnEven.uneven(field))
+        XCTAssertFalse(OwnEven.uneven(nil))
+
+        var made = pixels
+        try ScanCore.even(&made, rows: rows, columns: columns, by: field)
+        var sums = [0, 0, 0]
+        for n in 0 ..< rows * columns {
+            for c in 0 ..< 3 { sums[c] += Int(made[n * 3 + c]) }
+        }
+        for c in 0 ..< 3 { XCTAssertEqual(Double(sums[c]), Double(Self.evenSums[c]), accuracy: 60, "channel \(c)") }
+        // The wall's lightest and darkest corners are as light as each other now.
+        let top = Int(made[(2 * columns + 2) * 3 + 1]), foot = Int(made[(61 * columns + 45) * 3 + 1])
+        XCTAssertEqual(Int(pixels[(2 * columns + 2) * 3 + 1]) - Int(pixels[(61 * columns + 45) * 3 + 1]), 102)
+        XCTAssertLessThanOrEqual(abs(top - foot), 4)
+
+        // No wall about the work tells nothing.
+        let whole: [[Double]] = [[0, 0], [1, 0], [1, 1], [0, 1]]
+        XCTAssertNil(try ScanCore.evenField(in: pixels, rows: rows, columns: columns, work: whole, surround: nil, chart: nil))
+        XCTAssertThrowsError(try ScanCore.evenField(in: pixels, rows: rows, columns: columns, work: [], surround: nil, chart: nil))
+        // A frame is gone by only where the work lies within it.
+        XCTAssertNotNil(OwnEven.held([[0.2, 0.2], [0.8, 0.2], [0.8, 0.8], [0.2, 0.8]], about: work))
+        XCTAssertNil(OwnEven.held([[0.4, 0.4], [0.6, 0.4], [0.6, 0.6], [0.4, 0.6]], about: work))
+        XCTAssertNil(OwnEven.held(nil, about: work))
     }
 
     /// What a scan was made of goes to the server under the names it
@@ -1317,6 +1401,67 @@ final class PhoneScanTests: XCTestCase {
         XCTAssertTrue(OwnCameraSession.dim(seconds: 1.0 / 120, iso: 1600))
         XCTAssertFalse(OwnCameraSession.dim(seconds: 1.0 / 60, iso: 200))
         XCTAssertFalse(OwnCameraSession.dim(seconds: 1.0 / 120, iso: 80))
+    }
+
+    /// The camera's running picture is read for the room's light (its two
+    /// planes, or BGRA), and he is told of uneven light without the word
+    /// flickering.
+    func testTheCamerasRunningPictureIsReadForTheRoomsLight() throws {
+        var made: CVPixelBuffer?
+        XCTAssertEqual(CVPixelBufferCreate(nil, 8, 4, kCVPixelFormatType_32BGRA, nil, &made), kCVReturnSuccess)
+        let plain = try XCTUnwrap(made)
+        CVPixelBufferLockBaseAddress(plain, [])
+        let row = CVPixelBufferGetBytesPerRow(plain)
+        let bytes = try XCTUnwrap(CVPixelBufferGetBaseAddress(plain)).assumingMemoryBound(to: UInt8.self)
+        for y in 0 ..< 4 {
+            for x in 0 ..< 8 {
+                let at = y * row + x * 4
+                bytes[at] = 30
+                bytes[at + 1] = 20
+                bytes[at + 2] = UInt8(10 + x)
+                bytes[at + 3] = 255
+            }
+        }
+        CVPixelBufferUnlockBaseAddress(plain, [])
+        let seen = try XCTUnwrap(OwnEven.pixels(of: plain))
+        XCTAssertEqual(seen.rows, 4)
+        XCTAssertEqual(seen.columns, 8)
+        XCTAssertEqual(Array(seen.pixels[0 ..< 6]), [10, 20, 30, 11, 20, 30])
+
+        var planes: CVPixelBuffer?
+        XCTAssertEqual(
+            CVPixelBufferCreate(nil, 8, 4, kCVPixelFormatType_420YpCbCr8BiPlanarFullRange, nil, &planes),
+            kCVReturnSuccess
+        )
+        let camera = try XCTUnwrap(planes)
+        CVPixelBufferLockBaseAddress(camera, [])
+        let light = try XCTUnwrap(CVPixelBufferGetBaseAddressOfPlane(camera, 0)).assumingMemoryBound(to: UInt8.self)
+        let colour = try XCTUnwrap(CVPixelBufferGetBaseAddressOfPlane(camera, 1)).assumingMemoryBound(to: UInt8.self)
+        let lightRow = CVPixelBufferGetBytesPerRowOfPlane(camera, 0)
+        let colourRow = CVPixelBufferGetBytesPerRowOfPlane(camera, 1)
+        for y in 0 ..< 4 {
+            for x in 0 ..< 8 { light[y * lightRow + x] = 100 }
+        }
+        for y in 0 ..< 2 {
+            for x in 0 ..< 8 { colour[y * colourRow + x] = 128 }
+        }
+        // One place redder: more red, less green, the blue as it was.
+        colour[1] = 178
+        CVPixelBufferUnlockBaseAddress(camera, [])
+        let grey = try XCTUnwrap(OwnEven.pixels(of: camera))
+        XCTAssertEqual(grey.pixels.count, 4 * 8 * 3)
+        XCTAssertEqual(Array(grey.pixels[0 ..< 3]), [179, 77, 100])
+        XCTAssertEqual(Array(grey.pixels[9 ..< 12]), [100, 100, 100])
+        // Nothing of a wall in it: no word of its light.
+        XCTAssertNil(OwnEven.spread(in: camera, outline: [
+            CGPoint(x: 0.2, y: 0.2), CGPoint(x: 0.8, y: 0.2), CGPoint(x: 0.8, y: 0.8), CGPoint(x: 0.2, y: 0.8),
+        ]))
+
+        XCTAssertTrue(OwnEven.said(1.7, was: false))
+        XCTAssertFalse(OwnEven.said(1.5, was: false))
+        XCTAssertTrue(OwnEven.said(1.5, was: true))
+        XCTAssertFalse(OwnEven.said(1.3, was: true))
+        XCTAssertFalse(OwnEven.said(nil, was: true))
     }
 
     private static func near(_ got: [UInt8], _ want: [UInt8], _ what: String) throws {

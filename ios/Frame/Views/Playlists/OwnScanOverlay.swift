@@ -29,6 +29,8 @@ struct OwnScanLook: Equatable {
     var manual = false
     /// Little light: the photograph may come out blurred or grainy.
     var dim = false
+    /// The room's light falls on the work unevenly (`OwnEven.said`).
+    var uneven = false
     /// The phone looks down at a work lying before it (`OwnScanView.down`):
     /// held right, it is level there, not upright.
     var down = false
@@ -121,6 +123,8 @@ struct OwnScanLook: Equatable {
         case .rolled: "Wszystkie zdjęcia mają być zrobione tak samo: pionowo albo poziomo."
         case .corners: "Cztery narożniki mają być w kadrze, z kawałkiem ściany wokół."
         case _ where dim: "Mało światła, drobne szczegóły wyjdą mniej ostre. Doświetl dzieło, jeśli możesz."
+        case _ where uneven && number == 1:
+            "Światło pada na dzieło nierówno. Wyrównam je w skanie, ale przy równym wynik będzie lepszy."
         case .lost where manual: "Tak bywa przy ciemnej ramie na ciemnej ścianie albo w słabym świetle."
         default:
             number == 1

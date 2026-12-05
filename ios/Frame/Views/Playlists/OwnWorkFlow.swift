@@ -91,6 +91,16 @@ struct OwnWorkFlow: View {
     /// jasności - daj wybór przy każdym skanie"), and whether he is asked.
     @State private var bright = OwnBright.middle
     @State private var lightable = false
+    /// The room's light across the photograph shown, told by the wall
+    /// about the work as he cut it (`OwnEven`; none where no wall tells or
+    /// the light is even), the photograph and the scan in even light, the
+    /// two of the scan's page cut from those, and whether he has it taken
+    /// out (Mateusz 2026-12-05 17:21 UTC, of the trial on his forest:
+    /// "Próba którą pokazałeś wygląda super").
+    @State private var evenField: ScanCore.Even?
+    @State private var evened: (photo: UIImage, clean: UIImage?)?
+    @State private var comparedEven: (before: UIImage, after: UIImage)?
+    @State private var even = true
     /// A scan's photographs on their way to the server from the moment
     /// each is taken.
     @State private var sending = OwnSending()
@@ -142,13 +152,15 @@ struct OwnWorkFlow: View {
                     }
                 case .cut:
                     if let compared {
+                        let shown = even ? comparedEven ?? compared : compared
                         OwnScanResult(
-                            before: compared.before, after: compared.after,
+                            before: shown.before, after: shown.after,
                             scanned: merged != nil,
                             doubt: merged?.doubt ?? false,
                             nothing: (merged?.replaced ?? 0) == 0,
                             balance: incoming?.chart == nil && !lightable ? $balance : nil,
                             bright: lightable ? $bright : nil,
+                            even: comparedEven != nil ? $even : nil,
                             again: again,
                             next: { single in
                                 Task {
@@ -257,6 +269,10 @@ struct OwnWorkFlow: View {
         bright = OwnBright.middle
         phoneChart = nil
         lightable = false
+        evenField = nil
+        evened = nil
+        comparedEven = nil
+        even = true
         merging?.cancel()
         merging = nil
         mergeEnded = false
@@ -461,9 +477,11 @@ struct OwnWorkFlow: View {
         let balance = lightable ? 0 : self.balance
         let bright = lightable ? self.bright : nil
         let first = made.first, mergedStraight = made.made?.straight
+        let light = even ? evenField : nil
         guard let finished = await Task.detached(priority: .userInitiated, operation: {
             OwnFinish.make(
-                first: first, merged: scan, mergedStraight: mergedStraight, bend: bend, balance: balance, bright: bright
+                first: first, merged: scan, mergedStraight: mergedStraight, bend: bend, balance: balance,
+                bright: bright, even: light
             )
         }).value
         else {
@@ -480,6 +498,11 @@ struct OwnWorkFlow: View {
         note["finish"] = (finished.seconds * 100).rounded() / 100
         note["bytes"] = finished.file.count
         if lightable { note["bright"] = bright } else { note["balance"] = balance }
+        // The room's light as the wall told it, and whether it was taken out.
+        if let evenField {
+            note["light"] = evenField.told
+            note["evened"] = finished.evened
+        }
         told["note"] = note
         guard let body = try? JSONSerialization.data(withJSONObject: told, options: [.sortedKeys]) else { return false }
         do {
@@ -724,10 +747,17 @@ struct OwnWorkFlow: View {
             }
             awaited = false
         }
+        await lightFound()
         if merged != nil, let photo {
             // What the scan gave: the work alone, as he cut it (the same
             // twice where the side photographs took nothing off).
             let both = (OwnPicture.cut(photo, corners: cutShown), OwnPicture.cut(clean ?? photo, corners: cutShown))
+            comparedEven = evened.map {
+                (
+                    before: OwnPicture.cut($0.photo, corners: cutShown),
+                    after: OwnPicture.cut($0.clean ?? $0.photo, corners: cutShown)
+                )
+            }
             withAnimation(.easeInOut(duration: 0.3)) { compared = both }
             return true
         }
@@ -736,10 +766,45 @@ struct OwnWorkFlow: View {
             // its white balance by; one the phone read: for him to choose
             // how light it is shown.
             let one = OwnPicture.cut(photo, corners: cutShown)
+            if let evened {
+                let lit = OwnPicture.cut(evened.photo, corners: cutShown)
+                comparedEven = (lit, lit)
+            }
             withAnimation(.easeInOut(duration: 0.3)) { compared = (one, one) }
             return true
         }
         return await cutDone()
+    }
+
+    /// The room's light looked for by the wall about the work as he cut
+    /// it (`OwnEven`), where the scan is made whole here, and the
+    /// photograph and the scan he is shown put in even light: the scan's
+    /// page offers it then, and the one photograph is made so.
+    private func lightFound() async {
+        evenField = nil
+        evened = nil
+        comparedEven = nil
+        let staged = LaunchRoute.screen == "own-bright" && UserDefaults.standard.bool(forKey: "scanEven")
+        guard here != nil || staged, let photo, let work = cutShown, let waiting = incoming else { return }
+        let surround = OwnEven.held(frameFound, about: work), chart = Self.shown(waiting.chart, of: waiting)
+        let clean = self.clean
+        let made = await Task.detached(priority: .userInitiated) { () -> (ScanCore.Even, UIImage, UIImage?)? in
+            var field = OwnEven.find(in: photo, work: work, surround: surround, chart: chart)
+            // (`-scanEven YES`: a light made up, for the screenshots.)
+            if staged, !OwnEven.uneven(field) {
+                field = ScanCore.Even(
+                    light: [0, -0.35, -0.55, 0, 0, 0], red: [0, 0, 0], blue: [0, 0, 0], at: [0.5, 0.5],
+                    left: 0.02, sides: 4, spread: 1.6
+                )
+            }
+            guard let field, OwnEven.uneven(field), let lit = OwnEven.applied(photo, by: field) else { return nil }
+            guard let clean else { return (field, lit, nil) }
+            guard let scan = OwnEven.applied(clean, by: field) else { return nil }
+            return (field, lit, scan)
+        }.value
+        guard let made, incoming?.token == waiting.token else { return }
+        evenField = made.0
+        evened = (photo: made.1, clean: made.2)
     }
 
     /// "Na wprost" on "Skan gotowy": the server keeps the first
@@ -751,6 +816,7 @@ struct OwnWorkFlow: View {
             guard await finishHere(single: true) else { return false }
             clean = nil
             merged = nil
+            evened?.clean = nil
             return true
         }
         // The server keeps the scan's photographs with the scan: that first.
@@ -787,7 +853,8 @@ struct OwnWorkFlow: View {
             dismiss()
             return true
         }
-        if let shown = clean ?? photo {
+        let lit = even ? evened : nil
+        if let shown = lit.map({ $0.clean ?? $0.photo }) ?? clean ?? photo {
             let cut = OwnBalance.tinted(OwnPicture.cut(shown, corners: cutShown), balance: balance)
             picture = lightable ? OwnBright.lit(cut, bright: bright) : cut
         }

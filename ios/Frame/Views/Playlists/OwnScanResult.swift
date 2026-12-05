@@ -57,6 +57,11 @@ struct OwnScanResult: View {
     /// How light the work is shown (0 the chart's light … 1 the phone's);
     /// nil where no chart the phone read set its colours.
     var bright: Binding<Double>?
+    /// Whether the room's light is taken out of the work, where the wall
+    /// about it told that it falls unevenly (`OwnEven`; Mateusz 2026-12-05
+    /// 17:21 UTC): the two pictures given are then in even light, or as
+    /// taken. nil where there is nothing to take out, and no switch.
+    var even: Binding<Bool>?
     /// Back to the camera, for the three anew.
     let again: () -> Void
     /// On, with the scan or (`true`) with the one photograph from the
@@ -151,6 +156,16 @@ struct OwnScanResult: View {
                         .padding(.top, scanned ? 10 : 8)
                         .disabled(busy)
                 }
+                if let even {
+                    Toggle("Wyrównaj światło".bound, isOn: even)
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(.white.opacity(0.9))
+                        .tint(Color(red: 1, green: 0.78, blue: 0.42))
+                        .frame(maxWidth: 300)
+                        .padding(.horizontal, Theme.gutter)
+                        .padding(.top, 8)
+                        .disabled(busy)
+                }
                 Spacer(minLength: 12)
                 HStack(spacing: 12) {
                     Button("Powtórz", action: again)
@@ -181,6 +196,12 @@ struct OwnScanResult: View {
         }
         .onChange(of: chosen) { tint() }
         .onChange(of: lit) { tint() }
+        .onChange(of: even?.wrappedValue) {
+            // Other pictures: the small ones are made of them anew.
+            guard small != nil else { return }
+            small = (OwnBalance.small(before), scanned ? OwnBalance.small(after) : OwnBalance.small(before))
+            tint()
+        }
     }
 
     /// The two as they are at the balance set (untouched at none) and as

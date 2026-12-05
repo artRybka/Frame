@@ -520,6 +520,63 @@ def test_the_phone_reads_a_chart_in_the_sensors_light_as_the_server_does() -> No
     assert middle is not None and float(middle.group(1)) == brightness.DEFAULT
 
 
+def test_the_phone_takes_the_rooms_light_out_as_the_server_does() -> None:
+    """Mateusz 2026-12-05 17:21 UTC, of the trial on his forest: "Próba
+    którą pokazałeś wygląda super". What the app's tests hold of the core
+    (``PhoneScanTests``: a wall drawn lighter at its top left, a work in
+    its middle) is what ``evenness`` makes of the same here, and the app
+    goes by its number."""
+    import re
+
+    import numpy as np
+
+    from frame_server.imaging import evenness
+
+    source = IOS / "FrameTests" / "PhoneScanTests.swift"
+    if not source.is_file():
+        pytest.skip("the server's tree without the app beside it")
+    text = source.read_text()
+
+    def held(name: str) -> list[float]:
+        found = re.search(rf"static let {name}(?:: \[\w+\])? = \[?([-\d., ]+)\]?", text)
+        assert found is not None, name
+        return [float(v) for v in found.group(1).split(",")]
+
+    # As the app's test draws it.
+    rows, columns = 64, 48
+    y, x = np.mgrid[0:rows, 0:columns]
+    wall = 220 - x - y
+    picture = np.stack([wall, wall - 2, wall - 6], axis=-1)
+    inside = (x >= 12) & (x < 36) & (y >= 16) & (y < 48)
+    work = np.stack(
+        [40 + (x * 7 + y * 3) % 120, 30 + (x * 5 + y * 11) % 90, 20 + (x * 13 + y * 7) % 70],
+        axis=-1,
+    )
+    picture[inside] = work[inside]
+    picture = picture.astype(np.uint8)
+    for line in (
+        "let wall = 220 - x - y",
+        "(x * 7 + y * 3) % 120",
+        "(x * 5 + y * 11) % 90",
+        "(x * 13 + y * 7) % 70",
+    ):
+        assert line in text, line
+
+    field = evenness.find(picture, ((0.25, 0.25), (0.75, 0.25), (0.75, 0.75), (0.25, 0.75)))
+    assert field is not None and field.sides == 4 and field.at == (0.5, 0.5)
+    assert field.light == held("evenLight")
+    assert field.red == held("evenRed") and field.blue == held("evenBlue")
+    assert [field.spread] == held("evenSpread")
+    made = evenness.apply(picture, field)
+    assert made.reshape(-1, 3).astype(int).sum(axis=0).tolist() == held("evenSums")
+    assert abs(int(made[2, 2, 1]) - int(made[61, 45, 1])) <= 4
+    assert evenness.find(picture, ((0, 0), (1, 0), (1, 1), (0, 1))) is None
+
+    app = (IOS / "Frame" / "Model" / "OwnEven.swift").read_text()
+    least = re.search(r"static let spreadLeast = ([\d.]+)", app)
+    assert least is not None and float(least.group(1)) == evenness.SPREAD_LEAST
+
+
 def test_the_phone_puts_the_white_balance_in_as_the_server_does() -> None:
     """The scan is made whole on the phone (Mateusz 2026-12-05 13:15 UTC:
     "Cała obróbka na telefonie"): the white balance he set is put in there
