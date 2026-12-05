@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.145.541
+
+- Spis Yale (YCBA) czyta się dalej niż pierwszą stronę: serwer wysyła
+  znak dalszego ciągu tak, jak go dostał (podwójnie zakodowany dawał
+  błąd 500).
+- Jedna wolna odpowiedź muzeum po odpoczynku nie usypia go od razu na
+  kilka godzin (Paris Musées odpoczywało 4 h po jednym timeoucie);
+  dopiero dwie z rzędu.
+
 ## 1.145.540
 
 - Studium dnia: menu „…” ma „Popraw kadr” (albo „Przytnij zdjęcie”)

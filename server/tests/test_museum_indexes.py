@@ -142,6 +142,10 @@ def test_the_ycba_is_read_whole_and_stands_in_for_lux_while_it_rests(
             raise AssertionError("LUX rests")
         params = parse_qs(request.url.query.decode())
         asked.append(params)
+        # Its token as it gave it: encoded again it answers 500 (2026-12-05).
+        assert "%25" not in request.url.query.decode()
+        if "resumptionToken" in params:
+            params["resumptionToken"] = [request.url.query.decode().split("resumptionToken=")[1]]
         return httpx.Response(
             200, content=pages[(params.get("resumptionToken") or params["set"])[0]]
         )

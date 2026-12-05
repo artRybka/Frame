@@ -1017,8 +1017,11 @@ class HostGuard:
         self._save_rests()
 
     def unanswered(self, url: httpx.URL) -> None:
-        """A request to ``url`` got no answer (:data:`SILENT_STREAK`)."""
-        self._failed(part(url), SILENT_STREAK)
+        """A request to ``url`` got no answer (:data:`SILENT_STREAK`). One
+        slow answer after a rest is no sign yet: Paris Musées' one timeout
+        at 08:18 of 2026-12-05 left it alone four hours, its collection's
+        reading too; two in a row are."""
+        self._failed(part(url), SILENT_STREAK, at_once=False)
 
     def unreadable(self, url: httpx.URL) -> None:
         """An answer from ``url`` was not what its API gives, though its
@@ -1041,7 +1044,7 @@ class HostGuard:
             self._unread.discard(key)
         self._answered(key)
 
-    def _failed(self, key: str, streak: int = FAIL_STREAK) -> None:
+    def _failed(self, key: str, streak: int = FAIL_STREAK, at_once: bool = True) -> None:
         """A server error from ``key`` (a :func:`part`): after ``streak``
         in a row it is left alone for FAILING_REST; failing again at the
         first request after its rest, twice as long (up to FAILING_MAX).
@@ -1055,7 +1058,7 @@ class HostGuard:
             last = self._last_fail.get(key)
             # Within WALL_MEMORY of the end of its last rest.
             again = last is not None and today - sum(last) < WALL_MEMORY
-            if fails < streak and not again:
+            if fails < streak and not (again and (at_once or fails >= 2)):
                 return
             wait = min(last[1] * 2, FAILING_MAX) if again and last else FAILING_REST
             self._fails[key] = 0
