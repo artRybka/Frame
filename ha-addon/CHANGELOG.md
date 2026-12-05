@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.145.547
+
+- Skan własnych dzieł: barwy po połączeniu zdjęć nie bledną. Zdjęcia
+  boczne (klatki śledzenia pokoju) dostają barwy pierwszego zdjęcia
+  według klatki zrobionej z jego miejsca; wcześniej nasycone barwy
+  (żółte słońce, błękity) wychodziły wyblakłe.
+- Wyrównanie światła: gdy dzieło ma passe-partout, światło jest liczone
+  z niego, a nie ze ściany (dzieło w głębokiej ramie na ciemnej ścianie
+  wychodziło przesadnie rozjaśnione z jednej strony).
+- Do kompletu źródeł skanu dochodzi klatka „wprost” (same.jpg).
+
 ## 1.145.546
 
 - Skan własnych dzieł: telefon wyrównuje nierówne światło pokoju według
