@@ -21,6 +21,7 @@ from ..own_works import (
     PHONE_BYTES,
     SIDES,
     Description,
+    Finished,
     Hints,
     Incoming,
     LensBend,
@@ -97,16 +98,29 @@ async def send_photo(
     file: Annotated[UploadFile, File()],
     lens: Annotated[str | None, Form()] = None,
     chart: Annotated[str | None, Form()] = None,
+    finished: Annotated[str | None, Form()] = None,
 ) -> Incoming:
     """The photograph of a work of his, kept a day while he adds it.
     ``lens``: a :class:`CameraLens` as JSON, when the phone's camera gave
     one with the photograph; what is none is left out, never refused.
     ``chart``: the colour chart the phone read in the sensor's light and
     put the photograph in the colours of (``rawchart.RawChart`` as JSON;
-    Mateusz 2026-12-05): no chart is looked for here then."""
+    Mateusz 2026-12-05): no chart is looked for here then.
+    ``finished``: the phone made the scan whole itself (``Finished`` as
+    JSON; Mateusz 2026-12-05 13:15 UTC: "Cała obróbka na telefonie"): the
+    photograph is kept as it came."""
     data = await file.read()
     if not data:
         raise HTTPException(422, "empty file")
+    if finished:
+        try:
+            made = Finished.model_validate_json(finished)
+        except ValidationError as err:
+            raise HTTPException(422, "the scan is not said") from err
+        try:
+            return await run_in_threadpool(svc.own_works.take, data, None, None, made)
+        except ValueError as err:
+            raise HTTPException(422, str(err)) from err
     camera: dict[str, Any] | None = None
     if lens:
         try:

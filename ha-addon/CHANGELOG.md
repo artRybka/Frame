@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.145.543
+
+- Własne dzieła: cały skan robi teraz telefon. Sam czyta kartę koloru,
+  znajduje dzieło, łączy trzy zdjęcia, prostuje obiektyw i nakłada
+  jasność, a na serwer wysyła jedno gotowe zdjęcie. Zapis na serwerze
+  jest dzięki temu szybki. Starsza aplikacja działa jak dotąd.
+- Szybsza jasność i barwy zdjęć z boku na serwerze (kod skompilowany
+  zamiast numpy).
+- Własne dzieła mają „Zdejmij werniks”.
+
 ## 1.145.542
 
 - Spis Yale (YCBA) czyta się dalej niż pierwszą stronę: serwer wysyła

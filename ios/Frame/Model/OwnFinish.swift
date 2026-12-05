@@ -1,0 +1,230 @@
+import Foundation
+import ImageIO
+
+/// What the first photograph of a scan says took it, as the server reads
+/// a photograph's EXIF (`lens.said`, `LensSaid` in `own_works.py`): what
+/// the bend to take out is chosen by (`OwnLensChoice`), and sent with the
+/// scan made whole, noted beside it.
+struct OwnLensSaid: Codable, Hashable, Sendable {
+    var model: String
+    var lens: String = ""
+    var film: Double = 0
+    var zoom: Double = 1
+    /// The photograph's size as taken.
+    var width: Int
+    var height: Int
+    /// The camera's own table of how its lens bent this photograph.
+    var table: [Double]? = nil
+    var centre: [Double]? = nil
+
+    /// Of the camera's own file; nil where it names no camera (a picture
+    /// drawn anew, one from elsewhere without its EXIF).
+    static func read(_ file: Data, camera: OwnLens?) -> OwnLensSaid? {
+        guard let source = CGImageSourceCreateWithData(file as CFData, nil),
+              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let width = properties[kCGImagePropertyPixelWidth] as? Int,
+              let height = properties[kCGImagePropertyPixelHeight] as? Int
+        else { return nil }
+        let tiff = properties[kCGImagePropertyTIFFDictionary] as? [CFString: Any] ?? [:]
+        let exif = properties[kCGImagePropertyExifDictionary] as? [CFString: Any] ?? [:]
+        let model = (tiff[kCGImagePropertyTIFFModel] as? String ?? "").trimmingCharacters(in: .whitespaces)
+        guard !model.isEmpty else { return nil }
+        var said = OwnLensSaid(
+            model: model,
+            lens: exif[kCGImagePropertyExifLensModel] as? String ?? "",
+            film: Self.number(exif[kCGImagePropertyExifFocalLenIn35mmFilm]) ?? 0,
+            zoom: Self.number(exif[kCGImagePropertyExifDigitalZoomRatio]) ?? 1,
+            width: width, height: height
+        )
+        if let camera {
+            said.table = camera.table
+            said.centre = camera.centre
+        }
+        return said
+    }
+
+    private static func number(_ value: Any?) -> Double? {
+        if let value = value as? NSNumber { return value.doubleValue }
+        if let value = value as? String { return Double(value) }
+        return nil
+    }
+
+    var json: [String: Any] {
+        var out: [String: Any] = [
+            "model": model, "lens": lens, "film": film, "zoom": zoom, "width": width, "height": height,
+        ]
+        if let table, let centre {
+            out["table"] = table
+            out["centre"] = centre
+        }
+        return out
+    }
+}
+
+/// What a photograph is straightened by, chosen on the phone as the
+/// server's `lens.chosen` chooses it (Mateusz 2026-12-05 13:46 UTC: "Po
+/// co telefon pyta serwer o krzywiznę obiektywu?"): the numbers are
+/// `lens.py`'s, held by `tests/test_scan_core.py`.
+enum OwnLensChoice {
+    /// The bends measured, by the camera's model (`lens.BENDS`).
+    static let bends: [String: Double] = ["iPhone 18 Pro Max": -0.023]
+    /// The main camera's focal length as of 35 mm film (`lens.MAIN`).
+    static let mainLeast = 22.0
+    static let mainMost = 26.0
+    /// The sensor's whole picture (`lens.SHAPE`, `SHAPE_OFF`).
+    static let shape = 4.0 / 3.0
+    static let shapeOff = 0.01
+    /// `lens.AGREES`, `ALONE`, `TABLE_LEAST`, `TABLE_MOST`, `TABLE_FAR`, `CENTRE_OFF`.
+    static let agrees = 0.35
+    static let alone = false
+    static let tableLeast = 8
+    static let tableMost = 512
+    static let tableFar = 0.2
+    static let centreOff = 0.1
+
+    /// The bend to take out of a photograph that says it was taken so;
+    /// nil, it stays as taken (`lens.said` and `lens.chosen`).
+    static func bend(_ said: OwnLensSaid) -> OwnBend? {
+        let film = said.film, zoom = said.zoom
+        let main = (mainLeast ... mainMost).contains(film) && zoom < 1.05
+            && !said.lens.lowercased().contains("front") && whole(width: said.width, height: said.height)
+        guard main else { return nil }
+        return chosen(bends[said.model], table: said.table, centre: said.centre)
+    }
+
+    static func whole(width: Int, height: Int) -> Bool {
+        let least = Double(min(width, height)), most = Double(max(width, height))
+        guard least > 0 else { return false }
+        return abs(most / least - shape) <= shape * shapeOff
+    }
+
+    static func chosen(_ measured: Double?, table values: [Double]?, centre: [Double]?) -> OwnBend? {
+        let own = table(values, centre: centre).map { OwnBend(table: $0.values, centre: $0.centre) }
+        guard let measured else { return alone ? own : nil }
+        if let own, abs(like(own) - measured) <= agrees * abs(measured) { return own }
+        return OwnBend(k1: measured)
+    }
+
+    /// The camera's table and the lens's middle, where they are that (`lens.table`).
+    static func table(_ values: [Double]?, centre: [Double]?) -> (values: [Double], centre: [Double])? {
+        guard let values, let centre, centre.count == 2,
+              (tableLeast ... tableMost).contains(values.count),
+              values.allSatisfy({ $0.isFinite && abs($0) <= tableFar }),
+              abs(centre[0] - 0.5) <= centreOff, abs(centre[1] - 0.5) <= centreOff
+        else { return nil }
+        return (values, centre.map { ($0 * 100_000).rounded() / 100_000 })
+    }
+
+    /// The one radial term nearest what `bend` says of a 4:3 photograph (`lens.like`).
+    static func like(_ bend: OwnBend) -> Double {
+        guard !bend.table.isEmpty else { return bend.k1 }
+        let width = 4.0, height = 3.0
+        let half = hypot(width, height) / 2
+        let cx = bend.centre[0] * width, cy = bend.centre[1] * height
+        let reach = hypot(max(cx, width - cx), max(cy, height - cy))
+        let last = bend.table.count - 1
+        var top = 0.0, bottom = 0.0
+        for i in 0 ..< 200 {
+            let radius = (Double(i) + 0.5) / 200 * reach
+            let u = radius / half
+            let at = min(max(radius / reach * Double(last), 0), Double(last))
+            let low = Int(at.rounded(.down)), high = min(low + 1, last)
+            let share = bend.table[low] + (bend.table[high] - bend.table[low]) * (at - Double(low))
+            top += share * u * u * u
+            bottom += u * u * u * u * u
+        }
+        return top / bottom
+    }
+}
+
+/// The scan made whole on the phone (Mateusz 2026-12-05 13:15 UTC: "Cała
+/// obróbka na telefonie. Na serwer idzie już połączone, jedno zdjęcie."):
+/// the one photograph the work is made of, as the server made it of the
+/// photograph waiting (`OwnWorks._finished`): without its lens's bend, in
+/// the white balance he set, as light as he chose.
+enum OwnFinish {
+    struct Made: Sendable {
+        /// A plain JPEG (sRGB, upright), as the server keeps it.
+        var file: Data
+        /// The bend taken out of it; nil, it is as taken.
+        var straight: OwnBend?
+        var seconds: Double
+    }
+
+    /// `merged`: the scan the phone made (a plain JPEG, without `bend`
+    /// where `mergedStraight` says so), else `first`, the first
+    /// photograph as taken (the camera's file, or in a chart's colours).
+    /// nil where it could not be made.
+    static func make(
+        first: Data, merged: Data?, mergedStraight: OwnBend?, bend: OwnBend?, balance: Double, bright: Double?
+    ) -> Made? {
+        let began = ProcessInfo.processInfo.systemUptime
+        let base = merged ?? first
+        var straight = merged != nil ? mergedStraight : nil
+        let bending = straight == nil ? bend : nil
+        // The phone's own scan, with nothing more to do: as it is.
+        if merged != nil, bending == nil, abs(balance) < 1e-3, bright == nil {
+            return Made(file: base, straight: straight, seconds: 0)
+        }
+        return autoreleasepool {
+            guard let size = PhoneScan.size(of: base),
+                  var pixels = PhoneScan.pixels(of: base, columns: size.columns, rows: size.rows)
+            else { return nil }
+            let rows = size.rows, columns = size.columns
+            if let bending, (try? ScanCore.straight(&pixels, rows: rows, columns: columns, by: bending)) != nil {
+                straight = bending
+            }
+            OwnBalance.apply(&pixels, balance: balance)
+            if let bright {
+                guard (try? ScanCore.bright(&pixels, rows: rows, columns: columns, bright: bright)) != nil
+                else { return nil }
+            }
+            guard let file = PhoneScan.jpeg(pixels: Data(pixels), rows: rows, columns: columns) else { return nil }
+            return Made(file: file, straight: straight, seconds: ProcessInfo.processInfo.systemUptime - began)
+        }
+    }
+}
+
+extension OwnBalance {
+    /// What each level of red, green and blue becomes at `balance`, as the
+    /// server's `balance.apply` has it (768 levels: red's, green's, blue's).
+    static func levels(_ balance: Double) -> [UInt8] {
+        let gain = gains(balance)
+        var out: [UInt8] = []
+        out.reserveCapacity(768)
+        for g in [gain.red, gain.green, gain.blue] {
+            for level in 0 ..< 256 {
+                let light = min(1, linear(Double(level) / 255) * g)
+                // Python's round: halves to even.
+                out.append(UInt8((255 * coded(light)).rounded(.toNearestOrEven)))
+            }
+        }
+        return out
+    }
+
+    /// Pixels (rows × columns × RGB) at `balance`; as they are at none.
+    static func apply(_ pixels: inout [UInt8], balance: Double) {
+        guard abs(balance) >= 1e-3 else { return }
+        let table = levels(balance)
+        table.withUnsafeBufferPointer { t in
+            pixels.withUnsafeMutableBufferPointer { p in
+                var i = 0
+                let n = p.count - p.count % 3
+                while i < n {
+                    p[i] = t[Int(p[i])]
+                    p[i + 1] = t[256 + Int(p[i + 1])]
+                    p[i + 2] = t[512 + Int(p[i + 2])]
+                    i += 3
+                }
+            }
+        }
+    }
+
+    private static func linear(_ coded: Double) -> Double {
+        coded <= 0.04045 ? coded / 12.92 : pow((coded + 0.055) / 1.055, 2.4)
+    }
+
+    private static func coded(_ light: Double) -> Double {
+        light <= 0.0031308 ? light * 12.92 : 1.055 * pow(light, 1 / 2.4) - 0.055
+    }
+}

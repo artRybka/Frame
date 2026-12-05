@@ -1213,6 +1213,78 @@ final class PhoneScanTests: XCTestCase {
         XCTAssertEqual(told["table"] as? [Double], [0.12346, 1])
     }
 
+    /// A camera's table of its lens and what `lens.like` says of it (held
+    /// by `tests/test_scan_core.py`): the bend is chosen on the phone.
+    static let chosenTable: [Double] = [-0.0, -0.000149, -0.000597, -0.001344, -0.002389, -0.003733, -0.005375, -0.007316, -0.009556, -0.012094, -0.014931, -0.018066, -0.0215, -0.025233, -0.029264, -0.033594]
+    static let chosenCentre: [Double] = [0.51, 0.49]
+    static let chosenLike = -0.0323254031210486
+
+    func testTheLensBendIsChosenAsTheServerChoosesIt() throws {
+        let own = OwnBend(table: Self.chosenTable, centre: Self.chosenCentre)
+        XCTAssertEqual(OwnLensChoice.like(own), Self.chosenLike, accuracy: 1e-9)
+        // Further from the measurement than it may be: the measurement.
+        XCTAssertEqual(OwnLensChoice.chosen(-0.023, table: Self.chosenTable, centre: Self.chosenCentre), OwnBend(k1: -0.023))
+        XCTAssertEqual(
+            OwnLensChoice.chosen(-0.031, table: Self.chosenTable, centre: Self.chosenCentre)?.table, Self.chosenTable
+        )
+        XCTAssertNil(OwnLensChoice.chosen(nil, table: Self.chosenTable, centre: Self.chosenCentre))
+        var said = OwnLensSaid(
+            model: "iPhone 18 Pro Max", lens: "iPhone 18 Pro Max back triple camera 6.93mm f/1.48", film: 24,
+            width: 8064, height: 6048
+        )
+        XCTAssertEqual(OwnLensChoice.bend(said), OwnBend(k1: -0.023))
+        said.zoom = 2
+        XCTAssertNil(OwnLensChoice.bend(said))
+        said.zoom = 1
+        // Held on its side.
+        (said.width, said.height) = (6048, 8064)
+        XCTAssertEqual(OwnLensChoice.bend(said), OwnBend(k1: -0.023))
+        // Cut square: not the sensor's whole picture.
+        said.width = 8064
+        XCTAssertNil(OwnLensChoice.bend(said))
+        said.width = 6048
+        said.model = "iPhone 16 Pro Max"
+        XCTAssertNil(OwnLensChoice.bend(said))
+    }
+
+    /// The white balance he set where no chart was beside the work, put in
+    /// on the phone as the server's `balance.apply` puts it (the scan made
+    /// whole there, `OwnFinish`; held by `tests/test_scan_core.py`).
+    static let balanceAt = 0.45
+    static let balanceLevels: [Int] = [0, 1, 2, 4, 5, 6, 7, 8, 10, 11, 12, 13, 14, 15, 16, 17, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 109, 110, 111, 112, 113, 114, 115, 116, 117, 118, 119, 120, 122, 123, 124, 125, 126, 127, 128, 129, 130, 131, 132, 133, 135, 136, 137, 138, 139, 140, 141, 142, 143, 144, 145, 146, 148, 149, 150, 151, 152, 153, 154, 155, 156, 157, 158, 159, 161, 162, 163, 164, 165, 166, 167, 168, 169, 170, 171, 172, 174, 175, 176, 177, 178, 179, 180, 181, 182, 183, 184, 185, 187, 188, 189, 190, 191, 192, 193, 194, 195, 196, 197, 199, 200, 201, 202, 203, 204, 205, 206, 207, 208, 209, 210, 212, 213, 214, 215, 216, 217, 218, 219, 220, 221, 222, 223, 225, 226, 227, 228, 229, 230, 231, 232, 233, 234, 235, 236, 238, 239, 240, 241, 242, 243, 244, 245, 246, 247, 248, 249, 251, 252, 253, 254, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 115, 116, 117, 118, 119, 120, 121, 122, 123, 124, 125, 126, 127, 128, 129, 130, 131, 132, 133, 134, 135, 136, 137, 138, 139, 140, 141, 142, 143, 144, 145, 146, 147, 148, 149, 150, 151, 152, 153, 154, 155, 156, 157, 158, 159, 160, 161, 162, 163, 164, 165, 166, 167, 168, 169, 170, 171, 172, 173, 174, 175, 176, 177, 178, 179, 180, 181, 181, 182, 183, 184, 185, 186, 187, 188, 189, 190, 191, 192, 193, 194, 195, 196, 197, 198, 199, 200, 201, 202, 203, 204, 205, 206, 207, 208, 209, 210, 211, 212, 213, 214, 215, 216, 217, 218, 219, 220, 221, 222, 223, 224, 225, 226, 227, 228, 229, 230, 231, 232, 233, 234, 235, 236, 237, 238, 239, 240, 241, 242, 243, 244, 245, 246, 247, 248, 249, 250, 251, 252, 0, 1, 1, 2, 3, 3, 4, 5, 5, 6, 7, 7, 8, 9, 10, 10, 11, 12, 13, 14, 15, 16, 16, 17, 18, 19, 20, 21, 21, 22, 23, 24, 25, 26, 27, 27, 28, 29, 30, 31, 32, 32, 33, 34, 35, 36, 37, 38, 38, 39, 40, 41, 42, 43, 43, 44, 45, 46, 47, 48, 49, 49, 50, 51, 52, 53, 54, 54, 55, 56, 57, 58, 59, 59, 60, 61, 62, 63, 64, 65, 65, 66, 67, 68, 69, 70, 70, 71, 72, 73, 74, 75, 76, 76, 77, 78, 79, 80, 81, 81, 82, 83, 84, 85, 86, 87, 87, 88, 89, 90, 91, 92, 92, 93, 94, 95, 96, 97, 98, 98, 99, 100, 101, 102, 103, 103, 104, 105, 106, 107, 108, 108, 109, 110, 111, 112, 113, 114, 114, 115, 116, 117, 118, 119, 119, 120, 121, 122, 123, 124, 125, 125, 126, 127, 128, 129, 130, 130, 131, 132, 133, 134, 135, 136, 136, 137, 138, 139, 140, 141, 141, 142, 143, 144, 145, 146, 147, 147, 148, 149, 150, 151, 152, 152, 153, 154, 155, 156, 157, 157, 158, 159, 160, 161, 162, 163, 163, 164, 165, 166, 167, 168, 168, 169, 170, 171, 172, 173, 174, 174, 175, 176, 177, 178, 179, 179, 180, 181, 182, 183, 184, 185, 185, 186, 187, 188, 189, 190, 190, 191, 192, 193, 194, 195, 196, 196, 197, 198, 199, 200, 201, 201, 202, 203, 204, 205, 206, 206, 207, 208, 209, 210, 211, 212, 212, 213]
+
+    func testTheWhiteBalanceIsPutInAsTheServerPutsIt() throws {
+        let got = OwnBalance.levels(Self.balanceAt).map(Int.init)
+        XCTAssertEqual(got.count, Self.balanceLevels.count)
+        XCTAssertLessThanOrEqual(zip(got, Self.balanceLevels).map { abs($0 - $1) }.max() ?? 0, 1)
+        var pixels: [UInt8] = [10, 128, 200, 255, 64, 0]
+        OwnBalance.apply(&pixels, balance: Self.balanceAt)
+        let want = [10, 256 + 128, 512 + 200, 255, 256 + 64, 512].map { UInt8(Self.balanceLevels[$0]) }
+        try Self.near(pixels, want, "balance")
+        var none: [UInt8] = [10, 128, 200]
+        OwnBalance.apply(&none, balance: 0)
+        XCTAssertEqual(none, [10, 128, 200])
+    }
+
+    /// The scan made whole: a scan with nothing more to do goes as it is;
+    /// a photograph is drawn anew at its own size, in the balance he set.
+    func testTheScanMadeWholeIsOnePictureOfItsSize() throws {
+        let pixels = Data((0 ..< 8 * 6 * 3).map { UInt8($0 % 251) })
+        let jpeg = try XCTUnwrap(PhoneScan.jpeg(pixels: pixels, rows: 6, columns: 8))
+        let same = try XCTUnwrap(
+            OwnFinish.make(first: Data(), merged: jpeg, mergedStraight: nil, bend: nil, balance: 0, bright: nil)
+        )
+        XCTAssertEqual(same.file, jpeg)
+        let warmer = try XCTUnwrap(
+            OwnFinish.make(first: jpeg, merged: nil, mergedStraight: nil, bend: nil, balance: 0.45, bright: 0.5)
+        )
+        XCTAssertNil(warmer.straight)
+        XCTAssertNotEqual(warmer.file, jpeg)
+        let size = try XCTUnwrap(PhoneScan.size(of: warmer.file))
+        XCTAssertEqual(size.columns, 8)
+        XCTAssertEqual(size.rows, 6)
+    }
+
     private static func near(_ got: [UInt8], _ want: [UInt8], _ what: String) throws {
         XCTAssertEqual(got.count, want.count, what)
         let apart = zip(got, want).map { abs(Int($0) - Int($1)) }

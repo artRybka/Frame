@@ -1484,7 +1484,9 @@ struct ItemDetailView: View {
     /// about: "" while the card is not here, or for what has nothing to
     /// recover (photographs, posters, objects).
     private var recoveryKey: String {
-        guard let item, described == itemID, item.kind == .artwork,
+        // His own works too (Mateusz 2026-12-05: "Dodaj opcje „usuwania
+        // werniksu” dla własnych dzieł").
+        guard let item, described == itemID, item.kind == .artwork || item.isOwnWork,
               let made = ColourRecovery.made(PaintStyle.of(item))
         else { return "" }
         return "\(item.id)|\(item.pictureVersion)|\(made)"

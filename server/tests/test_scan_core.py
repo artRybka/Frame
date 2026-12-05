@@ -517,3 +517,68 @@ def test_the_phone_reads_a_chart_in_the_sensors_light_as_the_server_does() -> No
         assert found is not None and int(found.group(1)) == value, name
     middle = re.search(r"static let middle = ([\d.]+)", app)
     assert middle is not None and float(middle.group(1)) == brightness.DEFAULT
+
+
+def test_the_phone_puts_the_white_balance_in_as_the_server_does() -> None:
+    """The scan is made whole on the phone (Mateusz 2026-12-05 13:15 UTC:
+    "Cała obróbka na telefonie"): the white balance he set is put in there
+    (``OwnBalance.levels``), held to :func:`.imaging.balance.apply`."""
+    import re
+
+    import numpy as np
+    from PIL import Image
+
+    from frame_server.imaging import balance
+
+    text = (IOS / "FrameTests" / "PhoneScanTests.swift").read_text()
+    at = re.search(r"static let balanceAt = ([-0-9.]+)\n", text)
+    held = re.search(r"static let balanceLevels: \[Int\] = \[(.*)\]\n", text)
+    assert at is not None and held is not None
+    levels = [int(v) for v in held.group(1).split(",")]
+    ramp = Image.fromarray(np.repeat(np.arange(256, dtype=np.uint8)[None, :, None], 3, axis=2))
+    want = np.asarray(balance.apply(ramp, float(at.group(1))))[0]
+    assert levels == [int(v) for v in want.T.reshape(-1)]
+
+
+def test_the_phone_chooses_the_lens_bend_as_the_server_does() -> None:
+    """Mateusz 2026-12-05 13:46 UTC: "Po co telefon pyta serwer o
+    krzywiznę obiektywu?": ``OwnLensChoice`` chooses it, by
+    :mod:`.imaging.lens`'s numbers and its ``like`` of a made-up table."""
+    import re
+
+    from frame_server.imaging import lens
+
+    text = (IOS / "Frame" / "Model" / "OwnFinish.swift").read_text()
+
+    def said(name: str) -> str:
+        found = re.search(rf"static let {name}(?:: [\[\]A-Za-z: ]+)? = (.*)\n", text)
+        assert found is not None, name
+        return found.group(1).strip()
+
+    assert said("bends") == "[" + ", ".join(f'"{k}": {v}' for k, v in lens.BENDS.items()) + "]"
+    assert (float(said("mainLeast")), float(said("mainMost"))) == lens.MAIN
+    assert said("shape") == "4.0 / 3.0" and lens.SHAPE == 4 / 3
+    assert float(said("shapeOff")) == lens.SHAPE_OFF
+    assert float(said("agrees")) == lens.AGREES
+    assert said("alone") == str(lens.ALONE).lower()
+    assert int(said("tableLeast")) == lens.TABLE_LEAST
+    assert int(said("tableMost")) == lens.TABLE_MOST
+    assert float(said("tableFar")) == lens.TABLE_FAR
+    assert float(said("centreOff")) == lens.CENTRE_OFF
+
+    tests = (IOS / "FrameTests" / "PhoneScanTests.swift").read_text()
+
+    def held(name: str) -> str:
+        found = re.search(rf"static let {name}(?:: \[Double\])? = (.*)\n", tests)
+        assert found is not None, name
+        return found.group(1).strip().strip("[]")
+
+    table = tuple(float(v) for v in held("chosenTable").split(","))
+    centre = tuple(float(v) for v in held("chosenCentre").split(","))
+    found = lens.table(table, centre)
+    assert found is not None
+    assert lens.like(lens.Bend(table=found[0], centre=found[1])) == pytest.approx(
+        float(held("chosenLike")), abs=1e-12
+    )
+    assert lens.chosen(-0.023, table, centre) == lens.Bend(k1=-0.023)
+    assert lens.chosen(-0.031, table, centre) == lens.Bend(table=found[0], centre=found[1])

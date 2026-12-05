@@ -319,6 +319,48 @@ class Merged(Incoming):
     doubt: bool = False
 
 
+class LensSaid(BaseModel):
+    """What the first photograph of a scan says took it, as the phone read
+    its own file (:func:`.imaging.lens.said`; the phone chooses the bend by
+    it itself, ``OwnLensChoice``): the camera's ``model``, its
+    ``lens``, the focal length as of 35 mm film, the digital ``zoom``, the
+    photograph's size as taken, and the camera's own table of how its lens
+    bent it (``table`` and ``centre``, where the camera gave one)."""
+
+    model: str = Field(default="", max_length=200)
+    lens: str = Field(default="", max_length=200)
+    film: float = 0.0
+    zoom: float = 1.0
+    width: int = Field(default=0, ge=0)
+    height: int = Field(default=0, ge=0)
+    table: list[float] | None = Field(default=None, max_length=1024)
+    centre: tuple[float, float] | None = None
+
+    def camera(self) -> dict[str, Any] | None:
+        if not self.table or self.centre is None:
+            return None
+        return {"table": self.table, "centre": self.centre}
+
+
+class Finished(BaseModel):
+    """A scan the phone made whole itself (Mateusz 2026-12-05 13:15 UTC:
+    "Cała obróbka na telefonie. Na serwer idzie już połączone, jedno
+    zdjęcie."): the photograph is the one picture the work is made of, in
+    its colours, as light and in the white balance he chose, without the
+    lens's bend where ``straight`` says by what. The corners are said as
+    on the photograph taken, as everywhere in ``/api/own/*``."""
+
+    lens: LensSaid | None = None
+    straight: LensBend | None = None
+    corners: Quad | None = None
+    shape: str = Field(default="", max_length=20)
+    surround: Quad | None = None
+    surround_kind: str = Field(default="", max_length=20)
+    #: What the phone noted of making it (how long each part took, the
+    #: chart it read, how many side photographs it laid over the first…).
+    note: dict[str, Any] = Field(default_factory=dict, max_length=64)
+
+
 class Hints(BaseModel):
     """What was read off the picture, for the description's chips."""
 
@@ -420,6 +462,7 @@ class OwnWorks:
         data: bytes,
         camera: dict[str, Any] | None = None,
         raw_chart: dict[str, Any] | None = None,
+        finished: Finished | None = None,
     ) -> Incoming:
         """The photograph kept while the owner looks at its cut (turned as
         the camera held it). ``camera``: what the phone's camera said of
@@ -428,8 +471,14 @@ class OwnWorks:
         chart the phone read in the sensor's light and put the photograph
         in the colours of (:class:`.imaging.rawchart.RawChart` as JSON):
         none is looked for here then. Raises ValueError for what is no
-        picture."""
+        picture.
+
+        ``finished``: the phone made the scan whole itself
+        (:class:`Finished`): the photograph is kept as it came, and nothing
+        here is done to it but cutting it out as the work is added."""
         self.prune()
+        if finished is not None:
+            return self._take_finished(data, finished)
         try:
             img = load_image(data).convert("RGB")
         except OSError as err:
@@ -447,10 +496,12 @@ class OwnWorks:
                 kept["table"] = raw_chart["table"]
             path.with_suffix(RAW_CHART).write_text(json.dumps(kept))
             log.info(
-                "own photograph %s: colours set by its chart on the phone (now %.3f, %d patches)",
+                "own photograph %s: colours set by its chart on the phone"
+                " (now %.3f, %d patches, %s s)",
                 token,
                 trued.left,
                 trued.used,
+                (raw_chart or {}).get("seconds", "?"),
             )
         chart = self._chart(img) if trued is None else None
         if chart is not None:
@@ -479,6 +530,70 @@ class OwnWorks:
             straight=LensBend.of(self._waiting_bend(token)),
         )
 
+    def _take_finished(self, data: bytes, finished: Finished) -> Incoming:
+        """The photograph of a scan the phone made whole (:meth:`take`):
+        kept as it came where it is a JPEG no larger than kept ones are,
+        with the bend it is without (:data:`STRAIGHT`) and the work the
+        phone found in it (:data:`FOUND`) beside it. Nothing more is done
+        to it here: what the phone did not straighten stays as taken."""
+        try:
+            with Image.open(io.BytesIO(data)) as probe:
+                size, kind = probe.size, probe.format
+                turned = probe.getexif().get(0x0112, 1) not in (0, 1)
+        except OSError as err:
+            raise ValueError("no picture") from err
+        token = secrets.token_hex(12)
+        path = self.incoming / f"{token}.jpg"
+        if kind == "JPEG" and not turned and max(size) <= INCOMING_SIDE:
+            path.write_bytes(data)
+        else:
+            try:
+                img = load_image(data).convert("RGB")
+            except OSError as err:
+                raise ValueError("no picture") from err
+            img.thumbnail((INCOMING_SIDE, INCOMING_SIDE), Image.Resampling.LANCZOS)
+            img.save(path, "JPEG", quality=INCOMING_QUALITY)
+            size = img.size
+        said = finished.lens
+        if said is not None:
+            from .imaging import lens
+
+            # Said in the log only (the camera's table against the
+            # measurement, :data:`.imaging.lens.ALONE`): nothing here
+            # straightens it (Mateusz 2026-12-05 13:46 UTC: "serwer nigdy
+            # się tym nie zajmuje. Wszystko robi telefon.").
+            seen = lens.said(said.model, said.lens, said.film, said.zoom, said.width, said.height)
+            if seen is not None:
+                self._lens_noted(token, seen, said.camera())
+        bend = finished.straight.bend() if finished.straight is not None else None
+        if bend is not None:
+            path.with_suffix(STRAIGHT).write_text(json.dumps({"by": bend.to_json()}))
+        corners = valid(finished.corners) if finished.corners is not None else None
+        surround = valid(finished.surround) if finished.surround is not None and corners else None
+        seen_work = Incoming(
+            token=token,
+            width=size[0],
+            height=size[1],
+            corners=corners,
+            shape=finished.shape if finished.shape in ("rectangle", "round", "irregular") else "",
+            surround=surround,
+            surround_kind=(finished.surround_kind or "frame") if surround is not None else "",
+            looked=True,
+            phone_cuts=True,
+        )
+        with contextlib.suppress(OSError):
+            path.with_suffix(FOUND).write_text(seen_work.model_dump_json())
+        log.info(
+            "own photograph %s: made whole on the phone (%d × %d, %s): %s",
+            token,
+            size[0],
+            size[1],
+            "straightened there" if bend is not None else "as taken",
+            json.dumps(finished.note, ensure_ascii=False, default=str)[:2000],
+        )
+        seen_work.straight = LensBend.of(bend)
+        return seen_work
+
     @staticmethod
     def _note_lens(
         token: str, path: Path, data: bytes, camera: dict[str, Any] | None = None
@@ -499,12 +614,23 @@ class OwnWorks:
         seen = lens.seen(data)
         if seen is None:
             return
+        noted, _ = OwnWorks._lens_noted(token, seen, camera)
+        with contextlib.suppress(OSError):
+            path.with_suffix(LENS).write_text(json.dumps(noted))
+
+    @staticmethod
+    def _lens_noted(
+        token: str, seen: Any, camera: dict[str, Any] | None
+    ) -> tuple[dict[str, Any], Bend | None]:
+        """What took a photograph (``seen``, :class:`.imaging.lens.Seen`)
+        as it is noted beside it, with the camera's own table, and the
+        bend it is straightened by (None: not known); said in the log."""
+        from .imaging import lens
+
         noted = seen.to_json()
         own = lens.table(camera.get("table"), camera.get("centre")) if camera else None
         if own is not None:
             noted["table"], noted["centre"] = list(own[0]), list(own[1])
-        with contextlib.suppress(OSError):
-            path.with_suffix(LENS).write_text(json.dumps(noted))
         bend = None
         if seen.main:
             bend = lens.chosen(seen.bend, noted.get("table"), noted.get("centre"))
@@ -529,6 +655,7 @@ class OwnWorks:
             seen.film,
             how,
         )
+        return noted, bend
 
     def _lens(self, token: str) -> dict[str, Any] | None:
         """What the waiting photograph said took it (:meth:`_note_lens`)."""
@@ -2056,4 +2183,13 @@ class OwnWorks:
         return self.crops.apply(item, cut)
 
 
-__all__ = ["Description", "Hints", "Incoming", "LensBend", "Merged", "OwnWorks"]
+__all__ = [
+    "Description",
+    "Finished",
+    "Hints",
+    "Incoming",
+    "LensBend",
+    "LensSaid",
+    "Merged",
+    "OwnWorks",
+]

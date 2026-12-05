@@ -62,6 +62,16 @@ uv run mypy src
   change of one is a change of the other, checked with
   `core/scan/tools/lens.py` and held by the fixture in
   `PhoneScanTests.swift` (`tests/test_scan_core.py`).
+  The phone makes every scan of his whole and sends one photograph
+  (Mateusz 2026-12-05 13:15 UTC: "Cała obróbka na telefonie. Na serwer
+  idzie już połączone, jedno zdjęcie."; 13:46: "serwer nigdy się tym nie
+  zajmuje. Wszystko robi telefon."; `OwnHere`, `OwnFinish`,
+  `POST /api/own/photos` with `finished`): chart, cut, merge, the lens's
+  bend (`OwnLensChoice`, `lens.py`'s numbers held by
+  `tests/test_scan_core.py`), white balance (`OwnBalance.levels`, held to
+  `balance.apply`) and brightness. The server keeps it as it came and does
+  nothing to it; what the phone cannot merge goes as the one photograph.
+  The ways below are what older apps and his scans kept before it use.
   The merge of a scan (`imaging/reflections.py`) is written a second time
   in C++ for the phone (`core/scan`), and the phone makes his scans with
   it (`ios/…/PhoneScan.swift`, sent to `POST /api/own/photos/{token}/merged`;

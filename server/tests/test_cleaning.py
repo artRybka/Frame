@@ -614,3 +614,21 @@ def test_the_phones_sheet_is_held_to_the_servers() -> None:
         assert (held(name) == np.asarray(made)).all(), name
         phone = _phone_sheet(held("picture"), {**said, "opaque": opaque})
         assert (np.abs(phone.astype(int) - np.asarray(made)) <= 1).all(), name
+
+
+def test_a_work_of_his_own_may_have_its_varnish_taken_off_however_young() -> None:
+    """Mateusz 2026-12-05 12:51 UTC: "Dodaj opcje „usuwania werniksu” dla
+    własnych dzieł". A museum's oil of 1990 has none to offer, his of the
+    same year has; his own photographs and objects have nothing."""
+    from frame_server.library.models import Item, ItemKind
+
+    museum = Item(
+        id="met:1", kind=ItemKind.ARTWORK, source="met", source_id="1", title="x", year=1990
+    )
+    mine = Item(
+        id="upload:1", kind=ItemKind.OWN, source="upload", source_id="1", title="x", year=1990
+    )
+    photo = Item(id="icloud:1", kind=ItemKind.OWN, source="icloud", source_id="1", title="x")
+    assert not cleaning.by_its_data(museum, "oil")
+    assert cleaning.by_its_data(mine, "oil") and cleaning.by_its_data(mine, "paper")
+    assert not cleaning.by_its_data(photo, "oil")

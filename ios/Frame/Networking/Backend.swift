@@ -296,6 +296,10 @@ protocol FrameBackend: Sendable {
     /// in the sensor's light and put the photograph in the colours of
     /// (`PhoneChart.Made.told`): the server looks for none then.
     func sendOwnPhoto(_ data: Data, lens: OwnLens?, chart: Data?) async throws -> OwnIncoming
+    /// The scan the phone made whole itself, the one photograph the work
+    /// is made of (`finished`: `Finished` in `own_works.py`, as JSON;
+    /// Mateusz 2026-12-05 13:15 UTC: "Cała obróbka na telefonie").
+    func sendOwnFinished(_ data: Data, finished: Data) async throws -> OwnIncoming
     /// The work found in it (Opus, a few seconds); 503 without a key. A
     /// server that leaves it to the phone (`phoneCuts`) finds none.
     func findOwnWork(token: String) async throws -> OwnIncoming

@@ -238,16 +238,25 @@ def seen(data: bytes) -> Seen | None:
     except (OSError, ValueError, SyntaxError):
         return None
     model = str(exif.get(_MODEL) or "").strip() if exif else ""
+    return said(model, more.get(_LENS), more.get(_FILM), more.get(_ZOOM), *size)
+
+
+def said(model: Any, lens: Any, film: Any, zoom: Any, width: int, height: int) -> Seen | None:
+    """What a photograph ``width`` × ``height`` says took it, as its EXIF
+    has it (the camera's model, its lens, the focal length as of 35 mm
+    film, the digital zoom): :func:`seen` of a file, or what the phone
+    read of its own (``POST /api/own/lens``). None where no model is said."""
+    model = str(model or "").strip()
     if not model:
         return None
-    lens = str(more.get(_LENS) or "").strip()
+    lens = str(lens or "").strip()
     try:
-        film = float(more.get(_FILM) or 0)
-        zoom = float(more.get(_ZOOM) or 1)
+        film_ = float(film or 0)
+        zoom_ = float(zoom or 1)
     except (TypeError, ValueError, ZeroDivisionError):
-        film, zoom = 0.0, 1.0
-    main = MAIN[0] <= film <= MAIN[1] and zoom < 1.05 and "front" not in lens.lower()
-    return Seen(model=model, lens=lens, film=film, main=main and whole(*size))
+        film_, zoom_ = 0.0, 1.0
+    main = MAIN[0] <= film_ <= MAIN[1] and zoom_ < 1.05 and "front" not in lens.lower()
+    return Seen(model=model, lens=lens, film=film_, main=main and whole(width, height))
 
 
 def straight(img: np.ndarray, bend: Bend | float) -> np.ndarray:
