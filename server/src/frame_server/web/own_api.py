@@ -20,6 +20,7 @@ from ..own_works import (
     MERGED_BYTES,
     PHONE_BYTES,
     SIDES,
+    SOURCE_BYTES,
     Description,
     Finished,
     Hints,
@@ -377,6 +378,57 @@ async def phone_file(token: str, name: str, request: Request, svc: Svc) -> dict[
         return {"bytes": await run_in_threadpool(svc.own_works.phone_took, token, name)}
     except ValueError as err:
         raise HTTPException(422, str(err)) from err
+
+
+@router.put("/own/photos/{token}/sources/{name}")
+async def source_file_sent(token: str, name: str, request: Request, svc: Svc) -> dict[str, int]:
+    """A file the phone made a scan of (the sensor's light, the camera's
+    photographs, what it noted), the request's body as it is: kept two
+    weeks for the scan's making to be tested on (Mateusz 2026-12-05 17:21
+    UTC: "Na pewno zbieraj sobie komplet zdjęć na potrzeby testów").
+    Nothing is made of it here and nothing of his collection changes."""
+    try:
+        part = svc.own_works.source_part(token, name)
+    except LookupError as err:
+        raise HTTPException(404, str(err)) from err
+    size = 0
+    with part.open("wb") as out:
+        async for chunk in request.stream():
+            size += len(chunk)
+            if size > SOURCE_BYTES:
+                break
+            await run_in_threadpool(out.write, chunk)
+    if size > SOURCE_BYTES:
+        part.unlink(missing_ok=True)
+        raise HTTPException(413, "too large")
+    try:
+        return {"bytes": await run_in_threadpool(svc.own_works.source_took, token, name)}
+    except ValueError as err:
+        raise HTTPException(422, str(err)) from err
+
+
+#: What such files are served as.
+_SOURCES = {
+    ".jpg": "image/jpeg",
+    ".heic": "image/heic",
+    ".dng": "image/x-adobe-dng",
+    ".json": "application/json",
+}
+
+
+@router.get("/debug/own-sources", dependencies=Owner)
+async def sources(svc: Svc) -> list[dict[str, object]]:
+    """The scans whose making is kept (what the phone made each of)."""
+    return await run_in_threadpool(svc.own_works.kept_sources)
+
+
+@router.get("/debug/own-sources/{token}/{name}", dependencies=Owner)
+async def source_file(token: str, name: str, svc: Svc) -> FileResponse:
+    try:
+        path = svc.own_works.source_file(token, name)
+    except LookupError as err:
+        raise HTTPException(404, str(err)) from err
+    return FileResponse(path, media_type=_SOURCES[path.suffix])
 
 
 @router.post("/own/photos/{token}/find", response_model=Incoming)

@@ -1041,6 +1041,21 @@ final class OwnCameraSession: NSObject, AVCapturePhotoCaptureDelegate, AVCapture
 
     // MARK: The work's outline
 
+    /// Whether the camera has too little light for a work's fine detail:
+    /// a long exposure blurs in the hand and a high gain is smoothed by
+    /// the phone, the grain of the paint with it. His forest of
+    /// 2026-12-05 was taken at 1/25 s and ISO 500 with nothing said (the
+    /// warning came at 1/20 s or ISO 1600 then) and held, away from its
+    /// middle, no more detail than a quarter of its pixels. The two
+    /// together count: 1/30 s at ISO 250 is as little light as 1/60 s at
+    /// ISO 500.
+    static func dim(seconds: Double, iso: Double) -> Bool {
+        seconds >= 0.05 || iso >= 1600 || seconds * iso >= dimLight
+    }
+
+    /// Seconds × ISO from which the light is little (`dim`).
+    static let dimLight = 8.0
+
     /// How often the running picture is looked at.
     private static let pace: TimeInterval = 0.11
 
@@ -1053,7 +1068,7 @@ final class OwnCameraSession: NSObject, AVCapturePhotoCaptureDelegate, AVCapture
         missed = slipped
         // A long exposure or a high gain: the photograph will be blurred or grainy.
         let device = (connection.inputPorts.first?.input as? AVCaptureDeviceInput)?.device
-        let dark = device.map { $0.exposureDuration.seconds >= 0.05 || $0.iso >= 1600 } ?? false
+        let dark = device.map { Self.dim(seconds: $0.exposureDuration.seconds, iso: Double($0.iso)) } ?? false
         DispatchQueue.main.async { [weak self] in self?.seen?(outline, dark) }
     }
 

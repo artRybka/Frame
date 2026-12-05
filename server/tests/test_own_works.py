@@ -2145,3 +2145,75 @@ def test_a_scan_made_whole_on_the_phone_is_one_photograph_kept_as_it_came(
         with Image.open(io.BytesIO(picture)) as a, Image.open(kept) as b:
             diff = np.abs(np.asarray(a.convert("RGB"), float) - np.asarray(b.convert("RGB"), float))
         assert diff.mean() < 3
+
+
+def test_what_the_phone_made_a_scan_of_is_kept_as_it_came(service: FrameService) -> None:
+    """Mateusz 2026-12-05 17:21 UTC: "Na pewno zbieraj sobie komplet zdjęć
+    na potrzeby testów, najwyżej potem to wyłączymy." The phone sends
+    what it made a scan of beside the one photograph; it is kept two
+    weeks as it came, handed out to the owner, and nothing is made of it."""
+    import json
+    import os
+    import time
+
+    from frame_server.own_works import SCANS_SECONDS, SOURCES_MOST
+
+    works = service.own_works
+    first = _jpeg(photo())
+    finished = json.dumps({"shape": "", "note": {"single": True}})
+    with _client(service) as client:
+        token = client.post(
+            "/api/own/photos", files={"file": ("p.jpg", first)}, data={"finished": finished}
+        ).json()["token"]
+        before = works.path(token).read_bytes()
+        put = f"/api/own/photos/{token}/sources"
+        # Only what a scan is made of, of a photograph that is here.
+        assert client.put(f"{put}/other.bin", content=b"x").status_code == 404
+        assert client.put(f"{put}/..%2Ffirst.dng", content=b"x").status_code == 404
+        unknown = "0" * 24
+        assert (
+            client.put(f"/api/own/photos/{unknown}/sources/first.dng", content=b"x").status_code
+            == 404
+        )
+        assert client.put(f"{put}/sources.json", content=b"[1]").status_code == 422
+        note = {"app": "1.145.544", "angles": [-29.0, 31.5], "bright": 0.5}
+        assert client.put(f"{put}/sources.json", content=json.dumps(note)).status_code == 200
+        raw = b"II*\x00" + bytes(1000)
+        assert client.put(f"{put}/first.dng", content=raw).json() == {"bytes": len(raw)}
+        assert client.put(f"{put}/first.heic", content=b"heic").status_code == 200
+        assert client.put(f"{put}/side1.heic", content=b"side").status_code == 200
+        # The work added and its photograph gone, the rest still comes.
+        works.path(token).unlink()
+        assert client.put(f"{put}/merged.jpg", content=first).status_code == 200
+
+        kept = client.get("/api/debug/own-sources").json()
+        assert [k["token"] for k in kept] == [token] and kept[0]["note"] == note
+        assert sorted(kept[0]["files"]) == [
+            "first.dng",
+            "first.heic",
+            "merged.jpg",
+            "side1.heic",
+            "sources.json",
+        ]
+        got = client.get(f"/api/debug/own-sources/{token}/first.dng")
+        assert got.status_code == 200 and got.content == raw
+        assert client.get(f"/api/debug/own-sources/{token}/true.jpg").status_code == 404
+        # Nothing was made of them: no scan of the server's, the photograph as it came.
+        assert client.get("/api/debug/own-scans").json() == []
+    assert before == first
+
+    folder = works.sources / token
+    works.prune()
+    assert folder.is_dir()
+    # No more scans than so many, the oldest first to go; none after two weeks.
+    for n in range(SOURCES_MOST):
+        other = works.sources / f"{n:024x}"
+        other.mkdir()
+        os.utime(other, (time.time() + 60 + n, time.time() + 60 + n))
+    works.prune()
+    assert not folder.exists() and len(list(works.sources.iterdir())) == SOURCES_MOST
+    old = time.time() - SCANS_SECONDS - 60
+    newest = works.sources / f"{SOURCES_MOST - 1:024x}"
+    os.utime(newest, (old, old))
+    works.prune()
+    assert not newest.exists()

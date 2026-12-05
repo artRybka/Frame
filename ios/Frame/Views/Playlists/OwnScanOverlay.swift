@@ -120,7 +120,7 @@ struct OwnScanLook: Equatable {
         case .turned: "Dzieło trzeba zobaczyć z boku. Sam obrót telefonu tego nie da."
         case .rolled: "Wszystkie zdjęcia mają być zrobione tak samo: pionowo albo poziomo."
         case .corners: "Cztery narożniki mają być w kadrze, z kawałkiem ściany wokół."
-        case _ where dim: "Mało światła, zdjęcie może wyjść nieostre. Zapal światło, jeśli możesz."
+        case _ where dim: "Mało światła, drobne szczegóły wyjdą mniej ostre. Doświetl dzieło, jeśli możesz."
         case .lost where manual: "Tak bywa przy ciemnej ramie na ciemnej ścianie albo w słabym świetle."
         default:
             number == 1

@@ -7,7 +7,7 @@ again and compares). Run it with the server's Python: `cd server && uv run pytho
 ../core/scan/tools/constants.py > ../core/scan/src/constants.hpp`."""
 
 from frame_server import restorer
-from frame_server.imaging import brightness, colorchecker, crop_model, cut, descreen, rawchart
+from frame_server.imaging import brightness, crop_model, cut, descreen, rawchart
 from frame_server.imaging import reflections as R
 
 #: What of `restorer.py` the phone's restorer goes by (`scan_restore.cpp`).
@@ -32,8 +32,7 @@ def text() -> str:
     lines.append("\n}  // namespace frame::restore\n\nnamespace frame::raw {\n")
     lines += _numbers({**{n: getattr(rawchart, n) for n in vars(rawchart)},
                        **{n: getattr(brightness, n) for n in vars(brightness)},
-                       "LUMA": tuple(float(v) for v in rawchart.LUMA),
-                       "REFERENCE": tuple(tuple(int(v) for v in row) for row in colorchecker.REFERENCE)})
+                       "LUMA": tuple(float(v) for v in rawchart.LUMA)})
     lines.append("\n}  // namespace frame::raw")
     return "\n".join(lines) + "\n"
 
@@ -53,9 +52,10 @@ def _numbers(found: dict) -> list[str]:
             given = ", ".join(repr(e) for e in v)
             lines.append(f"inline constexpr std::array<{kind}, {len(v)}> {name}{{{given}}};")
         elif isinstance(v, tuple) and all(isinstance(e, tuple) for e in v):
-            given = ", ".join("{" + ", ".join(map(str, e)) + "}" for e in v)
+            kind = "int" if all(isinstance(n, int) for e in v for n in e) else "double"
+            given = ", ".join("{" + ", ".join(map(repr, e)) + "}" for e in v)
             lines.append(
-                f"inline constexpr std::array<std::array<int, {len(v[0])}>, {len(v)}> {name}{{{{{given}}}}};"
+                f"inline constexpr std::array<std::array<{kind}, {len(v[0])}>, {len(v)}> {name}{{{{{given}}}}};"
             )
     return lines
 

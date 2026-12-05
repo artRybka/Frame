@@ -71,6 +71,17 @@ uv run mypy src
   `tests/test_scan_core.py`), white balance (`OwnBalance.levels`, held to
   `balance.apply`) and brightness. The server keeps it as it came and does
   nothing to it; what the phone cannot merge goes as the one photograph.
+  What the phone made a scan of (the DNG, the camera's photographs, the
+  side ones, its note) follows it in the background (`OwnSources`,
+  `PUT /api/own/photos/{token}/sources/{name}`) and is kept two weeks in
+  `scan-sources/` for the scan's making to be tested on (Mateusz
+  2026-12-05 17:21 UTC: "Na pewno zbieraj sobie komplet zdjęć na potrzeby
+  testów, najwyżej potem to wyłączymy"; `GET /api/debug/own-sources`):
+  the server makes nothing of them, ever. The chart's patches in the
+  sensor's light are their maker's for charts made since November 2014
+  (`rawchart.REFERENCE_LAB`; his is a Calibrite Passport Photo 2), the
+  older sRGB table (`colorchecker.REFERENCE`) is the photographs' own
+  way's alone.
   The ways below are what older apps and his scans kept before it use.
   The merge of a scan (`imaging/reflections.py`) is written a second time
   in C++ for the phone (`core/scan`), and the phone makes his scans with

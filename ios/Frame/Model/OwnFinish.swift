@@ -228,3 +228,58 @@ extension OwnBalance {
         light <= 0.0031308 ? light * 12.92 : 1.055 * pow(light, 1 / 2.4) - 0.055
     }
 }
+
+/// What the phone made a scan of, sent to the server after the scan
+/// itself to be kept two weeks as it is (Mateusz 2026-12-05 17:21 UTC:
+/// "Na pewno zbieraj sobie komplet zdjęć na potrzeby testów, najwyżej
+/// potem to wyłączymy"): since the phone makes the scan whole, nothing
+/// else tells how a scan came to look as it does. The server makes
+/// nothing of them (`own_works.py`, `_SOURCE_FILE`).
+struct OwnSources: Sendable {
+    /// The first photograph as the sensor took it (Apple ProRAW), where
+    /// there was one, and as the camera made it.
+    var raw: Data?
+    var first: Data
+    /// The side photographs' own files.
+    var sides: [Data] = []
+    /// The first in a chart's colours, and the scan of the three before
+    /// he set how light it is; nil where there was none.
+    var trued: Data?
+    var merged: Data?
+    /// What the phone noted (JSON).
+    var note: Data
+
+    /// The files by the names the server keeps them under, the small
+    /// ones first: what is lost when the app goes is the largest.
+    var files: [(name: String, data: Data)] {
+        var out: [(String, Data)] = [("sources.json", note), ("first.\(Self.kind(first))", first)]
+        for (n, side) in sides.prefix(9).enumerated() { out.append(("side\(n + 1).\(Self.kind(side))", side)) }
+        if let merged { out.append(("merged.jpg", merged)) }
+        if let trued { out.append(("true.jpg", trued)) }
+        if let raw { out.append(("first.dng", raw)) }
+        return out
+    }
+
+    /// "jpg" for a JPEG, "heic" for anything else the camera writes.
+    static func kind(_ file: Data) -> String {
+        file.count > 2 && file[file.startIndex] == 0xFF && file[file.startIndex + 1] == 0xD8 ? "jpg" : "heic"
+    }
+
+    /// Sent one after another, in no one's way: nothing waits for it, and
+    /// what fails is left (the scan itself is with the server already).
+    @MainActor
+    func send(token: String, by backend: any FrameBackend) {
+        let time = BackgroundTime(name: "scan-sources")
+        let files = files
+        Task.detached(priority: .utility) {
+            for file in files {
+                do {
+                    try await backend.sendOwnSource(token: token, name: file.name, file.data)
+                } catch {
+                    break
+                }
+            }
+            await MainActor.run { time.end() }
+        }
+    }
+}

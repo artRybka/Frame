@@ -583,3 +583,16 @@ def test_the_phone_chooses_the_lens_bend_as_the_server_does() -> None:
     )
     assert lens.chosen(-0.023, table, centre) == lens.Bend(k1=-0.023)
     assert lens.chosen(-0.031, table, centre) == lens.Bend(table=found[0], centre=found[1])
+
+
+def test_the_phone_names_what_a_scan_was_made_of_as_the_server_keeps_it() -> None:
+    """The names ``OwnSources`` sends a scan's files under are those the
+    server takes (``own_works._SOURCE_FILE``): the app's test holds the
+    very pattern."""
+    from frame_server.own_works import _SOURCE_FILE
+
+    swift = (IOS / "FrameTests" / "PhoneScanTests.swift").read_text()
+    assert f'pattern: #"{_SOURCE_FILE.pattern}"#' in swift
+    sources = (IOS / "Frame" / "Model" / "OwnFinish.swift").read_text()
+    for name in ("sources.json", "merged.jpg", "true.jpg", "first.dng"):
+        assert f'"{name}"' in sources and _SOURCE_FILE.match(name)
