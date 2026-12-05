@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.145.544
+
+- Skan z kartą koloru: czerń i ciemne partie bez szarej poświaty
+  obiektywu, żywsze barwy.
+
 ## 1.145.543
 
 - Własne dzieła: cały skan robi teraz telefon. Sam czyta kartę koloru,
