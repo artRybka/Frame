@@ -35,7 +35,7 @@ from .. import build_version, golden, logbuffer, memory, night, notifications, s
 from ..artist_people import START_DELAY
 from ..config import Settings
 from ..device import MdcError
-from ..library import dumps, rijks_index
+from ..library import dumps, paris_index, rijks_index, ycba_index
 from ..library.hosts import guard as host_guard
 from ..library.images import Gone
 from ..library.seed import seed_playlists
@@ -740,17 +740,28 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     def dump_states() -> list[dict[str, object]]:
         """The museums' local indexes (library/dumps.py): built when, how
         many works, building now, or why the last build failed."""
-        return [*dumps.states(settings.data_dir), rijks_index.INDEX.state(settings.data_dir)]
+        return [
+            *dumps.states(settings.data_dir),
+            *(i.INDEX.state(settings.data_dir) for i in (rijks_index, paris_index, ycba_index)),
+        ]
 
     @app.post("/api/debug/dumps/{key}", dependencies=[Depends(require_owner)])
-    def build_dump(key: str) -> dict[str, object]:
+    def build_dump(key: str, request: Request) -> dict[str, object]:
         """A museum's dump read now, in the background, without waiting for
         the night (the owner's test, 2026-11-08)."""
         if key == rijks_index.KEY:
             # Read while the app is quiet, as at night (library/rijks_index.py).
             return {"started": rijks_index.read_now(settings.data_dir, _day_quiet, _day_pause)}
+        if key == ycba_index.KEY:
+            return {"started": ycba_index.read_now(settings.data_dir, _day_quiet, _day_pause)}
+        if key == paris_index.KEY:
+            token = request.app.state.service.importer.access().paris_token
+            return {
+                "started": bool(token)
+                and paris_index.read_now(settings.data_dir, token, _day_quiet, _day_pause)
+            }
         if key not in dumps.DUMPS:
-            keys = ", ".join([*dumps.DUMPS, rijks_index.KEY])
+            keys = ", ".join([*dumps.DUMPS, rijks_index.KEY, paris_index.KEY, ycba_index.KEY])
             raise HTTPException(404, f"no dump {key!r}; one of {keys}")
         return {"started": dumps.build_now(key, settings.data_dir)}
 

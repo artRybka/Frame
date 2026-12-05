@@ -59,7 +59,7 @@ from .imaging.pipeline import encode_image
 from .kept import KeptOriginals
 from .later import LaterWorks
 from .leftover import Leftover
-from .library import ImageCache, Importer, Item, Library, courtauld, low_res
+from .library import ImageCache, Importer, Item, Library, courtauld, low_res, ycba_index
 from .library.commons import repair_library
 from .library.fragments import Fragments
 from .library.hosts import guard as host_guard
@@ -269,6 +269,9 @@ class FrameService:
             access=self._access,
         )
         self.importer.fragments = Fragments(settings.data_dir / "fragments.json", museum_client)
+        # Whether the YCBA's catalogue kept at home stands in for Yale's
+        # walled search is known from the start (museums.walled_off).
+        ycba_index.INDEX.folder = settings.data_dir
         # An original kept as another photograph than its thumbnail: the
         # thumbnail made again, and the app told (Item.picture_stamp).
         self.images.repictured = self._repictured
