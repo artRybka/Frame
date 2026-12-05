@@ -63,12 +63,13 @@ int frame_scan_lens_points(double* points, int many, int columns, int rows, doub
  * telefon"): `imaging/rawchart.py` and `imaging/brightness.py`.
  *
  * What was found: whether, its corners (x and y of four, 0–1 across and
- * down), the matrix from the sensor's light to true light (row after
- * row), how far its patches are off once put back, and how many counted. */
+ * down), the matrix from the sensor's light to true light (3 rows of 4:
+ * three colours and the lens's veil, row after row), how far its patches
+ * are off once put back, and how many counted. */
 typedef struct frame_scan_raw_chart {
     int found;
     double corners[8];
-    double matrix[9];
+    double matrix[12];
     double left;
     int used;
 } frame_scan_raw_chart;
@@ -79,7 +80,7 @@ typedef struct frame_scan_raw_chart {
 int frame_scan_raw_find(const float* light, int rows, int columns, int channels, frame_scan_raw_chart* chart,
                         char* error, int error_size);
 
-/* `light` (as above) as true light by `matrix` (9, row after row), into
+/* `light` (as above) as true light by `matrix` (12, row after row), into
  * `into` (rows × columns × 3 bytes, sRGB). Done strip by strip of a 48 MP
  * photograph. */
 int frame_scan_raw_true(const float* light, int rows, int columns, int channels, const double* matrix,

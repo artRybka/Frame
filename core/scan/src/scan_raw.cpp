@@ -70,9 +70,12 @@ double median(std::vector<double> v) {
     return n % 2 ? v[n / 2] : (v[n / 2 - 1] + v[n / 2]) / 2;
 }
 
-std::vector<cv::Vec3d> times(const std::vector<cv::Vec3d>& patches, const cv::Matx33d& m) {
+std::vector<cv::Vec3d> times(const std::vector<cv::Vec3d>& patches, const cv::Matx34d& m) {
     std::vector<cv::Vec3d> out(patches.size());
-    for (size_t n = 0; n < patches.size(); n++) out[n] = m * patches[n];
+    for (size_t n = 0; n < patches.size(); n++) {
+        const auto& p = patches[n];
+        for (int i = 0; i < 3; i++) out[n][i] = m(i, 0) * p[0] + m(i, 1) * p[1] + m(i, 2) * p[2] + m(i, 3);
+    }
     return out;
 }
 
@@ -113,7 +116,7 @@ bool patches_of(const cv::Mat& small, const std::vector<cv::Point2f>& corners, s
 
 }  // namespace
 
-bool fit_raw(const std::vector<cv::Vec3d>& measured, double top, cv::Matx33d& matrix, double& left, int& used) {
+bool fit_raw(const std::vector<cv::Vec3d>& measured, double top, cv::Matx34d& matrix, double& left, int& used) {
     double greys[6];
     for (int i = 0; i < 6; i++) greys[i] = (measured[18 + i][0] + measured[18 + i][1] + measured[18 + i][2]) / 3;
     for (int i = 1; i < 6; i++)
@@ -126,21 +129,31 @@ bool fit_raw(const std::vector<cv::Vec3d>& measured, double top, cv::Matx33d& ma
         told[n] = under && (m[0] > 0 || m[1] > 0 || m[2] > 0);
     }
     kept = told;
-    matrix = cv::Matx33d::eye();
+    matrix = cv::Matx34d::eye();
+    // `rawchart.fit`: three colours and the lens's veil, each patch as one
+    // over the root of how light it is (`WEIGHED_LEAST`).
+    double weight[24];
+    for (int n = 0; n < 24; n++) {
+        cv::Vec3d want = reference(n);
+        double seen = LUMA[0] * want[0] + LUMA[1] * want[1] + LUMA[2] * want[2];
+        weight[n] = 1 / std::sqrt(std::max(seen, WEIGHED_LEAST));
+    }
     for (int pass = 0; pass < 2; pass++) {
         int count = int(std::count(kept.begin(), kept.end(), true));
         if (count < PATCHES_LEAST) return false;
-        cv::Mat a(count, 3, CV_64F), b(count, 3, CV_64F);
+        cv::Mat a(count, 4, CV_64F), b(count, 3, CV_64F);
         for (int n = 0, r = 0; n < 24; n++)
             if (kept[n]) {
                 cv::Vec3d want = reference(n);
-                for (int k = 0; k < 3; k++) a.at<double>(r, k) = measured[n][k], b.at<double>(r, k) = want[k];
+                for (int k = 0; k < 3; k++)
+                    a.at<double>(r, k) = measured[n][k] * weight[n], b.at<double>(r, k) = want[k] * weight[n];
+                a.at<double>(r, 3) = weight[n];
                 r++;
             }
         cv::Mat solved;
         cv::solve(a, b, solved, cv::DECOMP_SVD);
         for (int i = 0; i < 3; i++)
-            for (int j = 0; j < 3; j++) matrix(i, j) = solved.at<double>(j, i);
+            for (int j = 0; j < 4; j++) matrix(i, j) = solved.at<double>(j, i);
         auto far = off(times(measured, matrix));
         std::vector<double> amongst;
         for (int n = 0; n < 24; n++)
@@ -207,7 +220,7 @@ RawChart find_raw(const cv::Mat& light) {
         auto box = one->getBox();
         std::vector<cv::Vec3d> turned(patches.rbegin(), patches.rend());
         for (const auto* measured : {&patches, &turned}) {
-            cv::Matx33d matrix;
+            cv::Matx34d matrix;
             double left;
             int used;
             if (!fit_raw(*measured, top, matrix, left, used)) continue;
@@ -250,7 +263,7 @@ const Codes& codes() {
 
 }  // namespace
 
-void true_raw(const cv::Mat& light, const cv::Matx33d& m, cv::Mat& into) {
+void true_raw(const cv::Mat& light, const cv::Matx34d& m, cv::Mat& into) {
     if (light.type() != CV_32FC3 && light.type() != CV_32FC4)
         throw std::runtime_error("raw: the light is not rows × columns × 3 or 4 floats");
     into.create(light.size(), CV_8UC3);
@@ -261,7 +274,7 @@ void true_raw(const cv::Mat& light, const cv::Matx33d& m, cv::Mat& into) {
             auto* o = into.ptr<cv::Vec3b>(y);
             for (int x = 0; x < light.cols; x++, p += step) {
                 float c[3];
-                for (int i = 0; i < 3; i++) c[i] = float(m(i, 0) * p[0] + m(i, 1) * p[1] + m(i, 2) * p[2]);
+                for (int i = 0; i < 3; i++) c[i] = float(m(i, 0) * p[0] + m(i, 1) * p[1] + m(i, 2) * p[2] + m(i, 3));
                 within(c);
                 for (int i = 0; i < 3; i++) o[x][i] = byte(coded(c[i]));
             }

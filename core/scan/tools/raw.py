@@ -30,12 +30,13 @@ def found(light):
     took = time.perf_counter() - began
     if said[0] == "0":
         return None, took
-    m = np.array(list(map(float, said[3:12]))).reshape(3, 3)
+    m = np.array(list(map(float, said[3:15]))).reshape(3, 4)
     return (float(said[1]), int(said[2]), m), took
 
 
 lights = {
     "drawn": sensed._sensed(drawn._scene(drawn._board(colorchecker.REFERENCE))),
+    "drawn, veiled": sensed._sensed(drawn._scene(drawn._board(colorchecker.REFERENCE))) + np.float32(0.0012),
     "drawn, turned": sensed._sensed(drawn._scene(drawn._board(colorchecker.REFERENCE), turned=8)),
     "none": sensed._sensed(drawn._scene(None)),
 }

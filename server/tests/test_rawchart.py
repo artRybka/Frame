@@ -114,3 +114,26 @@ def test_the_side_photographs_learn_the_firsts_way_to_its_charts_colours() -> No
     before = np.abs(phone(side).astype(int) - side).mean()
     after = np.abs(back.astype(int) - side).mean()
     assert after < before / 4 and after < 3
+
+
+def test_the_veil_of_the_lens_is_taken_off_the_darks() -> None:
+    """Mateusz 2026-12-05 16:24 UTC ("ten obraz w rzeczywistości nie jest
+    blady. Ma czystą czerń … Na nim czerń także jest szara"): the lens
+    spreads a little of the picture's light over all of it. A fit of
+    three colours alone left the chart's black 8 levels light, and every
+    dark of the work with it; the fourth column takes the veil off."""
+    patches = (srgb_to_linear(REFERENCE / 255) @ SENSOR.T * 0.1).astype(np.float64)
+    veil = np.array([0.0015, 0.0013, 0.0009])
+    fitted = rawchart.fit(patches + veil, float(patches.max()) * 2)
+    assert fitted is not None
+    matrix, left, used = fitted
+    assert matrix.shape == (3, 4) and used == 24 and left < 0.003
+    black = np.hstack([patches[23] + veil, 1.0]) @ matrix.T
+    assert np.abs(brightness._code(black) - 52).max() < 1.5
+    # A chart kept before the veil was known puts colours as it did.
+    old = rawchart.RawChart.from_json(
+        {"corners": [[0, 0]] * 4, "matrix": np.eye(3).tolist(), "left": 0.01, "used": 24}
+    )
+    assert np.array(old.matrix).shape == (3, 4)
+    light = np.full((2, 2, 3), 0.2, np.float32)
+    assert np.allclose(rawchart.true(light, old), 0.2)

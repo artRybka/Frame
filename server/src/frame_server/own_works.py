@@ -776,7 +776,8 @@ class OwnWorks:
         if (
             len(chart.corners) != 4
             or len(chart.matrix) != 3
-            or any(len(r) != 3 for r in chart.matrix)
+            or any(len(r) != 4 for r in chart.matrix)
+            or not all(math.isfinite(v) for r in chart.matrix for v in r)
         ):
             return None
         return chart

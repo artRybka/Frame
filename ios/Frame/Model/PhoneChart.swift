@@ -77,6 +77,12 @@ enum PhoneChart {
         guard let filter = CIRAWFilter(imageData: raw, identifierHint: nil) else { return nil }
         // The sensor's light as it is: no tone curve, no local lifting of
         // the shadows, no colours brought into a gamut.
+        // (Apple's own way to the linear picture, WWDC21 10160, sets the
+        // baseline exposure and the shadows' bias to nothing as well: left
+        // as they were, the first lifts the wall past 1 and the second
+        // moves the darks.)
+        filter.baselineExposure = 0
+        filter.shadowBias = 0
         filter.boostAmount = 0
         filter.localToneMapAmount = 0
         filter.extendedDynamicRangeAmount = 0

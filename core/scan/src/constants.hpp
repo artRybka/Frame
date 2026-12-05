@@ -247,5 +247,6 @@ inline constexpr double SEEN_SHARE = 99.5;
 inline constexpr int SEEN_SIDE = 4032;
 inline constexpr double SEEN_TOP = 0.9;
 inline constexpr int STRIP = 256;
+inline constexpr double WEIGHED_LEAST = 0.02;
 
 }  // namespace frame::raw

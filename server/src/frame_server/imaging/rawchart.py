@@ -66,6 +66,11 @@ PATCHES_LEAST = 16
 STRIP = 256
 #: How light a colour is (linear light).
 LUMA = np.array([0.2126, 0.7152, 0.0722])
+#: Each patch counts in the fit as one over the root of how light it is
+#: (no darker than this): in plain light a chart's black weighed a
+#: twentieth of its white and was left 8 levels light (Mateusz
+#: 2026-12-05 16:24 UTC: "Na nim czerń także jest szara").
+WEIGHED_LEAST = 0.02
 
 
 @dataclass(frozen=True)
@@ -75,7 +80,11 @@ class RawChart:
 
     #: Its four corners on the photograph (0–1 across and down).
     corners: list[tuple[float, float]]
-    #: The sensor's light (a row per patch) → true light: ``light @ matrix.T``.
+    #: The sensor's light → true light: ``light @ matrix[:, :3].T +
+    #: matrix[:, 3]``. The fourth column takes off the light the lens
+    #: spreads over the whole picture (a veil: his train of 2026-12-05 had
+    #: the chart's black at 60 of 255, not 52, and every dark of the work
+    #: as much lighter). A chart kept before it had none.
     matrix: list[list[float]]
     #: How far its patches are off their colours once put back (mean
     #: OKLab distance over those that counted), and how many counted.
@@ -89,7 +98,7 @@ class RawChart:
     def from_json(cls, data: dict[str, Any]) -> RawChart:
         return cls(
             corners=[(float(x), float(y)) for x, y in data["corners"]],
-            matrix=[[float(v) for v in row] for row in data["matrix"]],
+            matrix=[[float(v) for v in [*row, 0.0][:4]] for row in data["matrix"]],
             left=float(data["left"]),
             used=int(data["used"]),
         )
@@ -177,9 +186,10 @@ def off(light: Floats) -> Floats:
 
 
 def fit(measured: Floats, top: float) -> tuple[Floats, float, int] | None:
-    """The matrix that takes ``measured`` (the patches' light in the
-    chart's order) nearest the chart's light, how far off they are then
-    and how many it is made of; None when the greys do not darken in step
+    """The matrix (3 × 4: three colours and the veil, :class:`RawChart`)
+    that takes ``measured`` (the patches' light in the chart's order)
+    nearest the chart's light (:data:`WEIGHED_LEAST`), how far off they
+    are then and how many it is made of; None when the greys do not darken in step
     (no chart, or the other way up) or too few patches say anything. A
     patch at the sensor's top (``top``: its brightest light) is left out,
     and so is one far off the others after the first fit."""
@@ -188,18 +198,21 @@ def fit(measured: Floats, top: float) -> tuple[Floats, float, int] | None:
         return None
     told = (measured < CLIPPED * top).all(axis=1) & (measured > 0).any(axis=1)
     kept = told.copy()
-    matrix = np.eye(3)
+    matrix = np.hstack([np.eye(3), np.zeros((3, 1))])
+    given = np.hstack([measured, np.ones((24, 1))])
+    weight = 1 / np.sqrt(np.maximum(_REFERENCE @ LUMA, WEIGHED_LEAST))
     for _ in range(2):
         if kept.sum() < PATCHES_LEAST:
             return None
-        solved, *_ = np.linalg.lstsq(measured[kept], _REFERENCE[kept], rcond=None)
+        w = weight[kept, None]
+        solved, *_ = np.linalg.lstsq(given[kept] * w, _REFERENCE[kept] * w, rcond=None)
         matrix = solved.T
-        far = off(measured @ matrix.T)
+        far = off(given @ matrix.T)
         again = told & (far <= max(OUTLIER * float(np.median(far[told])), LEFT_MOST))
         if (again == kept).all():
             break
         kept = again
-    far = off(measured @ matrix.T)
+    far = off(given @ matrix.T)
     return matrix, float(far[kept].mean()), int(kept.sum())
 
 
@@ -208,6 +221,8 @@ def true(light: NDArray[Any], chart: RawChart) -> NDArray[np.float32]:
     what the matrix makes of it, a colour past what can be shown brought
     towards a grey as light as itself (:func:`within`)."""
     matrix = np.array(chart.matrix, np.float32)
+    if matrix.shape[1] == 3:
+        matrix = np.hstack([matrix, np.zeros((3, 1), np.float32)])
     out = np.empty(light.shape, np.float32)
     for row in range(0, light.shape[0], STRIP):
         part = np.asarray(light[row : row + STRIP], np.float32)

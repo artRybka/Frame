@@ -981,7 +981,7 @@ final class PhoneScanTests: XCTestCase {
     /// colours, and what `rawchart.through` makes of the first by the way
     /// `rawchart.learn` finds between them. Held to the server by
     /// `tests/test_scan_core.py`.
-    static let rawMatrix: [Double] = [9.5, -2.1, 0.3, -1.2, 8.8, -1.4, 0.4, -2.6, 10.1]
+    static let rawMatrix: [Double] = [9.5, -2.1, 0.3, -0.02, -1.2, 8.8, -1.4, -0.015, 0.4, -2.6, 10.1, -0.01]
     static let rawBright = 0.3
 
     static let rawLight = """
@@ -1020,25 +1020,25 @@ final class PhoneScanTests: XCTestCase {
         """
 
     static let rawTrued = """
-        aXOweHGxhm+xkW2xnGuypmmyr2ayt2Szv2Kzx2Czzl201Vu021i04la16FO1/6ieZnyudnuvhHmwj3ewmnWxpHOyrXGytm+z
-        vm20xmu0zWm11Ge12mS24WK352C37V24ZIWtdISugoKujoCvmX6wo32xrHuytXmzvXe0xHW1zHO203G32W+44G255mu57Gi6
-        YY6rcYysf4qtjImul4ewoYWxqoSys4Kzu4C1w362y3y30nq42Hi533a65XS863K9XZWpb5SqfZKsipGulY+vn42xqYyysoq0
-        uoi1woa3yoW40YO514G73n+85H2+6nu/Wp2nbJupe5mriJitk5aunpWwqJOysJK0uZC2wY63yIy50Iu71om83Ye+44XA6YPB
-        V6OlaaKneaCqhp+skp2unJywppqyr5m0uJe2wJW4x5S6zpK81ZC+3I/A4o3C6YvDU6qjZ6imdqeohKWrkKStm6KwpaGyrp+0
-        tp63vpy5xpu7zZm91Je/25bB4ZTE6JLGT7ChZK+kdK2ngqyqjqqtmamvo6eyrKa1taS3vaO6xaG8zJ++057B2pzD4ZvG55nI
-        S7afYbSicrOmgLKpjLCsl6+voa2yq6y1tKq4vKm6xKe9y6bA0qTC2aLF4KHH5p/KR7ydXrqhb7mkfreoirarlrSvoLOyqbK1
-        srC4u6+7w62+yqzB0arE2KjH36fJ5aXMAAAAWsCfbL6je72niLurlLqunrmyqLe1sba5ubS8wbO/ybHC0LDF167I3q3L5KvO
+        Ym6ucmyvgGqvjWevmGWwomOwq2GxtF6xvFyxxFmyy1ey0lSy2VGz306z5Uuz/6WaX3itcHatfnSui3KvlnCvoG6wqmywsmqx
+        u2iywmayymOz0WG02F+03ly15Vm261e2XIGrbYCsfH6tiXyulHqvnnivqHawsXSxuXKywXCzyW600Gy112q23Wi35GW46mO5
+        WIqpa4iqeoerh4WtkoOunYGvp4CwsH6yuHyzwHq0yHi1z3a21nS43HK543C66W27VZKnaJCpd4+qhY2skYutm4qvpYiwroay
+        t4Szv4O1xoG2zn+41X2523u74nm86He9UZmlZZindZapg5Wrj5OtmpGupJCwrY6ytYy0voq2xYm3zYe51IW72oO84YG+53/A
+        TaCjYp+lc52ogZyqjZqsmJmuopewq5WytJS0vJK2xJC4y46604282Yu+4InA5ofCSaehX6WkcKSmfqKpi6Grlp+uoJ6wqpyz
+        s5u1u5m3w5e5ypa80ZS+2JLA35DC5Y/ERa2fXKyibqqlfKmoiaerlaatn6SwqKOzsaG1uqC4wp66yZy90Ju/15nC3pfE5JXG
+        QLOdWbKga7Ckeq+nh62qk6ytnaqwp6mzsKe2uaa5waS7yKO+z6HB1p/D3Z7G45zIO7mbVbifaLaieLWmhbOpkbKtnLCwpq+z
+        r622t6y5v6q8x6m/zqfC1aXF3KTI4qLLAAAAUr2dZbyhdbqlg7mpj7esmrawpLSzrbO3trG6vrC9xq7Bza3E1KvH26rK4ajN
         """
 
     static let rawLit = """
-        cny+gnq/kXi/nHa/qHTAs3LAvG7AxWzBzWrB1mjB3WTC5WLB61/B813C+VrC/7Wtboa8f4W9joO+moC9pn6/sXzAunq/xHjA
-        zHbB1XPB3HHC42/C6mzD8WrE+GfE/mTFbI+6fY67jIy7mYq8pYi9r4e+uYS/woLAy4DB0n7C23zD4nrE6XfF8HXG9nPG/XDH
-        aZm4epe5iZW6l5O7opG9rY++t46/wIzAyYrC0YfD2oXE4YPF54HG73/H9X3J+3rKZKC2eJ+3hp25lJy7oJq8q5e+tZa/v5TB
-        x5LC0JDE2I/F4I3G5orI7ojJ9IbL+oTMYamzdKa1hKS3kqO6nqG7qaC9tJ6/vZ3BxprDz5jE1pbG3pXI5ZPJ7JDL8o7N+IzO
-        Xq+xca6zgqy2kKq4nai6p6e9sqW/u6TBxaLDzZ/F1J7H3JzJ45rL6pjM8JbO95TPWbavb7Syf7O0jrG3mrC5pq28sKy+uqrA
-        wqnDyqbF06XH2qPJ4aHL6J/N753Q9pvSVbysa7uvfLmyi7i1mLW5o7S6rrK+t7HBwK7Dya3F0avH2KnJ36jM56XO7qTR9KLT
-        UcKqaMCter+xiL20lbu3obq6q7i9tbbAv7TDx7PFz7HI17DL3q3N5avQ7KrS8qjVTMinZMardsSuhsKyksG1n7+5qb28s7y/
-        vLrCxbnFzrfJ1bXL3LPP47HS67DU8a7XAAAAYMupc8mtgsixkMa1nMS4p8O8scG/u8DDw77Gy7zJ07rM27nP4rfS6bbV77TY
+        ane7e3W9inO9mG+9pG2+r2u+uGm/wma/ymS/02DA2l7A4lvA6VjB8FTA9lHA/7OqZ4K7eYC7iH28lnu9onm9rHe+t3W9wHK+
+        yXC/0W6/2WvA4GnB6GfB7mPC9mDD/F7DZIu4doq5hoi6lIa7n4S8qoG8tX+9vn2+x3u/z3nA2HfB33TC53LD7XDE9G3F+2vG
+        X5W2c5O3g5G4kY+6nY27qYu8s4q9vYi/xYXAzoPB1oHC3n/D5X3F7HvG83jH+XXIXJ20cJu2gJq3j5i5nJW6ppS8sZK9u5C/
+        xI7AzY3C1IvD3YjF5IbG6oTI8oLJ+IDKWKSxbaOzfqG1jaC4mp66pZy7sJu9uZi/wpbBzJTD05PE25HG44/I6Y3J8YrL94jN
+        U6yvaquxfKi0i6e2l6W4o6S6rqK9t6C/wZ/ByZ3D0prF2ZjH4ZfJ55XL75LN9ZDPT7OtZrGweLCyh661la23oaq6q6m8tqfA
+        v6bByKTD0KHF16DI3p7K5pzM7ZnO85jQSrmqY7iudraxhbW0k7O3n7G5qq+8s66/vazBxqrEzqjG1qbJ3aXL5KLO66DQ8Z7S
+        Rb+oYL6rc7yvgruykLi1nbe4p7W7srS+u7HBxLDEza7G1K3J26vM4qjO6afR8KXTP8WlW8Spb8KsgMCxjr60mr24pru7sLm+
+        ubfBwrbEyrTH0rPK2bDN4a7Q6K3T7qvWAAAAWMmna8erfMWvi8SzmMK2o8G6rb69t73BwLvEyLrH0bfL2LbO37TR5rPU7LHY
         """
 
     static let rawPicture = """
@@ -1208,7 +1208,7 @@ final class PhoneScanTests: XCTestCase {
         XCTAssertEqual(told["used"] as? Int, 23)
         XCTAssertEqual(told["left"] as? Double, 0.012)
         XCTAssertEqual((told["matrix"] as? [[Double]])?.count, 3)
-        XCTAssertEqual((told["matrix"] as? [[Double]])?[1], [-1.2, 8.8, -1.4])
+        XCTAssertEqual((told["matrix"] as? [[Double]])?[1], [-1.2, 8.8, -1.4, -0.015])
         XCTAssertEqual((told["corners"] as? [[Double]])?[2], [0.3, 0.4])
         XCTAssertEqual(told["table"] as? [Double], [0.12346, 1])
     }
