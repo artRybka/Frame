@@ -984,7 +984,6 @@ final class PhoneScanTests: XCTestCase {
     static let rawMatrix: [Double] = [9.5, -2.1, 0.3, -1.2, 8.8, -1.4, 0.4, -2.6, 10.1]
     static let rawBright = 0.3
 
-warning: The `UV_NATIVE_TLS` environment variable is deprecated and will be removed in a future release. Use `UV_SYSTEM_CERTS` instead.
     static let rawLight = """
         CtejPI/C9TzNzEw9zczMPI/C9TzNzEw9j8L1PI/C9TzNzEw9KVwPPY/C9TzNzEw9CtcjPY/C9TzNzEw97FE4PY/C9TzNzEw9
         zcxMPY/C9TzNzEw9rkdhPY/C9TzNzEw9j8J1PY/C9TzNzEw9uB6FPY/C9TzNzEw9KVyPPY/C9TzNzEw9mpmZPY/C9TzNzEw9
