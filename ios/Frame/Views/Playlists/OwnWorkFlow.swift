@@ -358,31 +358,31 @@ struct OwnWorkFlow: View {
         }
     }
 
-    /// Whether the scan is made whole on the phone: of the camera's own
-    /// files (a picture drawn anew, the demo's, goes to the server as
-    /// before).
-    static func madeHere(_ shots: OwnShots, demo: Bool) -> Bool {
-        !demo && shots.file(0).map { PhoneScan.size(of: $0) != nil } == true
-    }
+    /// Whether the scan is made whole on the phone: always but in the demo,
+    /// whose server is the app's own (Mateusz 2026-12-05 13:46 UTC:
+    /// "Reasumując - serwer nigdy się tym nie zajmuje. Wszystko robi
+    /// telefon."). What the phone cannot merge goes as the one photograph.
+    static func madeHere(_ shots: OwnShots, demo: Bool) -> Bool { !demo }
 
     /// `take` where the phone makes the scan whole: the chart read in the
-    /// sensor's light, the lens's bend asked of the server (no photograph
-    /// goes for it), the work found by the phone's model, and the three
-    /// made one meanwhile, all here; "Kadr" on the first photograph at once.
+    /// sensor's light, the lens's bend chosen (`OwnLensChoice`), the work
+    /// found by the phone's model, and the three made one meanwhile, all
+    /// here, nothing asked of the server; "Kadr" on the first photograph.
     private func takeHere(_ shots: OwnShots, image: UIImage) {
-        guard let file = shots.file(0), let size = PhoneScan.size(of: file) else { return }
+        // The camera's own file; a picture with none (from Photos) drawn anew.
+        guard let file = shots.file(0) ?? Self.upright(shots.first).jpegData(compressionQuality: 0.95),
+              let size = PhoneScan.size(of: file)
+        else {
+            finding = false
+            model.show(OwnHere.Failed(told: "nie udało się odczytać zdjęcia"))
+            return
+        }
         findingText = shots.raw != nil ? "Ustawiam barwy według karty…" : "Szukam dzieła na zdjęciu…"
-        let backend = model.backend
         let said = OwnLensSaid.read(file, camera: shots.depth?.lens)
         Task {
             defer { finding = false }
             let began = ProcessInfo.processInfo.systemUptime
             var made = OwnHere(first: file, said: said)
-            // The bend asked meanwhile: a moment of the server's.
-            let asking = Task<OwnBend?, Never> {
-                guard let said else { return nil }
-                return try? await backend.ownLens(said)
-            }
             var shots = shots
             var own: PhoneChart.Made?
             if let raw = shots.raw {
@@ -408,7 +408,7 @@ struct OwnWorkFlow: View {
             sent.shape = spotted != nil ? "rectangle" : ""
             sent.phoneCuts = true
             if let own { sent.chart = own.chart.corners }
-            if let bend = await asking.value {
+            if let bend = said.flatMap(OwnLensChoice.bend) {
                 let bowed = photo ?? image
                 if let straight = await Task.detached(priority: .userInitiated, operation: {
                     OwnPicture.straight(bowed, by: bend)

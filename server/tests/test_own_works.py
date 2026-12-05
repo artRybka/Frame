@@ -2043,11 +2043,10 @@ def test_a_scan_made_whole_on_the_phone_is_one_photograph_kept_as_it_came(
     service: FrameService, caplog: pytest.LogCaptureFixture
 ) -> None:
     """Mateusz 2026-12-05 13:15 UTC: "Cała obróbka na telefonie. Na serwer
-    idzie już połączone, jedno zdjęcie." The phone asks what bend to take
-    out (no photograph goes for that), makes the scan whole, and sends the
-    one photograph with the corners it found: the server keeps it as it
-    came and adds the work of it without straightening, lighting or
-    balancing it once more."""
+    idzie już połączone, jedno zdjęcie." The phone chooses the bend to take
+    out itself, makes the scan whole, and sends the one photograph with
+    the corners it found: the server keeps it as it came and adds the
+    work of it without straightening, lighting or balancing it again."""
     import json
     import logging
 
@@ -2071,13 +2070,10 @@ def test_a_scan_made_whole_on_the_phone_is_one_photograph_kept_as_it_came(
     }
 
     with _client(service) as client, caplog.at_level(logging.INFO, "frame_server.own_works"):
-        # Of a lens not measured, or zoomed in: nothing to take out.
-        for other in ({"model": "iPhone 16 Pro Max"}, {"zoom": 2}, {"model": ""}):
-            got = client.post("/api/own/lens", json={**said, **other})
-            assert got.status_code == 200, got.text
-            assert got.json() == {"straight": None}
-        told = client.post("/api/own/lens", json=said).json()["straight"]
-        assert told is not None and told["k1"] == lens_.K1
+        # The phone chose the bend itself, as `lens.chosen` does.
+        told = LensBend.of(lens.chosen(lens_.K1))
+        assert told is not None
+        told = told.model_dump()
         bend = LensBend.model_validate(told).bend()
         assert bend is not None
 
@@ -2106,7 +2102,7 @@ def test_a_scan_made_whole_on_the_phone_is_one_photograph_kept_as_it_came(
         waiting = works.path(token)
         # Kept as it came, with what took it and the bend it is without.
         assert waiting.read_bytes() == picture
-        assert waiting.with_suffix(STRAIGHT).exists() and waiting.with_suffix(LENS).exists()
+        assert waiting.with_suffix(STRAIGHT).exists() and not waiting.with_suffix(LENS).exists()
         assert not waiting.with_suffix(RAW_CHART).exists()
         assert json.loads(waiting.with_suffix(FOUND).read_text())["looked"]
         assert any("made whole on the phone" in r.getMessage() for r in caplog.records)
@@ -2129,6 +2125,22 @@ def test_a_scan_made_whole_on_the_phone_is_one_photograph_kept_as_it_came(
             )
             < 0.6
         )
+        # One the phone did not straighten stays as taken: nothing here does.
+        bowed = client.post(
+            "/api/own/photos",
+            files={"file": ("p.jpg", _jpeg(Image.fromarray(taken)))},
+            data={"finished": json.dumps({**finished, "straight": None})},
+        )
+        assert bowed.status_code == 200, bowed.text
+        again = client.post(
+            "/api/own/works",
+            json={"token": bowed.json()["token"], "corners": true, "by": "auto", "text": TEXT},
+        )
+        assert again.status_code == 200, again.text
+        plain = service.library.get(again.json()["id"])
+        assert plain is not None
+        with Image.open(service.images.museum_photo(plain, urgent=True)) as img:
+            assert lens_.bow(np.asarray(img.convert("RGB"))) > 2
         # Not lit once more: the full picture is the photograph sent.
         with Image.open(io.BytesIO(picture)) as a, Image.open(kept) as b:
             diff = np.abs(np.asarray(a.convert("RGB"), float) - np.asarray(b.convert("RGB"), float))

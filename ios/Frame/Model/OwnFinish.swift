@@ -2,9 +2,9 @@ import Foundation
 import ImageIO
 
 /// What the first photograph of a scan says took it, as the server reads
-/// a photograph's EXIF (`lens.said`, `LensSaid` in `own_works.py`): asked
-/// of the server for the bend to take out (`FrameBackend.ownLens`, no
-/// photograph sent), and sent with the scan made whole.
+/// a photograph's EXIF (`lens.said`, `LensSaid` in `own_works.py`): what
+/// the bend to take out is chosen by (`OwnLensChoice`), and sent with the
+/// scan made whole, noted beside it.
 struct OwnLensSaid: Codable, Hashable, Sendable {
     var model: String
     var lens: String = ""
@@ -58,6 +58,82 @@ struct OwnLensSaid: Codable, Hashable, Sendable {
             out["centre"] = centre
         }
         return out
+    }
+}
+
+/// What a photograph is straightened by, chosen on the phone as the
+/// server's `lens.chosen` chooses it (Mateusz 2026-12-05 13:46 UTC: "Po
+/// co telefon pyta serwer o krzywiznę obiektywu?"): the numbers are
+/// `lens.py`'s, held by `tests/test_scan_core.py`.
+enum OwnLensChoice {
+    /// The bends measured, by the camera's model (`lens.BENDS`).
+    static let bends: [String: Double] = ["iPhone 18 Pro Max": -0.023]
+    /// The main camera's focal length as of 35 mm film (`lens.MAIN`).
+    static let mainLeast = 22.0
+    static let mainMost = 26.0
+    /// The sensor's whole picture (`lens.SHAPE`, `SHAPE_OFF`).
+    static let shape = 4.0 / 3.0
+    static let shapeOff = 0.01
+    /// `lens.AGREES`, `ALONE`, `TABLE_LEAST`, `TABLE_MOST`, `TABLE_FAR`, `CENTRE_OFF`.
+    static let agrees = 0.35
+    static let alone = false
+    static let tableLeast = 8
+    static let tableMost = 512
+    static let tableFar = 0.2
+    static let centreOff = 0.1
+
+    /// The bend to take out of a photograph that says it was taken so;
+    /// nil, it stays as taken (`lens.said` and `lens.chosen`).
+    static func bend(_ said: OwnLensSaid) -> OwnBend? {
+        let film = said.film, zoom = said.zoom
+        let main = (mainLeast ... mainMost).contains(film) && zoom < 1.05
+            && !said.lens.lowercased().contains("front") && whole(width: said.width, height: said.height)
+        guard main else { return nil }
+        return chosen(bends[said.model], table: said.table, centre: said.centre)
+    }
+
+    static func whole(width: Int, height: Int) -> Bool {
+        let least = Double(min(width, height)), most = Double(max(width, height))
+        guard least > 0 else { return false }
+        return abs(most / least - shape) <= shape * shapeOff
+    }
+
+    static func chosen(_ measured: Double?, table values: [Double]?, centre: [Double]?) -> OwnBend? {
+        let own = table(values, centre: centre).map { OwnBend(table: $0.values, centre: $0.centre) }
+        guard let measured else { return alone ? own : nil }
+        if let own, abs(like(own) - measured) <= agrees * abs(measured) { return own }
+        return OwnBend(k1: measured)
+    }
+
+    /// The camera's table and the lens's middle, where they are that (`lens.table`).
+    static func table(_ values: [Double]?, centre: [Double]?) -> (values: [Double], centre: [Double])? {
+        guard let values, let centre, centre.count == 2,
+              (tableLeast ... tableMost).contains(values.count),
+              values.allSatisfy({ $0.isFinite && abs($0) <= tableFar }),
+              abs(centre[0] - 0.5) <= centreOff, abs(centre[1] - 0.5) <= centreOff
+        else { return nil }
+        return (values, centre.map { ($0 * 100_000).rounded() / 100_000 })
+    }
+
+    /// The one radial term nearest what `bend` says of a 4:3 photograph (`lens.like`).
+    static func like(_ bend: OwnBend) -> Double {
+        guard !bend.table.isEmpty else { return bend.k1 }
+        let width = 4.0, height = 3.0
+        let half = hypot(width, height) / 2
+        let cx = bend.centre[0] * width, cy = bend.centre[1] * height
+        let reach = hypot(max(cx, width - cx), max(cy, height - cy))
+        let last = bend.table.count - 1
+        var top = 0.0, bottom = 0.0
+        for i in 0 ..< 200 {
+            let radius = (Double(i) + 0.5) / 200 * reach
+            let u = radius / half
+            let at = min(max(radius / reach * Double(last), 0), Double(last))
+            let low = Int(at.rounded(.down)), high = min(low + 1, last)
+            let share = bend.table[low] + (bend.table[high] - bend.table[low]) * (at - Double(low))
+            top += share * u * u * u
+            bottom += u * u * u * u * u
+        }
+        return top / bottom
     }
 }
 

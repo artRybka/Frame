@@ -25,7 +25,6 @@ from ..own_works import (
     Hints,
     Incoming,
     LensBend,
-    LensSaid,
     Merged,
 )
 from ..service import FrameService
@@ -139,18 +138,6 @@ async def send_photo(
         return await run_in_threadpool(svc.own_works.take, data, camera, raw_chart)
     except ValueError as err:
         raise HTTPException(422, str(err)) from err
-
-
-class LensAnswer(BaseModel):
-    straight: LensBend | None = None
-
-
-@router.post("/own/lens", response_model=LensAnswer)
-async def lens_of(svc: Svc, said: LensSaid) -> LensAnswer:
-    """The bend a photograph is to be straightened by, from what it says
-    took it (the phone makes the scan whole itself and sends only that,
-    ``finished``); ``straight`` None: it stays as taken."""
-    return LensAnswer(straight=svc.own_works.lens_of(said))
 
 
 @router.post("/own/photos/{token}/sides")

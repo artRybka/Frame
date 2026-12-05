@@ -321,7 +321,8 @@ class Merged(Incoming):
 
 class LensSaid(BaseModel):
     """What the first photograph of a scan says took it, as the phone read
-    its own file (:func:`.imaging.lens.said`): the camera's ``model``, its
+    its own file (:func:`.imaging.lens.said`; the phone chooses the bend by
+    it itself, ``OwnLensChoice``): the camera's ``model``, its
     ``lens``, the focal length as of 35 mm film, the digital ``zoom``, the
     photograph's size as taken, and the camera's own table of how its lens
     bent it (``table`` and ``centre``, where the camera gave one)."""
@@ -532,9 +533,9 @@ class OwnWorks:
     def _take_finished(self, data: bytes, finished: Finished) -> Incoming:
         """The photograph of a scan the phone made whole (:meth:`take`):
         kept as it came where it is a JPEG no larger than kept ones are,
-        with what took it (:data:`LENS`), the bend it is without
-        (:data:`STRAIGHT`) and the work the phone found in it
-        (:data:`FOUND`) beside it."""
+        with the bend it is without (:data:`STRAIGHT`) and the work the
+        phone found in it (:data:`FOUND`) beside it. Nothing more is done
+        to it here: what the phone did not straighten stays as taken."""
         try:
             with Image.open(io.BytesIO(data)) as probe:
                 size, kind = probe.size, probe.format
@@ -557,11 +558,13 @@ class OwnWorks:
         if said is not None:
             from .imaging import lens
 
+            # Said in the log only (the camera's table against the
+            # measurement, :data:`.imaging.lens.ALONE`): nothing here
+            # straightens it (Mateusz 2026-12-05 13:46 UTC: "serwer nigdy
+            # się tym nie zajmuje. Wszystko robi telefon.").
             seen = lens.said(said.model, said.lens, said.film, said.zoom, said.width, said.height)
             if seen is not None:
-                noted, _ = self._lens_noted(token, seen, said.camera())
-                with contextlib.suppress(OSError):
-                    path.with_suffix(LENS).write_text(json.dumps(noted))
+                self._lens_noted(token, seen, said.camera())
         bend = finished.straight.bend() if finished.straight is not None else None
         if bend is not None:
             path.with_suffix(STRAIGHT).write_text(json.dumps({"by": bend.to_json()}))
@@ -590,19 +593,6 @@ class OwnWorks:
         )
         seen_work.straight = LensBend.of(bend)
         return seen_work
-
-    def lens_of(self, said: LensSaid) -> LensBend | None:
-        """The bend a photograph is to be straightened by, from what it
-        says took it as the phone read it (``POST /api/own/lens``): the
-        phone straightens the scan it makes whole itself
-        (:class:`Finished`). None: not known, it stays as taken."""
-        from .imaging import lens
-
-        seen = lens.said(said.model, said.lens, said.film, said.zoom, said.width, said.height)
-        if seen is None:
-            return None
-        _, bend = self._lens_noted("asked by the phone", seen, said.camera())
-        return LensBend.of(bend)
 
     @staticmethod
     def _note_lens(

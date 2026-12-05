@@ -1213,6 +1213,38 @@ final class PhoneScanTests: XCTestCase {
         XCTAssertEqual(told["table"] as? [Double], [0.12346, 1])
     }
 
+    /// A camera's table of its lens and what `lens.like` says of it (held
+    /// by `tests/test_scan_core.py`): the bend is chosen on the phone.
+    static let chosenTable: [Double] = [-0.0, -0.000149, -0.000597, -0.001344, -0.002389, -0.003733, -0.005375, -0.007316, -0.009556, -0.012094, -0.014931, -0.018066, -0.0215, -0.025233, -0.029264, -0.033594]
+    static let chosenCentre: [Double] = [0.51, 0.49]
+    static let chosenLike = -0.0323254031210486
+
+    func testTheLensBendIsChosenAsTheServerChoosesIt() throws {
+        let own = OwnBend(table: Self.chosenTable, centre: Self.chosenCentre)
+        XCTAssertEqual(OwnLensChoice.like(own), Self.chosenLike, accuracy: 1e-9)
+        // Further from the measurement than it may be: the measurement.
+        XCTAssertEqual(OwnLensChoice.chosen(-0.023, table: Self.chosenTable, centre: Self.chosenCentre), OwnBend(k1: -0.023))
+        XCTAssertEqual(
+            OwnLensChoice.chosen(-0.031, table: Self.chosenTable, centre: Self.chosenCentre)?.table, Self.chosenTable
+        )
+        XCTAssertNil(OwnLensChoice.chosen(nil, table: Self.chosenTable, centre: Self.chosenCentre))
+        var said = OwnLensSaid(
+            model: "iPhone 18 Pro Max", lens: "iPhone 18 Pro Max back triple camera 6.93mm f/1.48", film: 24,
+            width: 8064, height: 6048
+        )
+        XCTAssertEqual(OwnLensChoice.bend(said), OwnBend(k1: -0.023))
+        said.zoom = 2
+        XCTAssertNil(OwnLensChoice.bend(said))
+        said.zoom = 1
+        said.width = 6048
+        XCTAssertEqual(OwnLensChoice.bend(said), OwnBend(k1: -0.023))
+        said.height = 6048
+        XCTAssertNil(OwnLensChoice.bend(said))
+        said.height = 8064
+        said.model = "iPhone 16 Pro Max"
+        XCTAssertNil(OwnLensChoice.bend(said))
+    }
+
     /// The white balance he set where no chart was beside the work, put in
     /// on the phone as the server's `balance.apply` puts it (the scan made
     /// whole there, `OwnFinish`; held by `tests/test_scan_core.py`).

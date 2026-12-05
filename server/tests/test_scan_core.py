@@ -538,3 +538,47 @@ def test_the_phone_puts_the_white_balance_in_as_the_server_does() -> None:
     ramp = Image.fromarray(np.repeat(np.arange(256, dtype=np.uint8)[None, :, None], 3, axis=2))
     want = np.asarray(balance.apply(ramp, float(at.group(1))))[0]
     assert levels == [int(v) for v in want.T.reshape(-1)]
+
+
+def test_the_phone_chooses_the_lens_bend_as_the_server_does() -> None:
+    """Mateusz 2026-12-05 13:46 UTC: "Po co telefon pyta serwer o
+    krzywiznę obiektywu?": ``OwnLensChoice`` chooses it, by
+    :mod:`.imaging.lens`'s numbers and its ``like`` of a made-up table."""
+    import re
+
+    from frame_server.imaging import lens
+
+    text = (IOS / "Frame" / "Model" / "OwnFinish.swift").read_text()
+
+    def said(name: str) -> str:
+        found = re.search(rf"static let {name}(?:: [\[\]A-Za-z: ]+)? = (.*)\n", text)
+        assert found is not None, name
+        return found.group(1).strip()
+
+    assert said("bends") == "[" + ", ".join(f'"{k}": {v}' for k, v in lens.BENDS.items()) + "]"
+    assert (float(said("mainLeast")), float(said("mainMost"))) == lens.MAIN
+    assert said("shape") == "4.0 / 3.0" and lens.SHAPE == 4 / 3
+    assert float(said("shapeOff")) == lens.SHAPE_OFF
+    assert float(said("agrees")) == lens.AGREES
+    assert said("alone") == str(lens.ALONE).lower()
+    assert int(said("tableLeast")) == lens.TABLE_LEAST
+    assert int(said("tableMost")) == lens.TABLE_MOST
+    assert float(said("tableFar")) == lens.TABLE_FAR
+    assert float(said("centreOff")) == lens.CENTRE_OFF
+
+    tests = (IOS / "FrameTests" / "PhoneScanTests.swift").read_text()
+
+    def held(name: str) -> str:
+        found = re.search(rf"static let {name}(?:: \[Double\])? = (.*)\n", tests)
+        assert found is not None, name
+        return found.group(1).strip().strip("[]")
+
+    table = tuple(float(v) for v in held("chosenTable").split(","))
+    centre = tuple(float(v) for v in held("chosenCentre").split(","))
+    found = lens.table(table, centre)
+    assert found is not None
+    assert lens.like(lens.Bend(table=found[0], centre=found[1])) == pytest.approx(
+        float(held("chosenLike")), abs=1e-12
+    )
+    assert lens.chosen(-0.023, table, centre) == lens.Bend(k1=-0.023)
+    assert lens.chosen(-0.031, table, centre) == lens.Bend(table=found[0], centre=found[1])
