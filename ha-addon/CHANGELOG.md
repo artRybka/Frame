@@ -1,5 +1,52 @@
 # Changelog
 
+## 1.145.543
+
+- Własne dzieła: cały skan robi teraz telefon. Sam czyta kartę koloru,
+  znajduje dzieło, łączy trzy zdjęcia, prostuje obiektyw i nakłada
+  jasność, a na serwer wysyła jedno gotowe zdjęcie. Zapis na serwerze
+  jest dzięki temu szybki. Starsza aplikacja działa jak dotąd.
+- Szybsza jasność i barwy zdjęć z boku na serwerze (kod skompilowany
+  zamiast numpy).
+- Własne dzieła mają „Zdejmij werniks”.
+
+## 1.145.542
+
+- Spis Yale (YCBA) czyta się dalej niż pierwszą stronę: serwer wysyła
+  znak dalszego ciągu tak, jak go dostał (podwójnie zakodowany dawał
+  błąd 500).
+- Jedna wolna odpowiedź muzeum po odpoczynku nie usypia go od razu na
+  kilka godzin (Paris Musées odpoczywało 4 h po jednym timeoucie);
+  dopiero dwie z rzędu.
+
+## 1.145.541
+
+- Własne dzieła: kartę koloru telefon czyta teraz sam, ze zdjęcia ProRAW
+  (gdzie aparat je daje), więc ciepłe barwy (pomarańcz, żółć) nie są
+  już obcięte, a jasne drewno nie różowieje. Zdjęcia z boku idą przez
+  tę samą korektę. Bez ProRAW albo bez znalezionej karty wszystko jak
+  dotąd.
+- Przy każdym skanie jest suwak jasności (od środka); serwer pamięta go
+  przy dziele i stosuje także przy ponownym składaniu.
+
+## 1.145.540
+
+- Studium dnia: menu „…” ma „Popraw kadr” (albo „Przytnij zdjęcie”)
+  i „Cofnij kadrowanie”, tak jak karta dzieła. Studium od razu pokazuje
+  dzieło w nowym kadrze.
+
+## 1.145.539
+
+- Spis Paris Musées na serwerze: serwer przez kilka nocy przepisuje ich
+  katalog dzieł z wolnymi obrazami (obrazy, rysunki, ryciny, plakaty),
+  a potem szukanie, dzieła autora i losowania idą do spisu bez czekania
+  na Paris. Dzieła autora są szukane po samym polu autora, także jego
+  plakaty.
+- Spis Yale Center for British Art z ich oficjalnego eksportu: gdy
+  wyszukiwarka Yale stoi za blokadą, dzieła YCBA (brytyjskie malarstwo,
+  akwarele, rysunki, ryciny) dalej są szukane, losowane i pytane po
+  nazwisku.
+
 ## 1.145.538
 
 - Poziomo, karta dzieła: łuna zanika płynnie przez cały ekran, od lewej

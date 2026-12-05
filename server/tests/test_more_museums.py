@@ -739,6 +739,28 @@ def test_paris_musees_searches_titles_only_when_authors_are_refused(
     assert len(sent) == 3 and "groups" not in sent[2]
 
 
+def test_paris_musees_asks_an_artist_by_the_author_alone(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Mateusz 2026-12-05: the name in titles and authors both took the API
+    # over 30 s at night; an artist is asked by the author field alone, and
+    # not again in titles when it has none of his.
+    from frame_server.library.museums import by_artist
+    from frame_server.library.paris import AUTHOR, ParisMusees
+
+    monkeypatch.setattr(ParisMusees, "_by_author", True)
+    sent: list[str] = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        sent.append(json.loads(request.content)["query"])
+        return httpx.Response(200, json={"data": {"nodeQuery": {"count": 0, "entities": []}}})
+
+    with httpx.Client(transport=httpx.MockTransport(answer)) as http:
+        paris = ParisMusees(http, access=Access(paris_token="t"))
+        assert paris.search_kind(by_artist("Jean Carlu"), "poster") == (0, [])
+    assert len(sent) == 1
+    assert "groups" not in sent[0] and AUTHOR in sent[0] and '"%Carlu%"' in sent[0]
+    assert '"title"' not in sent[0]
+
+
 def test_source_keys_are_checked_kept_and_never_sent_back(tmp_path: Path) -> None:
     from fastapi.testclient import TestClient
 

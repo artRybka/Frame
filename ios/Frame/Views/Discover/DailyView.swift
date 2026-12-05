@@ -253,6 +253,9 @@ struct DailyView: View {
     @State private var addingToPlaylist = false
     @State private var savingPhoto = false
     @State private var findingCopies = false
+    /// "Popraw kadr" / "Przytnij zdjęcie" from "…", as on the work's card
+    /// (Mateusz 2026-12-05: "W menu studium brakuje opcji kadrowania").
+    @State private var correctingCut = false
     /// How far the page is scrolled, for the glow at the top.
     @State private var scrolled: CGFloat = 0
     /// The title held once: the museum's own shows until held again ("Tytuł w oryginale").
@@ -364,7 +367,9 @@ struct DailyView: View {
                 ItemToolbar(
                     model: model, item: card, changed: { self.card = $0 },
                     addingToPlaylist: $addingToPlaylist, savingPhoto: $savingPhoto,
-                    findingCopies: $findingCopies
+                    findingCopies: $findingCopies,
+                    correctCut: ItemDetailView.canCut(card) ? { correctingCut = true } : nil,
+                    undoCut: ItemDetailView.canCut(card) && card.isCropped ? { Task { await undoCut() } } : nil
                 )
             }
         }
@@ -393,6 +398,11 @@ struct DailyView: View {
             if let work {
                 OriginalViewer(item: work.item.item)
                     .navigationTransition(.zoom(sourceID: "picture", in: zoomSpace))
+            }
+        }
+        .fullScreenCover(isPresented: $correctingCut) {
+            if let card {
+                CutEditor(item: card) { update in await setCut(update) }
             }
         }
         .fullScreenCover(isPresented: $cropping) {
@@ -610,6 +620,39 @@ struct DailyView: View {
             card = fresh
             model.cardShows(fresh)
         }
+    }
+
+    /// The owner's corners, of the work and of its frame or sheet, as on
+    /// the work's card.
+    private func setCut(_ update: CutUpdate) async -> Bool {
+        guard let id = card?.id else { return false }
+        do {
+            cutChanged(try await model.backend.setCut(itemID: id, update: update))
+            return true
+        } catch {
+            model.show(error)
+            return false
+        }
+    }
+
+    /// "Cofnij kadrowanie": the museum's photograph whole again.
+    private func undoCut() async {
+        guard let id = card?.id else { return }
+        do {
+            cutChanged(try await model.backend.removeCut(itemID: id))
+        } catch {
+            model.show(error)
+        }
+    }
+
+    /// The cut picture on the page too, in its new shape, and in the lists.
+    private func cutChanged(_ updated: Item) {
+        withAnimation(.easeInOut(duration: 0.4)) {
+            card = updated
+            if work?.item.id == updated.id { work?.item.item = updated }
+        }
+        model.cardShows(updated, changed: true)
+        if updated.isOwnWork { model.ownWorkChanged(updated) }
     }
 
     /// Today's as Discover has it (another day's as last seen), then fresh;

@@ -234,6 +234,9 @@ SOURCES: tuple[Source, ...] = (
         {
             "lux.collections.yale.edu": Host(pace=0.5, limit=4),
             "manifests.collections.yale.edu": Host(pace=0.5, limit=4),
+            # The YCBA's catalogue for harvest (library/ycba_index.py), one
+            # request at a time.
+            "harvester-bl.britishart.yale.edu": Host(limit=1),
         },
         domains=("yale.edu",),
     ),

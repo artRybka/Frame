@@ -75,6 +75,9 @@ READINGS: dict[str, str] = {
     # 2026-11-12: an artist's name brings all the artist's works, not the
     # search's one page of 60 (de Chirico: 198).
     "wikiart": "2",
+    # 2026-12-05: an artist by the author field alone, his posters too
+    # (paris.ParisMusees.search_by), and from the collection kept at home.
+    "paris": "2",
 }
 #: Pages of a search for one kind (Malarstwo, Fotografia: the key's fifth
 #: part), whichever museum: raised with a change to how such searches ask.
