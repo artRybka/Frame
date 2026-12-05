@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.145.541
+
+- Własne dzieła: kartę koloru telefon czyta teraz sam, ze zdjęcia ProRAW
+  (gdzie aparat je daje), więc ciepłe barwy (pomarańcz, żółć) nie są
+  już obcięte, a jasne drewno nie różowieje. Zdjęcia z boku idą przez
+  tę samą korektę. Bez ProRAW albo bez znalezionej karty wszystko jak
+  dotąd.
+- Przy każdym skanie jest suwak jasności (od środka); serwer pamięta go
+  przy dziele i stosuje także przy ponownym składaniu.
+
 ## 1.145.540
 
 - Studium dnia: menu „…” ma „Popraw kadr” (albo „Przytnij zdjęcie”)
