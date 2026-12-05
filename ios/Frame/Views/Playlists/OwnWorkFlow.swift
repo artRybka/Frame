@@ -114,6 +114,11 @@ struct OwnWorkFlow: View {
     /// "Dalej" was pressed on the scan's page.
     @State private var going = false
     @State private var findingText = "Szukam dzieła na zdjęciu…"
+    /// The scan made whole on the phone and sent as one photograph once he
+    /// has seen it (`OwnHere`; Mateusz 2026-12-05 13:15 UTC: "Cała obróbka
+    /// na telefonie. Na serwer idzie już połączone, jedno zdjęcie."): the
+    /// camera's own photographs never go to the server one by one.
+    @State private var here: OwnHere?
 
     private var retaking: Item? {
         if case let .retake(item) = mode { return item }
@@ -151,6 +156,12 @@ struct OwnWorkFlow: View {
                                     // A new photograph of a work he has: the
                                     // choice goes with it, behind the card.
                                     var kept = true
+                                    if here != nil {
+                                        if single { kept = await keepFirst() } else { kept = await finishHere(single: false) }
+                                        if kept { _ = await cutDone() }
+                                        going = false
+                                        return
+                                    }
                                     if single, retaking == nil { kept = await keepFirst() }
                                     if kept { _ = await cutDone(single: single) }
                                     going = false
@@ -214,12 +225,14 @@ struct OwnWorkFlow: View {
     /// third was taken, then Opus looked for the work, 4 s).
     private func early(_ shots: OwnShots?) {
         if shots?.sides.isEmpty ?? true { sending = OwnSending() }
-        if let shots { sending.send(shots, with: model.backend) }
+        // Made whole here: nothing goes before the one photograph.
+        if let shots, !Self.madeHere(shots, demo: model.demoMode) { sending.send(shots, with: model.backend) }
     }
 
     /// Back to the camera, for the photographs anew.
     private func again() {
         sending = OwnSending()
+        here = nil
         merging?.cancel()
         merging = nil
         forget()
@@ -248,7 +261,12 @@ struct OwnWorkFlow: View {
         merging = nil
         mergeEnded = false
         forget()
+        here = nil
         finding = true
+        if Self.madeHere(shots, demo: model.demoMode) {
+            takeHere(shots, image: image)
+            return
+        }
         findingText = shots.sides.isEmpty ? "Szukam dzieła na zdjęciu…" : "Wysyłam zdjęcia…"
         Task {
             defer { finding = false }
@@ -340,6 +358,136 @@ struct OwnWorkFlow: View {
         }
     }
 
+    /// Whether the scan is made whole on the phone: of the camera's own
+    /// files (a picture drawn anew, the demo's, goes to the server as
+    /// before).
+    static func madeHere(_ shots: OwnShots, demo: Bool) -> Bool {
+        !demo && shots.file(0).map { PhoneScan.size(of: $0) != nil } == true
+    }
+
+    /// `take` where the phone makes the scan whole: the chart read in the
+    /// sensor's light, the lens's bend asked of the server (no photograph
+    /// goes for it), the work found by the phone's model, and the three
+    /// made one meanwhile, all here; "Kadr" on the first photograph at once.
+    private func takeHere(_ shots: OwnShots, image: UIImage) {
+        guard let file = shots.file(0), let size = PhoneScan.size(of: file) else { return }
+        findingText = shots.raw != nil ? "Ustawiam barwy według karty…" : "Szukam dzieła na zdjęciu…"
+        let backend = model.backend
+        let said = OwnLensSaid.read(file, camera: shots.depth?.lens)
+        Task {
+            defer { finding = false }
+            let began = ProcessInfo.processInfo.systemUptime
+            var made = OwnHere(first: file, said: said)
+            // The bend asked meanwhile: a moment of the server's.
+            let asking = Task<OwnBend?, Never> {
+                guard let said else { return nil }
+                return try? await backend.ownLens(said)
+            }
+            var shots = shots
+            var own: PhoneChart.Made?
+            if let raw = shots.raw {
+                own = await Task.detached(priority: .userInitiated) {
+                    try? PhoneChart.make(raw: raw, picture: file)
+                }.value
+            }
+            if let own {
+                shots.files[0] = own.file
+                made.first = own.file
+                photo = own.shown
+                phoneChart = own
+                lightable = true
+                var told = own.chart.told
+                told["seconds"] = (own.seconds * 100).rounded() / 100
+                made.note["chart"] = told
+            }
+            findingText = "Szukam dzieła na zdjęciu…"
+            let spotted = await OwnLocalCut.find(file: file, picture: Self.upright(shots.first))
+            var sent = OwnIncoming(token: OwnHere.token(), width: size.columns, height: size.rows)
+            sent.corners = spotted?.work
+            sent.surround = spotted?.surround
+            sent.shape = spotted != nil ? "rectangle" : ""
+            sent.phoneCuts = true
+            if let own { sent.chart = own.chart.corners }
+            if let bend = await asking.value {
+                let bowed = photo ?? image
+                if let straight = await Task.detached(priority: .userInitiated, operation: {
+                    OwnPicture.straight(bowed, by: bend)
+                }).value {
+                    photo = straight
+                    sent.straight = bend
+                }
+            }
+            made.note["ready"] = ((ProcessInfo.processInfo.systemUptime - began) * 100).rounded() / 100
+            here = made
+            incoming = sent
+            let seen = sent.corners == nil ? shots.outline : nil
+            found = Self.shown(sent.corners ?? seen, of: sent)
+            foundByCamera = seen != nil
+            frameFound = seen == nil ? Self.shown(sent.surround, of: sent) : nil
+            if !shots.sides.isEmpty {
+                let token = sent.token, table = own?.table, straight = sent.straight
+                let within = PhoneScan.valid(sent.corners) ?? PhoneScan.valid(shots.outline)
+                let can = within != nil && OwnPhoneScan.can(shots, size: (sent.width, sent.height))
+                merging = Task {
+                    defer { if incoming?.token == token { mergeEnded = true } }
+                    guard can, let within else { return }
+                    let scanning = self.scanning, heat = ProcessInfo.processInfo.thermalState
+                    guard let scan = await scanning.make(shots, corners: within, table: table, straight: straight),
+                          incoming?.token == token, !Task.isCancelled
+                    else { return }
+                    await scanMade(scan, by: scanning, token: token, heat: (heat, ProcessInfo.processInfo.thermalState))
+                }
+            }
+            withAnimation(.easeInOut(duration: 0.3)) { step = .cut }
+        }
+    }
+
+    /// The scan he saw made whole (the one photograph where he chose it:
+    /// `single`) and sent to the server, before anything goes on from it.
+    /// False, and a word of it, where it could not be.
+    private func finishHere(single: Bool) async -> Bool {
+        guard var made = here, let waiting = incoming else { return true }
+        let scan = single ? nil : made.made?.picture
+        let bend = waiting.straight
+        let balance = lightable ? 0 : self.balance
+        let bright = lightable ? self.bright : nil
+        let first = made.first, mergedStraight = made.made?.straight
+        guard let finished = await Task.detached(priority: .userInitiated, operation: {
+            OwnFinish.make(
+                first: first, merged: scan, mergedStraight: mergedStraight, bend: bend, balance: balance, bright: bright
+            )
+        }).value
+        else {
+            model.show(OwnHere.Failed(told: "nie udało się przygotować zdjęcia"))
+            return false
+        }
+        var told: [String: Any] = ["shape": waiting.shape]
+        if let corners = waiting.corners { told["corners"] = corners }
+        if let surround = waiting.surround { told["surround"] = surround }
+        if let said = made.said { told["lens"] = said.json }
+        if let by = finished.straight { told["straight"] = by.told }
+        var note = made.note
+        note["single"] = single
+        note["finish"] = (finished.seconds * 100).rounded() / 100
+        note["bytes"] = finished.file.count
+        if lightable { note["bright"] = bright } else { note["balance"] = balance }
+        told["note"] = note
+        guard let body = try? JSONSerialization.data(withJSONObject: told, options: [.sortedKeys]) else { return false }
+        do {
+            let kept = try await model.backend.sendOwnFinished(finished.file, finished: body)
+            // He may have gone back to the camera meanwhile.
+            guard incoming?.token == waiting.token else { return false }
+            made.kept = kept.token
+            here = made
+            // From here on the server's: the hints, the work added.
+            incoming?.token = kept.token
+            return true
+        } catch {
+            model.show(error)
+            return false
+        }
+    }
+
     /// The side photographs laid over the first on the server; where they
     /// took a glare out, the photograph as the server keeps it now. Any
     /// of it failing leaves the first photograph as it was, with nothing
@@ -414,6 +562,13 @@ struct OwnWorkFlow: View {
                 replaced: made.picture == nil ? 0 : made.note.removed, doubt: made.note.doubt
             )
             : nil
+        if here != nil {
+            // Made whole here: kept for "Dalej", what the phone noted of it with it.
+            here?.made = made
+            let told = PhoneScan.told(made, trace: scanning.trace, heat: heat)
+            here?.note["scan"] = try? JSONSerialization.jsonObject(with: told)
+            return
+        }
         owed = OwnPhoneScan.Owed(
             token: token, note: PhoneScan.told(made, trace: scanning.trace, heat: heat), picture: made.picture,
             outline: scanning.outline, trace: scanning.trace
@@ -517,7 +672,10 @@ struct OwnWorkFlow: View {
         // The frame he set, or took away ("Rama", "Bez ramy"): kept by
         // the server for the work added (its `_surround`), as on the
         // photograph taken.
-        if frameMoved, let corners {
+        if frameMoved, here != nil {
+            frameFound = frame
+            incoming?.surround = corners != nil ? Self.taken(frame, of: waiting) : nil
+        } else if frameMoved, let corners {
             frameFound = frame
             try? await model.backend.ownFound(
                 token: waiting.token, corners: corners, surround: Self.taken(frame, of: waiting), owner: true
@@ -565,6 +723,13 @@ struct OwnWorkFlow: View {
     /// photograph as it was taken, and so does the rest of the way.
     private func keepFirst() async -> Bool {
         guard let token = incoming?.token else { return false }
+        // Made whole here: the photograph from the front is the one sent.
+        if here != nil {
+            guard await finishHere(single: true) else { return false }
+            clean = nil
+            merged = nil
+            return true
+        }
         // The server keeps the scan's photographs with the scan: that first.
         guard await delivered() else { return false }
         do {
@@ -591,7 +756,8 @@ struct OwnWorkFlow: View {
                 itemID: item.id,
                 OwnPhotoCut(
                     token: incoming.token, corners: corners, by: cutBy, shape: incoming.shape,
-                    balance: incoming.chart == nil && !lightable ? balance : 0, bright: lightable ? bright : nil
+                    balance: here != nil || incoming.chart != nil || lightable ? 0 : balance,
+                    bright: here == nil && lightable ? bright : nil
                 ),
                 single: single
             )
@@ -684,7 +850,8 @@ struct OwnWorkFlow: View {
             let item = try await model.backend.addOwnWork(
                 NewOwnWork(
                     token: incoming.token, corners: corners, by: cutBy, shape: incoming.shape,
-                    balance: incoming.chart == nil && !lightable ? balance : 0, bright: lightable ? bright : nil,
+                    balance: here != nil || incoming.chart != nil || lightable ? 0 : balance,
+                    bright: here == nil && lightable ? bright : nil,
                     text: text.trimmed
                 )
             )
@@ -1009,4 +1176,33 @@ extension OwnDescription {
         }
         return out
     }
+}
+
+/// A scan made whole on the phone (`OwnWorkFlow.takeHere`), until it goes
+/// to the server as one photograph.
+struct OwnHere {
+    struct Failed: LocalizedError {
+        let told: String
+        var errorDescription: String? { "Nie udało się zapisać skanu: \(told)" }
+    }
+
+    /// What the work is made of where the scan took nothing off: the
+    /// camera's first photograph, or the same in a chart's colours.
+    var first: Data
+    /// What the camera's file says took it.
+    var said: OwnLensSaid?
+    /// The phone's scan of the three, when it made one.
+    var made: PhoneScan.Made?
+    /// What the server is told the phone did (its log, for the tuning).
+    var note: [String: Any] = [:]
+    /// The server's token of the photograph sent.
+    var kept: String?
+
+    init(first: Data, said: OwnLensSaid?) {
+        self.first = first
+        self.said = said
+    }
+
+    /// A waiting photograph's token while it is the phone's alone.
+    static func token() -> String { "here-" + UUID().uuidString.lowercased() }
 }

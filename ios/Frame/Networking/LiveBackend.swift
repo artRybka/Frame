@@ -816,6 +816,27 @@ struct LiveBackend: FrameBackend {
         return try await perform(req)
     }
 
+    func sendOwnFinished(_ data: Data, finished: Data) async throws -> OwnIncoming {
+        var form = MultipartForm()
+        form.addFile("file", filename: "photo.jpg", mimeType: "image/jpeg", data: data)
+        form.addField("finished", String(decoding: finished, as: UTF8.self))
+        var req = request("/api/own/photos", method: "POST")
+        req.setValue(form.contentType, forHTTPHeaderField: "Content-Type")
+        req.httpBody = form.body()
+        req.timeoutInterval = 180
+        return try await perform(req)
+    }
+
+    func ownLens(_ said: OwnLensSaid) async throws -> OwnBend? {
+        struct Answer: Decodable { var straight: OwnBend? }
+        var req = request("/api/own/lens", method: "POST")
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.httpBody = try JSONSerialization.data(withJSONObject: said.json)
+        req.timeoutInterval = 20
+        let answer: Answer = try await perform(req)
+        return answer.straight
+    }
+
     func findOwnWork(token: String) async throws -> OwnIncoming {
         var req = request("/api/own/photos/\(escape(token))/find", method: "POST")
         req.timeoutInterval = 120

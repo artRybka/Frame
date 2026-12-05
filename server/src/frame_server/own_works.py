@@ -538,11 +538,12 @@ class OwnWorks:
         try:
             with Image.open(io.BytesIO(data)) as probe:
                 size, kind = probe.size, probe.format
+                turned = probe.getexif().get(0x0112, 1) not in (0, 1)
         except OSError as err:
             raise ValueError("no picture") from err
         token = secrets.token_hex(12)
         path = self.incoming / f"{token}.jpg"
-        if kind == "JPEG" and max(size) <= INCOMING_SIDE:
+        if kind == "JPEG" and not turned and max(size) <= INCOMING_SIDE:
             path.write_bytes(data)
         else:
             try:

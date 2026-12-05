@@ -517,3 +517,24 @@ def test_the_phone_reads_a_chart_in_the_sensors_light_as_the_server_does() -> No
         assert found is not None and int(found.group(1)) == value, name
     middle = re.search(r"static let middle = ([\d.]+)", app)
     assert middle is not None and float(middle.group(1)) == brightness.DEFAULT
+
+
+def test_the_phone_puts_the_white_balance_in_as_the_server_does() -> None:
+    """The scan is made whole on the phone (Mateusz 2026-12-05 13:15 UTC:
+    "Cała obróbka na telefonie"): the white balance he set is put in there
+    (``OwnBalance.levels``), held to :func:`.imaging.balance.apply`."""
+    import re
+
+    import numpy as np
+    from PIL import Image
+
+    from frame_server.imaging import balance
+
+    text = (IOS / "FrameTests" / "PhoneScanTests.swift").read_text()
+    at = re.search(r"static let balanceAt = ([-0-9.]+)\n", text)
+    held = re.search(r"static let balanceLevels: \[Int\] = \[(.*)\]\n", text)
+    assert at is not None and held is not None
+    levels = [int(v) for v in held.group(1).split(",")]
+    ramp = Image.fromarray(np.repeat(np.arange(256, dtype=np.uint8)[None, :, None], 3, axis=2))
+    want = np.asarray(balance.apply(ramp, float(at.group(1))))[0]
+    assert levels == [int(v) for v in want.T.reshape(-1)]
