@@ -82,6 +82,15 @@ struct OwnWorkFlow: View {
     /// The white balance he set on that page (no colour chart beside the
     /// work): 0, as taken.
     @State private var balance = 0.0
+    /// A colour chart beside the work the phone read itself, in the first
+    /// photograph's sensor's light (`PhoneChart`): the photographs are in
+    /// its colours, and the way the side ones are put in them.
+    @State private var phoneChart: PhoneChart.Made?
+    /// How light he chooses the work shown where the phone set its colours
+    /// by a chart (`OwnBright`; Mateusz 2026-12-05 09:08 UTC: "Ustawienie
+    /// jasności - daj wybór przy każdym skanie"), and whether he is asked.
+    @State private var bright = OwnBright.middle
+    @State private var lightable = false
     /// A scan's photographs on their way to the server from the moment
     /// each is taken.
     @State private var sending = OwnSending()
@@ -133,7 +142,8 @@ struct OwnWorkFlow: View {
                             scanned: merged != nil,
                             doubt: merged?.doubt ?? false,
                             nothing: (merged?.replaced ?? 0) == 0,
-                            balance: incoming?.chart == nil ? $balance : nil,
+                            balance: incoming?.chart == nil && !lightable ? $balance : nil,
+                            bright: lightable ? $bright : nil,
                             again: again,
                             next: { single in
                                 Task {
@@ -231,6 +241,9 @@ struct OwnWorkFlow: View {
         clean = nil
         compared = nil
         balance = 0
+        bright = OwnBright.middle
+        phoneChart = nil
+        lightable = false
         merging?.cancel()
         merging = nil
         mergeEnded = false
@@ -242,6 +255,16 @@ struct OwnWorkFlow: View {
             sending.send(shots, with: model.backend)
             do {
                 var sent = try await sending.photo()
+                // A chart the phone read itself: the photograph it sent is
+                // in its colours, and so is what is shown from here on.
+                var shots = shots
+                let own = await sending.charted()
+                if let own, !shots.files.isEmpty {
+                    shots.files[0] = own.file
+                    photo = own.shown
+                    phoneChart = own
+                    lightable = true
+                }
                 // Any of the side ones failing leaves the first photograph as it was.
                 let scanned = await sending.sidesSent()
                 if !shots.sides.isEmpty { findingText = "Szukam dzieła na zdjęciu…" }
@@ -250,7 +273,7 @@ struct OwnWorkFlow: View {
                 // A colour chart beside the work: the server set the
                 // photograph's colours by it, and that photograph is the
                 // one shown from here on ("Kadr", "Na wprost", the header).
-                if sent.chart != nil,
+                if sent.chart != nil, own == nil,
                    let data = try? await model.backend.ownPhoto(token: sent.token, side: Int(OwnPicture.shownSide)),
                    let trued = UIImage(data: data) {
                     photo = trued
@@ -284,14 +307,17 @@ struct OwnWorkFlow: View {
                     // makes the scan as before; so it does of a
                     // photograph with a colour chart when it gives no
                     // tables of it for the phone's own photographs.
-                    let charted = sent.chart != nil
+                    let charted = sent.chart != nil && own == nil
                     let may = charted ? sent.tables == true : sent.phone == true
+                    let table = own?.table
                     let within = may ? PhoneScan.valid(sent.corners) ?? PhoneScan.valid(shots.outline) : nil
                     let here = within != nil && OwnPhoneScan.can(shots, size: (sent.width, sent.height))
                     let straight = sent.straight
                     merging = Task {
                         if here, let within,
-                           await scanHere(shots, token: token, corners: within, charted: charted, straight: straight) {
+                           await scanHere(
+                               shots, token: token, corners: within, charted: charted, table: table, straight: straight
+                           ) {
                             return
                         }
                         // He went back to the camera: nothing is asked of the server.
@@ -341,7 +367,7 @@ struct OwnWorkFlow: View {
     /// sent to the server meanwhile. False when the phone could not make
     /// it: the server then does.
     private func scanHere(
-        _ shots: OwnShots, token: String, corners: [[Double]], charted: Bool, straight: OwnBend?
+        _ shots: OwnShots, token: String, corners: [[Double]], charted: Bool, table: [Float]?, straight: OwnBend?
     ) async -> Bool {
         let scanning = self.scanning, heat = ProcessInfo.processInfo.thermalState
         // A colour chart beside the work: the phone's own photographs are
@@ -351,7 +377,7 @@ struct OwnWorkFlow: View {
             guard let given = try? await model.backend.ownChartTables(token: token) else { return false }
             chart = given
         }
-        guard let made = await scanning.make(shots, corners: corners, chart: chart, straight: straight)
+        guard let made = await scanning.make(shots, corners: corners, chart: chart, table: table, straight: straight)
         else { return false }
         // He may have gone back to the camera meanwhile.
         guard incoming?.token == token, !Task.isCancelled else { return true }
@@ -517,9 +543,10 @@ struct OwnWorkFlow: View {
             withAnimation(.easeInOut(duration: 0.3)) { compared = both }
             return true
         }
-        if incoming?.chart == nil, let photo {
+        if incoming?.chart == nil || lightable, let photo {
             // No colour chart beside it: the work alone, for him to set
-            // its white balance by.
+            // its white balance by; one the phone read: for him to choose
+            // how light it is shown.
             let one = OwnPicture.cut(photo, corners: cutShown)
             withAnimation(.easeInOut(duration: 0.3)) { compared = (one, one) }
             return true
@@ -557,7 +584,7 @@ struct OwnWorkFlow: View {
                 itemID: item.id,
                 OwnPhotoCut(
                     token: incoming.token, corners: corners, by: cutBy, shape: incoming.shape,
-                    balance: incoming.chart == nil ? balance : 0
+                    balance: incoming.chart == nil && !lightable ? balance : 0, bright: lightable ? bright : nil
                 ),
                 single: single
             )
@@ -565,7 +592,8 @@ struct OwnWorkFlow: View {
             return true
         }
         if let shown = clean ?? photo {
-            picture = OwnBalance.tinted(OwnPicture.cut(shown, corners: cutShown), balance: balance)
+            let cut = OwnBalance.tinted(OwnPicture.cut(shown, corners: cutShown), balance: balance)
+            picture = lightable ? OwnBright.lit(cut, bright: bright) : cut
         }
         // The LiDAR's size between his corners (none for the photograph whole).
         measured = corners.flatMap { depth?.size($0) }
@@ -649,7 +677,8 @@ struct OwnWorkFlow: View {
             let item = try await model.backend.addOwnWork(
                 NewOwnWork(
                     token: incoming.token, corners: corners, by: cutBy, shape: incoming.shape,
-                    balance: incoming.chart == nil ? balance : 0, text: text.trimmed
+                    balance: incoming.chart == nil && !lightable ? balance : 0, bright: lightable ? bright : nil,
+                    text: text.trimmed
                 )
             )
             model.ownWorkChanged(item)
@@ -666,7 +695,7 @@ struct OwnWorkFlow: View {
     /// `-screen own-cut|own-describe` (demo): the demo's photograph taken,
     /// the flow at that step.
     private func openForScreenshot() async {
-        let screens = ["own-cut", "own-balance", "own-describe", "own-card"]
+        let screens = ["own-cut", "own-balance", "own-bright", "own-describe", "own-card"]
         guard model.demoMode, screens.contains(LaunchRoute.screen), photo == nil,
               let demo = DemoOwn.photo()
         else { return }
@@ -674,11 +703,17 @@ struct OwnWorkFlow: View {
         guard LaunchRoute.screen != "own-cut" else { return }
         for _ in 0 ..< 50 where step != .cut { try? await Task.sleep(for: .milliseconds(200)) }
         guard step == .cut else { return }
+        // As though the phone had read a chart beside the work (the demo
+        // has no sensor's light): how light, as `-scanBright` sets it.
+        if LaunchRoute.screen == "own-bright" {
+            lightable = true
+            bright = OwnBright.launched
+        }
         _ = await cutChosen(DemoOwn.work, frame: nil, frameMoved: false)
         // The page with the white balance (the demo has no colour chart),
         // as set by `-scanBalance`; the later screens go on from it.
         balance = OwnBalance.launched
-        guard LaunchRoute.screen != "own-balance" else { return }
+        guard !["own-balance", "own-bright"].contains(LaunchRoute.screen) else { return }
         if compared != nil { _ = await cutDone() }
         if LaunchRoute.scroll == "measured" { measured = OwnDepth.Size(heightCm: 65, widthCm: 81) }
         if LaunchRoute.scroll == "filled" || LaunchRoute.screen == "own-card" {
@@ -743,6 +778,9 @@ struct OwnWorkFlow: View {
 final class OwnSending {
     private var first: Task<OwnIncoming, Error>?
     private var look: Task<OwnIncoming?, Never>?
+    /// A colour chart beside the work read in the first photograph's
+    /// sensor's light, and the photograph put in its colours (`PhoneChart`).
+    private var charting: Task<PhoneChart.Made?, Never>?
     /// One after another: the server numbers them as they come.
     private var sides: [Task<Void, Error>] = []
 
@@ -768,7 +806,20 @@ final class OwnSending {
         // What the camera said of its lens for this photograph: of its
         // own file only (a picture drawn anew names no camera).
         let lens = file != nil ? shots.depth?.lens : nil
+        // The sensor's light: a chart beside the work is read in it here,
+        // and the server is sent the photograph in its colours.
+        let raw = shots.raw
+        let charting = Task<PhoneChart.Made?, Never> {
+            guard let raw, let file else { return nil }
+            return await Task.detached(priority: .userInitiated) {
+                try? PhoneChart.make(raw: raw, picture: file)
+            }.value
+        }
+        self.charting = charting
         let sent = Task<OwnIncoming, Error> {
+            if let made = await charting.value {
+                return try await backend.sendOwnPhoto(made.file, lens: lens, chart: made.told)
+            }
             guard let data = file ?? OwnWorkFlow.upright(picture).jpegData(compressionQuality: 0.9)
             else { throw CancellationError() }
             return try await backend.sendOwnPhoto(data, lens: lens)
@@ -789,6 +840,12 @@ final class OwnSending {
             return seen
         }
         return sent
+    }
+
+    /// The chart the phone read beside the work, and the first photograph
+    /// in its colours as the server has it; nil where it read none.
+    func charted() async -> PhoneChart.Made? {
+        await charting?.value
     }
 
     /// The first photograph as the server keeps it.

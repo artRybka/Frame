@@ -87,4 +87,4 @@ def apply(img: Image.Image, bright: float) -> Image.Image:
     return Image.fromarray(out)
 
 
-__all__ = ["DEFAULT", "PHONE_GREYS", "CHART_GREYS", "apply", "curve", "lit"]
+__all__ = ["CHART_GREYS", "DEFAULT", "PHONE_GREYS", "apply", "curve", "lit"]

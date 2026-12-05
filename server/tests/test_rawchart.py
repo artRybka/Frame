@@ -70,7 +70,8 @@ def test_brightness_moves_greys_from_the_charts_to_the_phones() -> None:
         got = np.asarray(brightness.apply(img, at))[0, :, 1].astype(float)
         assert np.abs(got - np.array(wanted)).max() <= 1.5
     half = np.asarray(brightness.apply(img, 0.5))[0, :, 1].astype(float)
-    assert np.abs(half - (np.array(brightness.CHART_GREYS) + np.array(brightness.PHONE_GREYS)) / 2).max() <= 2
+    between = (np.array(brightness.CHART_GREYS) + np.array(brightness.PHONE_GREYS)) / 2
+    assert np.abs(half - between).max() <= 2
 
 
 def test_brightness_keeps_hue_and_saturation() -> None:

@@ -32,6 +32,12 @@ import SwiftUI
 /// there). The picture is shown in the balance set; the server keeps the
 /// work's photograph in it (`OwnBalance`). The slider says nothing in
 /// words (`OwnBalanceSlider`).
+///
+/// Where the phone read a colour chart beside the work in the sensor's
+/// light (`PhoneChart`), there is no white balance to set: how light the
+/// work is shown is his instead, at each scan (Mateusz 2026-12-05 09:08
+/// UTC: "Ustawienie jasności - daj wybór przy każdym skanie";
+/// `OwnBrightSlider`), between the chart's own light and the phone's.
 struct OwnScanResult: View {
     /// The first photograph as the camera took it.
     let before: UIImage
@@ -48,6 +54,9 @@ struct OwnScanResult: View {
     /// The white balance he sets (-1 cooler … 1 warmer; 0, as taken);
     /// nil where a colour chart set the colours, and there is no slider.
     var balance: Binding<Double>?
+    /// How light the work is shown (0 the chart's light … 1 the phone's);
+    /// nil where no chart the phone read set its colours.
+    var bright: Binding<Double>?
     /// Back to the camera, for the three anew.
     let again: () -> Void
     /// On, with the scan or (`true`) with the one photograph from the
@@ -66,6 +75,7 @@ struct OwnScanResult: View {
     @State private var tinted: (before: UIImage, after: UIImage)?
 
     private var chosen: Double { balance?.wrappedValue ?? 0 }
+    private var lit: Double? { bright?.wrappedValue }
 
     /// The photograph from the front goes on: his choice, and before it
     /// what the scan is thought of.
@@ -134,6 +144,13 @@ struct OwnScanResult: View {
                         .padding(.top, scanned ? 10 : 8)
                         .disabled(busy)
                 }
+                if let bright {
+                    OwnBrightSlider(bright: bright)
+                        .frame(maxWidth: 340)
+                        .padding(.horizontal, Theme.gutter)
+                        .padding(.top, scanned ? 10 : 8)
+                        .disabled(busy)
+                }
                 Spacer(minLength: 12)
                 HStack(spacing: 12) {
                     Button("Powtórz", action: again)
@@ -158,22 +175,28 @@ struct OwnScanResult: View {
         }
         .environment(\.colorScheme, .dark)  // as the camera before it
         .task {
-            guard balance != nil, small == nil else { return }
+            guard balance != nil || bright != nil, small == nil else { return }
             small = (OwnBalance.small(before), scanned ? OwnBalance.small(after) : OwnBalance.small(before))
             tint()
         }
         .onChange(of: chosen) { tint() }
+        .onChange(of: lit) { tint() }
     }
 
-    /// The two as they are at the balance set (untouched at none).
+    /// The two as they are at the balance set (untouched at none) and as
+    /// light as he chose.
     private func tint() {
         guard let small else { return }
-        guard chosen != 0 else {
+        guard chosen != 0 || lit != nil else {
             tinted = nil
             return
         }
-        let first = OwnBalance.tinted(small.before, balance: chosen)
-        tinted = (first, scanned ? OwnBalance.tinted(small.after, balance: chosen) : first)
+        func drawn(_ image: UIImage) -> UIImage {
+            let tinted = OwnBalance.tinted(image, balance: chosen)
+            return lit.map { OwnBright.lit(tinted, bright: $0) } ?? tinted
+        }
+        let first = drawn(small.before)
+        tinted = (first, scanned ? drawn(small.after) : first)
     }
 }
 
@@ -265,6 +288,89 @@ struct OwnBalanceSlider: View {
         .accessibilityAdjustableAction { way in
             let step = way == .increment ? 0.1 : -0.1
             balance = Self.settled(((balance + step) * 10).rounded() / 10)
+        }
+    }
+}
+
+/// How light the work is shown, where the phone set its colours by a chart:
+/// a small sun to the left (the chart's own light, as the colours truly
+/// are under the lamp), a large one to the right (the phone's way of
+/// lighting a picture), a round knob between them and nothing written, as
+/// the white balance's (`OwnBalanceSlider`). The middle, where it starts
+/// (`OwnBright.middle`), draws the knob to itself and taps under the finger.
+struct OwnBrightSlider: View {
+    @Binding var bright: Double
+
+    @Environment(\.isEnabled) private var enabled
+    /// How light where the finger came down.
+    @State private var from: Double?
+
+    /// How light with the finger at `raw`: the middle within the pull of
+    /// it, else as far as the finger is, no further than the ends.
+    static func settled(_ raw: Double) -> Double {
+        let at = min(1, max(0, raw))
+        return abs(at - OwnBright.middle) < OwnBalanceSlider.pull / 2 ? OwnBright.middle : at
+    }
+
+    private var said: String {
+        if bright == OwnBright.middle { return "pośrodku" }
+        return bright < OwnBright.middle ? "jak według wzornika" : "jaśniej, jak w telefonie"
+    }
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "sun.min.fill")
+                .foregroundStyle(.white.opacity(0.7))
+            GeometryReader { geo in
+                let room = max(1, geo.size.width - OwnBalanceSlider.knob)
+                ZStack(alignment: .leading) {
+                    Capsule()
+                        .fill(.white.opacity(0.24))
+                        .frame(height: 4)
+                        .padding(.horizontal, OwnBalanceSlider.knob / 2 - 2)
+                    // The middle, where it starts.
+                    Capsule()
+                        .fill(.white.opacity(0.55))
+                        .frame(width: 2, height: 10)
+                        .offset(x: geo.size.width / 2 - 1)
+                    Circle()
+                        .fill(.white)
+                        .frame(width: OwnBalanceSlider.knob, height: OwnBalanceSlider.knob)
+                        .shadow(color: .black.opacity(0.35), radius: 3, y: 1)
+                        .offset(x: CGFloat(bright) * room)
+                }
+                .frame(width: geo.size.width, height: geo.size.height, alignment: .leading)
+                .contentShape(Rectangle())
+                .gesture(
+                    DragGesture(minimumDistance: 0)
+                        .onChanged { drag in
+                            let began = from ?? bright
+                            from = began
+                            let now = Self.settled(began + Double(drag.translation.width / room))
+                            guard now != bright else { return }
+                            let middle = OwnBright.middle
+                            if (now == middle) != (bright == middle) {
+                                withAnimation(.snappy(duration: 0.14)) { bright = now }
+                            } else {
+                                bright = now
+                            }
+                        }
+                        .onEnded { _ in from = nil }
+                )
+            }
+            .frame(height: OwnBalanceSlider.reach)
+            Image(systemName: "sun.max.fill")
+                .foregroundStyle(Color(red: 1, green: 0.88, blue: 0.55))
+        }
+        .font(.body)
+        .opacity(enabled ? 1 : 0.5)
+        .sensoryFeedback(.impact(flexibility: .rigid, intensity: 0.7), trigger: bright == OwnBright.middle) { _, now in now }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Jasność")
+        .accessibilityValue(said)
+        .accessibilityAdjustableAction { way in
+            let step = way == .increment ? 0.1 : -0.1
+            bright = Self.settled(((bright + step) * 10).rounded() / 10)
         }
     }
 }

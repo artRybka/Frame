@@ -32,6 +32,11 @@ struct OwnShots {
     /// left round by the right): where the work is when the server's
     /// model has no answer. Most often the frame's outer edge.
     var outline: [[Double]]? = nil
+    /// The first photograph as the sensor took it (Apple ProRAW, a DNG),
+    /// where the camera can give it: a colour chart beside the work is
+    /// read in that light on the phone (`PhoneChart`). `files[0]` is the
+    /// phone's own picture of the same moment.
+    var raw: Data? = nil
 
     /// The file of the `index`-th photograph (0, the first), if it has one.
     func file(_ index: Int) -> Data? {
@@ -752,7 +757,7 @@ struct OwnCamera: View {
         guide.zero()
         stands = OwnScanAngle()
         heldAs = quarter
-        camera.shootFirst { image, file, depth in
+        camera.shootFirst { image, file, depth, raw in
             shooting = false
             guard let image else {
                 model.notices.warn("Nie udało się zrobić zdjęcia")
@@ -767,7 +772,7 @@ struct OwnCamera: View {
             plain = !OwnScanArc.extras(server: model.serverUpdate?.version)
             let shots = OwnShots(
                 first: image, depth: depth, files: file.map { [$0] } ?? [],
-                outline: seen.map { $0.map { [Double($0.x), Double($0.y)] } }
+                outline: seen.map { $0.map { [Double($0.x), Double($0.y)] } }, raw: file != nil ? raw : nil
             )
             withAnimation(.easeInOut(duration: 0.25)) { scan = shots }
             if OwnArSession.supported {
@@ -932,6 +937,9 @@ final class OwnCameraSession: NSObject, AVCapturePhotoCaptureDelegate, AVCapture
     private var missed = 0
     /// The photograph being taken, on the camera's queue.
     private var pending: ((AVCapturePhoto?) -> Void)?
+    /// A photograph and its sensor's light on their way (`captureRaw`).
+    private var pair: ((AVCapturePhoto?, Data?) -> Void)?
+    private var paired: [AVCapturePhoto] = []
     /// How the phone is held, by the horizon (also lying flat over a work
     /// on the table: the last way it was held).
     private var rotation: AVCaptureDevice.RotationCoordinator?
@@ -1008,6 +1016,9 @@ final class OwnCameraSession: NSObject, AVCapturePhotoCaptureDelegate, AVCapture
         if let largest = Self.largest(device.activeFormat) { output.maxPhotoDimensions = largest }
         output.maxPhotoQualityPrioritization = .quality
         output.isDepthDataDeliveryEnabled = depth && output.isDepthDataDeliverySupported
+        // The sensor's light of the first photograph, where the camera
+        // gives it: a colour chart beside the work is read in it.
+        output.isAppleProRAWEnabled = output.isAppleProRAWSupported
         current = device
         // Across the sensor's long side, which stands upright on the screen.
         let view = Double(device.activeFormat.videoFieldOfView)
@@ -1235,7 +1246,7 @@ final class OwnCameraSession: NSObject, AVCapturePhotoCaptureDelegate, AVCapture
     /// ones of 48 MP (a photograph with depth is never the full 48 MP),
     /// and every detail of the scan is the first photograph's. With the
     /// sharper camera, when the LiDAR's own has fewer pixels.
-    func shootFirst(_ took: @escaping (UIImage?, Data?, OwnDepth?) -> Void) {
+    func shootFirst(_ took: @escaping (UIImage?, Data?, OwnDepth?, Data?) -> Void) {
         let angle = rotation?.videoRotationAngleForHorizonLevelCapture ?? 90
         queue.async { [self] in
             let measuring = lidar != nil && current == lidar && output.isDepthDataDeliveryEnabled
@@ -1245,22 +1256,26 @@ final class OwnCameraSession: NSObject, AVCapturePhotoCaptureDelegate, AVCapture
                 let image = file.flatMap(Self.picture)
                 let depth = photo.flatMap { Self.depth(of: $0, angle: angle, fieldOfView: view, image: image) }
                 guard let photo, image != nil else {
-                    DispatchQueue.main.async { took(image, file, depth) }
+                    DispatchQueue.main.async { took(image, file, depth, nil) }
                     return
                 }
                 if let sharper { use(sharper, depth: false) }
-                guard sharper != nil || Self.pixels(photo.resolvedSettings.photoDimensions) * 3 < Self.pixels(output.maxPhotoDimensions) * 2
+                // The sensor's light as well, for a colour chart beside the
+                // work to be read in (`PhoneChart`): a photograph of its own.
+                let raw = output.isAppleProRAWEnabled
+                guard raw || sharper != nil
+                    || Self.pixels(photo.resolvedSettings.photoDimensions) * 3 < Self.pixels(output.maxPhotoDimensions) * 2
                 else {
-                    DispatchQueue.main.async { took(image, file, depth) }
+                    DispatchQueue.main.async { took(image, file, depth, nil) }
                     return
                 }
                 // Another camera needs a moment for its focus and light.
-                again(angle, after: sharper != nil ? 0.7 : 0.05, tries: 3) { sharp in
+                again(angle, after: sharper != nil ? 0.7 : 0.05, tries: 3, raw: raw) { sharp, dng in
                     let sharpFile = sharp?.fileDataRepresentation()
                     if let sharpFile, let picture = Self.picture(sharpFile) {
-                        DispatchQueue.main.async { took(picture, sharpFile, depth) }
+                        DispatchQueue.main.async { took(picture, sharpFile, depth, dng) }
                     } else {
-                        DispatchQueue.main.async { took(image, file, depth) }
+                        DispatchQueue.main.async { took(image, file, depth, nil) }
                     }
                 }
             }
@@ -1269,15 +1284,22 @@ final class OwnCameraSession: NSObject, AVCapturePhotoCaptureDelegate, AVCapture
 
     /// On the camera's queue: a photograph without depth, asked for again
     /// while the camera is not ready to give one.
-    private func again(_ angle: CGFloat, after wait: TimeInterval, tries: Int, _ done: @escaping (AVCapturePhoto?) -> Void) {
+    /// `raw`: with the sensor's light beside it (Apple ProRAW), where the
+    /// camera gives it.
+    private func again(
+        _ angle: CGFloat, after wait: TimeInterval, tries: Int, raw: Bool = false,
+        _ done: @escaping (AVCapturePhoto?, Data?) -> Void
+    ) {
         queue.asyncAfter(deadline: .now() + wait) { [self] in
-            capture(angle, depth: false) { [self] photo in
+            let then: (AVCapturePhoto?, Data?) -> Void = { [self] photo, dng in
                 if photo != nil || tries <= 1 {
-                    done(photo)
+                    done(photo, dng)
                 } else {
-                    again(angle, after: 0.5, tries: tries - 1, done)
+                    again(angle, after: 0.5, tries: tries - 1, raw: raw, done)
                 }
             }
+            if raw, captureRaw(angle, then) { return }
+            capture(angle, depth: false) { then($0, nil) }
         }
     }
 
@@ -1316,8 +1338,47 @@ final class OwnCameraSession: NSObject, AVCapturePhotoCaptureDelegate, AVCapture
         output.capturePhoto(with: settings, delegate: self)
     }
 
+    /// On the camera's queue: a photograph and the sensor's light of the
+    /// same moment (Apple ProRAW, its DNG). False, and nothing taken, where
+    /// the camera gives no ProRAW.
+    private func captureRaw(_ angle: CGFloat, _ done: @escaping (AVCapturePhoto?, Data?) -> Void) -> Bool {
+        guard output.isAppleProRAWEnabled,
+              let format = output.availableRawPhotoPixelFormatTypes.first(where: {
+                  AVCapturePhotoOutput.isAppleProRAWPixelFormat($0)
+              })
+        else { return false }
+        if let connection = output.connection(with: .video), connection.isVideoRotationAngleSupported(angle) {
+            connection.videoRotationAngle = angle
+        }
+        // The picture as the camera's own photograph is (HEIF where it can).
+        let codec: AVVideoCodecType = output.availablePhotoCodecTypes.contains(.hevc) ? .hevc : .jpeg
+        let settings = AVCapturePhotoSettings(rawPixelFormatType: format, processedFormat: [AVVideoCodecKey: codec])
+        settings.photoQualityPrioritization = .quality
+        settings.maxPhotoDimensions = output.maxPhotoDimensions
+        pair = done
+        paired = []
+        output.capturePhoto(with: settings, delegate: self)
+        return true
+    }
+
+    func photoOutput(_ output: AVCapturePhotoOutput, didFinishCaptureFor resolvedSettings: AVCaptureResolvedPhotoSettings, error: Error?) {
+        queue.async { [self] in
+            guard let done = pair else { return }
+            pair = nil
+            let photos = paired
+            paired = []
+            let picture = photos.first { !$0.isRawPhoto }
+            done(picture, picture != nil ? photos.first { $0.isRawPhoto }?.fileDataRepresentation() : nil)
+        }
+    }
+
     func photoOutput(_ output: AVCapturePhotoOutput, didFinishProcessingPhoto photo: AVCapturePhoto, error: Error?) {
         queue.async { [self] in
+            // One of a photograph and its sensor's light: both come first.
+            if pair != nil {
+                if error == nil { paired.append(photo) }
+                return
+            }
             let done = pending
             pending = nil
             done?(error == nil ? photo : nil)

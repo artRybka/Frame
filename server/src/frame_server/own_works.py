@@ -41,6 +41,9 @@ from .library.models import Cut, Note, OwnWork
 from .library.repo import now_iso
 
 if TYPE_CHECKING:
+    import numpy as np
+    from numpy.typing import NDArray
+
     from .ai.client import Claude
     from .ai.crops import Crops
     from .imaging.colorchecker import Chart
@@ -437,7 +440,12 @@ class OwnWorks:
         self._note_lens(token, path, data, camera)
         trued = self._raw(raw_chart)
         if trued is not None:
-            path.with_suffix(RAW_CHART).write_text(json.dumps(trued.to_json()))
+            kept: dict[str, Any] = trued.to_json()
+            # The way the phone found from its picture to the chart's
+            # colours: the side photographs are put through it as they come.
+            if raw_chart is not None and self._table(raw_chart.get("table")) is not None:
+                kept["table"] = raw_chart["table"]
+            path.with_suffix(RAW_CHART).write_text(json.dumps(kept))
             log.info(
                 "own photograph %s: colours set by its chart on the phone (now %.3f, %d patches)",
                 token,
@@ -646,6 +654,31 @@ class OwnWorks:
             return None
         return chart
 
+    @staticmethod
+    def _table(data: Any) -> NDArray[np.float32] | None:
+        """A way from the phone's picture to a chart's colours
+        (:func:`.imaging.rawchart.learn`), where what is said is one."""
+        import numpy as np
+
+        from .imaging import rawchart
+
+        try:
+            table = np.asarray(data, np.float32)
+        except (TypeError, ValueError):
+            return None
+        if table.size != rawchart.CELLS**3 * 3 or not np.isfinite(table).all():
+            return None
+        return np.clip(table, 0.0, 1.0).reshape(rawchart.CELLS, rawchart.CELLS, rawchart.CELLS, 3)
+
+    def _raw_table(self, token: str) -> NDArray[np.float32] | None:
+        """The way the phone gave with the chart it read in the waiting
+        photograph, if it gave one."""
+        try:
+            told = json.loads(self.path(token).with_suffix(RAW_CHART).read_text())
+        except (OSError, ValueError):
+            return None
+        return self._table(told.get("table")) if isinstance(told, dict) else None
+
     def _raw_charted(self, token: str) -> RawChart | None:
         """The chart the phone read and put the waiting photograph in the
         colours of, if it did."""
@@ -710,6 +743,12 @@ class OwnWorks:
         chart = self._charted(token)
         if chart is not None:
             img = self._true(img, chart)
+        elif (table := self._raw_table(token)) is not None:
+            import numpy as np
+
+            from .imaging import rawchart
+
+            img = Image.fromarray(rawchart.through(np.asarray(img), table))
         img.save(
             self.incoming / f"{token}-side{len(taken) + 1}.jpg", "JPEG", quality=INCOMING_QUALITY
         )
@@ -1296,12 +1335,19 @@ class OwnWorks:
         except (OSError, ValueError):
             pass
         chart = self._charted(token)
+        raw = self._raw_charted(token) if chart is None else None
         with Image.open(path) as img:
             seen = Incoming(
                 token=token,
                 width=img.width,
                 height=img.height,
-                chart=list(chart.corners) if chart is not None else None,
+                chart=(
+                    list(chart.corners)
+                    if chart is not None
+                    else list(raw.corners)
+                    if raw is not None
+                    else None
+                ),
                 phone=chart is None,
                 tables=chart is not None,
                 straight=LensBend.of(self._waiting_bend(token)),

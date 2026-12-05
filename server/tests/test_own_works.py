@@ -1949,10 +1949,10 @@ def test_a_chart_the_phone_read_sets_nothing_here_and_he_chooses_how_light(
     when it is made again of its kept photographs."""
     import json
 
-    from frame_server.imaging import brightness, colorchecker
+    from frame_server.imaging import brightness, colorchecker, rawchart
     from frame_server.own_works import RAW_CHART, SCAN_INFO, OwnWorks
 
-    told = {
+    told: dict[str, object] = {
         "corners": [[0.4, 0.05], [0.6, 0.05], [0.6, 0.2], [0.4, 0.2]],
         "matrix": [[14.0, -4.0, -0.5], [-1.7, 14.0, -3.0], [0.3, -5.0, 14.0]],
         "left": 0.011,
@@ -1962,6 +1962,11 @@ def test_a_chart_the_phone_read_sets_nothing_here_and_he_chooses_how_light(
     monkeypatch.setattr(colorchecker, "find", lambda *_: looked.append(1))
     monkeypatch.setattr(OwnWorks, "_merge", staticmethod(lambda *_: (2, 0.01, False)))
     plain = photo()
+    # The way from the phone's picture to the chart's colours, which the
+    # side photographs are put through as they come: here, darker.
+    darker = (np.asarray(plain).astype(np.float64) * 0.7).astype(np.uint8)
+    table = rawchart.learn(np.asarray(plain), darker)
+    told["table"] = [round(float(v), 5) for v in table.ravel()]
 
     def light(path: Path) -> float:
         with Image.open(path) as img:
@@ -1982,6 +1987,8 @@ def test_a_chart_the_phone_read_sets_nothing_here_and_he_chooses_how_light(
         as_sent = light(path)
         for _ in range(2):
             client.post(f"/api/own/photos/{token}/sides", files={"file": ("s.jpg", _jpeg(plain))})
+        side = light(service.own_works.incoming / f"{token}-side1.jpg")
+        assert abs(side - light_of(Image.fromarray(darker))) < 3 and side < as_sent - 10
         note = {"corners": seen, "used": 2, "replaced": 0.0, "trued": True}
         merged = client.post(f"/api/own/photos/{token}/merged", data={"note": json.dumps(note)})
         assert merged.status_code == 200, merged.text

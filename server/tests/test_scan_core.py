@@ -452,3 +452,68 @@ def test_the_phones_restorer_goes_by_the_servers_numbers() -> None:
     found = re.search(r"static let screenPoints = (\d+)\n", held)
     assert found is not None
     assert len(descreen.screen(Image.fromarray(rgb))) == int(found.group(1))
+
+
+def test_the_phone_reads_a_chart_in_the_sensors_light_as_the_server_does() -> None:
+    """Mateusz 2026-12-05 09:08 UTC: "Musimy przepisać szukanie karty i
+    korektę koloru na telefon." What the app's tests hold of the core
+    (``PhoneScanTests``: a made-up sensor's light put in a chart's colours,
+    lit at 0.3, a picture put through the way learnt between it and the
+    same in the chart's colours) is what ``rawchart`` and ``brightness``
+    make of the same here, and the app goes by their numbers."""
+    import base64
+    import re
+
+    import numpy as np
+    from PIL import Image
+
+    from frame_server.imaging import brightness, colorchecker, rawchart
+
+    source = IOS / "FrameTests" / "PhoneScanTests.swift"
+    chart_source = IOS / "Frame" / "Model" / "PhoneChart.swift"
+    if not source.is_file():
+        pytest.skip("the server's tree without the app beside it")
+    text = source.read_text()
+
+    def held(name: str, dtype: str, shape: tuple[int, ...]) -> np.ndarray:
+        found = re.search(rf'static let {name} = """\n(.*?)\n\s*"""', text, re.S)
+        assert found is not None, name
+        data = base64.b64decode("".join(found.group(1).split()))
+        return np.frombuffer(data, dtype).reshape(shape)
+
+    said = re.search(r"static let rawMatrix: \[Double\] = \[(.*?)\]", text)
+    bright = re.search(r"static let rawBright = ([\d.]+)", text)
+    assert said is not None and bright is not None
+    matrix = np.array([float(v) for v in said.group(1).split(",")]).reshape(3, 3)
+    chart = rawchart.RawChart(
+        corners=[(0, 0), (1, 0), (1, 1), (0, 1)], matrix=matrix.tolist(), left=0.01, used=24
+    )
+
+    light = held("rawLight", "<f4", (12, 16, 3))
+    trued = held("rawTrued", np.uint8, (12, 16, 3))
+    mine = np.round(brightness._code(rawchart.true(light, chart))).astype(int)
+    assert np.abs(mine - trued).max() <= 1
+    assert (trued.max(axis=2) == 255).any()  # a colour past what can be shown
+
+    lit = held("rawLit", np.uint8, (12, 16, 3))
+    at = float(bright.group(1))
+    mine = np.asarray(brightness.apply(Image.fromarray(trued), at)).astype(int)
+    assert np.abs(mine - lit).max() <= 1 and (lit.astype(int) > trued).mean() > 0.5
+
+    picture = held("rawPicture", np.uint8, (24, 32, 3))
+    truth = held("rawTruth", np.uint8, (24, 32, 3))
+    put = held("rawPut", np.uint8, (24, 32, 3))
+    mine = rawchart.through(picture, rawchart.learn(picture, truth)).astype(int)
+    assert np.abs(mine - put).max() <= 1
+    assert np.abs(put.astype(int) - truth).mean() < np.abs(picture.astype(int) - truth).mean() / 3
+
+    app = chart_source.read_text()
+    numbers = {
+        "seenSide": colorchecker.SEEN_SIDE,
+        "learntSide": rawchart.LEARNT_SIDE,
+    }
+    for name, value in numbers.items():
+        found = re.search(rf"static let {name} = (\d+)", app)
+        assert found is not None and int(found.group(1)) == value, name
+    middle = re.search(r"static let middle = ([\d.]+)", app)
+    assert middle is not None and float(middle.group(1)) == brightness.DEFAULT

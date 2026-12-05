@@ -187,6 +187,10 @@ struct OwnPhotoCut: Codable, Hashable, Sendable {
     /// (-1 cooler … 1 warmer; 0, as taken): the server keeps the work's
     /// photograph in it (Mateusz 2026-11-17 16:27 UTC).
     var balance: Double = 0
+    /// How light he chose the work shown where the phone set its colours
+    /// by a chart (0 the chart's light … 1 the phone's, `OwnBright`; Mateusz
+    /// 2026-12-05 09:08 UTC: "daj wybór przy każdym skanie"); nil elsewhere.
+    var bright: Double? = nil
 }
 
 struct NewOwnWork: Encodable, Hashable, Sendable {
@@ -195,6 +199,7 @@ struct NewOwnWork: Encodable, Hashable, Sendable {
     var by: String = "auto"
     var shape: String = ""
     var balance: Double = 0
+    var bright: Double? = nil
     var text: OwnDescription
 }
 
