@@ -4,6 +4,7 @@ work added with what he wrote (:mod:`frame_server.own_works`)."""
 
 from __future__ import annotations
 
+import json
 from collections.abc import Iterator
 from typing import Annotated, Any
 
@@ -47,6 +48,9 @@ class PhotoCut(BaseModel):
     shape: str = ""
     #: The white balance he set (-1 cooler … 1 warmer; 0, as taken).
     balance: float = Field(default=0.0, ge=-1, le=1)
+    #: How light he chose the work shown where the phone set its colours
+    #: by a chart (0 the chart's light … 1 the phone's; None: the middle).
+    bright: float | None = Field(default=None, ge=0, le=1)
 
 
 class NewOwnWork(PhotoCut):
@@ -92,10 +96,14 @@ async def send_photo(
     svc: Svc,
     file: Annotated[UploadFile, File()],
     lens: Annotated[str | None, Form()] = None,
+    chart: Annotated[str | None, Form()] = None,
 ) -> Incoming:
     """The photograph of a work of his, kept a day while he adds it.
     ``lens``: a :class:`CameraLens` as JSON, when the phone's camera gave
-    one with the photograph; what is none is left out, never refused."""
+    one with the photograph; what is none is left out, never refused.
+    ``chart``: the colour chart the phone read in the sensor's light and
+    put the photograph in the colours of (``rawchart.RawChart`` as JSON;
+    Mateusz 2026-12-05): no chart is looked for here then."""
     data = await file.read()
     if not data:
         raise HTTPException(422, "empty file")
@@ -105,8 +113,15 @@ async def send_photo(
             camera = CameraLens.model_validate_json(lens).model_dump()
         except ValidationError:
             camera = None
+    raw_chart: dict[str, Any] | None = None
+    if chart:
+        try:
+            told = json.loads(chart)
+            raw_chart = told if isinstance(told, dict) else None
+        except ValueError:
+            raw_chart = None
     try:
-        return await run_in_threadpool(svc.own_works.take, data, camera)
+        return await run_in_threadpool(svc.own_works.take, data, camera, raw_chart)
     except ValueError as err:
         raise HTTPException(422, str(err)) from err
 
@@ -415,6 +430,7 @@ async def add_work(new: NewOwnWork, svc: Svc, user: CurrentUser) -> Item:
             new.shape,
             new.text,
             new.balance,
+            new.bright,
         )
     except LookupError as err:
         raise HTTPException(404, str(err)) from err
@@ -447,6 +463,7 @@ async def retake(item_id: str, photo: PhotoCut, svc: Svc, user: CurrentUser) -> 
             photo.by,
             photo.shape,
             photo.balance,
+            photo.bright,
         )
     except LookupError as err:
         raise HTTPException(404, str(err)) from err

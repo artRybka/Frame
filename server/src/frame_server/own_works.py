@@ -45,6 +45,7 @@ if TYPE_CHECKING:
     from .ai.crops import Crops
     from .imaging.colorchecker import Chart
     from .imaging.lens import Bend
+    from .imaging.rawchart import RawChart
     from .library import Library
     from .library.images import ImageCache
     from .library.importer import Importer
@@ -122,6 +123,14 @@ FOUND = ".found.json"
 #: Beside a waiting photograph: the colour chart found in it and the way
 #: back to true colours it gave (:mod:`.imaging.colorchecker`).
 CHART = ".chart.json"
+#: Beside a waiting photograph: the colour chart the phone read in the
+#: sensor's light itself and put the photograph in the colours of before
+#: it sent it (:mod:`.imaging.rawchart`; Mateusz 2026-12-05 09:08 UTC:
+#: "Musimy przepisać szukanie karty i korektę koloru na telefon"). The
+#: photographs that come are in those colours already: nothing here puts
+#: them so again, and how light the work is shown is his choice
+#: (:mod:`.imaging.brightness`).
+RAW_CHART = ".rawchart.json"
 #: Beside a waiting photograph: from how far to the side each of its side
 #: ones was taken, where the phone said (their numbers to degrees;
 #: negative: from the work's left).
@@ -403,12 +412,20 @@ class OwnWorks:
             raise LookupError("the photograph is no longer here")
         return path
 
-    def take(self, data: bytes, camera: dict[str, Any] | None = None) -> Incoming:
+    def take(
+        self,
+        data: bytes,
+        camera: dict[str, Any] | None = None,
+        raw_chart: dict[str, Any] | None = None,
+    ) -> Incoming:
         """The photograph kept while the owner looks at its cut (turned as
         the camera held it). ``camera``: what the phone's camera said of
         its lens for this photograph (``table`` and ``centre``,
-        :class:`.imaging.lens.Bend`), noted with it. Raises ValueError for
-        what is no picture."""
+        :class:`.imaging.lens.Bend`), noted with it. ``raw_chart``: the
+        chart the phone read in the sensor's light and put the photograph
+        in the colours of (:class:`.imaging.rawchart.RawChart` as JSON):
+        none is looked for here then. Raises ValueError for what is no
+        picture."""
         self.prune()
         try:
             img = load_image(data).convert("RGB")
@@ -418,7 +435,16 @@ class OwnWorks:
         token = secrets.token_hex(12)
         path = self.incoming / f"{token}.jpg"
         self._note_lens(token, path, data, camera)
-        chart = self._chart(img)
+        trued = self._raw(raw_chart)
+        if trued is not None:
+            path.with_suffix(RAW_CHART).write_text(json.dumps(trued.to_json()))
+            log.info(
+                "own photograph %s: colours set by its chart on the phone (now %.3f, %d patches)",
+                token,
+                trued.left,
+                trued.used,
+            )
+        chart = self._chart(img) if trued is None else None
         if chart is not None:
             img = self._true(img, chart)
             path.with_suffix(CHART).write_text(json.dumps(chart.to_json()))
@@ -433,7 +459,13 @@ class OwnWorks:
             token=token,
             width=img.width,
             height=img.height,
-            chart=list(chart.corners) if chart is not None else None,
+            chart=(
+                list(chart.corners)
+                if chart is not None
+                else list(trued.corners)
+                if trued is not None
+                else None
+            ),
             phone=chart is None,
             tables=chart is not None,
             straight=LensBend.of(self._waiting_bend(token)),
@@ -594,6 +626,33 @@ class OwnWorks:
         from .imaging import colorchecker
 
         return Image.fromarray(colorchecker.apply(np.asarray(img), chart))
+
+    @staticmethod
+    def _raw(data: dict[str, Any] | None) -> RawChart | None:
+        """The chart the phone says it read, where what it says is one."""
+        from .imaging.rawchart import RawChart
+
+        if data is None:
+            return None
+        try:
+            chart = RawChart.from_json(data)
+        except (ValueError, KeyError, TypeError):
+            return None
+        if (
+            len(chart.corners) != 4
+            or len(chart.matrix) != 3
+            or any(len(r) != 3 for r in chart.matrix)
+        ):
+            return None
+        return chart
+
+    def _raw_charted(self, token: str) -> RawChart | None:
+        """The chart the phone read and put the waiting photograph in the
+        colours of, if it did."""
+        try:
+            return self._raw(json.loads(self.path(token).with_suffix(RAW_CHART).read_text()))
+        except (OSError, ValueError):
+            return None
 
     def _charted(self, token: str) -> Chart | None:
         """The chart found in the waiting photograph, if one was."""
@@ -899,7 +958,7 @@ class OwnWorks:
         chart = self._charted(token)
         if chart is not None and not trued:
             raise ValueError("its colours were set by a chart here")
-        if chart is None and trued:
+        if chart is None and trued and self._raw_charted(token) is None:
             raise ValueError("no chart set its colours here")
         bend = None
         if straight is not None:
@@ -1115,6 +1174,7 @@ class OwnWorks:
             "corners": seen.corners,
             # The photographs kept are in the chart's colours already.
             "chart": chart.to_json() if (chart := self._charted(token)) is not None else None,
+            "raw_chart": raw.to_json() if (raw := self._raw_charted(token)) is not None else None,
             # How a chart was looked for: read otherwise by a later
             # release, one may be found that was none (:meth:`_chart_late`).
             "sought": self._reading(),
@@ -1381,12 +1441,16 @@ class OwnWorks:
         shape: str,
         text: Description,
         balance: float = 0.0,
+        bright: float | None = None,
     ) -> Item:
         """The work in the catalogue: the photograph whole in ``full/``
         ("Pełny kadr"), its original cut to ``corners`` (``by`` "auto" when
         they are Opus's, "owner" when he set them), and what he wrote.
         ``balance``: the white balance he set where no colour chart was
         beside the work (:mod:`.imaging.balance`; 0, as taken).
+        ``bright``: how light he chose the work shown where the phone set
+        its colours by a chart (:mod:`.imaging.brightness`; None:
+        :data:`.imaging.brightness.DEFAULT`); nothing elsewhere.
 
         Kept without its lens's bend where the photograph said what took
         it and that lens was measured (:mod:`.imaging.lens`): the corners,
@@ -1396,8 +1460,9 @@ class OwnWorks:
         path = self.path(token)
         self._again(token, corners)
         bend, straightened, done = self._straightening(token)
+        bright = self._bright(token, bright)
         item = self.importer.add_upload(
-            self._finished(path, balance, None if done else bend),
+            self._finished(path, balance, None if done else bend, bright),
             kind=ItemKind.OWN,
             title=text.title.strip(),
             artist=text.artist.strip(),
@@ -1407,7 +1472,7 @@ class OwnWorks:
         item = self._cut(
             item, straightened(corners), by, shape, self._surround(token, straightened)
         )
-        self._note_work(token, item, balance, bend)
+        self._note_work(token, item, balance, bend, bright)
         self._done(path)
         log.info("own work %s added", item.id)
         return item
@@ -1430,16 +1495,29 @@ class OwnWorks:
             size = img.size
         return bend, lambda quad: lens.moved(quad, *size, bend) if quad else quad, done is not None
 
+    def _bright(self, token: str, bright: float | None) -> float | None:
+        """How light the work of the waiting photograph is shown: as he
+        chose (or :data:`.imaging.brightness.DEFAULT`) where the phone set
+        its colours by a chart, None (as it came) elsewhere."""
+        from .imaging import brightness
+
+        if self._raw_charted(token) is None:
+            return None
+        return brightness.DEFAULT if bright is None else max(0.0, min(1.0, bright))
+
     @staticmethod
-    def _finished(path: Path, balance: float, bend: Bend | None = None) -> bytes:
+    def _finished(
+        path: Path, balance: float, bend: Bend | None = None, bright: float | None = None
+    ) -> bytes:
         """The photograph at ``path`` as the work keeps it: without its
-        lens's ``bend``, in the white balance he set."""
+        lens's ``bend``, in the white balance he set, as light as he
+        chose (``bright``, :mod:`.imaging.brightness`)."""
         import numpy as np
 
         from .imaging import balance as white
-        from .imaging import lens
+        from .imaging import brightness, lens
 
-        if abs(balance) < 1e-3 and not bend:
+        if abs(balance) < 1e-3 and not bend and bright is None:
             return path.read_bytes()
         with Image.open(path) as img:
             photo = img.convert("RGB")
@@ -1447,6 +1525,8 @@ class OwnWorks:
             photo = Image.fromarray(lens.straight(np.asarray(photo), bend))
         if abs(balance) >= 1e-3:
             photo = white.apply(photo, balance)
+        if bright is not None:
+            photo = brightness.apply(photo, bright)
         out = io.BytesIO()
         photo.save(out, "JPEG", quality=INCOMING_QUALITY)
         return out.getvalue()
@@ -1469,6 +1549,7 @@ class OwnWorks:
         by: str,
         shape: str,
         balance: float = 0.0,
+        bright: float | None = None,
     ) -> Item:
         """ "Zrób zdjęcie ponownie": a new photograph of the same work (one
         without the lamp's reflection), cut anew; what he wrote stays."""
@@ -1476,15 +1557,16 @@ class OwnWorks:
         path = self.path(token)
         self._again(token, corners)
         bend, straightened, done = self._straightening(token)
+        bright = self._bright(token, bright)
         self.images.remove(item)
         width, height = self.images.store(
-            item, self._finished(path, balance, None if done else bend), master=True
+            item, self._finished(path, balance, None if done else bend, bright), master=True
         )
         stored = self.library.update(item.id, width=width, height=height, cut=None) or item
         stored = self._cut(
             stored, straightened(corners), by, shape, self._surround(token, straightened)
         )
-        self._note_work(token, stored, balance, bend)
+        self._note_work(token, stored, balance, bend, bright)
         self._done(path)
         return stored
 
@@ -1496,6 +1578,7 @@ class OwnWorks:
         item: Item,
         balance: float | None = None,
         straight: Bend | None = None,
+        bright: float | None = None,
     ) -> None:
         """Which work a kept scan became, beside its photographs, the
         white balance he set for it (made again, it has the same), and
@@ -1510,6 +1593,8 @@ class OwnWorks:
                 info["balance"] = round(balance, 3)
             if straight is not None:
                 info["straight"] = straight.to_json()
+            if bright is not None:
+                info["bright"] = round(bright, 3)
             note.write_text(json.dumps(info))
         except (OSError, ValueError):
             pass  # no scan: one photograph, or it is gone
@@ -1658,7 +1743,13 @@ class OwnWorks:
                     quad,
                     bool(info.get("doubt")),
                 )
-            data = self._finished(again, float(info.get("balance") or 0.0), bend)
+            bright = info.get("bright")
+            data = self._finished(
+                again,
+                float(info.get("balance") or 0.0),
+                bend,
+                None if bright is None else float(bright),
+            )
             with Image.open(again) as img:
                 size = img.size
         finally:
@@ -1753,7 +1844,11 @@ class OwnWorks:
 
         from .imaging import colorchecker
 
-        if info.get("chart") or int(info.get("sought") or 0) >= colorchecker.READING:
+        if (
+            info.get("chart")
+            or info.get("raw_chart")
+            or int(info.get("sought") or 0) >= colorchecker.READING
+        ):
             return False
         info["sought"] = colorchecker.READING
         chart: Chart | None = None
@@ -1825,6 +1920,7 @@ class OwnWorks:
         path.unlink(missing_ok=True)
         path.with_suffix(FOUND).unlink(missing_ok=True)
         path.with_suffix(CHART).unlink(missing_ok=True)
+        path.with_suffix(RAW_CHART).unlink(missing_ok=True)
         path.with_suffix(LENS).unlink(missing_ok=True)
         path.with_suffix(STRAIGHT).unlink(missing_ok=True)
 

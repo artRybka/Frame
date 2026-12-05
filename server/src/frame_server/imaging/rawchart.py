@@ -1,0 +1,230 @@
+"""A colour chart read in the light the camera's sensor took, before the
+phone made a picture of it (Mateusz 2026-12-05 09:08 UTC: "Przeliczenie
+barw - zróbmy też na telefonie. Nie ma sensu pchać tego na serwer.
+Musimy przepisać szukanie karty i korektę koloru na telefon.").
+
+Read in the phone's finished photograph (:mod:`.colorchecker`), a chart
+says too little. His forest of 2026-12-05 08:41 UTC: the phone wrote the
+chart's orange, orange-yellow, yellow and red at the top of red and the
+bottom of blue (251–254 and 1–2 of 255), so the way back knew nothing of
+warm colours, and the matrix it found from the rest took the frame's
+light wood to pink (blue 54 → 75) and the ochres to grey ("Wydaje mi się
+że efekt nie jest idealny"). The same chart in the same light, from the
+DNG he took (IMG_2156, Apple ProRAW: the sensor's light, unbent and
+nowhere at its top), put back with one 3 × 3 matrix: its patches 0.011 off
+their colours in OKLab on average (0.028 at the most), the warm ones
+within 2° of their hue.
+
+So the phone, where it has the sensor's light, reads the chart there:
+
+- :func:`find` looks for it in a small picture made of that light (the
+  same detector as :mod:`.colorchecker`), reads each patch's light in the
+  light itself, and finds the matrix that takes the 24 patches nearest
+  their colours (light for light: the exposure is in it);
+- :func:`true` puts a photograph's light so, as the patches truly are;
+  how light the work is then shown is his choice for each scan
+  (:mod:`.brightness`).
+
+The phone does this (``core/scan``, ``scan_raw.cpp``): this is what it is
+held to (``tools/raw.py``). The server never has the sensor's light."""
+
+from __future__ import annotations
+
+from dataclasses import asdict, dataclass
+from typing import Any
+
+import cv2
+import numpy as np
+from numpy.typing import NDArray
+
+from .color import linear_to_oklab
+from .colorchecker import _REFERENCE, CANDIDATES, SEEN_SIDE
+
+Floats = NDArray[np.float64]
+
+#: The picture the chart is looked for in: its light so many times what
+#: makes this share of its pixels (by their brightest channel) reach
+#: 1. A wall beside the work is the photograph's light; the chart is no
+#: lighter than the wall in the same light.
+SEEN_SHARE = 99.5
+SEEN_TOP = 0.9
+#: A patch with any channel above this share of the photograph's own
+#: brightest light (where the sensor stops) tells nothing of its colour.
+CLIPPED = 0.98
+#: The most the patches may be off their colours once put back (mean
+#: OKLab distance): his chart in the sensor's light came to 0.011, what
+#: the detector mistakes for a chart to 0.1 and more.
+LEFT_MOST = 0.025
+#: A patch this many times further off than the middle one after the
+#: first fit (a glint on it, a finger) is left out of the second.
+OUTLIER = 3.0
+#: The fewest patches the matrix is made of.
+PATCHES_LEAST = 16
+#: Rows of a photograph put right at a time.
+STRIP = 256
+#: How light a colour is (linear light).
+LUMA = np.array([0.2126, 0.7152, 0.0722])
+
+
+@dataclass(frozen=True)
+class RawChart:
+    """A chart found in the sensor's light and the way to true colours
+    it gives."""
+
+    #: Its four corners on the photograph (0–1 across and down).
+    corners: list[tuple[float, float]]
+    #: The sensor's light (a row per patch) → true light: ``light @ matrix.T``.
+    matrix: list[list[float]]
+    #: How far its patches are off their colours once put back (mean
+    #: OKLab distance over those that counted), and how many counted.
+    left: float
+    used: int
+
+    def to_json(self) -> dict[str, Any]:
+        return asdict(self)
+
+    @classmethod
+    def from_json(cls, data: dict[str, Any]) -> RawChart:
+        return cls(
+            corners=[(float(x), float(y)) for x, y in data["corners"]],
+            matrix=[[float(v) for v in row] for row in data["matrix"]],
+            left=float(data["left"]),
+            used=int(data["used"]),
+        )
+
+
+def seen(light: NDArray[Any]) -> tuple[NDArray[np.uint8], NDArray[np.float32]]:
+    """The small picture the chart is looked for in (uint8 RGB, sRGB) and
+    the light it is made of, as small (float32): ``light`` (H × W × 3,
+    the sensor's, any scale) no longer than :data:`SEEN_SIDE`."""
+    h, w = light.shape[:2]
+    scale = min(1.0, SEEN_SIDE / max(h, w))
+    small = np.asarray(light, np.float32)
+    if scale < 1:
+        size = (round(w * scale), round(h * scale))
+        small = cv2.resize(small, size, interpolation=cv2.INTER_AREA)
+    top = float(np.percentile(small.max(axis=2), SEEN_SHARE))
+    lit = np.clip(small * (SEEN_TOP / max(top, 1e-12)), 0.0, 1.0)
+    coded = np.where(lit <= 0.0031308, lit * 12.92, 1.055 * np.power(lit, 1 / 2.4) - 0.055)
+    return np.round(coded * 255).astype(np.uint8), small
+
+
+def find(light: NDArray[Any]) -> RawChart | None:
+    """The ColorChecker Classic in ``light`` (the sensor's, H × W × 3), or
+    None: none there, or none whose patches can be put back."""
+    picture, small = seen(light)
+    detector = cv2.mcc.CCheckerDetector.create()
+    detector.setColorChartType(cv2.mcc.MCC24)
+    try:
+        if not detector.process(np.ascontiguousarray(picture[:, :, ::-1]), CANDIDATES):
+            return None
+        named = detector.getListColorChecker()
+    except cv2.error:
+        return None
+    top = float(small.max())
+    best: RawChart | None = None
+    for one in named:
+        cells = np.asarray(one.getColorCharts(), np.float64).reshape(-1, 4, 2)
+        patches = patches_of(small, cells)
+        if patches is None:
+            continue
+        box = np.asarray(one.getBox(), np.float64).reshape(4, 2) / [small.shape[1], small.shape[0]]
+        # The detector does not always know which way up the chart is.
+        for measured in (patches, patches[::-1]):
+            fitted = fit(measured, top)
+            if fitted is None:
+                continue
+            matrix, left, used = fitted
+            if left <= LEFT_MOST and (best is None or left < best.left):
+                best = RawChart(
+                    corners=[(round(float(x), 5), round(float(y), 5)) for x, y in box],
+                    matrix=[[round(float(v), 8) for v in row] for row in matrix],
+                    left=round(left, 4),
+                    used=used,
+                )
+    return best
+
+
+def patches_of(small: NDArray[Any], cells: Floats) -> Floats | None:
+    """The 24 patches' light (24 × 3): the middle value of each patch's
+    cell, so that a speck or a glint on it does not count."""
+    if len(cells) != 24:
+        return None
+    h, w = small.shape[:2]
+    found = np.empty((24, 3))
+    for n, cell in enumerate(cells):
+        x0, y0 = np.floor(cell.min(0)).astype(int)
+        x1, y1 = np.ceil(cell.max(0)).astype(int) + 1
+        x0, y0, x1, y1 = max(x0, 0), max(y0, 0), min(x1, w), min(y1, h)
+        if x1 - x0 < 3 or y1 - y0 < 3:
+            return None
+        inside = np.zeros((y1 - y0, x1 - x0), np.uint8)
+        cv2.fillConvexPoly(inside, np.round(cell - [x0, y0]).astype(np.int32), 1)
+        pixels = np.asarray(small[y0:y1, x0:x1], np.float64)[inside > 0]
+        if len(pixels) < 9:
+            return None
+        found[n] = np.median(pixels, axis=0)
+    return found
+
+
+def off(light: Floats) -> Floats:
+    """How far each patch's ``light`` (true light) is from its colour."""
+    there = linear_to_oklab(np.clip(light, 0.0, 1.0)).astype(np.float64)
+    true_ = linear_to_oklab(_REFERENCE).astype(np.float64)
+    return np.asarray(np.linalg.norm(there - true_, axis=1))
+
+
+def fit(measured: Floats, top: float) -> tuple[Floats, float, int] | None:
+    """The matrix that takes ``measured`` (the patches' light in the
+    chart's order) nearest the chart's light, how far off they are then
+    and how many it is made of; None when the greys do not darken in step
+    (no chart, or the other way up) or too few patches say anything. A
+    patch at the sensor's top (``top``: its brightest light) is left out,
+    and so is one far off the others after the first fit."""
+    greys = measured[18:24].mean(axis=1)
+    if not (np.diff(greys) < 0).all() or greys[-1] <= 0:
+        return None
+    told = (measured < CLIPPED * top).all(axis=1) & (measured > 0).any(axis=1)
+    kept = told.copy()
+    matrix = np.eye(3)
+    for _ in range(2):
+        if kept.sum() < PATCHES_LEAST:
+            return None
+        solved, *_ = np.linalg.lstsq(measured[kept], _REFERENCE[kept], rcond=None)
+        matrix = solved.T
+        far = off(measured @ matrix.T)
+        again = told & (far <= max(OUTLIER * float(np.median(far[told])), LEFT_MOST))
+        if (again == kept).all():
+            break
+        kept = again
+    far = off(measured @ matrix.T)
+    return matrix, float(far[kept].mean()), int(kept.sum())
+
+
+def true(light: NDArray[Any], chart: RawChart) -> NDArray[np.float32]:
+    """``light`` (the sensor's, H × W × 3) as true light, strip by strip:
+    what the matrix makes of it, a colour past what can be shown brought
+    towards a grey as light as itself (:func:`within`)."""
+    matrix = np.array(chart.matrix, np.float32)
+    out = np.empty(light.shape, np.float32)
+    for row in range(0, light.shape[0], STRIP):
+        part = np.asarray(light[row : row + STRIP], np.float32)
+        out[row : row + STRIP] = within(cv2.transform(part, matrix))
+    return out
+
+
+def within(light: NDArray[Any]) -> NDArray[np.float32]:
+    """``light`` with each colour that has a channel past 1 or below 0
+    taken towards the grey as light as it (no lighter than 1) just as far
+    as it takes to show it: the hue stays, the saturation goes first."""
+    light = np.asarray(light, np.float32)
+    seen_ = np.clip(light @ LUMA.astype(np.float32), 0.0, 1.0)[..., None]
+    most = light.max(axis=-1, keepdims=True)
+    least = light.min(axis=-1, keepdims=True)
+    over = np.where(most > 1, (most - 1) / np.maximum(most - seen_, 1e-6), 0.0)
+    under = np.where(least < 0, -least / np.maximum(seen_ - least, 1e-6), 0.0)
+    towards = np.clip(np.maximum(over, under), 0.0, 1.0)
+    return np.clip(light + towards * (seen_ - light), 0.0, 1.0).astype(np.float32)
+
+
+__all__ = ["RawChart", "find", "fit", "seen", "true", "within"]
