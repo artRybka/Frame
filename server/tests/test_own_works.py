@@ -2037,3 +2037,99 @@ def test_a_chart_the_phone_read_sets_nothing_here_and_he_chooses_how_light(
 
 def light_of(img: Image.Image) -> float:
     return float(np.asarray(img.convert("L")).mean())
+
+
+def test_a_scan_made_whole_on_the_phone_is_one_photograph_kept_as_it_came(
+    service: FrameService, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Mateusz 2026-12-05 13:15 UTC: "Cała obróbka na telefonie. Na serwer
+    idzie już połączone, jedno zdjęcie." The phone asks what bend to take
+    out (no photograph goes for that), makes the scan whole, and sends the
+    one photograph with the corners it found: the server keeps it as it
+    came and adds the work of it without straightening, lighting or
+    balancing it once more."""
+    import json
+    import logging
+
+    import test_lens as lens_
+
+    from frame_server.imaging import lens
+    from frame_server.own_works import FOUND, LENS, RAW_CHART, STRAIGHT, LensBend
+
+    x0, y0, x1, y1 = lens_.FRAME
+    work = [(x0 + 40, y0 + 40), (x1 - 40, y0 + 40), (x1 - 40, y1 - 40), (x0 + 40, y1 - 40)]
+    true = [(x / lens_.W, y / lens_.H) for x, y in work]
+    taken = lens_.bent(lens_.scene(), lens_.K1)
+    works = service.own_works
+    said = {
+        "model": lens_.PHONE,
+        "lens": "iPhone 18 Pro Max back triple camera 6.93mm f/1.48",
+        "film": 24,
+        "zoom": 1,
+        "width": lens_.W,
+        "height": lens_.H,
+    }
+
+    with _client(service) as client, caplog.at_level(logging.INFO, "frame_server.own_works"):
+        # Of a lens not measured, or zoomed in: nothing to take out.
+        for other in ({"model": "iPhone 16 Pro Max"}, {"zoom": 2}, {"model": ""}):
+            got = client.post("/api/own/lens", json={**said, **other})
+            assert got.status_code == 200, got.text
+            assert got.json() == {"straight": None}
+        told = client.post("/api/own/lens", json=said).json()["straight"]
+        assert told is not None and told["k1"] == lens_.K1
+        bend = LensBend.model_validate(told).bend()
+        assert bend is not None
+
+        picture = _jpeg(Image.fromarray(lens.straight(taken, bend)))
+        corners = lens.bent(true, lens_.W, lens_.H, bend)
+        finished = {
+            "lens": said,
+            "straight": told,
+            "corners": corners,
+            "shape": "rectangle",
+            "note": {"chart": {"left": 0.012}, "used": 2, "seconds": {"merge": 4.1}},
+        }
+        refused = client.post(
+            "/api/own/photos",
+            files={"file": ("p.jpg", picture)},
+            data={"finished": json.dumps({"note": "nothing"})},
+        )
+        assert refused.status_code == 422
+        sent = client.post(
+            "/api/own/photos",
+            files={"file": ("p.jpg", picture)},
+            data={"finished": json.dumps(finished)},
+        )
+        assert sent.status_code == 200, sent.text
+        token = sent.json()["token"]
+        waiting = works.path(token)
+        # Kept as it came, with what took it and the bend it is without.
+        assert waiting.read_bytes() == picture
+        assert waiting.with_suffix(STRAIGHT).exists() and waiting.with_suffix(LENS).exists()
+        assert not waiting.with_suffix(RAW_CHART).exists()
+        assert json.loads(waiting.with_suffix(FOUND).read_text())["looked"]
+        assert any("made whole on the phone" in r.getMessage() for r in caplog.records)
+        assert client.post(f"/api/own/photos/{token}/find").json()["corners"] is not None
+
+        added = client.post(
+            "/api/own/works",
+            json={"token": token, "corners": corners, "by": "auto", "text": TEXT, "bright": 0.9},
+        )
+        assert added.status_code == 200, added.text
+        item = service.library.get(added.json()["id"])
+        assert item is not None and item.cut is not None
+        kept = service.images.museum_photo(item, urgent=True)
+        with Image.open(kept) as img:
+            assert lens_.bow(np.asarray(img.convert("RGB"))) < 1.0
+        assert (
+            max(
+                max(abs(gx * lens_.W - x), abs(gy * lens_.H - y))
+                for (gx, gy), (x, y) in zip(item.cut.work, work, strict=True)
+            )
+            < 0.6
+        )
+        # Not lit once more: the full picture is the photograph sent.
+        with Image.open(io.BytesIO(picture)) as a, Image.open(kept) as b:
+            diff = np.abs(np.asarray(a.convert("RGB"), float) - np.asarray(b.convert("RGB"), float))
+        assert diff.mean() < 3
