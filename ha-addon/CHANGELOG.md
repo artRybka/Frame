@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.145.552
+
+- Szukaj: na dole podpowiedzi trzy ostatnie wyszukania, osobno dla
+  każdej osoby; wyszukanie, które podpowiedzi już pokazują wyżej, nie
+  powtarza się pod nimi.
+
 ## 1.145.551
 
 - Szukaj: pierwsza, zaznaczona podpowiedź (ta, którą wybiera klawisz
