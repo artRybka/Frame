@@ -328,3 +328,130 @@ def test_a_mount_too_narrow_to_tell_leaves_it_to_the_wall() -> None:
     said = field.to_json()
     del said["border"]
     assert evenness.Field.from_json(said) == field
+
+
+# The phone's lamp: a made-up pair (the core is held to the same,
+# ``core/scan/tools/even.py``).
+
+LampScene = tuple[NDArray[np.float32], NDArray[np.float32], float, NDArray[np.uint8], Quad, float]
+#: A lens of 24 mm on a 35 mm film: its length over the picture's diagonal.
+LENS = 24 / 43.27
+#: The room's light in the lamp's scenes: a plane (the lamp tells no bend).
+LAMP_BY = (-0.2, -0.5, 0.35)
+
+
+def lamp_scene(
+    by: tuple[float, ...] = LAMP_BY, strength: float = 2.0, turn: float = 28.0, beam: float = 0.0
+) -> LampScene:
+    """A painting on a wall in the room's light ``by``, photographed from
+    the front (the picture), and from ``turn`` degrees beside it twice:
+    without the lamp, and with a lamp at the lens that adds ``strength``
+    of the room's light at the work's middle (``beam``: so much less at
+    45° off its axis, in logs, a lamp that is no even one)."""
+    rng = np.random.default_rng(7)
+    light = np.empty((ROWS, COLUMNS, 3))
+    light[:] = WALL
+    _work(light, WORK, rng)
+    grain = cv2.GaussianBlur(rng.uniform(0.6, 1.4, (ROWS, COLUMNS)), (0, 0), 1.2)
+    paint = light[..., 1] * (0.5 + 0.5 * grain / grain.mean())
+    lit = _lit(by)[..., 1]
+    picture = _code(np.repeat((paint * lit)[..., None], 3, axis=2))
+
+    # The pair's lens: beside the work, turned to its middle. The wall is
+    # the plane z = 0, a place of the picture so many of its widths.
+    rows, columns = 768, 1024
+    length = LENS * float(np.hypot(columns, rows))
+    lens = np.array([[length, 0, columns / 2], [0, length, rows / 2], [0, 0, 1]])
+    middle = np.array([0.5, 0.5 * ROWS / COLUMNS, 0.0])
+    angle = np.radians(turn)
+    eye = middle + 1.25 * np.array([np.sin(angle), 0.0, -np.cos(angle)])
+    ahead = (middle - eye) / np.linalg.norm(middle - eye)
+    right = np.cross([0.0, 1.0, 0.0], ahead)
+    right /= np.linalg.norm(right)
+    turned = np.stack([right, np.cross(ahead, right), ahead])
+    moved = -turned @ eye
+    to_pair = (
+        lens
+        @ np.stack([turned[:, 0], turned[:, 1], moved], axis=1)
+        @ np.diag([1 / COLUMNS, 1 / COLUMNS, 1.0])
+    )
+
+    def seen(of: NDArray[np.float64], by_: NDArray[np.float64]) -> NDArray[np.float64]:
+        out: NDArray[np.float64] = cv2.warpPerspective(
+            of, by_, (columns, rows), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE
+        )
+        return out
+
+    ys, xs = np.mgrid[0:rows, 0:columns]
+    rays = np.linalg.inv(lens) @ np.stack([xs.ravel() + 0.5, ys.ravel() + 0.5, np.ones(xs.size)])
+    rays /= np.linalg.norm(rays, axis=0)
+    world = turned.T @ rays
+    way = -eye[2] / world[2]
+    slant = np.abs(world[2])
+    off = np.arccos(np.clip(rays[2], -1, 1))
+    lamp = (slant / way**2 * np.exp(-beam * np.tan(off) ** 2)).reshape(rows, columns)
+    lamp *= (
+        strength
+        * float(seen(lit, to_pair)[rows // 2, columns // 2])
+        / lamp[rows // 2, columns // 2]
+    )
+    room = seen(paint * lit, to_pair)
+    # The hand moved a little between the two.
+    shift = np.array([[1.0, 0.004, 3.0], [-0.004, 1.0, -2.0], [0.0, 0.0, 1.0]])
+    with_lamp = seen(paint * lit, shift @ to_pair) + seen(
+        paint, shift @ to_pair
+    ) * cv2.warpPerspective(
+        lamp, shift, (columns, rows), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE
+    )
+    scale = 3.0
+    return (
+        (room * 0.5).astype(np.float32),
+        (with_lamp * 0.5 / scale).astype(np.float32),
+        scale,
+        picture,
+        WORK,
+        LENS,
+    )
+
+
+LAMP_SCENES: dict[str, Callable[[], LampScene]] = {
+    "a lamp": lamp_scene,
+    "a lamp from the left": lambda: lamp_scene(turn=-24.0, strength=1.2),
+    "a weak lamp": lambda: lamp_scene(strength=0.4),
+    "even light": lambda: lamp_scene(by=(-0.2, 0.05, -0.04)),
+}
+
+
+def _across(field: evenness.Field, by: tuple[float, ...]) -> float:
+    """The most the field is off ``by`` within the work (logs of light,
+    their middles apart left out)."""
+    quad = np.array(WORK)
+    x, y = np.meshgrid(np.linspace(0.05, 0.95, 9), np.linspace(0.05, 0.95, 9))
+    top = quad[0] + (quad[1] - quad[0]) * x[..., None]
+    bottom = quad[3] + (quad[2] - quad[3]) * x[..., None]
+    at = top + (bottom - top) * y[..., None]
+    said = evenness._poly(np.array(field.light), at[..., 0] - 0.5, at[..., 1] - 0.5)
+    true = evenness._poly(np.array([*by, 0, 0, 0, 0, 0, 0][:6]), at[..., 0] - 0.5, at[..., 1] - 0.5)
+    apart = (said - said.mean()) - (true - true.mean())
+    return float(np.abs(apart).max())
+
+
+def test_the_phones_lamp_tells_the_rooms_light_where_no_wall_does() -> None:
+    room, lit, scale, picture, work, lens = lamp_scene()
+    field = evenness.by_lamp(room, lit, scale, picture, work, lens)
+    assert field is not None and field.lamp and not field.border and field.sides == 0
+    assert _across(field, LAMP_BY) < 0.03
+    assert field.red == [0.0, 0.0, 0.0] and field.blue == [0.0, 0.0, 0.0]
+    assert evenness.Field.from_json(field.to_json()) == field
+    # From the other side, a weaker lamp: the same light.
+    other = evenness.by_lamp(*LAMP_SCENES["a lamp from the left"]())
+    assert other is not None and _across(other, LAMP_BY) < 0.03
+
+
+def test_a_weak_lamp_and_light_all_but_even_tell_nothing() -> None:
+    assert evenness.by_lamp(*LAMP_SCENES["a weak lamp"]()) is None
+    assert evenness.by_lamp(*LAMP_SCENES["even light"]()) is None
+    room, lit, scale, picture, work, lens = lamp_scene()
+    # Two photographs that are not one view, a lens that is none.
+    assert evenness.by_lamp(room, lit[::-1].copy(), scale, picture, work, lens) is None
+    assert evenness.by_lamp(room, lit, scale, picture, work, 0.0) is None

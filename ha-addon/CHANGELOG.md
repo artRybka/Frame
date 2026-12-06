@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.145.559
+
+- Skan własnego dzieła: światło pokoju wyrównywane według błysku telefonu
+  tam, gdzie nie mówi o nim ani ściana, ani passe-partout. Z pary zdjęć na
+  końcu skanu (bez lampy i z błyskiem) telefon liczy, w którą stronę i jak
+  mocno światło się pochyla (sama płaszczyzna), tylko gdy błysk dodaje co
+  najmniej 0,8 światła pokoju i różnica przekracza 1,3×. Na stronie skanu
+  jak dotąd „Wyrównane / Światło jak było”.
+- Skan jest krótszy: para na końcu to dwa zdjęcia ProRAW zamiast trzech
+  (bez latarki), a przy zdjęciach z boków lampa już nie miga (klatki
+  pomiarowe kamery śledzenia wyłączone).
+- Serwer: `evenness.by_lamp` jako wzorzec (serwer dalej niczego ze skanem
+  nie robi), notatka światła skanu ma pole `lamp`.
+
 ## 1.145.558
 
 - Skan: krzywy obrys śledzony przez aparat nie odbiera już narożników

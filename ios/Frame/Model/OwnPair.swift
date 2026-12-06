@@ -17,12 +17,29 @@ import Foundation
 /// the phone's own Camera, a little apart in place and time, bore the
 /// first out.
 ///
-/// So far the scan only takes them, when its last side has its
-/// photograph and the room's tracking is done with the camera
-/// (`OwnCameraSession.lampPair`), and sends them with what it was made of
-/// (`OwnSources`); nothing of a scan changes by them. The lamp lit as a
-/// torch and as a flash are both taken: which of them the camera keeps to
-/// the light it is told is what the first pairs are to show.
+/// The scan takes them when its last side has its photograph and the
+/// room's tracking is done with the camera (`OwnCameraSession.lampPair`),
+/// and sends them with what it was made of (`OwnSources`).
+///
+/// His five scans of 2026-12-06 (1.145.558) showed what a pair is good
+/// for. The room's light: the flash lights evenly within the lens's view,
+/// so where it falls on the work is known from where the phone stood, and
+/// the room's photograph over the flash's light alone told how the
+/// room's light leans across his cows to 5–6 % of what their mount said
+/// (nothing done left 16 %). Where no wall and no mount tells the light,
+/// the pair does (`OwnPairLight`, the core's `frame_scan_even_lamp`, the
+/// server's `evenness.by_lamp`). The torch has a narrow beam and was a
+/// third off: it is no longer taken. The reflections: taking them off by
+/// the pair came out worse than the scan of the three (the pair is from
+/// the side, where a mount and what is under it lie otherwise on each
+/// other, and the lamp's light is of another colour than the room's):
+/// the scan of the three stays.
+///
+/// A ProRAW's numbers are not the sensor's as they stand: each photograph
+/// says in its DNG how much lighter it is to be shown (the baseline
+/// exposure, from −1.6 to +4.7 stops in his fifteen), and keeps its red
+/// and blue in its own white balance. Two photographs are at one measure
+/// by their times, their gains and that number, in their green alone.
 enum OwnPair {
     /// The photographs are taken.
     static let takes = true
@@ -43,7 +60,7 @@ enum OwnPair {
 
     /// What each photograph is, in the order they are taken: the room as
     /// it is, the lamp lit as a torch, the lamp as a flash.
-    static let names = ["room", "torch", "flash"]
+    static let names = ["room", "flash"]
 }
 
 /// One pair: the photographs (DNG) and what the phone knew at each.

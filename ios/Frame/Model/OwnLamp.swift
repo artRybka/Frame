@@ -22,12 +22,14 @@ import Foundation
 /// the scan made of the three; on oil paint the lamp from the side lays
 /// a sheen on dark glossy paint, and they are of no use.
 ///
-/// So far the scan only takes the pictures (`OwnArSession.lamp`) and
-/// sends them with what it was made of (`OwnSources`); nothing of a scan
-/// changes by them.
+/// His five scans of 2026-12-06 (1.145.558) had the sensor's own light
+/// from one place without the lamp and with it (`OwnPair`), and that
+/// tells the room's light better than these: the pictures are no longer
+/// taken, and a scan is the shorter for it. What is here still gives the
+/// pair its way of letting less light in (`lower`).
 enum OwnLamp {
     /// The pictures are taken.
-    static let measures = true
+    static let measures = false
     /// With the lamp the camera lets in this many times less light than
     /// it does for the room.
     static let less = 16.0

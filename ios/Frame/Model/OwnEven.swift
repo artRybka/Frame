@@ -157,6 +157,17 @@ enum OwnEven {
 
     /// `image` (the photograph the field was found in, at any size) in
     /// even light; nil where it could not be made. Never on the main thread.
+    /// The same where no wall and no mount tells it, by the scan's pair
+    /// (`OwnPairLight`): the work without the phone's lamp and with it.
+    static func find(in image: UIImage, work: [[Double]], chart: [[Double]]?, by pair: OwnPairShot) -> ScanCore.Even? {
+        guard let light = OwnPairLight(pair), let small = drawn(image, side: OwnPairLight.lookedSide) else { return nil }
+        return try? ScanCore.lampField(
+            room: light.room.light, lit: light.lit.light, pairRows: light.room.rows, pairColumns: light.room.columns,
+            scale: light.scale, in: small.pixels, rows: small.rows, columns: small.columns,
+            work: work, chart: chart, focal: light.focal
+        )
+    }
+
     static func applied(_ image: UIImage, by field: ScanCore.Even) -> UIImage? {
         guard var whole = drawn(image, side: nil) else { return nil }
         do {

@@ -247,12 +247,14 @@ enum ScanCore {
         /// the wall: his cows under glass of 2026-12-05, whose wall lay
         /// in their deep frame's shade.
         var border = false
+        /// Told by the phone's lamp (`lampField`), not by wall or border.
+        var lamp = false
 
         /// As the server reads it (`evenness.Field.from_json`).
         var told: [String: Any] {
             [
                 "light": light, "red": red, "blue": blue, "at": at, "left": left, "sides": sides,
-                "spread": spread, "border": border,
+                "spread": spread, "border": border, "lamp": lamp,
             ]
         }
 
@@ -313,6 +315,56 @@ enum ScanCore {
             blue: withUnsafeBytes(of: field.blue) { Array($0.bindMemory(to: Double.self)) },
             at: withUnsafeBytes(of: field.at) { Array($0.bindMemory(to: Double.self)) },
             left: field.left, sides: Int(field.sides), spread: field.spread, border: field.border != 0
+        )
+    }
+
+    /// The room's light in `pixels` (as above) by the scan's pair, where
+    /// no wall and no border tells it: the work from one place without
+    /// the phone's lamp (`room`) and with it (`lit`), each `pairRows` ×
+    /// `pairColumns` floats (the sensor's green, 0–1 of its own
+    /// photograph), `scale` what `lit` is multiplied by to be at `room`'s
+    /// exposure, `focal` the pair's lens over its picture's diagonal: the
+    /// server's `evenness.by_lamp`. nil where the lamp tells nothing.
+    static func lampField(
+        room: [Float], lit: [Float], pairRows: Int, pairColumns: Int, scale: Double,
+        in pixels: [UInt8], rows: Int, columns: Int, work: [[Double]], chart: [[Double]]?, focal: Double
+    ) throws -> Even? {
+        func flat(_ quad: [[Double]]?) -> [Double]? {
+            guard let quad, quad.count == 4, quad.allSatisfy({ $0.count == 2 }) else { return nil }
+            return quad.flatMap { $0 }
+        }
+        guard pairRows > 0, pairColumns > 0, room.count == pairRows * pairColumns, lit.count == room.count,
+              rows > 0, columns > 0, pixels.count == rows * columns * 3, let work = flat(work)
+        else {
+            throw Failed(told: "the pair or the picture is not of its size, or the work has no four corners")
+        }
+        let chart = flat(chart)
+        var field = frame_scan_even_field()
+        var error = [CChar](repeating: 0, count: 512)
+        let size = Int32(error.count)
+        let status = room.withUnsafeBufferPointer { room -> Int32 in
+            lit.withUnsafeBufferPointer { lit in
+                pixels.withUnsafeBufferPointer { raw in
+                    work.withUnsafeBufferPointer { work in
+                        (chart ?? []).withUnsafeBufferPointer { chart in
+                            frame_scan_even_lamp(
+                                room.baseAddress, lit.baseAddress, Int32(pairRows), Int32(pairColumns), scale,
+                                raw.baseAddress, Int32(rows), Int32(columns), work.baseAddress,
+                                chart.isEmpty ? nil : chart.baseAddress, focal, &field, &error, size
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        guard status == 0 else { throw Failed(told: told(error)) }
+        guard field.found != 0 else { return nil }
+        return Even(
+            light: withUnsafeBytes(of: field.light) { Array($0.bindMemory(to: Double.self)) },
+            red: withUnsafeBytes(of: field.red) { Array($0.bindMemory(to: Double.self)) },
+            blue: withUnsafeBytes(of: field.blue) { Array($0.bindMemory(to: Double.self)) },
+            at: withUnsafeBytes(of: field.at) { Array($0.bindMemory(to: Double.self)) },
+            left: field.left, sides: Int(field.sides), spread: field.spread, border: false, lamp: field.lamp != 0
         )
     }
 

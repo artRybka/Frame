@@ -875,7 +875,9 @@ struct OwnWorkFlow: View {
     /// page offers it then, and the one photograph is made so. It is
     /// looked for in the scan of the three where there is one: a mount
     /// under glass with the room's reflections on it was too far off any
-    /// field to tell the light (his cows of 2026-12-06).
+    /// field to tell the light (his cows of 2026-12-06). Where no wall
+    /// and no mount tells it, the scan's pair does (`OwnPairLight`: the
+    /// work without the phone's lamp and with its flash).
     private func lightFound() async {
         evenField = nil
         evened = nil
@@ -883,9 +885,13 @@ struct OwnWorkFlow: View {
         let staged = LaunchRoute.screen == "own-bright" && UserDefaults.standard.bool(forKey: "scanEven")
         guard here != nil || staged, let photo, let work = cutShown, let waiting = incoming else { return }
         let surround = OwnEven.held(frameFound, about: work), chart = Self.shown(waiting.chart, of: waiting)
-        let clean = self.clean
+        let clean = self.clean, pair = here?.pair
         let made = await Task.detached(priority: .userInitiated) { () -> (ScanCore.Even, UIImage, UIImage?)? in
             var field = OwnEven.find(in: clean ?? photo, work: work, surround: surround, chart: chart)
+            // No wall and no mount: the phone's lamp, where the scan has its pair.
+            if field == nil, let pair {
+                field = OwnEven.find(in: clean ?? photo, work: work, chart: chart, by: pair)
+            }
             // (`-scanEven YES`: a light made up, for the screenshots.)
             if staged, !OwnEven.uneven(field) {
                 field = ScanCore.Even(
