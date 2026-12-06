@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.145.557
+
+- Skan: po ostatnim zdjęciu z boku telefon robi jeszcze trzy zdjęcia
+  ProRAW z tego samego miejsca (pokój, lampa jako latarka, lampa jako
+  błysk) i wysyła je ze źródłami skanu (pair-room.dng, pair-torch.dng,
+  pair-flash.dng); na razie tylko zbierane do prób zdejmowania odbić za
+  szkłem i pomiaru światła, nic w skanie się przez nie nie zmienia. Gdy
+  aparat nie zrobi ich w 12 s, skan idzie dalej bez nich. Serwer
+  przyjmuje nowe nazwy plików źródeł.
+
 ## 1.145.556
 
 - Skan: światło wyrównane także wtedy, gdy passe-partout jest przycięte

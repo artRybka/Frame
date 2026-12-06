@@ -45,6 +45,9 @@ struct OwnShots {
     /// its photograph (`OwnLamp`): kept with what the scan was made of,
     /// and nothing of the scan is made by them yet.
     var lamps: [OwnLampShot] = []
+    /// The work from the last side as the sensor took it, without the
+    /// lamp and with it (`OwnPair`): kept with what the scan was made of.
+    var pair: OwnPairShot? = nil
 
     /// The file of the `index`-th photograph (0, the first), if it has one.
     func file(_ index: Int) -> Data? {
@@ -762,20 +765,42 @@ struct OwnCamera: View {
                 trace[name + "_rate"] = (rate * 100).rounded() / 100
                 trace[name + "_pinned"] = pinned ? 1 : 0
                 shots.trace = trace
-                if had != [arc.done(left: true), arc.done(left: false)] {
-                    // The side is done (14:03 UTC: "potwierdzenie
-                    // wykonania danej strony").
-                    blink()
-                    haptics.done()
-                } else if !passing {
-                    blink()
+                let sided = had != [arc.done(left: true), arc.done(left: false)]
+                let told = {
+                    if sided {
+                        // The side is done (14:03 UTC: "potwierdzenie
+                        // wykonania danej strony").
+                        blink()
+                        haptics.done()
+                    } else if !passing {
+                        blink()
+                    }
                 }
+                // The last of them: from where he stands the work is
+                // taken once more without the lamp and with it, and only
+                // then is he told the side is done.
+                let pairs = arc.finished && pinning && OwnPair.takes
+                if !pairs { told() }
                 if arc.finished {
                     scan = shots
                     rest()
                     // All are taken: the AR session rests, its last picture stays.
                     if pinning { ar.stop() }
-                    finish()
+                    guard pairs else {
+                        finish()
+                        return
+                    }
+                    shooting = true
+                    camera.lampPair(angle: at) { pair in
+                        shooting = false
+                        told()
+                        if let pair, var now = scan {
+                            now.pair = pair
+                            scan = now
+                            note("pair")
+                        }
+                        finish()
+                    }
                 } else {
                     withAnimation(.easeInOut(duration: 0.25)) { scan = shots }
                     early?(shots)
@@ -1007,6 +1032,10 @@ final class OwnCameraSession: NSObject, AVCapturePhotoCaptureDelegate, AVCapture
     /// A photograph and its sensor's light on their way (`captureRaw`).
     private var pair: ((AVCapturePhoto?, Data?) -> Void)?
     private var paired: [AVCapturePhoto] = []
+    /// A pair without the lamp and with it under way (`lampPair`): whom
+    /// to tell, once; and how many there have been.
+    private var pairDone: ((OwnPairShot?) -> Void)?
+    private var pairs = 0
     /// How the phone is held, by the horizon (also lying flat over a work
     /// on the table: the last way it was held).
     private var rotation: AVCaptureDevice.RotationCoordinator?
@@ -1424,6 +1453,154 @@ final class OwnCameraSession: NSObject, AVCapturePhotoCaptureDelegate, AVCapture
         }
     }
 
+    // MARK: The work without the lamp and with it
+
+    /// The photograph sizes this camera has that are enough for a pair,
+    /// the least of them; the most it gives where none is.
+    private var modest: CMVideoDimensions {
+        let most = output.maxPhotoDimensions
+        let enough = (current?.activeFormat.supportedMaxPhotoDimensions ?? []).filter {
+            Self.pixels($0) >= OwnPair.pixels && Self.pixels($0) <= Self.pixels(most)
+        }
+        return enough.min { Self.pixels($0) < Self.pixels($1) } ?? most
+    }
+
+    /// The work as the sensor takes it from where the phone is, without
+    /// the lamp and with it (`OwnPair`): the camera is started again
+    /// (the room's tracking had it), its light and focus are held as
+    /// they settle, and the photographs are taken one after the other,
+    /// those with the lamp with less light let in. Then the camera rests.
+    /// `done` on the main thread: nil where the camera gives no ProRAW or
+    /// its light cannot be set by hand, or nothing was taken.
+    func lampPair(angle: Double, _ done: @escaping (OwnPairShot?) -> Void) {
+        let turn = rotation?.videoRotationAngleForHorizonLevelCapture ?? 90
+        queue.async { [self] in
+            guard pairDone == nil else {
+                DispatchQueue.main.async { done(nil) }
+                return
+            }
+            pairDone = done
+            pairs += 1
+            let mine = pairs
+            guard let device = current, output.isAppleProRAWEnabled, device.isExposureModeSupported(.custom) else {
+                pairEnded(nil, nil)
+                return
+            }
+            if !session.isRunning { session.startRunning() }
+            guard session.isRunning else {
+                pairEnded(nil, nil)
+                return
+            }
+            // Whatever the camera does, the scan goes on.
+            queue.asyncAfter(deadline: .now() + OwnPair.patience) { [self] in
+                if pairs == mine { pairEnded(device, nil) }
+            }
+            queue.asyncAfter(deadline: .now() + OwnPair.settles) { [self] in
+                let was = (seconds: CMTimeGetSeconds(device.exposureDuration), iso: Double(device.iso))
+                if (try? device.lockForConfiguration()) != nil {
+                    if device.isFocusModeSupported(.locked) { device.focusMode = .locked }
+                    device.unlockForConfiguration()
+                }
+                var shot = OwnPairShot()
+                shot.angle = angle
+                pairNext(device, turn: turn, was: was, left: OwnPair.names, shot: shot)
+            }
+        }
+    }
+
+    /// On the camera's queue: a pair ends, once, with what it has: the
+    /// lamp is out, the camera's light and focus are its own again and
+    /// it rests.
+    private func pairEnded(_ device: AVCaptureDevice?, _ shot: OwnPairShot?) {
+        guard let done = pairDone else { return }
+        pairDone = nil
+        pair = nil
+        paired = []
+        if let device {
+            pairLamp(device, false)
+            if (try? device.lockForConfiguration()) != nil {
+                if device.isExposureModeSupported(.continuousAutoExposure) { device.exposureMode = .continuousAutoExposure }
+                if device.isFocusModeSupported(.continuousAutoFocus) { device.focusMode = .continuousAutoFocus }
+                device.unlockForConfiguration()
+            }
+        }
+        if session.isRunning { session.stopRunning() }
+        DispatchQueue.main.async { done(shot) }
+    }
+
+    /// On the camera's queue: the next of a pair's photographs, then the
+    /// rest of them, and the pair's end after the last.
+    private func pairNext(
+        _ device: AVCaptureDevice, turn: CGFloat, was: (seconds: Double, iso: Double),
+        left: [String], shot: OwnPairShot
+    ) {
+        // (It was given up meanwhile.)
+        guard pairDone != nil else { return }
+        guard let name = left.first, was.seconds > 0, was.iso > 0 else {
+            pairEnded(device, shot.frames.isEmpty ? nil : shot)
+            return
+        }
+        let rest = Array(left.dropFirst())
+        let lamp = name != OwnPair.names[0]
+        let format = device.activeFormat
+        let asked = lamp
+            ? OwnLamp.lower(
+                seconds: was.seconds, iso: was.iso, by: OwnPair.less,
+                isoLeast: Double(format.minISO), secondsLeast: CMTimeGetSeconds(format.minExposureDuration)
+            )
+            : was
+        var wait = OwnPair.exposes
+        if (try? device.lockForConfiguration()) != nil {
+            let seconds = min(
+                max(asked.seconds, CMTimeGetSeconds(format.minExposureDuration)), CMTimeGetSeconds(format.maxExposureDuration)
+            )
+            let iso = min(max(Float(asked.iso), format.minISO), format.maxISO)
+            if seconds.isFinite, iso.isFinite {
+                device.setExposureModeCustom(
+                    duration: CMTime(seconds: seconds, preferredTimescale: 1_000_000), iso: iso, completionHandler: nil
+                )
+            }
+            device.unlockForConfiguration()
+        }
+        // The torch for its own photograph alone: a flash lights by itself.
+        let torch = name == "torch"
+        if pairLamp(device, torch), torch { wait = max(wait, OwnPair.lights) }
+        queue.asyncAfter(deadline: .now() + wait) { [self] in
+            let took: (AVCapturePhoto?, Data?) -> Void = { [self] photo, dng in
+                var shot = shot
+                if let dng {
+                    var one = OwnPairShot.Frame(name: name, file: dng)
+                    one.told["asked_seconds"] = asked.seconds
+                    one.told["asked_iso"] = asked.iso
+                    let exif = photo?.metadata[kCGImagePropertyExifDictionary as String] as? [String: Any]
+                    if let seconds = exif?[kCGImagePropertyExifExposureTime as String] as? Double { one.told["seconds"] = seconds }
+                    if let gains = exif?[kCGImagePropertyExifISOSpeedRatings as String] as? [NSNumber], let iso = gains.first {
+                        one.told["iso"] = iso.doubleValue
+                    }
+                    if let flash = exif?[kCGImagePropertyExifFlash as String] as? NSNumber { one.told["flash"] = flash.doubleValue }
+                    one.told["torch"] = device.torchMode == .on ? 1 : 0
+                    shot.frames.append(one)
+                }
+                pairNext(device, turn: turn, was: was, left: rest, shot: shot)
+            }
+            if !captureRaw(turn, modest: true, flash: name == "flash", took) { took(nil, nil) }
+        }
+    }
+
+    /// On the camera's queue: the phone's lamp on as a torch, as bright
+    /// as it goes, or off; whether it is on.
+    @discardableResult
+    private func pairLamp(_ device: AVCaptureDevice, _ on: Bool) -> Bool {
+        guard device.hasTorch, (try? device.lockForConfiguration()) != nil else { return false }
+        defer { device.unlockForConfiguration() }
+        guard on else {
+            if device.torchMode != .off { device.torchMode = .off }
+            return false
+        }
+        guard device.isTorchAvailable else { return false }
+        return (try? device.setTorchModeOn(level: AVCaptureDevice.maxAvailableTorchLevel)) != nil
+    }
+
     /// On the camera's queue.
     private func capture(_ angle: CGFloat, depth: Bool, _ done: @escaping (AVCapturePhoto?) -> Void) {
         pending = done
@@ -1444,7 +1621,12 @@ final class OwnCameraSession: NSObject, AVCapturePhotoCaptureDelegate, AVCapture
     /// On the camera's queue: a photograph and the sensor's light of the
     /// same moment (Apple ProRAW, its DNG). False, and nothing taken, where
     /// the camera gives no ProRAW.
-    private func captureRaw(_ angle: CGFloat, _ done: @escaping (AVCapturePhoto?, Data?) -> Void) -> Bool {
+    /// `modest`: with the least pixels a pair is taken with (`OwnPair`).
+    /// `flash`: the lamp lit as a flash, where the camera has one.
+    private func captureRaw(
+        _ angle: CGFloat, modest: Bool = false, flash: Bool = false,
+        _ done: @escaping (AVCapturePhoto?, Data?) -> Void
+    ) -> Bool {
         guard output.isAppleProRAWEnabled,
               let format = output.availableRawPhotoPixelFormatTypes.first(where: {
                   AVCapturePhotoOutput.isAppleProRAWPixelFormat($0)
@@ -1457,7 +1639,8 @@ final class OwnCameraSession: NSObject, AVCapturePhotoCaptureDelegate, AVCapture
         let codec: AVVideoCodecType = output.availablePhotoCodecTypes.contains(.hevc) ? .hevc : .jpeg
         let settings = AVCapturePhotoSettings(rawPixelFormatType: format, processedFormat: [AVVideoCodecKey: codec])
         settings.photoQualityPrioritization = .quality
-        settings.maxPhotoDimensions = output.maxPhotoDimensions
+        settings.maxPhotoDimensions = modest ? self.modest : output.maxPhotoDimensions
+        if flash, output.supportedFlashModes.contains(.on) { settings.flashMode = .on }
         pair = done
         paired = []
         output.capturePhoto(with: settings, delegate: self)

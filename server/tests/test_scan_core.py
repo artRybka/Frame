@@ -688,3 +688,10 @@ def test_the_phone_names_what_a_scan_was_made_of_as_the_server_keeps_it() -> Non
     for name in re.findall(r'"(\w+)"', names.group(1)):
         assert _SOURCE_FILE.match(f"lamp1-{name}.jpg") and _SOURCE_FILE.match(f"lamp2-{name}.jpg")
     assert not _SOURCE_FILE.match("lamp3-lit.jpg")
+    # And the work from a side without the lamp and with it, by its photographs' names.
+    pair = (IOS / "Frame" / "Model" / "OwnPair.swift").read_text()
+    names = re.search(r"static let names = \[([^\]]+)\]", pair)
+    assert names is not None and "pair-\\($0.name).dng" in pair
+    for name in re.findall(r'"(\w+)"', names.group(1)):
+        assert _SOURCE_FILE.match(f"pair-{name}.dng")
+    assert not _SOURCE_FILE.match("pair-room.jpg")

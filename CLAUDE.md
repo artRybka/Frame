@@ -104,8 +104,14 @@ uv run mypy src
   scans (his eight of 2026-12-06: the room's picture over the lamp's
   with little light let in, never one less the other, and 7–8 % off
   from both sides). Behind glass the lamp's picture has all but none of
-  the room's reflections: it is to say where a scan's are, not to be
-  the scan. The brightness starts at the chart's own light
+  the room's reflections, but the tracking's camera makes every picture
+  its own way and nothing can be taken off the first photograph by them
+  (tried three ways on his cows: a tint on the mount, twice the light
+  gone). What can tell both the reflections and the room's light is the
+  sensor's own light from one place without the lamp and with it
+  (`OwnPair`, `OwnCameraSession.lampPair`: three ProRAW photographs
+  after the last side's, `pair-room.dng`, `-torch`, `-flash`); so far
+  only taken and sent with the sources. The brightness starts at the chart's own light
   (`brightness.DEFAULT`, `OwnBright.middle`; Mateusz 2026-12-06 11:47
   UTC: half "wychodzi za blade, za jasne"; 12:12: his choice of 0). The side
   photographs are the room tracking's frames, another camera's way with
