@@ -55,12 +55,13 @@ final class TermLookup {
     }
 
     /// The last searches for the bottom of the suggestions: none already in
-    /// the field, nor the row Return picks.
+    /// the field, nor one the suggestions above have (the row Return picks,
+    /// "Water Lilies · Dzieło" among the works).
     func recentShown(besides tokens: [SearchToken]) -> [[SearchToken]] {
-        let chosen = chosen
+        let shown = Set(hits.map(\.token.id) + (hint?.artists ?? []).map(\.token.id) + [chosen?.id].compactMap { $0 })
         return recent.filter { entry in
             guard let first = entry.first else { return false }
-            return !tokens.contains(first) && first != chosen
+            return !tokens.contains(first) && !shown.contains(first.id)
         }
     }
 
