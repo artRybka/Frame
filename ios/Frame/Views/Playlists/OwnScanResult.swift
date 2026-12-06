@@ -321,8 +321,9 @@ struct OwnBalanceSlider: View {
 /// a small sun to the left (the chart's own light, as the colours truly
 /// are under the lamp), a large one to the right (the phone's way of
 /// lighting a picture), a round knob between them and nothing written, as
-/// the white balance's (`OwnBalanceSlider`). The middle, where it starts
-/// (`OwnBright.middle`), draws the knob to itself and taps under the finger.
+/// the white balance's (`OwnBalanceSlider`). Where it starts
+/// (`OwnBright.middle`, marked on its way) draws the knob to itself and
+/// taps under the finger.
 struct OwnBrightSlider: View {
     @Binding var bright: Double
 
@@ -338,7 +339,7 @@ struct OwnBrightSlider: View {
     }
 
     private var said: String {
-        if bright == OwnBright.middle { return "pośrodku" }
+        if bright == OwnBright.middle { return "jak na początku" }
         return bright < OwnBright.middle ? "jak według wzornika" : "jaśniej, jak w telefonie"
     }
 
@@ -353,11 +354,11 @@ struct OwnBrightSlider: View {
                         .fill(.white.opacity(0.24))
                         .frame(height: 4)
                         .padding(.horizontal, OwnBalanceSlider.knob / 2 - 2)
-                    // The middle, where it starts.
+                    // Where it starts.
                     Capsule()
                         .fill(.white.opacity(0.55))
                         .frame(width: 2, height: 10)
-                        .offset(x: geo.size.width / 2 - 1)
+                        .offset(x: OwnBalanceSlider.knob / 2 + CGFloat(OwnBright.middle) * room - 1)
                     Circle()
                         .fill(.white)
                         .frame(width: OwnBalanceSlider.knob, height: OwnBalanceSlider.knob)

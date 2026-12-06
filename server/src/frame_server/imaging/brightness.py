@@ -34,9 +34,11 @@ from .rawchart import LUMA, within
 CHART_GREYS = (241.1, 201.9, 162.7, 120.8, 83.8, 49.7)
 #: …and as his phone writes them (the middle of four scans, 2026-12-05).
 PHONE_GREYS = (247.0, 228.0, 198.0, 155.0, 107.0, 48.0)
-#: Where he has not moved it: half way (H on his plate of 2026-12-05,
-#: recommended once three quarters was too light).
-DEFAULT = 0.5
+#: Where he has not moved it: a quarter of the way. Half way until
+#: 2026-12-06 (H on his plate of 2026-12-05, recommended once three
+#: quarters was too light): "Zwykle takie ustawienie powoduje że dzieło
+#: wychodzi za blade, za jasne" (11:47 UTC).
+DEFAULT = 0.25
 #: Rows of a photograph put right at a time.
 STRIP = 256
 

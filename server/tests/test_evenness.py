@@ -73,13 +73,16 @@ def scene(
     mount: float = 0.0,
     shade: tuple[float, ...] | None = None,
     cast: float = 0.0,
+    cut: float = 0.0,
 ) -> Scene:
     """A work on a wall in a room's light (``lit`` false: in even light,
     as it is at the photograph's middle). ``mount``: so much of the work
     within its corners is a white mount about it; ``shade``: the light
     the wall is in, where it is another than the work's (a deep frame's
     shade on a dark wall); ``cast``: so much of the work within its
-    corners lies in its frame's shade on the right and at the foot."""
+    corners lies in its frame's shade on the right and at the foot;
+    ``cut``: the corners he set are so much further down at the top than
+    the work's (close above what the mount holds)."""
     rng = np.random.default_rng(seed)
     light = np.empty((ROWS, COLUMNS, 3))
     light[:] = WALL
@@ -120,6 +123,9 @@ def scene(
         room = np.where((within > 0)[..., None], room, _lit(shade))
     light *= room
     light *= rng.normal(1.0, 0.01, light.shape[:2])[..., None]
+    if cut:
+        (x0, y0), (x1, y1) = np.array(work).min(axis=0), np.array(work).max(axis=0)
+        work = _quad(x0, y0 + cut, x1, y1)
     return _code(light), work, surround, chart
 
 
@@ -144,6 +150,7 @@ SCENES: dict[str, Callable[[], Scene]] = {
     "a mount, no chart": lambda: scene(mount=0.07, shade=SHADE),
     "a narrow mount": lambda: scene(mount=0.012),
     "a mount in its frame's shade": lambda: scene(mount=0.07, shade=SHADE, cast=0.02),
+    "a mount cut close at the top": lambda: scene(mount=0.07, shade=SHADE, cut=0.065),
 }
 
 
@@ -284,6 +291,23 @@ def test_a_mount_is_looked_for_past_its_frames_shade_and_past_the_frame() -> Non
     framed = evenness.find(picture, surround, None, chart)
     assert framed is not None and framed.border
     assert np.allclose(framed.light[1:], (-0.5, -0.8, 0.3, -0.4, 0.2), atol=0.05)
+
+
+def test_a_mount_cut_away_on_one_side_tells_the_light_by_the_other_three() -> None:
+    """His cows of 2026-12-06 once more: he set the corners close above
+    the top row of prints, so the band at the top lay on the prints, and
+    the scan went without its light evened. Three sides of a mount tell
+    it as well; two do not, nor does a painting with no mount."""
+    picture, work, surround, chart = SCENES["a mount cut close at the top"]()
+    field = evenness.find(picture, work, surround, chart)
+    assert field is not None and field.border and field.sides == 3
+    whole = evenness.find(*SCENES["a mount, no chart"]())
+    assert whole is not None and whole.sides == 4
+    # The same light as the whole mount tells, counted from the cut's own middle.
+    assert abs(field.spread / whole.spread - 1) < 0.12
+    (x0, y0), (x1, y1) = np.array(work).min(axis=0), np.array(work).max(axis=0)
+    two = evenness.find(picture, _quad(x0 + 0.065, y0, x1, y1), surround, chart)
+    assert two is None or not two.border
 
 
 def _seen(

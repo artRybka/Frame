@@ -238,7 +238,7 @@ inline constexpr int CANDIDATES = 3;
 inline constexpr int CELLS = 17;
 inline constexpr std::array<double, 6> CHART_GREYS{241.1, 201.9, 162.7, 120.8, 83.8, 49.7};
 inline constexpr double CLIPPED = 0.98;
-inline constexpr double DEFAULT = 0.5;
+inline constexpr double DEFAULT = 0.25;
 inline constexpr double HELD = 24.0;
 inline constexpr int LEARNT_SIDE = 1024;
 inline constexpr double LEFT_MOST = 0.025;
@@ -259,8 +259,9 @@ inline constexpr double WEIGHED_LEAST = 0.02;
 namespace frame::even {
 
 inline constexpr double BORDER_FAR = 0.05;
-inline constexpr double BORDER_LEFT = 0.03;
+inline constexpr double BORDER_LEFT = 0.045;
 inline constexpr double BORDER_LIGHT = 0.12;
+inline constexpr int BORDER_MISSING = 1;
 inline constexpr double BORDER_NEAR = 0.012;
 inline constexpr double BORDER_SHARE = 0.7;
 inline constexpr double BORDER_STEP = 0.01;
