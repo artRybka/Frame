@@ -1919,9 +1919,13 @@ class Importer:
         description: str = "",
         photo: PhotoInfo | None = None,
         look: Look | None = None,
+        ahead: str | None = None,
     ) -> Item:
+        """``ahead``: the id of a work whose pictures are made and which is
+        measured, but which is not in the catalogue yet
+        (:meth:`.OwnWorks.ahead`)."""
         item = Item(
-            id=f"upload:{secrets.token_hex(6)}",
+            id=ahead or f"upload:{secrets.token_hex(6)}",
             kind=kind,
             source="upload",
             source_id="",
@@ -1935,7 +1939,8 @@ class Importer:
         )
         # A work of his own keeps his photograph as large as he took it.
         width, height = self.cache.store(item, data, master=kind == ItemKind.OWN)
-        return self.add(item.model_copy(update={"width": width, "height": height}))
+        item = item.model_copy(update={"width": width, "height": height})
+        return self._analysed(item) if ahead else self.add(item)
 
     def start_job(self, description: str, work: Callable[[Job], None]) -> Job:
         job = Job(id=secrets.token_hex(4), description=description)

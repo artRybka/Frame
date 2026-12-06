@@ -2228,3 +2228,162 @@ def test_what_the_phone_made_a_scan_of_is_kept_as_it_came(service: FrameService)
     os.utime(newest, (old, old))
     works.prune()
     assert not newest.exists()
+
+
+def _files(service: FrameService, item: Any) -> dict[str, bytes]:
+    """Every picture kept of a work, by what it is."""
+    images = service.images
+    files = {
+        "original": images.image_path(item),
+        "full": images.full_path(item),
+        "master": images.master_path(item),
+        "thumb": images.thumb_path(item),
+        "tile": images.tiles / images.thumb_path(item).name,
+    }
+    found = {name: path.read_bytes() for name, path in files.items() if path.is_file()}
+    fine = images.fine_dir(item)
+    if fine.is_dir():
+        for path in sorted(p for p in fine.rglob("*") if p.is_file()):
+            found[f"fine/{path.relative_to(fine)}"] = path.read_bytes()
+    return found
+
+
+def _told(item: Any) -> dict[str, Any]:
+    """A work as the catalogue has it, without what says which and when."""
+    told: dict[str, Any] = item.model_dump(mode="json")
+    for key in ("id", "added_at", "updated_at"):
+        told.pop(key, None)
+    if told.get("cut"):
+        told["cut"].pop("at", None)
+    return told
+
+
+@pytest.mark.parametrize("sized", [False, True])
+@pytest.mark.parametrize("cornered", [True, False])
+def test_a_finished_scans_pictures_made_ahead_are_the_ones_adding_makes(
+    service: FrameService, caplog: pytest.LogCaptureFixture, sized: bool, cornered: bool
+) -> None:
+    """Mateusz 2026-12-06 18:01 UTC: "Zastanów się jak możemy przyspieszyć,
+    uprościć proces robienia skanu bez starty jakości." The work's pictures
+    are made once the phone's finished scan is here, while he describes
+    it, and "Dodaj" keeps them: to the byte the ones it made itself, and
+    the work in the catalogue the same, with a size (the shape it is shown
+    in, known only when he adds it) and without, cut and whole."""
+    import json
+    import logging
+
+    from frame_server.own_works import AHEAD, Description, Finished
+
+    works = service.own_works
+    picture = _jpeg(photo())
+    finished = Finished(corners=TRUE if cornered else None, surround=FRAME_EDGE, shape="rectangle")
+    text = Description.model_validate(TEXT if sized else {**TEXT, "height_cm": None})
+    corners = TRUE if cornered else None
+
+    plain = works.take(picture, None, None, finished).token
+    usual = works.add(plain, corners, "owner", "rectangle", text)
+
+    token = works.take(picture, None, None, finished).token
+    waiting = works.path(token)
+    assert works.ahead(token)
+    assert not works.ahead(token)  # once
+    name = json.loads(waiting.with_suffix(AHEAD).read_text())["id"]
+    assert service.library.get(name) is None
+    with caplog.at_level(logging.INFO, "frame_server.own_works"):
+        early = works.add(token, corners, "owner", "rectangle", text)
+    assert early.id == name
+    assert any("its pictures were ready" in r.getMessage() for r in caplog.records)
+    assert not waiting.exists() and not waiting.with_suffix(AHEAD).exists()
+
+    kept = service.library.get(early.id)
+    assert kept is not None and _told(kept) == _told(early)
+    assert _told(early) == _told(usual)
+    assert (early.cut is not None) == cornered
+    assert early.cut is None or early.cut.by == "owner"
+    a, b = _files(service, early), _files(service, usual)
+    assert set(a) == set(b) and {"original", "thumb"} <= set(a)
+    assert all(a[name] == b[name] for name in a), [n for n in a if a[n] != b[n]]
+
+
+def test_pictures_made_ahead_of_something_else_are_gone(service: FrameService) -> None:
+    """What was made ahead is kept only for the very work he adds: with
+    other corners the work is made the usual way and nothing of the other
+    stays; nor of a scan nobody added, or one taken for a work he has."""
+    import json
+
+    from frame_server.own_works import AHEAD, KEEP_SECONDS, Description, Finished
+
+    works = service.own_works
+    picture = _jpeg(photo())
+    finished = Finished(corners=TRUE, shape="rectangle")
+    text = Description.model_validate(TEXT)
+
+    def made() -> tuple[str, Any]:
+        token = works.take(picture, None, None, finished).token
+        assert works.ahead(token)
+        name = json.loads(works.path(token).with_suffix(AHEAD).read_text())["id"]
+        stub = usual.model_copy(update={"id": name})
+        assert _files(service, stub)
+        return token, stub
+
+    plain = works.take(picture, None, None, finished).token
+    usual = works.add(plain, TRUE, "auto", "rectangle", text)
+
+    # Other corners: the usual way, the same as with nothing made ahead.
+    moved = [(x + 0.01, y) for x, y in TRUE]
+    token, stub = made()
+    other = works.add(token, moved, "owner", "rectangle", text)
+    assert other.id != stub.id and not _files(service, stub)
+    assert service.library.get(stub.id) is None
+    direct = works.add(
+        works.take(picture, None, None, finished).token, moved, "owner", "rectangle", text
+    )
+    assert _files(service, other) == _files(service, direct)
+
+    # Taken for a work he has: that work's pictures, the others gone.
+    token, stub = made()
+    works.retake(usual, token, TRUE, "auto", "rectangle")
+    assert not _files(service, stub) and _files(service, usual)
+
+    # Nobody added it.
+    token, stub = made()
+    old = time.time() - KEEP_SECONDS - 60
+    for path in works.incoming.glob(f"{token}*"):
+        os.utime(path, (old, old))
+    works.prune()
+    assert not _files(service, stub) and not list(works.incoming.glob(f"{token}*"))
+
+    # A making cut short (the server stopped): what it left is taken away.
+    token, stub = made()
+    works.path(token).with_suffix(AHEAD).write_text(json.dumps({"id": stub.id}))
+    late = works.add(token, TRUE, "auto", "rectangle", text)
+    assert late.id != stub.id and not _files(service, stub)
+    assert _files(service, late) == _files(service, usual)
+
+
+def test_a_finished_scan_sent_has_its_pictures_made_while_he_describes_it(
+    service: FrameService,
+) -> None:
+    """The app's way: the scan is sent, and the work added is the one made
+    of it meanwhile, whichever of the two comes first."""
+    import json
+
+    picture = _jpeg(photo())
+    with _client(service) as client:
+        sent = client.post(
+            "/api/own/photos",
+            files={"file": ("p.jpg", picture)},
+            data={"finished": json.dumps({"corners": TRUE, "shape": "rectangle"})},
+        )
+        assert sent.status_code == 200, sent.text
+        added = client.post(
+            "/api/own/works",
+            json={"token": sent.json()["token"], "corners": TRUE, "by": "auto", "text": TEXT},
+        )
+        assert added.status_code == 200, added.text
+        item = service.library.get(added.json()["id"])
+        assert item is not None and item.cut is not None
+        assert {"original", "thumb"} <= set(_files(service, item))
+        # Nothing of a work that is not in the catalogue is left.
+        stems = {p.name.split(".")[0] for p in service.images.images.iterdir() if p.is_file()}
+        assert {stem for stem in stems if stem.startswith("upload_")} == {item.file_stem}
