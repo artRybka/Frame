@@ -93,7 +93,13 @@ uv run mypy src
   within its corners (a passe-partout: `evenness._by_border`, looked
   for up to `BORDER_STEPS` steps in, past a frame's shade or its bar),
   that tells the light and the wall is not asked (his cows under glass of
-  2026-12-05, whose wall lay in their deep frame's shade). The side
+  2026-12-05, whose wall lay in their deep frame's shade). Where neither
+  is there the phone's lamp is to tell it (`OwnLamp`; Mateusz 2026-12-06
+  10:02 UTC: "Spróbujmy 2"): so far the scan only takes its pictures
+  where a side has its photograph (`OwnArSession.lamp`, the camera's
+  light set by hand and noted) and sends them with the sources
+  (`lamp1-room.jpg`…); nothing of a scan is made by them until they have
+  agreed with the wall and the mount on his own scans. The side
   photographs are the room tracking's frames, another camera's way with
   colour than the first's sensor light: the tracking's picture from the
   first's own place (`OwnArSession.same`, `merge`'s `same`) teaches the

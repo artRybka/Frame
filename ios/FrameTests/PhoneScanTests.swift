@@ -1526,22 +1526,76 @@ final class PhoneScanTests: XCTestCase {
     /// zbieraj sobie komplet zdjęć na potrzeby testów").
     func testWhatAScanWasMadeOfIsNamedAsTheServerKeepsIt() throws {
         let jpeg = Data([0xFF, 0xD8, 0xFF, 0xE0]), heic = Data([0, 0, 0, 0x18, 0x66, 0x74, 0x79, 0x70])
+        var lamp = OwnLampShot()
+        lamp.frames = OwnLamp.names.map { OwnLampShot.Frame(name: $0, file: jpeg) }
         let all = OwnSources(
-            raw: Data([1]), first: heic, sides: [jpeg, heic], same: jpeg, trued: jpeg, merged: jpeg,
-            note: Data("{}".utf8)
+            raw: Data([1]), first: heic, sides: [jpeg, heic], same: jpeg, lamps: [lamp, lamp, lamp], trued: jpeg,
+            merged: jpeg, note: Data("{}".utf8)
         )
         XCTAssertEqual(
             all.files.map(\.name),
-            ["sources.json", "first.heic", "side1.jpg", "side2.heic", "same.jpg", "merged.jpg", "true.jpg", "first.dng"]
+            [
+                "sources.json", "first.heic", "side1.jpg", "side2.heic", "same.jpg",
+                "lamp1-room.jpg", "lamp1-dark.jpg", "lamp1-lit.jpg", "lamp1-less.jpg",
+                "lamp2-room.jpg", "lamp2-dark.jpg", "lamp2-lit.jpg", "lamp2-less.jpg",
+                "merged.jpg", "true.jpg", "first.dng",
+            ]
         )
         let one = OwnSources(raw: nil, first: jpeg, note: Data("{}".utf8))
         XCTAssertEqual(one.files.map(\.name), ["sources.json", "first.jpg"])
         let known = try NSRegularExpression(
-            pattern: #"^(first\.(dng|heic|jpg)|true\.jpg|merged\.jpg|side[1-9]\.(heic|jpg)|same\.jpg|sources\.json)$"#
+            pattern: #"^(first\.(dng|heic|jpg)|true\.jpg|merged\.jpg|side[1-9]\.(heic|jpg)|same\.jpg|lamp[12]-(room|dark|lit|less)\.jpg|sources\.json)$"#
         )
         for name in all.files.map(\.name) {
             XCTAssertEqual(known.numberOfMatches(in: name, range: NSRange(name.startIndex..., in: name)), 1, name)
         }
+    }
+
+    /// The room's light is measured with the phone's lamp with less
+    /// light let in by a known number (`OwnLamp.lower`): the gain goes
+    /// down first, as far as the camera has it, and the time makes up
+    /// the rest, so that the two together are what was asked for; and
+    /// what the phone knew at each picture goes into the scan's note.
+    func testTheLampsPicturesLetInLessLightByAKnownNumber() throws {
+        // A room by day: 1/60 s at ISO 400, a camera whose least gain is 50.
+        var asked = OwnLamp.lower(seconds: 1.0 / 60, iso: 400, by: 4, isoLeast: 50, secondsLeast: 1e-5)
+        XCTAssertEqual(asked.iso, 100, accuracy: 1e-9)
+        XCTAssertEqual(asked.seconds, 1.0 / 60, accuracy: 1e-12)
+        asked = OwnLamp.lower(seconds: 1.0 / 60, iso: 400, by: 16, isoLeast: 50, secondsLeast: 1e-5)
+        XCTAssertEqual(asked.iso, 50, accuracy: 1e-9)
+        XCTAssertEqual(asked.seconds, 1.0 / 120, accuracy: 1e-12)
+        // By a window the gain is the least already: all by the time.
+        asked = OwnLamp.lower(seconds: 1.0 / 200, iso: 50, by: 4, isoLeast: 50, secondsLeast: 1e-5)
+        XCTAssertEqual(asked.iso, 50, accuracy: 1e-9)
+        XCTAssertEqual(asked.seconds, 1.0 / 800, accuracy: 1e-12)
+        for (seconds, iso) in [(1.0 / 60, 400.0), (1.0 / 30, 64.0), (1.0 / 1000, 800.0)] {
+            for by in OwnLamp.less {
+                let less = OwnLamp.lower(seconds: seconds, iso: iso, by: by, isoLeast: 50, secondsLeast: 1e-5)
+                XCTAssertEqual(seconds * iso / (less.seconds * less.iso), by, accuracy: 1e-9)
+            }
+        }
+        // Never a shorter time than the camera has, nor more light than before.
+        asked = OwnLamp.lower(seconds: 1.0 / 20_000, iso: 50, by: 16, isoLeast: 50, secondsLeast: 1.0 / 50_000)
+        XCTAssertEqual(asked.seconds, 1.0 / 50_000, accuracy: 1e-12)
+        asked = OwnLamp.lower(seconds: 1.0 / 60, iso: 400, by: 1, isoLeast: 50, secondsLeast: 1e-5)
+        XCTAssertEqual(asked.iso, 400)
+        XCTAssertEqual(asked.seconds, 1.0 / 60)
+
+        var shot = OwnLampShot()
+        shot.angle = -31.5
+        shot.work = [[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0]]
+        var frame = OwnLampShot.Frame(name: "lit", file: Data([0xFF, 0xD8]))
+        frame.told = ["seconds": 0.004, "iso": 50, "lamp": 1, "asked_seconds": .nan]
+        frame.pose = Array(repeating: 0, count: 16)
+        frame.optics = Array(repeating: 1, count: 11)
+        shot.frames = [frame, OwnLampShot.Frame(name: "other", file: Data())]
+        XCTAssertTrue(JSONSerialization.isValidJSONObject(shot.told))
+        let frames = try XCTUnwrap(shot.told["frames"] as? [[String: Any]])
+        XCTAssertEqual(frames.first?["name"] as? String, "lit")
+        XCTAssertEqual(frames.first?["iso"] as? Double, 50)
+        XCTAssertNil(frames.first?["asked_seconds"])
+        XCTAssertEqual(shot.files(number: 2).map(\.name), ["lamp2-lit.jpg"])
+        XCTAssertEqual(OwnLamp.names.count, 4)
     }
 
     /// The camera says it has little light where his forest of

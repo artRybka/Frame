@@ -62,6 +62,8 @@ final class OwnArSession: NSObject, ARSessionDelegate, @unchecked Sendable {
     private var tinted = false
     /// And whether the picture from the first's place has been taken.
     private var sameTaken = false
+    /// And the room's light being measured with the lamp (`lamp`).
+    private var measuring: Measuring?
 
     /// How often the picture is looked at for the work, and how often
     /// the pinned work is told of.
@@ -120,8 +122,12 @@ final class OwnArSession: NSObject, ARSessionDelegate, @unchecked Sendable {
         guard ran else { return }
         ran = false
         tracking.pause()
-        hold(false)
-        looking.async { [self] in work = nil }
+        looking.async { [self] in
+            // (A measuring under way ends with what it has.)
+            measured()
+            work = nil
+            hold(false)
+        }
     }
 
     // MARK: The work in the room
@@ -131,6 +137,7 @@ final class OwnArSession: NSObject, ARSessionDelegate, @unchecked Sendable {
         let camera = frame.camera
         let place = camera.transform.columns.3
         let eye = SIMD3<Float>(place.x, place.y, place.z)
+        if measuring != nil { measure(frame) }
         if let first {
             if !sameTaken, now.timeIntervalSince(first) >= Self.sameAfter {
                 sameTaken = true
@@ -271,6 +278,174 @@ final class OwnArSession: NSObject, ARSessionDelegate, @unchecked Sendable {
             completionHandler: nil
         )
         return true
+    }
+
+    // MARK: The room's light by the lamp
+
+    /// A measuring under way (on the looking queue): which picture is
+    /// next, since when the camera has been asked for what that picture
+    /// needs (the pictures' own clock), the light the camera had before,
+    /// and what has been taken.
+    private struct Measuring {
+        var step = 0
+        var since: TimeInterval = 0
+        var was: (seconds: Double, iso: Double)?
+        var asked: (seconds: Double, iso: Double)?
+        var shot: OwnLampShot
+        var quarter: Int
+        var done: (OwnLampShot?) -> Void
+    }
+
+    /// The room's light on the work measured with the phone's lamp, from
+    /// where the phone stands now (`OwnLamp`): four of the session's
+    /// running pictures, a second and a quarter in all. The room as it
+    /// is; the room with less light let in; the lamp lit with the same;
+    /// the lamp with less still. Then the camera has the light it had.
+    /// `done` on the main thread: nil where the phone has no lamp to
+    /// light or its camera cannot be told what light to let in.
+    func lamp(quarter: Int, angle: Double, _ done: @escaping (OwnLampShot?) -> Void) {
+        looking.async { [self] in
+            guard measuring == nil, ran, let work,
+                  let device = ARWorldTrackingConfiguration.configurableCaptureDeviceForPrimaryCamera,
+                  device.hasTorch, device.isTorchAvailable, device.isExposureModeSupported(.custom)
+            else {
+                DispatchQueue.main.async { done(nil) }
+                return
+            }
+            var shot = OwnLampShot()
+            shot.angle = angle
+            shot.work = work.corners.map { [Double($0.x), Double($0.y), Double($0.z)] }
+            measuring = Measuring(shot: shot, quarter: quarter, done: done)
+        }
+    }
+
+    /// The next of a measuring's pictures, when the camera has had the
+    /// time to be as it was asked (on the looking queue).
+    private func measure(_ frame: ARFrame) {
+        guard var now = measuring else { return }
+        let waited = frame.timestamp - now.since
+        guard now.step == 0 || waited >= (now.step == 2 ? OwnLamp.lights : OwnLamp.settles) else { return }
+        guard let device = ARWorldTrackingConfiguration.configurableCaptureDeviceForPrimaryCamera else {
+            measured()
+            return
+        }
+        if now.step == 0 {
+            now.was = (CMTimeGetSeconds(device.exposureDuration), Double(device.iso))
+        }
+        if now.step < OwnLamp.names.count {
+            // The picture itself, and what the phone knows of it.
+            guard let file = Self.file(frame.capturedImage, quarter: now.quarter) else {
+                measured()
+                return
+            }
+            var one = OwnLampShot.Frame(name: OwnLamp.names[now.step], file: file)
+            let asked = now.asked ?? now.was
+            one.told["asked_seconds"] = asked?.seconds
+            one.told["asked_iso"] = asked?.iso
+            one.told["lamp"] = now.step >= 2 ? 1 : 0
+            if let seconds = frame.exifData["ExposureTime"] as? Double { one.told["seconds"] = seconds }
+            if let gains = frame.exifData["ISOSpeedRatings"] as? [NSNumber], let iso = gains.first {
+                one.told["iso"] = iso.doubleValue
+            }
+            let at = frame.camera.transform, optics = frame.camera.intrinsics, size = frame.camera.imageResolution
+            one.pose = [at.columns.0, at.columns.1, at.columns.2, at.columns.3].flatMap {
+                [Double($0.x), Double($0.y), Double($0.z), Double($0.w)]
+            }
+            one.optics = [optics.columns.0, optics.columns.1, optics.columns.2].flatMap {
+                [Double($0.x), Double($0.y), Double($0.z)]
+            } + [Double(size.width), Double(size.height)]
+            now.shot.frames.append(one)
+        }
+        // What the next one needs.
+        var went = true
+        switch now.step {
+        case 0:
+            went = dimmed(device, by: OwnLamp.less[0], of: &now)
+        case 1:
+            went = lit(device, true)
+        case 2:
+            went = dimmed(device, by: OwnLamp.less[1], of: &now)
+        case 3:
+            _ = lit(device, false)
+            restore(device, now.was)
+        default:
+            // The camera is as it was: the measuring is done.
+            measuring = now
+            measured()
+            return
+        }
+        now.step += 1
+        now.since = frame.timestamp
+        measuring = now
+        if !went {
+            // Without the lamp or the camera's light by hand: nothing to tell.
+            measuring?.shot.frames = []
+            measured()
+        }
+    }
+
+    /// The measuring ends, with what it has (on the looking queue; the
+    /// lamp is put out whatever happened).
+    private func measured() {
+        guard let now = measuring else { return }
+        measuring = nil
+        // (Unless it came to its end, the camera is not yet as it was.)
+        if now.step <= OwnLamp.names.count - 1 || now.shot.frames.count < OwnLamp.names.count,
+           let device = ARWorldTrackingConfiguration.configurableCaptureDeviceForPrimaryCamera {
+            _ = lit(device, false)
+            restore(device, now.was)
+        }
+        let whole = now.shot.frames.count == OwnLamp.names.count
+        DispatchQueue.main.async { now.done(whole ? now.shot : nil) }
+    }
+
+    /// The camera lets in `by` times less light than it did before the
+    /// measuring, and whether it could be asked to.
+    private func dimmed(_ device: AVCaptureDevice, by: Double, of now: inout Measuring) -> Bool {
+        guard let was = now.was, was.seconds > 0, was.iso > 0 else { return false }
+        let format = device.activeFormat
+        let asked = OwnLamp.lower(
+            seconds: was.seconds, iso: was.iso, by: by,
+            isoLeast: Double(format.minISO), secondsLeast: CMTimeGetSeconds(format.minExposureDuration)
+        )
+        guard expose(device, asked) else { return false }
+        now.asked = asked
+        return true
+    }
+
+    /// The camera's time and gain set by hand, within what it has.
+    private func expose(_ device: AVCaptureDevice, _ light: (seconds: Double, iso: Double)) -> Bool {
+        let format = device.activeFormat
+        let least = CMTimeGetSeconds(format.minExposureDuration), most = CMTimeGetSeconds(format.maxExposureDuration)
+        guard light.seconds.isFinite, light.iso.isFinite, least > 0, most >= least,
+              device.isExposureModeSupported(.custom), (try? device.lockForConfiguration()) != nil
+        else { return false }
+        defer { device.unlockForConfiguration() }
+        let seconds = min(max(light.seconds, least), most)
+        let iso = min(max(Float(light.iso), format.minISO), format.maxISO)
+        device.setExposureModeCustom(
+            duration: CMTime(seconds: seconds, preferredTimescale: 1_000_000), iso: iso, completionHandler: nil
+        )
+        return true
+    }
+
+    /// The camera's light as it was before the measuring: kept there
+    /// while the side photographs' light is held, its own to follow else.
+    private func restore(_ device: AVCaptureDevice, _ was: (seconds: Double, iso: Double)?) {
+        if held, let was, expose(device, was) { return }
+        hold(held)
+    }
+
+    /// The phone's lamp on, as bright as it goes, or off; whether it is so.
+    private func lit(_ device: AVCaptureDevice, _ on: Bool) -> Bool {
+        guard device.hasTorch, (try? device.lockForConfiguration()) != nil else { return false }
+        defer { device.unlockForConfiguration() }
+        guard on else {
+            if device.torchMode != .off { device.torchMode = .off }
+            return true
+        }
+        guard device.isTorchAvailable else { return false }
+        return (try? device.setTorchModeOn(level: AVCaptureDevice.maxAvailableTorchLevel)) != nil
     }
 
     // MARK: The photograph

@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.145.554
+
+- Skan: po zdjęciu z każdego boku telefon na chwilę zapala lampę i robi
+  cztery klatki pomiarowe (pokój i lampa przy znanej ekspozycji). To
+  próba mierzenia światła pokoju na dziełach, które nie wiszą na równej
+  ścianie i nie mają passe-partout. Na razie klatki są tylko zbierane ze
+  źródłami skanu, sam skan wygląda jak dotąd.
+- Serwer przyjmuje i trzyma te klatki razem z pozostałymi źródłami skanu
+  (14 dni).
+
 ## 1.145.553
 
 - Skan: pamięć po skanie wraca. Wcześniej każdy kolejny skan miał ok.
