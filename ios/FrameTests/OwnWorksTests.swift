@@ -818,18 +818,18 @@ final class OwnWorksTests: XCTestCase {
         let field = CGSize(width: 400, height: 400)
         let sign = OwnStepSign.large
         let into = OwnStepSign.marks(nearer: true, in: sign)
-        let back = OwnStepSign.marks(nearer: false, in: sign)
+        let away = OwnStepSign.marks(nearer: false, in: sign)
         XCTAssertEqual(into.count, 3)
-        XCTAssertEqual(back.count, 3)
+        XCTAssertEqual(away.count, 3)
         for row in 0 ..< 3 {
             XCTAssertLessThan(into[row].tip.y, into[row].from.y)
-            XCTAssertGreaterThan(back[row].tip.y, back[row].from.y)
+            XCTAssertGreaterThan(away[row].tip.y, away[row].from.y)
             XCTAssertEqual(into[row].tip.x, sign.width / 2, accuracy: 1e-9)
             XCTAssertEqual(into[row].from.y, into[row].to.y, accuracy: 1e-9)
             XCTAssertEqual(into[row].step, 2 - row)
-            XCTAssertEqual(back[row].step, row)
+            XCTAssertEqual(away[row].step, row)
             // (Each within the sign, its line's width and all.)
-            for mark in [into[row], back[row]] {
+            for mark in [into[row], away[row]] {
                 let slack: CGFloat = mark.line / 2 - 1e-6
                 let right: CGFloat = sign.width - slack
                 let foot: CGFloat = sign.height - slack
@@ -846,7 +846,7 @@ final class OwnWorksTests: XCTestCase {
             let before: CGFloat = into[row - 1].to.x - into[row - 1].from.x
             XCTAssertGreaterThan(wide, before)
             XCTAssertGreaterThan(into[row].tip.y, into[row - 1].from.y)
-            XCTAssertGreaterThan(back[row].from.y, back[row - 1].tip.y)
+            XCTAssertGreaterThan(away[row].from.y, away[row - 1].tip.y)
         }
         XCTAssertTrue(OwnStepSign.marks(nearer: true, in: .zero).isEmpty)
         XCTAssertEqual(OwnStepSign.marks(nearer: true, in: OwnStepSign.small).count, 3)
