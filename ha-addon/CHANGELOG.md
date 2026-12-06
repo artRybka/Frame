@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.145.560
+
+- Skan małego dzieła: aparat nie każe już podchodzić bliżej, niż obiektyw
+  ostrzy. Telefon mierzy odległość LiDAR-em i zna granicę ostrzenia
+  aparatu; za blisko mówi „Odsuń się · Za blisko na ostre zdjęcie”, a przy
+  granicy nie prosi o podejście, choćby dzieło było małe w kadrze.
+- Przed pierwszym zdjęciem 48 MP aparat czeka, aż ostrość się ustawi
+  (0,7 do 2 s zamiast sztywnych 0,7 s).
+- Szybszy skan: kartę koloru i kadr telefon liczy już podczas obchodzenia
+  dzieła, więc po zamknięciu aparatu nie ma czekania pod „Ustawiam barwy
+  według karty…”.
+
 ## 1.145.559
 
 - Skan własnego dzieła: światło pokoju wyrównywane według błysku telefonu
