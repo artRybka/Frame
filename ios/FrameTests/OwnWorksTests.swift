@@ -823,6 +823,14 @@ final class OwnWorksTests: XCTestCase {
         // Nothing followed (a picture from Photos): nothing to doubt them by.
         XCTAssertTrue(OwnLocalCut.borneOut(mount, by: nil, aspect: aspect))
         XCTAssertFalse(OwnLocalCut.borneOut([[0, 0], [1, 0]], by: mountSeen, aspect: aspect))
+        // A still life the camera followed as a slanting shape that is no
+        // work's (2026-12-06 14:08 UTC): it says nothing of the model's.
+        let slanting = [[0.401, 0.24], [0.874, 0.223], [0.885, 0.922], [0.146, 0.949]]
+        let still = [[0.168, 0.251], [0.874, 0.259], [0.865, 0.914], [0.165, 0.923]]
+        XCTAssertNil(PhoneScan.valid(slanting))
+        XCTAssertTrue(OwnLocalCut.borneOut(still, by: slanting, aspect: 4.0 / 3.0))
+        XCTAssertNotNil(PhoneScan.valid(mountSeen))
+        XCTAssertNotNil(PhoneScan.valid(canvasSeen))
     }
 
     /// His painting of a tram, 2026-12-06: the colour chart stood on its
