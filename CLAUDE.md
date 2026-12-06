@@ -109,7 +109,12 @@ uv run mypy src
   flash adds as much as the room has (`LAMP_LEAST`) and says the light
   differs by more than it is sure of (`LAMP_WORTH`); on his cows of
   2026-12-06 it was 5–6 % off what their mount said, where nothing done
-  left 16 %. A ProRAW's numbers are not the sensor's as they stand: two
+  left 16 %. The pair is not taken where the wall told the light in the
+  scan's first photograph while he walked round the work
+  (`OwnAhead.light`, `spares`; Mateusz 2026-12-06 18:25 UTC: "na pewno 5
+  jeżeli zadziała"): a mount's word spares none (under glass the room
+  lies on it in that photograph), and what that wall told is gone by
+  where the scan made of the three tells nothing. A ProRAW's numbers are not the sensor's as they stand: two
   photographs are at one measure by their times, their gains and each
   DNG's baseline exposure (−1.6 to +4.7 stops in his), and in green
   alone (red and blue are kept in each photograph's own white balance).

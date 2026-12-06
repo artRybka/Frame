@@ -568,6 +568,25 @@ final class OwnWorksTests: XCTestCase {
         begun.drop()
     }
 
+    /// The scan's pair with the phone's flash is for where no wall and no
+    /// mount tells the room's light (Mateusz 2026-12-06 18:25 UTC: "na
+    /// pewno 5 jeżeli zadziała"): the wall's word in the first photograph
+    /// spares it, a mount's does not (under glass the room lies on it
+    /// there), nor does no word at all.
+    func testTheWallsWordSparesTheScanItsPair() {
+        var told = ScanCore.Even(
+            light: [0, -0.3, 0.2, 0, 0, 0], red: [0, 0, 0], blue: [0, 0, 0], at: [0.5, 0.5],
+            left: 0.03, sides: 4, spread: 1.5
+        )
+        XCTAssertTrue(OwnAhead.spares(told))
+        told.border = true
+        XCTAssertFalse(OwnAhead.spares(told))
+        told.border = false
+        told.lamp = true
+        XCTAssertFalse(OwnAhead.spares(told))
+        XCTAssertFalse(OwnAhead.spares(nil))
+    }
+
     /// What the helper says (Mateusz 2026-11-16 09:52 UTC: "Czy pomocnik
     /// przy aparacie mówi żeby zbliżyć się do dzieła, oddalić? Mógłby to
     /// robić?").

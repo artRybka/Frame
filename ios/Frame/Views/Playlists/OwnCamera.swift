@@ -85,6 +85,11 @@ struct OwnCamera: View {
     /// come (nil: the scan is begun anew): they can be on their way to the
     /// server while he walks to the side.
     var early: ((OwnShots?) -> Void)? = nil
+    /// The wall about the work told the room's light in the scan's first
+    /// photograph (`OwnAhead.light`): the pair with the phone's flash,
+    /// which is for where no wall and no mount tells it, is not taken
+    /// (Mateusz 2026-12-06 18:25 UTC: "na pewno 5 jeżeli zadziała").
+    var walled = false
     /// The server is looking at the photograph: it stays, frozen, under a word.
     var finding: UIImage? = nil
     var findingText = "Szukam dzieła na zdjęciu…"
@@ -329,8 +334,11 @@ struct OwnCamera: View {
         guard scan != nil else { return .front }
         var after = arc
         after.took(look.angle ?? arc.next)
-        return after.finished && pinning && OwnPair.takes ? .last : .side
+        return after.finished && pairing ? .last : .side
     }
+
+    /// The scan's pair is taken after its last side photograph.
+    private var pairing: Bool { pinning && OwnPair.takes && !walled }
 
     /// The shutter shows: no camera (the demo), or the work is not found.
     private var byHand: Bool { manual || access != .ready }
@@ -819,7 +827,9 @@ struct OwnCamera: View {
                 // The last of them: from where he stands the work is
                 // taken once more without the lamp and with it, and only
                 // then is he told the side is done.
-                let pairs = arc.finished && pinning && OwnPair.takes
+                let pairs = arc.finished && pairing
+                // (The wall told the light: no pair, and the scan says so.)
+                if arc.finished, pinning, OwnPair.takes, walled { note("pair_spared") }
                 if !pairs { told() }
                 if arc.finished {
                     scan = shots

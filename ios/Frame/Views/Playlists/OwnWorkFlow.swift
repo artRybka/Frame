@@ -107,6 +107,12 @@ struct OwnWorkFlow: View {
     /// What is made of a scan's first photograph while he walks round
     /// the work.
     @State private var ahead: OwnAhead?
+    /// The room's light as the scan's first photograph told it while he
+    /// walked round the work (`OwnAhead.light`), and whose it is: where
+    /// the wall told it the camera takes no pair with the flash, and it
+    /// is the light to go by should the scan itself tell none.
+    @State private var firstLight: ScanCore.Even?
+    @State private var firstLit: Data?
     /// The three photographs being made one, while he sets the corners on
     /// the first: by the phone itself (`PhoneScan`; Mateusz 2026-11-19
     /// 07:42 UTC: "Tak, składaj na iPhonie"), by the server where the
@@ -152,7 +158,7 @@ struct OwnWorkFlow: View {
                         OwnScanSketch(close: back)  // the scan's camera as a scene, for screenshots
                     } else {
                         OwnCamera(
-                            close: back, took: take, early: early,
+                            close: back, took: take, early: early, walled: OwnAhead.spares(firstLight),
                             finding: finding ? photo : nil, findingText: findingText
                         )
                     }
@@ -249,8 +255,20 @@ struct OwnWorkFlow: View {
         // scan's first: a side photograph taken changes nothing of it.
         let first = shots.flatMap { Self.madeHere($0, demo: model.demoMode) ? $0.file(0) : nil }
         ahead = OwnAhead.kept(ahead, first: first)
+        if first == nil || first != firstLit {
+            firstLight = nil
+            firstLit = first
+        }
         if ahead == nil, let shots, let first {
-            ahead = OwnAhead(file: first, raw: shots.raw, picture: Self.upright(shots.first))
+            let begun = OwnAhead(
+                file: first, raw: shots.raw, picture: Self.upright(shots.first), outline: shots.outline
+            )
+            ahead = begun
+            Task {
+                let told = await begun.light.value
+                // (Still the scan this photograph began.)
+                if firstLit == begun.file { firstLight = told }
+            }
         }
     }
 
@@ -263,6 +281,8 @@ struct OwnWorkFlow: View {
         mergeLater = nil
         ahead?.drop()
         ahead = nil
+        firstLight = nil
+        firstLit = nil
         forget()
         withAnimation(.easeInOut(duration: 0.3)) {
             compared = nil
@@ -600,6 +620,14 @@ struct OwnWorkFlow: View {
             note["light"] = evenField.told
             note["evened"] = finished.evened
         }
+        // What the first photograph told of it while he walked round the
+        // work, and whether that is what was gone by.
+        if let firstLight {
+            note["first_light"] = [
+                "spread": firstLight.spread, "left": firstLight.left, "sides": firstLight.sides,
+                "border": firstLight.border, "used": evenField == firstLight,
+            ] as [String: Any]
+        }
         told["note"] = note
         guard let body = try? JSONSerialization.data(withJSONObject: told, options: [.sortedKeys]) else { return false }
         do {
@@ -910,6 +938,8 @@ struct OwnWorkFlow: View {
         guard here != nil || staged, let photo, let work = cutShown, let waiting = incoming else { return }
         let surround = OwnEven.held(frameFound, about: work), chart = Self.shown(waiting.chart, of: waiting)
         let clean = self.clean, pair = here?.pair
+        // What the wall told in the first photograph, while he walked on.
+        let first = OwnAhead.spares(firstLight) ? firstLight : nil
         typealias Found = (ScanCore.Even, UIImage, UIImage?)
         // (What the pair said goes as JSON: it crosses from the task.)
         let (made, lamp) = await Task.detached(priority: .userInitiated) { () -> (Found?, Data?) in
@@ -921,6 +951,10 @@ struct OwnWorkFlow: View {
                 field = asked.field
                 lamp = try? JSONSerialization.data(withJSONObject: asked.said)
             }
+            // The wall told it in the first photograph (no pair was taken
+            // for that) and tells nothing in the scan: the same wall, by
+            // the corners the model found.
+            if field == nil, let first { field = first }
             // (`-scanEven YES`: a light made up, for the screenshots.)
             if staged, !OwnEven.uneven(field) {
                 field = ScanCore.Even(
