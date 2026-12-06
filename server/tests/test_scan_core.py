@@ -776,6 +776,21 @@ def test_the_phones_lamp_tells_the_rooms_light_as_the_server_says() -> None:
     assert field.light[2] == pytest.approx(0.35, abs=0.02)
     assert field.light[3:] == [0.0, 0.0, 0.0]
 
+    # Beside a wall's word the lamp is a second witness: how far apart
+    # the two are and which is gone by, the app's as here.
+    square = ((0.25, 0.25), (0.75, 0.25), (0.75, 0.75), (0.25, 0.75))
+    none = [0.0, 0.0, 0.0]
+    wall = evenness.Field(held("evenLight"), none, none, (0.5, 0.5), 0.01, 4, held("evenSpread")[0])
+    lamp = evenness.Field(
+        held("lampLight"), none, none, (0.5, 0.5), 0.01, 0, held("lampSpread")[0], lamp=True
+    )
+    assert [evenness.apart(wall, lamp, square)] == pytest.approx(held("evenApart"), abs=1e-5)
+    assert evenness.chosen(wall, lamp, square) is lamp
+    even = (IOS / "Frame" / "Model" / "OwnEven.swift").read_text()
+    most = re.search(r"static let apartMost = ([\d.]+)", even)
+    assert most is not None and float(most.group(1)) == evenness.APART_MOST
+    assert "apart > apartMost && lamp.spread < told.spread ? lamp : told" in even
+
     # The app reads the pair as it is to be given: its longest side, the
     # lamp's photograph by name, the lens.
     app = (IOS / "Frame" / "Model" / "OwnPairLight.swift").read_text()

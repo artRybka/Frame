@@ -121,6 +121,54 @@ enum OwnEven {
         return (out, rows, columns)
     }
 
+    /// A wall's word and the lamp's further apart than this many times
+    /// somewhere on the work: one of them is wrong (`evenness.APART_MOST`).
+    static let apartMost = 1.3
+
+    /// How many times apart, at most, `work` would come out by the two
+    /// fields: at its corners, the middles of its sides and its middle,
+    /// each field from where `one` leaves the light as it is
+    /// (`evenness.apart`); nil of what is no work or no field.
+    static func apart(_ one: ScanCore.Even, _ other: ScanCore.Even, work: [[Double]]) -> Double? {
+        guard work.count == 4, work.allSatisfy({ $0.count == 2 }), one.at.count == 2,
+              one.light.count == 6, other.light.count == 6
+        else { return nil }
+        var places = work
+        places.append([work.map { $0[0] }.reduce(0, +) / 4, work.map { $0[1] }.reduce(0, +) / 4])
+        for index in 0 ..< 4 {
+            let next = work[(index + 1) % 4]
+            places.append([(work[index][0] + next[0]) / 2, (work[index][1] + next[1]) / 2])
+        }
+        func log(_ field: ScanCore.Even, at place: [Double]) -> Double {
+            let x = place[0] - 0.5, y = place[1] - 0.5, c = field.light
+            let plane: Double = c[0] + c[1] * x + c[2] * y
+            let bend: Double = c[3] * x * x + c[4] * x * y + c[5] * y * y
+            return plane + bend
+        }
+        let mine = log(one, at: one.at), theirs = log(other, at: one.at)
+        var most = 0.0
+        for place in places {
+            let off: Double = (log(one, at: place) - mine) - (log(other, at: place) - theirs)
+            most = max(most, abs(off))
+        }
+        return exp(most)
+    }
+
+    /// The light to go by where the wall or the border told `told` and
+    /// the phone's lamp `lamp` of the same work (`evenness.chosen`). The
+    /// lamp is for where nothing else tells the light; beside a wall's
+    /// word it is a second witness (his bridge of 2026-12-06: 3.3 times
+    /// by the wall, whose fit took in the shadow under the canvas, 2.15
+    /// by the lamp, the two 1.7 times apart; his cows and his tram: 1.1
+    /// and 1.25 apart). Further apart than `apartMost` one of them is
+    /// wrong, and the one that changes the scan less is gone by. A
+    /// border's word is not doubted.
+    static func chosen(_ told: ScanCore.Even?, lamp: ScanCore.Even?, work: [[Double]]) -> ScanCore.Even? {
+        guard let told else { return lamp }
+        guard let lamp, !told.border, let apart = apart(told, lamp, work: work) else { return told }
+        return apart > apartMost && lamp.spread < told.spread ? lamp : told
+    }
+
     /// Whether there is anything to take out (`evenness.uneven`).
     static func uneven(_ field: ScanCore.Even?) -> Bool {
         guard let field else { return false }

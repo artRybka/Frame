@@ -444,15 +444,26 @@ struct OwnCornerArrows: View {
     /// how deep and how wide one is (points).
     static let first: CGFloat = 16, apart: CGFloat = 15, deep: CGFloat = 9, wide: CGFloat = 11
 
+    /// The nearest to the picture's edge that the arrows pointing in
+    /// begin (points).
+    static let edge: CGFloat = 28
+
     /// The arrowheads for `corners` in a picture of `size`: beyond each
     /// corner on the line from the work's middle through it, pointing
-    /// away (`out`), or within it, pointing at the middle.
+    /// away (`out`), or within it, pointing at the middle. A work too
+    /// near fills the picture and more: the arrows pointing in begin
+    /// within the picture then, not at corners nobody sees.
     static func marks(_ corners: [CGPoint], out: Bool, in size: CGSize) -> [Mark] {
         guard corners.count == 4, size.width > 0, size.height > 0 else { return [] }
         let points = corners.map { CGPoint(x: $0.x * size.width, y: $0.y * size.height) }
         let middle = CGPoint(x: points.map(\.x).reduce(0, +) / 4, y: points.map(\.y).reduce(0, +) / 4)
         var marks: [Mark] = []
-        for corner in points {
+        for seen in points {
+            var corner = seen
+            if !out, size.width > 2 * edge, size.height > 2 * edge {
+                corner.x = min(max(seen.x, edge), size.width - edge)
+                corner.y = min(max(seen.y, edge), size.height - edge)
+            }
             let far = hypot(corner.x - middle.x, corner.y - middle.y)
             guard far > 1 else { continue }
             let way = CGPoint(x: (corner.x - middle.x) / far, y: (corner.y - middle.y) / far)
@@ -511,10 +522,17 @@ struct OwnChartMark: View {
     let size: CGSize
 
     /// Where the word stands (points): over the chart, or under it where
-    /// the picture's top is too near.
-    static func tag(_ corners: [CGPoint], in size: CGSize) -> CGPoint {
+    /// the picture's top is too near. `turned` (the phone held on its
+    /// side, the word standing on its end): beside the chart, on its
+    /// right, or on its left where the picture's side is too near.
+    static func tag(_ corners: [CGPoint], turned: Bool = false, in size: CGSize) -> CGPoint {
         let xs = corners.map { $0.x * size.width }, ys = corners.map { $0.y * size.height }
         let top = ys.min() ?? 0, bottom = ys.max() ?? 0
+        if turned {
+            let left = xs.min() ?? 0, right = xs.max() ?? 0
+            let y = min(max((top + bottom) / 2, 70), max(70, size.height - 70))
+            return CGPoint(x: size.width - right > 40 ? right + 20 : left - 20, y: y)
+        }
         let middle = ((xs.min() ?? 0) + (xs.max() ?? 0)) / 2
         let x = min(max(middle, 70), max(70, size.width - 70))
         return CGPoint(x: x, y: top > 40 ? top - 20 : bottom + 20)
@@ -537,7 +555,7 @@ struct OwnChartMark: View {
             .background(OwnScanLook.good, in: Capsule())
             .fixedSize()
             .rotationEffect(.degrees(Double(quarter) * 90))
-            .position(Self.tag(corners, in: size))
+            .position(Self.tag(corners, turned: quarter % 2 != 0, in: size))
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Karta koloru rozpoznana")

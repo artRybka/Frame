@@ -119,7 +119,12 @@ uv run mypy src
   word wrong on his bridge of 2026-12-06 (3.3 times by the wall, 2.15 by
   the flash; the fit has two answers by how near the canvas's shadow the
   ring begins), and a ring begun further out (`RING_NEAR` 0.05) made up
-  a light of 2.6 times on his still life's plain wall. A ProRAW's numbers are not the sensor's as they stand: two
+  a light of 2.6 times on his still life's plain wall. Beside a wall's
+  word the pair is a second witness (`evenness.chosen`, the truth; the
+  app's `OwnEven.chosen`, its number and fixture held by
+  `tests/test_scan_core.py`): where the two would leave the work more
+  than `APART_MOST` apart, the one that changes the scan less is gone
+  by; a mount's word is not doubted. A ProRAW's numbers are not the sensor's as they stand: two
   photographs are at one measure by their times, their gains and each
   DNG's baseline exposure (−1.6 to +4.7 stops in his), and in green
   alone (red and blue are kept in each photograph's own white balance).

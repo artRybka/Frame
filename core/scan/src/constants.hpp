@@ -258,6 +258,7 @@ inline constexpr double WEIGHED_LEAST = 0.02;
 
 namespace frame::even {
 
+inline constexpr double APART_MOST = 1.3;
 inline constexpr double BORDER_FAR = 0.05;
 inline constexpr double BORDER_LEFT = 0.045;
 inline constexpr double BORDER_LIGHT = 0.12;

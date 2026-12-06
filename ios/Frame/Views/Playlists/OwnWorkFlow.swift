@@ -620,6 +620,13 @@ struct OwnWorkFlow: View {
             note["light"] = evenField.told
             note["evened"] = finished.evened
         }
+        // The corners the light was looked for by (his, on the photograph
+        // shown) and the frame's: what the scan's making is tested on.
+        if let cutShown {
+            var cut: [String: Any] = ["work": cutShown, "by": cutBy]
+            if let frameFound { cut["frame"] = frameFound }
+            note["cut"] = cut
+        }
         // What the first photograph told of it while he walked round the
         // work, and whether that is what was gone by.
         if let firstLight {
@@ -945,11 +952,21 @@ struct OwnWorkFlow: View {
         let (made, lamp) = await Task.detached(priority: .userInitiated) { () -> (Found?, Data?) in
             var field = OwnEven.find(in: clean ?? photo, work: work, surround: surround, chart: chart)
             var lamp: Data?
-            // No wall and no mount: the phone's lamp, where the scan has its pair.
-            if field == nil, let pair {
+            // The phone's lamp, where the scan has its pair: alone where
+            // no wall and no mount tells the light, a second witness
+            // beside a wall's word (`OwnEven.chosen`).
+            if let pair, field?.border != true {
                 let asked = OwnEven.asked(in: clean ?? photo, work: work, chart: chart, by: pair)
-                field = asked.field
-                lamp = try? JSONSerialization.data(withJSONObject: asked.said)
+                var said = asked.said
+                if let wall = field {
+                    said["wall"] = wall.spread
+                    if let other = asked.field, let apart = OwnEven.apart(wall, other, work: work) {
+                        said["apart"] = (apart * 1000).rounded() / 1000
+                    }
+                }
+                field = OwnEven.chosen(field, lamp: asked.field, work: work)
+                said["taken"] = field?.lamp ?? false
+                lamp = try? JSONSerialization.data(withJSONObject: said)
             }
             // The wall told it in the first photograph (no pair was taken
             // for that) and tells nothing in the scan: the same wall, by

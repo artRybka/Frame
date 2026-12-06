@@ -8,6 +8,7 @@ from collections.abc import Callable
 
 import cv2
 import numpy as np
+import pytest
 from numpy.typing import NDArray
 
 from frame_server.imaging import evenness
@@ -455,3 +456,39 @@ def test_a_weak_lamp_and_light_all_but_even_tell_nothing() -> None:
     # Two photographs that are not one view, a lens that is none.
     assert evenness.by_lamp(room, lit[::-1].copy(), scale, picture, work, lens) is None
     assert evenness.by_lamp(room, lit, scale, picture, work, 0.0) is None
+
+
+def test_a_wall_and_a_lamp_far_apart_go_by_the_one_that_changes_less() -> None:
+    """His bridge of 2026-12-06: 3.3 times by the wall, whose ring took in
+    the shadow under the canvas, 2.15 by the lamp; his tram and his cows
+    had the two within 1.25 of each other."""
+    work = ((0.2, 0.2), (0.8, 0.2), (0.8, 0.8), (0.2, 0.8))
+    none = [0.0, 0.0, 0.0]
+
+    def told(light: list[float], spread: float, **kind: bool) -> evenness.Field:
+        return evenness.Field(
+            light + [0.0] * (6 - len(light)), none, none, (0.5, 0.1), 0.02, 4, spread, **kind
+        )
+
+    wall = told([0.0, -0.45, -1.0, 0.0, -0.8, 0.0], 3.3)
+    lamp = told([0.0, -0.45, -0.55], 2.15, lamp=True)
+    assert evenness.apart(wall, lamp, work) == pytest.approx(evenness.apart(lamp, wall, work))
+    assert evenness.apart(wall, lamp, work) > evenness.APART_MOST
+    assert evenness.chosen(wall, lamp, work) is lamp
+    # The lamp says more than the wall: the wall's word stays.
+    assert (
+        evenness.chosen(
+            told([0.0, -0.45, -0.55], 2.15), told([0.0, -0.45, -1.4], 3.6, lamp=True), work
+        ).lamp
+        is False
+    )
+    # Near each other: the wall's.
+    near = told([0.0, -0.4, -0.5], 2.0, lamp=True)
+    assert evenness.apart(told([0.0, -0.45, -0.55], 2.15), near, work) < evenness.APART_MOST
+    assert evenness.chosen(told([0.0, -0.45, -0.55], 2.15), near, work).lamp is False
+    # A border's word is not doubted, and either alone is the light.
+    mount = told([0.0, -0.45, -1.0, 0.0, -0.8, 0.0], 3.3, border=True)
+    assert evenness.chosen(mount, lamp, work) is mount
+    assert evenness.chosen(None, lamp, work) is lamp
+    assert evenness.chosen(wall, None, work) is wall
+    assert evenness.chosen(None, None, work) is None
