@@ -77,9 +77,10 @@ struct OwnScanLook: Equatable {
     var pill: (text: String, symbol: String, colour: Color)? {
         switch advice {
         case .hold: ("Nie ruszaj telefonu", "camera.aperture", Self.good)
-        case .nearer: ("Podejdź bliżej", "arrow.up.left.and.arrow.down.right", Self.wait)
-        case .farther: ("Odsuń się", "arrow.down.right.and.arrow.up.left", Self.wait)
-        case .close: ("Odsuń się", "arrow.down.right.and.arrow.up.left", Self.wait)
+        // (Beside these two words the sign itself is drawn, `OwnStepSign`.)
+        case .nearer: ("Podejdź bliżej", "chevron.up", Self.wait)
+        case .farther: ("Odsuń się", "chevron.down", Self.wait)
+        case .close: ("Odsuń się", "chevron.down", Self.wait)
         case .straight: ("Stań na wprost", "arrow.left.and.right", Self.wait)
         case .level: ("Trzymaj telefon prosto", "iphone", Self.wait)
         case .aim: ("Wyceluj w dzieło", "scope", Self.wait)
@@ -93,10 +94,10 @@ struct OwnScanLook: Equatable {
     }
 
     /// The work is to grow in the picture (true) or to be smaller in it
-    /// (false): arrows at its corners say which, with the word (Mateusz
-    /// 2026-12-06 18:46 UTC: "A gdyby do odsuń się / podejdź bliżej -
-    /// dodać strzałki, jakiś animowany symbol od narożników?"). nil when
-    /// neither is asked.
+    /// (false): a sign in its middle says which, and the same sign by
+    /// the word (`OwnStepSign`; Mateusz 2026-12-06 18:46 UTC: "A gdyby do
+    /// odsuń się / podejdź bliżej - dodać strzałki, jakiś animowany
+    /// symbol od narożników?"). nil when neither is asked.
     var grows: Bool? {
         switch advice {
         case .nearer: true
@@ -193,10 +194,6 @@ struct OwnScanOverlay: View {
                 .animation(.linear(duration: 0.3), value: chart)
                 .transition(.opacity)
         }
-        if let live = look.live, live.count == 4, let grows = look.grows, taking == nil {
-            OwnCornerArrows(corners: live, out: grows)
-                .transition(.opacity)
-        }
         if look.number == 1, let live = look.live {
             OutlineShape(corners: live)
                 .stroke(look.matched ? OwnScanLook.good : OwnScanLook.wait,
@@ -216,6 +213,16 @@ struct OwnScanOverlay: View {
                     .animation(.linear(duration: 0.14), value: live)
                     .transition(.opacity)
             }
+        }
+        // Over the outline: the way to step, as the world stands.
+        if let live = look.live, let nearer = look.grows, taking == nil,
+           let at = OwnStepSign.place(live, in: size) {
+            OwnStepSign(nearer: nearer)
+                .frame(width: OwnStepSign.large.width, height: OwnStepSign.large.height)
+                .rotationEffect(.degrees(Double(look.quarter) * 90))
+                .position(at)
+                .animation(.linear(duration: 0.14), value: live)
+                .transition(.opacity)
         }
     }
 
@@ -260,7 +267,12 @@ struct OwnScanOverlay: View {
                 Label {
                     Text(bound: word.text)
                 } icon: {
-                    if let symbol = word.symbol { Image(systemName: symbol) }
+                    if let nearer = look.grows, taking == nil {
+                        OwnStepSign(nearer: nearer, colour: .black, shaded: false)
+                            .frame(width: OwnStepSign.small.width, height: OwnStepSign.small.height)
+                    } else if let symbol = word.symbol {
+                        Image(systemName: symbol)
+                    }
                 }
                 .font(.title3.weight(.semibold))
                 .multilineTextAlignment(.center)
@@ -423,77 +435,98 @@ struct OwnShotRing: View {
 }
 
 /// The work is to grow in the picture, or to be smaller in it: three
-/// arrowheads at each of its corners, lit one after another away from
-/// the work or into it (as `OwnScanArrows` say which way to walk).
-struct OwnCornerArrows: View {
-    /// The work's corners (0–1 on the picture).
-    let corners: [CGPoint]
-    /// Away from the work: come nearer, it is to be larger.
-    let out: Bool
+/// arrowheads in its middle, as a way seen along the floor (the far one
+/// small, the near one large), lit one after another into the picture
+/// for "come nearer" and out of it for "step back" (as `OwnScanArrows`
+/// say which way to walk). The same sign, small, stands by the word.
+/// Arrowheads at the work's corners went before it for a day, and
+/// sketches of a frame to reach, arrows at its sides and a disc in its
+/// middle (Mateusz 2026-12-06 20:42 UTC, of arrows at the sides: "nie
+/// jestem przekonany czy nie zbyt podobne do przejdź w lewo / prawo";
+/// 20:49, of these in a sketch: "D, ale strzałki większe. Rozumiem że
+/// animowane. Takie same strzałki trzeba dać przy podpisie").
+struct OwnStepSign: View {
+    /// Into the picture: come nearer.
+    let nearer: Bool
+    var colour: Color = .white
+    /// Over a picture: with a shade about each arrowhead.
+    var shaded = true
 
-    /// One arrowhead: its two ends, its tip, and which of its corner's
-    /// three it is, counted the way they point.
+    /// One arrowhead: its two ends, its tip, which of the three it is,
+    /// counted the way they are lit, and how thick its line is.
     struct Mark: Equatable {
         var from: CGPoint
         var tip: CGPoint
         var to: CGPoint
         var step: Int
+        var line: CGFloat
     }
 
-    /// How far from its corner the first stands, how far apart they are,
-    /// how deep and how wide one is (points).
-    static let first: CGFloat = 16, apart: CGFloat = 15, deep: CGFloat = 9, wide: CGFloat = 11
+    /// The sign over the work, and by the word (points).
+    static let large = CGSize(width: 92, height: 96)
+    static let small = CGSize(width: 24, height: 24)
 
-    /// The arrowheads for `corners` in a picture of `size`: beyond each
-    /// corner on the line from the work's middle through it, pointing
-    /// away (`out`), or within it, pointing at the middle.
-    static func marks(_ corners: [CGPoint], out: Bool, in size: CGSize) -> [Mark] {
-        guard corners.count == 4, size.width > 0, size.height > 0 else { return [] }
-        let points = corners.map { CGPoint(x: $0.x * size.width, y: $0.y * size.height) }
-        let middle = CGPoint(x: points.map(\.x).reduce(0, +) / 4, y: points.map(\.y).reduce(0, +) / 4)
+    /// Each arrowhead from the far one to the near: half its width (of
+    /// the sign's), where its middle is (of the sign's height) and how
+    /// thick its line is (of the nearest's); how deep one is, of half
+    /// its width; the nearest's line, of the sign's width.
+    static let halves: [CGFloat] = [0.22, 0.34, 0.5]
+    static let heights: [CGFloat] = [0.14, 0.42, 0.79]
+    static let lines: [CGFloat] = [0.7, 0.85, 1]
+    static let deep: CGFloat = 0.62
+    static let line: CGFloat = 0.065
+
+    /// The arrowheads in a sign of `size`: the far one at the top, all
+    /// pointing up (into the picture: `nearer`) or down, and lit from
+    /// the near one to the far or from the far one to the near.
+    static func marks(nearer: Bool, in size: CGSize) -> [Mark] {
+        guard size.width > 0, size.height > 0 else { return [] }
+        let thick: CGFloat = max(1.5, size.width * line)
+        let room: CGFloat = size.width - thick
         var marks: [Mark] = []
-        for corner in points {
-            let far = hypot(corner.x - middle.x, corner.y - middle.y)
-            guard far > 1 else { continue }
-            let way = CGPoint(x: (corner.x - middle.x) / far, y: (corner.y - middle.y) / far)
-            let across = CGPoint(x: -way.y, y: way.x)
-            let sign: CGFloat = out ? 1 : -1
-            for step in 0 ..< 3 {
-                let along: CGFloat = sign * (first + apart * CGFloat(step))
-                let point: CGFloat = sign * deep
-                let base = CGPoint(x: corner.x + way.x * along, y: corner.y + way.y * along)
-                marks.append(Mark(
-                    from: CGPoint(x: base.x + across.x * wide, y: base.y + across.y * wide),
-                    tip: CGPoint(x: base.x + way.x * point, y: base.y + way.y * point),
-                    to: CGPoint(x: base.x - across.x * wide, y: base.y - across.y * wide),
-                    step: step
-                ))
-            }
+        for row in 0 ..< 3 {
+            let half: CGFloat = halves[row] * room
+            let middle: CGFloat = heights[row] * size.height
+            let point: CGFloat = (nearer ? -0.5 : 0.5) * deep * half
+            marks.append(Mark(
+                from: CGPoint(x: size.width / 2 - half, y: middle - point),
+                tip: CGPoint(x: size.width / 2, y: middle + point),
+                to: CGPoint(x: size.width / 2 + half, y: middle - point),
+                step: nearer ? 2 - row : row,
+                line: max(1.5, thick * lines[row])
+            ))
         }
         return marks
+    }
+
+    /// Where the large sign stands in a picture of `size`: the middle of
+    /// the work (`corners`, 0–1 on the picture), and within the picture
+    /// where the work is half out of it.
+    static func place(_ corners: [CGPoint], in size: CGSize) -> CGPoint? {
+        let across: CGFloat = large.width / 2 + 8, down: CGFloat = large.height / 2 + 8
+        guard corners.count == 4, size.width > 2 * across, size.height > 2 * down else { return nil }
+        let x: CGFloat = corners.map(\.x).reduce(0, +) / 4 * size.width
+        let y: CGFloat = corners.map(\.y).reduce(0, +) / 4 * size.height
+        return CGPoint(x: min(max(x, across), size.width - across), y: min(max(y, down), size.height - down))
     }
 
     var body: some View {
         TimelineView(.animation(minimumInterval: 1.0 / 30)) { time in
             let phase = time.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1.2) / 1.2
             Canvas { context, size in
-                for mark in Self.marks(corners, out: out, in: size) {
+                for mark in Self.marks(nearer: nearer, in: size) {
                     var path = Path()
                     path.move(to: mark.from)
                     path.addLine(to: mark.tip)
                     path.addLine(to: mark.to)
-                    let lit = OwnScanArrows.lit(mark.step, at: phase)
                     context.stroke(
-                        path, with: .color(.black.opacity(0.4 * lit)),
-                        style: StrokeStyle(lineWidth: 9, lineCap: .round, lineJoin: .round)
-                    )
-                    context.stroke(
-                        path, with: .color(OwnScanLook.wait.opacity(lit)),
-                        style: StrokeStyle(lineWidth: 5, lineCap: .round, lineJoin: .round)
+                        path, with: .color(colour.opacity(OwnScanArrows.lit(mark.step, at: phase))),
+                        style: StrokeStyle(lineWidth: mark.line, lineCap: .round, lineJoin: .round)
                     )
                 }
             }
         }
+        .shadow(color: .black.opacity(shaded ? 0.55 : 0), radius: 4)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
@@ -511,10 +544,17 @@ struct OwnChartMark: View {
     let size: CGSize
 
     /// Where the word stands (points): over the chart, or under it where
-    /// the picture's top is too near.
-    static func tag(_ corners: [CGPoint], in size: CGSize) -> CGPoint {
+    /// the picture's top is too near. `turned` (the phone held on its
+    /// side, the word standing on its end): beside the chart, on its
+    /// right, or on its left where the picture's side is too near.
+    static func tag(_ corners: [CGPoint], turned: Bool = false, in size: CGSize) -> CGPoint {
         let xs = corners.map { $0.x * size.width }, ys = corners.map { $0.y * size.height }
         let top = ys.min() ?? 0, bottom = ys.max() ?? 0
+        if turned {
+            let left = xs.min() ?? 0, right = xs.max() ?? 0
+            let y = min(max((top + bottom) / 2, 70), max(70, size.height - 70))
+            return CGPoint(x: size.width - right > 40 ? right + 20 : left - 20, y: y)
+        }
         let middle = ((xs.min() ?? 0) + (xs.max() ?? 0)) / 2
         let x = min(max(middle, 70), max(70, size.width - 70))
         return CGPoint(x: x, y: top > 40 ? top - 20 : bottom + 20)
@@ -537,7 +577,7 @@ struct OwnChartMark: View {
             .background(OwnScanLook.good, in: Capsule())
             .fixedSize()
             .rotationEffect(.degrees(Double(quarter) * 90))
-            .position(Self.tag(corners, in: size))
+            .position(Self.tag(corners, turned: quarter % 2 != 0, in: size))
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Karta koloru rozpoznana")

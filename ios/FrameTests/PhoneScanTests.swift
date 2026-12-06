@@ -1524,6 +1524,9 @@ final class PhoneScanTests: XCTestCase {
     /// `tests/test_scan_core.py` draws the same and holds these).
     static let lampLight: [Double] = [-2.284356, -0.505035, 0.358463, 0.0, 0.0, 0.0]
     static let lampSpread = 1.656
+    /// How far apart `evenLight` and `lampLight` are across the work of
+    /// the wall's fixture (`evenness.apart`; the server's test holds it).
+    static let evenApart = 1.461441
 
     /// Mateusz 2026-12-06 09:58 UTC: "Zastanów się jak możemy wyrównywać
     /// światło dla dzieł które nie wiszą na jednolitej ścianie"; 10:02:
@@ -1599,6 +1602,65 @@ final class PhoneScanTests: XCTestCase {
         XCTAssertEqual(field.red, [0, 0, 0])
         XCTAssertEqual(field.told["lamp"] as? Bool, true)
         XCTAssertTrue(OwnEven.uneven(field))
+
+        // Beside a wall's word the lamp is a second witness
+        // (`evenness.chosen`): further apart than `apartMost`, the one
+        // that changes the scan less is gone by.
+        var wall = ScanCore.Even(
+            light: Self.evenLight, red: [0, 0, 0], blue: [0, 0, 0], at: [0.5, 0.5],
+            left: 0.01, sides: 4, spread: Self.evenSpread
+        )
+        let lamp = ScanCore.Even(
+            light: Self.lampLight, red: [0, 0, 0], blue: [0, 0, 0], at: [0.5, 0.5],
+            left: 0.01, sides: 0, spread: Self.lampSpread, lamp: true
+        )
+        let square: [[Double]] = [[0.25, 0.25], [0.75, 0.25], [0.75, 0.75], [0.25, 0.75]]
+        XCTAssertEqual(try XCTUnwrap(OwnEven.apart(wall, lamp, work: square)), Self.evenApart, accuracy: 1e-5)
+        XCTAssertEqual(try XCTUnwrap(OwnEven.apart(wall, wall, work: square)), 1, accuracy: 1e-9)
+        XCTAssertNil(OwnEven.apart(wall, lamp, work: []))
+        XCTAssertEqual(OwnEven.chosen(wall, lamp: lamp, work: square), lamp)
+        XCTAssertEqual(OwnEven.chosen(wall, lamp: nil, work: square), wall)
+        XCTAssertEqual(OwnEven.chosen(nil, lamp: lamp, work: square), lamp)
+        XCTAssertNil(OwnEven.chosen(nil, lamp: nil, work: square))
+        // (The lamp says more than the wall: the wall's word stays.)
+        var more = lamp
+        more.spread = 2.5
+        XCTAssertEqual(OwnEven.chosen(wall, lamp: more, work: square), wall)
+        // (Near each other: the wall's.)
+        var near = wall
+        near.light[1] += 0.2
+        near.lamp = true
+        near.spread = 2.0
+        XCTAssertEqual(OwnEven.chosen(wall, lamp: near, work: square), wall)
+        // The wall read a second time from further out (`OwnEven.twice`):
+        // far apart, the further ring's word and nothing sure; the same
+        // from both, sure.
+        var further = lamp
+        further.lamp = false
+        let unsure = OwnEven.settled(wall, further: further, work: square)
+        XCTAssertEqual(unsure.field, further)
+        XCTAssertFalse(unsure.sure)
+        let sure = OwnEven.settled(wall, further: wall, work: square)
+        XCTAssertEqual(sure.field, wall)
+        XCTAssertTrue(sure.sure)
+        // (A little apart: the wall's word as it was, not sure.)
+        var nearby = wall
+        nearby.light[2] += 0.6
+        let off = try XCTUnwrap(OwnEven.apart(wall, nearby, work: square))
+        XCTAssertTrue(off > OwnEven.ringSure && off <= OwnEven.ringDoubt)
+        let doubted = OwnEven.settled(wall, further: nearby, work: square)
+        XCTAssertEqual(doubted.field, wall)
+        XCTAssertFalse(doubted.sure)
+        XCTAssertFalse(OwnEven.settled(wall, further: nil, work: square).sure)
+        XCTAssertNil(OwnEven.settled(nil, further: wall, work: square).field)
+        let grown = OwnEven.grown(square, by: OwnEven.ringOut)
+        XCTAssertEqual(grown[0][0], 0.235, accuracy: 1e-9)
+        XCTAssertEqual(grown[2][1], 0.765, accuracy: 1e-9)
+        // (A border's word is not doubted.)
+        wall.border = true
+        XCTAssertEqual(OwnEven.chosen(wall, lamp: lamp, work: square), wall)
+        XCTAssertFalse(OwnEven.settled(wall, further: further, work: square).sure)
+        XCTAssertEqual(OwnEven.settled(wall, further: further, work: square).field, wall)
 
         // A lamp that adds little beside the room tells nothing.
         let weak: [Float] = zip(bare, lit).map { (room: Float, lamp: Float) -> Float in

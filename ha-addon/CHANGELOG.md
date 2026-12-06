@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.145.562
+
+- Skan własnego dzieła jest krótszy o parę zdjęć z błyskiem (ok. 4 s),
+  gdy ściana wokół dzieła pewnie mówi, jak pada światło: ściana czytana
+  jest dwa razy, drugi raz nieco dalej od dzieła, i musi powiedzieć to
+  samo.
+- Gdy para z błyskiem jest, staje się drugim świadkiem obok ściany: przy
+  dużej rozbieżności skan idzie według odczytu, który zmienia go mniej.
+- Aparat skanu: „Podejdź bliżej” i „Odsuń się” pokazuje animowany znak
+  z trzech strzałek na środku dzieła i przy napisie, zamiast strzałek od
+  narożników.
+- Aparat skanu trzymany poziomo: podpis „Karta koloru” stoi obok karty,
+  nie na niej.
+- Notatki skanu dla testów: `lamp` (ściana, rozbieżność, co wzięto),
+  `wall`, `cut`, `first_light.sure`.
+
 ## 1.145.561
 
 - Własne dzieła: „Dodaj” po skanie nie czeka już kilku sekund. Serwer

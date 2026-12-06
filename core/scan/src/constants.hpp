@@ -258,6 +258,7 @@ inline constexpr double WEIGHED_LEAST = 0.02;
 
 namespace frame::even {
 
+inline constexpr double APART_MOST = 1.3;
 inline constexpr double BORDER_FAR = 0.05;
 inline constexpr double BORDER_LEFT = 0.045;
 inline constexpr double BORDER_LIGHT = 0.12;
@@ -282,8 +283,11 @@ inline constexpr double LAMP_WORTH = 1.3;
 inline constexpr double LEFT_MOST = 0.07;
 inline constexpr std::array<double, 3> LUMA{0.2126, 0.7152, 0.0722};
 inline constexpr double ODD = 1.5;
+inline constexpr double RING_DOUBT = 1.25;
 inline constexpr double RING_FAR = 0.45;
 inline constexpr double RING_NEAR = 0.035;
+inline constexpr double RING_OUT = 0.03;
+inline constexpr double RING_SURE = 1.1;
 inline constexpr int ROUNDS = 8;
 inline constexpr int SIDE = 384;
 inline constexpr int SIDES_LEAST = 2;

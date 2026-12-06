@@ -121,6 +121,89 @@ enum OwnEven {
         return (out, rows, columns)
     }
 
+    /// A wall's word and the lamp's further apart than this many times
+    /// somewhere on the work: one of them is wrong (`evenness.APART_MOST`).
+    static let apartMost = 1.3
+
+    /// How many times apart, at most, `work` would come out by the two
+    /// fields: at its corners, the middles of its sides and its middle,
+    /// each field from where `one` leaves the light as it is
+    /// (`evenness.apart`); nil of what is no work or no field.
+    static func apart(_ one: ScanCore.Even, _ other: ScanCore.Even, work: [[Double]]) -> Double? {
+        guard work.count == 4, work.allSatisfy({ $0.count == 2 }), one.at.count == 2,
+              one.light.count == 6, other.light.count == 6
+        else { return nil }
+        var places = work
+        places.append([work.map { $0[0] }.reduce(0, +) / 4, work.map { $0[1] }.reduce(0, +) / 4])
+        for index in 0 ..< 4 {
+            let next = work[(index + 1) % 4]
+            places.append([(work[index][0] + next[0]) / 2, (work[index][1] + next[1]) / 2])
+        }
+        func log(_ field: ScanCore.Even, at place: [Double]) -> Double {
+            let x = place[0] - 0.5, y = place[1] - 0.5, c = field.light
+            let plane: Double = c[0] + c[1] * x + c[2] * y
+            let bend: Double = c[3] * x * x + c[4] * x * y + c[5] * y * y
+            return plane + bend
+        }
+        let mine = log(one, at: one.at), theirs = log(other, at: one.at)
+        var most = 0.0
+        for place in places {
+            let off: Double = (log(one, at: place) - mine) - (log(other, at: place) - theirs)
+            most = max(most, abs(off))
+        }
+        return exp(most)
+    }
+
+    /// The light to go by where the wall or the border told `told` and
+    /// the phone's lamp `lamp` of the same work (`evenness.chosen`). The
+    /// lamp is for where nothing else tells the light; beside a wall's
+    /// word it is a second witness (his bridge of 2026-12-06: 3.3 times
+    /// by the wall, whose fit took in the shadow under the canvas, 2.15
+    /// by the lamp, the two 1.7 times apart; his cows and his tram: 1.1
+    /// and 1.25 apart). Further apart than `apartMost` one of them is
+    /// wrong, and the one that changes the scan less is gone by. A
+    /// border's word is not doubted.
+    static func chosen(_ told: ScanCore.Even?, lamp: ScanCore.Even?, work: [[Double]]) -> ScanCore.Even? {
+        guard let told else { return lamp }
+        guard let lamp, !told.border, let apart = apart(told, lamp, work: work) else { return told }
+        return apart > apartMost && lamp.spread < told.spread ? lamp : told
+    }
+
+    /// A wall's word is held against the same wall read from a ring begun
+    /// so much of the work's size further out: sure where the two leave
+    /// the work no further apart than `ringSure` times, and the further
+    /// ring's where they are more than `ringDoubt` apart
+    /// (`evenness.RING_OUT`, `RING_SURE`, `RING_DOUBT`). The shadow a
+    /// canvas casts lies nearest it: his bridge of 2026-12-06 read 3.5
+    /// times by the nearer ring and 1.9 by the further (1.8 apart; its
+    /// flash said 2.15), where his other walls were 1.01 to 1.15 apart.
+    static let ringOut = 0.03
+    static let ringSure = 1.1
+    static let ringDoubt = 1.25
+
+    /// `quad` with each corner so much of its size further from its
+    /// middle (`evenness._grown`).
+    static func grown(_ quad: [[Double]], by: Double) -> [[Double]] {
+        guard !quad.isEmpty, quad.allSatisfy({ $0.count == 2 }) else { return quad }
+        let x = quad.map { $0[0] }.reduce(0, +) / Double(quad.count)
+        let y = quad.map { $0[1] }.reduce(0, +) / Double(quad.count)
+        let times = 1 + 2 * by
+        return quad.map { [x + ($0[0] - x) * times, y + ($0[1] - y) * times] }
+    }
+
+    /// What a wall's word comes to, held against the same wall read from
+    /// further out, and whether it is sure (`evenness.settled`). A
+    /// border's word and no word are as they are, and neither is sure.
+    static func settled(
+        _ told: ScanCore.Even?, further: ScanCore.Even?, work: [[Double]]
+    ) -> (field: ScanCore.Even?, sure: Bool) {
+        guard let told, !told.border, let further, !further.border,
+              let off = apart(told, further, work: work)
+        else { return (told, false) }
+        if off > ringDoubt { return (further, false) }
+        return (told, off <= ringSure)
+    }
+
     /// Whether there is anything to take out (`evenness.uneven`).
     static func uneven(_ field: ScanCore.Even?) -> Bool {
         guard let field else { return false }
@@ -153,6 +236,27 @@ enum OwnEven {
         return try? ScanCore.evenField(
             in: small.pixels, rows: small.rows, columns: small.columns, work: work, surround: surround, chart: chart
         )
+    }
+
+    /// The same, a wall's word held against the same wall read from a
+    /// ring begun `ringOut` further out: the light, and whether the wall
+    /// tells it surely (`evenness.twice`). A sure wall needs no second
+    /// witness: the scan whose first photograph has one takes no pair
+    /// with the phone's flash (Mateusz 2026-12-06 20:26 UTC: "Wolę
+    /// szybszy skan gdy błysk nie jest potrzebny"). Never on the main
+    /// thread.
+    static func twice(
+        in image: UIImage, work: [[Double]], surround: [[Double]]?, chart: [[Double]]?
+    ) -> (field: ScanCore.Even?, sure: Bool) {
+        guard let small = drawn(image, side: lookedSide) else { return (nil, false) }
+        func read(_ about: [[Double]]?) -> ScanCore.Even? {
+            try? ScanCore.evenField(
+                in: small.pixels, rows: small.rows, columns: small.columns, work: work, surround: about, chart: chart
+            )
+        }
+        let near = read(surround)
+        guard let told = near, !told.border else { return (near, false) }
+        return settled(told, further: read(grown(surround ?? work, by: ringOut)), work: work)
     }
 
     /// `image` (the photograph the field was found in, at any size) in

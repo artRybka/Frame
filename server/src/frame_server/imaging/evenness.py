@@ -149,6 +149,21 @@ LAMP_WORTH = 1.3
 #: length sees: its two sides' lengths within this of each other (log).
 LAMP_SHAPE = 0.25
 #: How light a colour is (linear light).
+#: A wall's word and the lamp's further apart than this many times
+#: somewhere on the work: one of them is wrong (:func:`chosen`).
+APART_MOST = 1.3
+
+#: A wall's word is held against the same wall read from a ring begun so
+#: much of the work's size further out (:func:`twice`): sure where the
+#: two leave the work no further apart than :data:`RING_SURE` times, and
+#: the further ring's where they are more than :data:`RING_DOUBT` apart.
+#: The shadow a canvas casts lies nearest it: his bridge of 2026-12-06
+#: read 3.5 times by the nearer ring and 1.9 by the further (1.8 apart;
+#: its flash said 2.15), where his other walls were 1.01 to 1.15 apart.
+RING_OUT = 0.03
+RING_SURE = 1.1
+RING_DOUBT = 1.25
+
 LUMA = (0.2126, 0.7152, 0.0722)
 
 
@@ -633,6 +648,84 @@ def _within(quad: Floats, place: Floats) -> Floats:
 
 def _poly(c: NDArray[Any], x: NDArray[Any], y: NDArray[Any]) -> NDArray[Any]:
     return c[0] + c[1] * x + c[2] * y + c[3] * x * x + c[4] * x * y + c[5] * y * y
+
+
+def apart(one: Field, other: Field, work: Quad) -> float:
+    """How many times apart, at most, the work would come out by the two
+    fields: at its corners, the middles of its sides and its middle, each
+    field from where ``one`` leaves the light as it is."""
+    quad = np.array(work, np.float64)
+    places = np.vstack(
+        [
+            quad,
+            quad.mean(axis=0)[None],
+            (quad + np.roll(quad, -1, axis=0)) / 2,
+            np.array(one.at)[None],
+        ]
+    )
+    logs = [
+        _poly(np.array(field.light), places[:, 0] - 0.5, places[:, 1] - 0.5)
+        for field in (one, other)
+    ]
+    off = (logs[0][:-1] - logs[0][-1]) - (logs[1][:-1] - logs[1][-1])
+    return float(np.exp(np.abs(off).max()))
+
+
+def settled(told: Field | None, further: Field | None, work: Quad) -> tuple[Field | None, bool]:
+    """What a wall's word comes to, held against the same wall read from
+    further out, and whether it is sure (:func:`twice`). A border's word
+    and no word are as they are, and neither is sure: under glass the
+    room lies on a mount in the scan's first photograph."""
+    if told is None or told.border:
+        return told, False
+    if further is None or further.border:
+        return told, False
+    off = apart(told, further, work)
+    if off > RING_DOUBT:
+        return further, False
+    return told, off <= RING_SURE
+
+
+def twice(
+    picture: NDArray[np.uint8],
+    work: Quad,
+    surround: Quad | None = None,
+    chart: Quad | None = None,
+) -> tuple[Field | None, bool]:
+    """:func:`find`, a wall's word held against the same wall read from a
+    ring begun :data:`RING_OUT` further out: the light, and whether the
+    wall tells it surely. A sure wall needs no second witness: the scan
+    whose first photograph has one takes no pair with the phone's flash
+    (Mateusz 2026-12-06 20:26 UTC: "Wolę szybszy skan gdy błysk nie jest
+    potrzebny")."""
+    told = find(picture, work, surround, chart)
+    if told is None or told.border:
+        return told, False
+    outer = _grown(np.array(surround if surround is not None else work, np.float64), RING_OUT)
+    further = find(picture, work, [(float(x), float(y)) for x, y in outer], chart)
+    return settled(told, further, work)
+
+
+def chosen(told: Field | None, lamp: Field | None, work: Quad) -> Field | None:
+    """The light to go by where the wall or the border told ``told`` and
+    the phone's lamp ``lamp`` of the same ``work`` (either may be None).
+
+    The lamp is for where nothing else tells the light. Where a wall
+    tells it too, the lamp is a second witness: the two were 1.1 to 1.25
+    times apart on his cows and his tram of 2026-12-06, and 1.4 on his
+    bridge, whose wall said 3.3 times where its lamp said 2.15 (the
+    wall's fit has two answers there, by how much of the shadow under the
+    canvas its ring takes in: 3.3–3.5 and 1.9). Further apart than
+    :data:`APART_MOST` one of them is wrong, and the one that changes the
+    scan less is gone by. A border's word is not doubted: the lamp bore
+    it out to a hundredth on his cows."""
+    if told is None:
+        return lamp
+    if lamp is None or told.border:
+        return told
+    if apart(told, lamp, work) > APART_MOST and lamp.spread < told.spread:
+        return lamp
+    return told
 
 
 def uneven(field: Field | None) -> bool:

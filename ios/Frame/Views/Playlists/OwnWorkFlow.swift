@@ -109,9 +109,10 @@ struct OwnWorkFlow: View {
     @State private var ahead: OwnAhead?
     /// The room's light as the scan's first photograph told it while he
     /// walked round the work (`OwnAhead.light`), and whose it is: where
-    /// the wall told it the camera takes no pair with the flash, and it
-    /// is the light to go by should the scan itself tell none.
-    @State private var firstLight: ScanCore.Even?
+    /// the wall told it surely the camera takes no pair with the flash,
+    /// and it is the light to go by should the scan itself tell none, or
+    /// its wall not surely.
+    @State private var firstLight: OwnAhead.Light?
     @State private var firstLit: Data?
     /// The three photographs being made one, while he sets the corners on
     /// the first: by the phone itself (`PhoneScan`; Mateusz 2026-11-19
@@ -620,12 +621,19 @@ struct OwnWorkFlow: View {
             note["light"] = evenField.told
             note["evened"] = finished.evened
         }
+        // The corners the light was looked for by (his, on the photograph
+        // shown) and the frame's: what the scan's making is tested on.
+        if let cutShown {
+            var cut: [String: Any] = ["work": cutShown, "by": cutBy]
+            if let frameFound { cut["frame"] = frameFound }
+            note["cut"] = cut
+        }
         // What the first photograph told of it while he walked round the
         // work, and whether that is what was gone by.
-        if let firstLight {
+        if let first = firstLight, let field = first.field {
             note["first_light"] = [
-                "spread": firstLight.spread, "left": firstLight.left, "sides": firstLight.sides,
-                "border": firstLight.border, "used": evenField == firstLight,
+                "spread": field.spread, "left": field.left, "sides": field.sides,
+                "border": field.border, "sure": first.sure, "used": evenField == field,
             ] as [String: Any]
         }
         told["note"] = note
@@ -939,22 +947,43 @@ struct OwnWorkFlow: View {
         let surround = OwnEven.held(frameFound, about: work), chart = Self.shown(waiting.chart, of: waiting)
         let clean = self.clean, pair = here?.pair
         // What the wall told in the first photograph, while he walked on.
-        let first = OwnPair.spared && OwnAhead.spares(firstLight) ? firstLight : nil
+        let first = OwnPair.spared && OwnAhead.spares(firstLight) ? firstLight?.field : nil
         typealias Found = (ScanCore.Even, UIImage, UIImage?)
-        // (What the pair said goes as JSON: it crosses from the task.)
-        let (made, lamp) = await Task.detached(priority: .userInitiated) { () -> (Found?, Data?) in
-            var field = OwnEven.find(in: clean ?? photo, work: work, surround: surround, chart: chart)
+        // (What the pair and the wall said goes as JSON: it crosses from
+        // the task.)
+        let (made, lamp, wall) = await Task.detached(priority: .userInitiated) { () -> (Found?, Data?, Data?) in
+            // The wall is read twice, the second time from a little
+            // further out: a canvas's shadow lies nearest it.
+            let told = OwnEven.twice(in: clean ?? photo, work: work, surround: surround, chart: chart)
+            var field = told.field
+            var noted: [String: Any] = ["sure": told.sure]
+            if let field { noted["spread"] = field.spread }
             var lamp: Data?
-            // No wall and no mount: the phone's lamp, where the scan has its pair.
-            if field == nil, let pair {
+            // The phone's lamp, where the scan has its pair: alone where
+            // no wall and no mount tells the light, a second witness
+            // beside a wall's word (`OwnEven.chosen`).
+            if let pair, field?.border != true {
                 let asked = OwnEven.asked(in: clean ?? photo, work: work, chart: chart, by: pair)
-                field = asked.field
-                lamp = try? JSONSerialization.data(withJSONObject: asked.said)
+                var said = asked.said
+                if let wall = field {
+                    said["wall"] = wall.spread
+                    if let other = asked.field, let apart = OwnEven.apart(wall, other, work: work) {
+                        said["apart"] = (apart * 1000).rounded() / 1000
+                    }
+                }
+                field = OwnEven.chosen(field, lamp: asked.field, work: work)
+                said["taken"] = field?.lamp ?? false
+                lamp = try? JSONSerialization.data(withJSONObject: said)
             }
-            // The wall told it in the first photograph (no pair was taken
-            // for that) and tells nothing in the scan: the same wall, by
-            // the corners the model found.
-            if field == nil, let first { field = first }
+            // The wall told it surely in the first photograph (no pair
+            // was taken for that) and the scan tells nothing, or its wall
+            // not surely (the three made one move a shadow's edge): the
+            // same wall, by the corners the model found.
+            if let first, field?.border != true, field == nil || (pair == nil && !told.sure) {
+                field = first
+                noted["first"] = true
+            }
+            let wall = try? JSONSerialization.data(withJSONObject: noted)
             // (`-scanEven YES`: a light made up, for the screenshots.)
             if staged, !OwnEven.uneven(field) {
                 field = ScanCore.Even(
@@ -962,13 +991,16 @@ struct OwnWorkFlow: View {
                     left: 0.02, sides: 4, spread: 1.6
                 )
             }
-            guard let field, OwnEven.uneven(field), let lit = OwnEven.applied(photo, by: field) else { return (nil, lamp) }
-            guard let clean else { return ((field, lit, nil), lamp) }
-            guard let scan = OwnEven.applied(clean, by: field) else { return (nil, lamp) }
-            return ((field, lit, scan), lamp)
+            guard let field, OwnEven.uneven(field), let lit = OwnEven.applied(photo, by: field) else {
+                return (nil, lamp, wall)
+            }
+            guard let clean else { return ((field, lit, nil), lamp, wall) }
+            guard let scan = OwnEven.applied(clean, by: field) else { return (nil, lamp, wall) }
+            return ((field, lit, scan), lamp, wall)
         }.value
         guard incoming?.token == waiting.token else { return }
         if let lamp, let said = try? JSONSerialization.jsonObject(with: lamp) { here?.note["lamp"] = said }
+        if let wall, let said = try? JSONSerialization.jsonObject(with: wall) { here?.note["wall"] = said }
         guard let made else { return }
         evenField = made.0
         evened = (photo: made.1, clean: made.2)

@@ -114,12 +114,25 @@ uv run mypy src
   (`OwnAhead.light`, `spares`; Mateusz 2026-12-06 18:25 UTC: "na pewno 5
   jeżeli zadziała"): a mount's word spares none (under glass the room
   lies on it in that photograph), and what that wall told is gone by
-  where the scan made of the three tells nothing. `OwnPair.spared` is
-  false until the wall is read more surely: the pair showed the wall's
-  word wrong on his bridge of 2026-12-06 (3.3 times by the wall, 2.15 by
-  the flash; the fit has two answers by how near the canvas's shadow the
-  ring begins), and a ring begun further out (`RING_NEAR` 0.05) made up
-  a light of 2.6 times on his still life's plain wall. A ProRAW's numbers are not the sensor's as they stand: two
+  where the scan made of the three tells nothing, or its wall not
+  surely. The pair is spared only by a wall that tells the light surely
+  (Mateusz 2026-12-06 20:26 UTC: "Wolę szybszy skan gdy błysk nie jest
+  potrzebny"; `OwnPair.spared`): the pair showed the wall's word wrong
+  on his bridge of 2026-12-06 (3.3 times by the wall, 2.15 by the flash;
+  the fit has two answers by how near the canvas's shadow the ring
+  begins), and a ring begun further out for every wall (`RING_NEAR`
+  0.05) made up a light of 2.6 times on his still life's plain wall. So
+  a wall is read twice, the second time from a ring begun `RING_OUT`
+  further out (`evenness.twice` and `settled`, the truth; the app's
+  `OwnEven.twice`, its numbers held by `tests/test_scan_core.py`): sure
+  where the two leave the work within `RING_SURE` of each other, the
+  further ring's word where they are more than `RING_DOUBT` apart, and
+  a mount's word never sure. Beside a wall's
+  word the pair is a second witness (`evenness.chosen`, the truth; the
+  app's `OwnEven.chosen`, its number and fixture held by
+  `tests/test_scan_core.py`): where the two would leave the work more
+  than `APART_MOST` apart, the one that changes the scan less is gone
+  by; a mount's word is not doubted. A ProRAW's numbers are not the sensor's as they stand: two
   photographs are at one measure by their times, their gains and each
   DNG's baseline exposure (−1.6 to +4.7 stops in his), and in green
   alone (red and blue are kept in each photograph's own white balance).
