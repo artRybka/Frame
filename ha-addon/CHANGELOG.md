@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.145.558
+
+- Skan: krzywy obrys śledzony przez aparat nie odbiera już narożników
+  znalezionych przez model (pierwsza martwa natura z 6.12 poszła bez
+  łączenia zdjęć); gdy narożników nie ma wcale, łączenie trzech zdjęć
+  rusza po zatwierdzeniu „Kadru” w narożnikach ustawionych ręcznie,
+  a „Kadr” o tym mówi.
+
 ## 1.145.557
 
 - Skan: po ostatnim zdjęciu z boku telefon robi jeszcze trzy zdjęcia
