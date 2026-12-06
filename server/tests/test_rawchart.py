@@ -159,3 +159,30 @@ def test_the_charts_patches_are_those_made_since_2014() -> None:
     assert np.abs(greys - np.array(brightness.CHART_GREYS)).max() < 0.06
     # A chart to draw is what sRGB shows of them.
     assert rawchart.patches().shape == (24, 3) and rawchart.patches()[17, 0] == 0
+
+
+def test_a_chart_a_little_off_all_over_is_still_the_chart() -> None:
+    """Mateusz 2026-12-06 22:30 UTC: "Ostatni skan - dlaczego nie
+    wykorzystał karty koloru?" His chart stood whole above the canvas in
+    a warm, mixed light: every patch a little off once put back and none
+    far (0.0271, where it had been 0.009 to 0.017 in thirty scans), and
+    it was refused at 0.025 without a word."""
+    base = rawchart.patches().astype(np.float64)
+
+    def off(by: float) -> np.ndarray:
+        rng = np.random.default_rng(1)
+        return np.clip(base + rng.normal(0, by, base.shape), 0, 255).astype(np.uint8)
+
+    light = _sensed(_scene(_board(off(12))))
+    chart = rawchart.find(light)
+    assert chart is not None and 0.025 < chart.left < rawchart.LEFT_MOST
+    assert chart.used >= 20
+    # What it gives is still near the colours: a field of the painting.
+    field = srgb_to_linear(np.array([170, 60, 50]) / 255)
+    got = rawchart.true(light, chart)[400:500, 350:550].reshape(-1, 3).mean(0)
+    assert np.linalg.norm(linear_to_oklab(got) - linear_to_oklab(field)) < 0.04
+    # Further off than that it is no chart to go by.
+    far = rawchart.find(_sensed(_scene(_board(off(24)))))
+    assert far is None
+    # A patch is left out as before: only one far off the others.
+    assert rawchart.OUTLYING == 0.025 < rawchart.LEFT_MOST

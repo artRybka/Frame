@@ -37,6 +37,12 @@ struct OwnShots {
     /// read in that light on the phone (`PhoneChart`). `files[0]` is the
     /// phone's own picture of the same moment.
     var raw: Data? = nil
+    /// Where the camera saw a colour chart's patches as the first
+    /// photograph was taken (`OwnChartSeen`; their corners as `outline`'s
+    /// are): kept out of the wall the room's light is first read by
+    /// (`OwnAhead.light`), and said in the scan's note, where a chart
+    /// seen and not read in the sensor's light shows.
+    var chart: [[Double]]? = nil
     /// The room tracking's picture of the work from where the first was
     /// taken (`OwnArSession.same`), as a side photograph's file is: the
     /// side photographs' colours are brought to the first's by it.
@@ -913,7 +919,8 @@ struct OwnCamera: View {
             plain = !OwnScanArc.extras(server: model.serverUpdate?.version)
             let shots = OwnShots(
                 first: image, depth: depth, files: file.map { [$0] } ?? [],
-                outline: seen.map { $0.map { [Double($0.x), Double($0.y)] } }, raw: file != nil ? raw : nil
+                outline: seen.map { $0.map { [Double($0.x), Double($0.y)] } }, raw: file != nil ? raw : nil,
+                chart: chart.map { $0.map { [Double($0.x), Double($0.y)] } }
             )
             withAnimation(.easeInOut(duration: 0.25)) { scan = shots }
             if OwnArSession.supported {

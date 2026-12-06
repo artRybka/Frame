@@ -21,7 +21,7 @@ final class OwnChartSeen {
     static let held: TimeInterval = 3
     /// The long side of the picture it is looked for in.
     static let side = 640
-    /// How far off the chart's patches may be once put back (0.025 in the
+    /// How far off the chart's patches may be once put back (0.05 in the
     /// sensor's light, `rawchart.LEFT_MOST`): in his scans' running
     /// pictures the chart was 0.022 to 0.036 off, and of 186 photographs
     /// of his works nothing but a chart came within 0.08.

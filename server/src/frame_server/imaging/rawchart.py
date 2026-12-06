@@ -118,12 +118,21 @@ SEEN_TOP = 0.9
 #: brightest light (where the sensor stops) tells nothing of its colour.
 CLIPPED = 0.98
 #: The most the patches may be off their colours once put back (mean
-#: OKLab distance): his chart in the sensor's light came to 0.011, what
-#: the detector mistakes for a chart to 0.1 and more.
-LEFT_MOST = 0.025
+#: OKLab distance): his chart in the sensor's light came to 0.011 by day
+#: and 0.014 to 0.015 in the evening's room, what the detector mistakes
+#: for a chart to 0.1 and more (in the camera's running pictures, which
+#: are not the sensor's light, nothing but a chart came within 0.08 in
+#: 186 photographs of his works). It was 0.025 until his Girl with a
+#: Pearl of 2026-12-06 22:30 UTC: the chart whole and plain above the
+#: canvas in a warmer, mixed light, every patch a little off and none
+#: far (0.0271), refused without a word after the camera had marked it
+#: ("Ostatni skan - dlaczego nie wykorzystał karty koloru?").
+LEFT_MOST = 0.05
 #: A patch this many times further off than the middle one after the
-#: first fit (a glint on it, a finger) is left out of the second.
+#: first fit (a glint on it, a finger) is left out of the second; one no
+#: further off than :data:`OUTLYING` never is.
 OUTLIER = 3.0
+OUTLYING = 0.025
 #: The fewest patches the matrix is made of.
 PATCHES_LEAST = 16
 #: Rows of a photograph put right at a time.
@@ -275,7 +284,7 @@ def fit(measured: Floats, top: float) -> tuple[Floats, float, int] | None:
         solved, *_ = np.linalg.lstsq(given[kept] * w, _REFERENCE[kept] * w, rcond=None)
         matrix = solved.T
         far = off(given @ matrix.T)
-        again = told & (far <= max(OUTLIER * float(np.median(far[told])), LEFT_MOST))
+        again = told & (far <= max(OUTLIER * float(np.median(far[told])), OUTLYING))
         if (again == kept).all():
             break
         kept = again
