@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.145.563
+
+- Skan: karta koloru jest przyjmowana także w cieplejszym, mieszanym
+  świetle (próg dopasowania 0,05 zamiast 0,025; „Dziewczyna z perłą”
+  z 6.12 została odrzucona przy 0,027 i poszła bez karty).
+- Skan: para zdjęć z błyskiem jest naprawdę pomijana, gdy ściana mówi
+  światło pewnie. W 1.145.562 światło z pierwszego zdjęcia czekało na
+  odczyt karty (ok. 9 s) i decyzja zawsze przychodziła za późno; teraz
+  czyta się je od razu.
+- Skan: w notatkach źródeł `chart_seen`, `first_light` (zawsze, z czasem
+  i powodem) i `wall`.
+
 ## 1.145.562
 
 - Skan własnego dzieła jest krótszy o parę zdjęć z błyskiem (ok. 4 s),
