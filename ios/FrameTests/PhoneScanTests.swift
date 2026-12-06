@@ -1535,16 +1535,22 @@ final class PhoneScanTests: XCTestCase {
         func paint(_ x: Double, _ y: Double) -> Double {
             guard x >= 0.2, x < 0.8, y >= 0.3, y < 1.05 else { return 0.7 }
             let i = Int(floor(x * 40)), j = Int(floor(y * 40))
-            return 0.08 + 0.5 * Double((i * 73 + j * 151 + i * j * 7) % 97) / 97
+            let block: Int = (i * 73 + j * 151 + i * j * 7) % 97
+            let share: Double = Double(block) / 97
+            return 0.08 + 0.5 * share
         }
-        func room(_ x: Double, _ y: Double) -> Double { exp(-0.5 * (x - 0.5) + 0.35 * (y * 0.75 - 0.5)) }
+        func room(_ x: Double, _ y: Double) -> Double {
+            let across: Double = -0.5 * (x - 0.5), down: Double = 0.35 * (y * 0.75 - 0.5)
+            return exp(across + down)
+        }
         let rows = 640, columns = 480
         var pixels = [UInt8](repeating: 0, count: rows * columns * 3)
         for py in 0 ..< rows {
             for px in 0 ..< columns {
                 let x = (Double(px) + 0.5) / 480, y = (Double(py) + 0.5) / 480
-                let light = min(1, 0.6 * paint(x, y) * room(x, y))
-                let coded = light <= 0.0031308 ? light * 12.92 : 1.055 * pow(light, 1 / 2.4) - 0.055
+                let light: Double = min(1, 0.6 * paint(x, y) * room(x, y))
+                let curved: Double = 1.055 * pow(light, 1 / 2.4) - 0.055
+                let coded: Double = light <= 0.0031308 ? light * 12.92 : curved
                 let byte = UInt8((255 * coded).rounded(.toNearestOrEven))
                 for c in 0 ..< 3 { pixels[(py * columns + px) * 3 + c] = byte }
             }
@@ -1554,24 +1560,28 @@ final class PhoneScanTests: XCTestCase {
         let focal = 24 / 43.27
         let length = focal * Double(pairColumns * pairColumns + pairRows * pairRows).squareRoot()
         let turn = 28.0 * Double.pi / 180
-        let eye = (x: 0.5 + 1.25 * sin(turn), y: 640.0 / 480 / 2, z: -1.25 * cos(turn))
+        let eye: (x: Double, y: Double, z: Double) = (0.5 + 1.25 * sin(turn), 640.0 / 480 / 2, -1.25 * cos(turn))
         // The lens looks at the work's middle: right (cos, 0, sin), up (0, 1, 0), ahead (-sin, 0, cos).
         func seen(_ u: Int, _ v: Int) -> (x: Double, y: Double, lamp: Double) {
-            let a = (Double(u) + 0.5 - 512) / length, b = (Double(v) + 0.5 - 384) / length
-            let long = (a * a + b * b + 1).squareRoot()
-            let ray = (a / long, b / long, 1 / long)
-            let across = ray.0 * cos(turn) - ray.2 * sin(turn), deep = ray.0 * sin(turn) + ray.2 * cos(turn)
-            let way = -eye.z / deep
+            let a: Double = (Double(u) + 0.5 - 512) / length, b: Double = (Double(v) + 0.5 - 384) / length
+            let long: Double = (a * a + b * b + 1).squareRoot()
+            let ray: (Double, Double, Double) = (a / long, b / long, 1 / long)
+            let across: Double = ray.0 * cos(turn) - ray.2 * sin(turn)
+            let deep: Double = ray.0 * sin(turn) + ray.2 * cos(turn)
+            let way: Double = -eye.z / deep
             return (eye.x + way * across, eye.y + way * ray.1, deep / (way * way))
         }
-        let strong = 2.0 * room(0.5, 640.0 / 480 / 2) / seen(512, 384).lamp
+        let middle: Double = room(0.5, 640.0 / 480 / 2)
+        let strong: Double = 2.0 * middle / seen(512, 384).lamp
         var bare = [Float](repeating: 0, count: pairRows * pairColumns)
         var lit = bare
         for v in 0 ..< pairRows {
             for u in 0 ..< pairColumns {
                 let (x, y, lamp) = seen(u, v)
-                bare[v * pairColumns + u] = Float(0.3 * paint(x, y) * room(x, y))
-                lit[v * pairColumns + u] = Float(0.3 * paint(x, y) * (room(x, y) + strong * lamp) / 3.0)
+                let paper: Double = 0.3 * paint(x, y), here: Double = room(x, y)
+                let both: Double = here + strong * lamp
+                bare[v * pairColumns + u] = Float(paper * here)
+                lit[v * pairColumns + u] = Float(paper * both / 3.0)
             }
         }
         let work = [[0.2, 0.225], [0.8, 0.225], [0.8, 0.7875], [0.2, 0.7875]]
@@ -1591,7 +1601,10 @@ final class PhoneScanTests: XCTestCase {
         XCTAssertTrue(OwnEven.uneven(field))
 
         // A lamp that adds little beside the room tells nothing.
-        let weak = zip(bare, lit).map { ($0 + 0.2 * ($1 * 3 - $0)) / 3 }
+        let weak: [Float] = zip(bare, lit).map { (room: Float, lamp: Float) -> Float in
+            let alone: Float = lamp * 3 - room
+            return (room + 0.2 * alone) / 3
+        }
         XCTAssertNil(try ScanCore.lampField(
             room: bare, lit: weak, pairRows: pairRows, pairColumns: pairColumns, scale: 3,
             in: pixels, rows: rows, columns: columns, work: work, chart: nil, focal: focal

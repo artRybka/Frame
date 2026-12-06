@@ -758,9 +758,12 @@ def test_the_phones_lamp_tells_the_rooms_light_as_the_server_says() -> None:
 
     for line in (
         "(i * 73 + j * 151 + i * j * 7) % 97",
-        "exp(-0.5 * (x - 0.5) + 0.35 * (y * 0.75 - 0.5))",
+        "let across: Double = -0.5 * (x - 0.5), down: Double = 0.35 * (y * 0.75 - 0.5)",
+        "return exp(across + down)",
         "let turn = 28.0 * Double.pi / 180",
-        "0.3 * paint(x, y) * (room(x, y) + strong * lamp) / 3.0",
+        "let paper: Double = 0.3 * paint(x, y), here: Double = room(x, y)",
+        "let both: Double = here + strong * lamp",
+        "Float(paper * both / 3.0)",
     ):
         assert line in text, line
     field = evenness.by_lamp(*_lamp_pair())
