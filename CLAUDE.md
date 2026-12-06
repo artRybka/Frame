@@ -69,7 +69,10 @@ uv run mypy src
   `POST /api/own/photos` with `finished`): chart, cut, merge, the lens's
   bend (`OwnLensChoice`, `lens.py`'s numbers held by
   `tests/test_scan_core.py`), white balance (`OwnBalance.levels`, held to
-  `balance.apply`) and brightness. The server keeps it as it came and does
+  `balance.apply`) and brightness. Between its steps the pixels go as
+  they are (`OwnScanFile`, `.npy`), and the finished scan is the one
+  JPEG written of them, its colour whole (`PhoneScan.finished`; Mateusz
+  2026-12-06: "Oglądam też skany w powiększeniu na telefonie"). The server keeps it as it came and does
   nothing to it; what the phone cannot merge goes as the one photograph.
   What the phone made a scan of (the DNG, the camera's photographs, the
   side ones, its note) follows it in the background (`OwnSources`,
@@ -81,12 +84,15 @@ uv run mypy src
   of a scan by the wall about the work (`imaging/evenness.py`, the truth;
   the core's `scan_even.cpp`, checked with `tools/even.py`; the app's
   `OwnEven`, its fixture and number held by `tests/test_scan_core.py`;
-  Mateusz 2026-12-05 17:21 UTC): found once he has set the corners, his
+  Mateusz 2026-12-05 17:21 UTC): found once he has set the corners (in
+  the scan of the three where there is one: reflections on a mount hide
+  its light), his
   to turn off on the scan's page, taken out after the three are made one
   (a work under glass loses its reflections first) and before the
   balance and the brightness. Where the work has a plain light border
-  within its corners (a passe-partout: `evenness._by_border`), that
-  tells the light and the wall is not asked (his cows under glass of
+  within its corners (a passe-partout: `evenness._by_border`, looked
+  for up to `BORDER_STEPS` steps in, past a frame's shade or its bar),
+  that tells the light and the wall is not asked (his cows under glass of
   2026-12-05, whose wall lay in their deep frame's shade). The side
   photographs are the room tracking's frames, another camera's way with
   colour than the first's sensor light: the tracking's picture from the

@@ -37,6 +37,9 @@ enum PhoneChart {
     struct Made: @unchecked Sendable {
         /// The photograph in the chart's colours, as the server is sent it.
         var file: Data
+        /// The same pixel for pixel, for the scan to be made of
+        /// (`OwnScanFile`); nil where it could not be kept.
+        var whole: OwnScanFile?
         /// The same for the screen (no longer than `OwnPicture.shownSide`).
         var shown: UIImage
         var chart: ScanCore.RawChart
@@ -132,17 +135,19 @@ enum PhoneChart {
         }) else { return nil }
 
         // And whole, strip by strip: 48 MP of floats would be 800 MB.
-        let file: Data
+        let all: (pixels: Data, rows: Int, columns: Int)
         if seen.rows == Int(whole.height), seen.columns == Int(whole.width) {
-            guard let jpeg = PhoneScan.jpeg(pixels: Data(small), rows: seen.rows, columns: seen.columns)
-            else { return nil }
-            file = jpeg
+            all = (Data(small), seen.rows, seen.columns)
         } else {
-            guard let jpeg = try autoreleasepool(invoking: { try trued(filter, by: chart) }) else { return nil }
-            file = jpeg
+            guard let drawn = try autoreleasepool(invoking: { try trued(filter, by: chart) }) else { return nil }
+            all = drawn
         }
+        guard let file = autoreleasepool(invoking: {
+            PhoneScan.jpeg(pixels: all.pixels, rows: all.rows, columns: all.columns)
+        }) else { return nil }
         return Made(
-            file: file, shown: shownImage, chart: chart, table: table,
+            file: file, whole: OwnScanFile.keeping(pixels: all.pixels, rows: all.rows, columns: all.columns),
+            shown: shownImage, chart: chart, table: table,
             seconds: ProcessInfo.processInfo.systemUptime - began
         )
     }
@@ -167,8 +172,10 @@ enum PhoneChart {
         return (pixels, rows, columns)
     }
 
-    /// The whole DNG in the chart's colours, as a plain JPEG.
-    private static func trued(_ filter: CIRAWFilter, by chart: ScanCore.RawChart) throws -> Data? {
+    /// The whole DNG in the chart's colours: its pixels (rows × columns × RGB).
+    private static func trued(
+        _ filter: CIRAWFilter, by chart: ScanCore.RawChart
+    ) throws -> (pixels: Data, rows: Int, columns: Int)? {
         filter.scaleFactor = 1
         guard let image = filter.outputImage else { return nil }
         let extent = image.extent
@@ -197,7 +204,7 @@ enum PhoneChart {
                 }
             }
         }
-        return PhoneScan.jpeg(pixels: out, rows: rows, columns: columns)
+        return (out, rows, columns)
     }
 
     /// Pixels (rows × columns × RGB, sRGB) as a picture.

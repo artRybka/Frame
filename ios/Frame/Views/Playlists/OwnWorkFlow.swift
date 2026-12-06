@@ -457,7 +457,7 @@ struct OwnWorkFlow: View {
             foundByCamera = seen != nil
             frameFound = seen == nil ? Self.shown(sent.surround, of: sent) : nil
             if !shots.sides.isEmpty {
-                let token = sent.token, table = own?.table, straight = sent.straight
+                let token = sent.token, table = own?.table, straight = sent.straight, whole = own?.whole
                 let within = PhoneScan.valid(sent.corners) ?? PhoneScan.valid(shots.outline)
                 let size = (sent.width, sent.height)
                 merging = Task {
@@ -481,7 +481,9 @@ struct OwnWorkFlow: View {
                     }
                     let scanning = self.scanning, heat = ProcessInfo.processInfo.thermalState
                     spared("merge")
-                    guard let scan = await scanning.make(shots, corners: within, table: table, straight: straight)
+                    guard let scan = await scanning.make(
+                        shots, corners: within, table: table, straight: straight, whole: whole
+                    )
                     else {
                         unmerged(scanning.failed ?? "the scan could not be made", token: token)
                         return
@@ -523,10 +525,14 @@ struct OwnWorkFlow: View {
         let bright = lightable ? self.bright : nil
         let first = made.first, mergedStraight = made.made?.straight
         let light = even ? evenField : nil
+        // Pixel for pixel where the phone kept them so: the chart's
+        // colours' picture (only where that is the first), the merge's.
+        let firstWhole = phoneChart.flatMap { $0.file == first ? $0.whole : nil }
+        let mergedWhole = scan != nil ? made.made?.whole : nil
         guard let finished = await Task.detached(priority: .userInitiated, operation: {
             OwnFinish.make(
                 first: first, merged: scan, mergedStraight: mergedStraight, bend: bend, balance: balance,
-                bright: bright, even: light
+                bright: bright, even: light, firstWhole: firstWhole, mergedWhole: mergedWhole
             )
         }).value
         else {
@@ -829,7 +835,10 @@ struct OwnWorkFlow: View {
     /// The room's light looked for by the wall about the work as he cut
     /// it (`OwnEven`), where the scan is made whole here, and the
     /// photograph and the scan he is shown put in even light: the scan's
-    /// page offers it then, and the one photograph is made so.
+    /// page offers it then, and the one photograph is made so. It is
+    /// looked for in the scan of the three where there is one: a mount
+    /// under glass with the room's reflections on it was too far off any
+    /// field to tell the light (his cows of 2026-12-06).
     private func lightFound() async {
         evenField = nil
         evened = nil
@@ -839,7 +848,7 @@ struct OwnWorkFlow: View {
         let surround = OwnEven.held(frameFound, about: work), chart = Self.shown(waiting.chart, of: waiting)
         let clean = self.clean
         let made = await Task.detached(priority: .userInitiated) { () -> (ScanCore.Even, UIImage, UIImage?)? in
-            var field = OwnEven.find(in: photo, work: work, surround: surround, chart: chart)
+            var field = OwnEven.find(in: clean ?? photo, work: work, surround: surround, chart: chart)
             // (`-scanEven YES`: a light made up, for the screenshots.)
             if staged, !OwnEven.uneven(field) {
                 field = ScanCore.Even(

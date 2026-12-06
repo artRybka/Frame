@@ -219,15 +219,16 @@ Told by_wall(const Light& light, const cv::Point2d outer[4], const cv::Point2d* 
     return told;
 }
 
-// `evenness._by_border`: the field by the work's own plain border.
-Told by_border(const Light& light, const cv::Point2d work[4]) {
+// `evenness._by_band`: the field by the band `deeper` in than the first.
+Told by_band(const Light& light, const cv::Point2d work[4], double deeper) {
     const cv::Mat& small = light.small;
     const int rows = small.rows, columns = small.cols;
-    cv::Mat outer = inside(work, -BORDER_NEAR, small.size()), within = inside(work, -BORDER_FAR, small.size());
+    const double near = BORDER_NEAR + deeper, far = BORDER_FAR + deeper;
+    cv::Mat outer = inside(work, -near, small.size()), within = inside(work, -far, small.size());
     cv::Point2d middle(0, 0), inner[4];
     for (int k = 0; k < 4; k++) middle += work[k];
     middle *= 0.25;
-    for (int k = 0; k < 4; k++) inner[k] = middle + (work[k] - middle) * (1 + 2 * -BORDER_FAR);
+    for (int k = 0; k < 4; k++) inner[k] = middle + (work[k] - middle) * (1 + 2 * -far);
     double x0, y0, x1, y1;
     bounds(inner, x0, y0, x1, y1);
 
@@ -264,6 +265,16 @@ Told by_border(const Light& light, const cv::Point2d work[4]) {
     Told told = told_by(own, rows, columns, {0, 1, 2, 3, 4, 5}, BORDER_LEFT);
     told.sides = 4;
     return told;
+}
+
+// `evenness._by_border`: the field by the work's own plain border, looked
+// for further in where the band at its edge is none.
+Told by_border(const Light& light, const cv::Point2d work[4]) {
+    for (int step = 0; step < BORDER_STEPS; step++) {
+        Told told = by_band(light, work, step * BORDER_STEP);
+        if (told.found) return told;
+    }
+    return Told();
 }
 
 // `evenness._within`: `place` where it lies within `quad`, else where the

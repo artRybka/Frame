@@ -72,12 +72,14 @@ def scene(
     seed: int = 5,
     mount: float = 0.0,
     shade: tuple[float, ...] | None = None,
+    cast: float = 0.0,
 ) -> Scene:
     """A work on a wall in a room's light (``lit`` false: in even light,
     as it is at the photograph's middle). ``mount``: so much of the work
     within its corners is a white mount about it; ``shade``: the light
     the wall is in, where it is another than the work's (a deep frame's
-    shade on a dark wall)."""
+    shade on a dark wall); ``cast``: so much of the work within its
+    corners lies in its frame's shade on the right and at the foot."""
     rng = np.random.default_rng(seed)
     light = np.empty((ROWS, COLUMNS, 3))
     light[:] = WALL
@@ -94,6 +96,9 @@ def scene(
         (x0, y0), (x1, y1) = np.array(work).min(axis=0), np.array(work).max(axis=0)
         inner = _quad(x0 + mount, y0 + mount, x1 - mount, y1 - mount)
         _fill(light, work, (0.8, 0.8, 0.77))
+        if cast:
+            _fill(light, _quad(x1 - cast, y0, x1, y1), (0.5, 0.5, 0.48))
+            _fill(light, _quad(x0, y1 - cast, x1, y1), (0.5, 0.5, 0.48))
         _work(light, inner, rng)
     if chart is not None:
         _fill(light, chart, (0.03, 0.03, 0.03))
@@ -138,6 +143,7 @@ SCENES: dict[str, Callable[[], Scene]] = {
     "a mount": lambda: scene(mount=0.07, frame=0.03, chart=CHART, shade=SHADE),
     "a mount, no chart": lambda: scene(mount=0.07, shade=SHADE),
     "a narrow mount": lambda: scene(mount=0.012),
+    "a mount in its frame's shade": lambda: scene(mount=0.07, shade=SHADE, cast=0.02),
 }
 
 
@@ -261,6 +267,34 @@ def test_a_mount_tells_the_light_where_the_work_has_one_and_the_wall_is_not_aske
     assert bare is not None and bare.border
     plain = evenness.find(*scene())
     assert plain is not None and not plain.border
+
+
+def test_a_mount_is_looked_for_past_its_frames_shade_and_past_the_frame() -> None:
+    """His cows of 2026-12-06, in light from a window beside them: the
+    frame's shade lay on the mount further than the band begins, and the
+    mount was just too far off its field to tell."""
+    picture, work, surround, chart = SCENES["a mount in its frame's shade"]()
+    assert evenness._by_band(*_seen(picture, work), 0.0) is None
+    field = evenness.find(picture, work, surround, chart)
+    assert field is not None and field.border
+    assert np.allclose(field.light[1:], (-0.5, -0.8, 0.3, -0.4, 0.2), atol=0.05)
+    # Corners set on the frame: its bar lies before the mount.
+    picture, work, surround, chart = SCENES["a mount"]()
+    assert surround is not None
+    framed = evenness.find(picture, surround, None, chart)
+    assert framed is not None and framed.border
+    assert np.allclose(framed.light[1:], (-0.5, -0.8, 0.3, -0.4, 0.2), atol=0.05)
+
+
+def _seen(
+    picture: NDArray[np.uint8], work: Quad
+) -> tuple[NDArray[np.float64], NDArray[np.float64], NDArray[np.bool_], NDArray[np.float64]]:
+    """What :func:`evenness._by_band` is given of ``picture``."""
+    light = evenness._linear(picture)
+    seen = light @ np.array(evenness.LUMA)
+    usable = (seen > evenness.DARK) & (light.max(axis=2) < evenness.TOP) & (light.min(axis=2) > 0)
+    rows, columns = picture.shape[:2]
+    return light, seen, usable, np.array(work, np.float64) * [columns, rows]
 
 
 def test_a_mount_too_narrow_to_tell_leaves_it_to_the_wall() -> None:

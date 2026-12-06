@@ -107,6 +107,9 @@ OWN_MAX = 9000
 #: for the full-screen viewer (:meth:`ImageCache.fine`): about a screen's
 #: worth each, read as files while zooming in.
 FINE_TILE = 2048
+#: How good a tile's JPEG is, its colour not halved (Mateusz 2026-12-06:
+#: "Oglądam też skany w powiększeniu na telefonie. Zależy mi na jakości.").
+FINE_QUALITY = 95
 #: A work that much longer than its original is worth its tiles.
 FINE_MORE = 1.15
 #: A picture whose long side is shorter than this is worth a sharper copy
@@ -813,7 +816,10 @@ class ImageCache:
                     round((col + 1) * width / cols),
                     round((row + 1) * height / rows),
                 )
-                shown.crop(box).save(making / f"{row}-{col}.jpg", "JPEG", quality=92)
+                # What he looks at closest: its colour at its whole size.
+                shown.crop(box).save(
+                    making / f"{row}-{col}.jpg", "JPEG", quality=FINE_QUALITY, subsampling=0
+                )
         listed = {
             "width": width,
             "height": height,
