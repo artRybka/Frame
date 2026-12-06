@@ -3628,7 +3628,7 @@ struct MineTerm: Sendable, Identifiable {
 }
 
 /// One chip of a search or of a smart playlist's rules.
-struct SearchToken: Hashable, Sendable, Identifiable {
+struct SearchToken: Codable, Hashable, Sendable, Identifiable {
     /// artist | word | look | title | style | subject | period | technique | mine
     /// | museum | museum-out (a museum left out) | color, or for rules of older
     /// playlists: legacy-style | legacy-subject (museum facet values).

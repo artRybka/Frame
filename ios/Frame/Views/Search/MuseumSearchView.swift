@@ -302,6 +302,12 @@ struct MuseumSearchView: View {
             // CI screenshots: the suggestions for words typed (their order
             // and marks, Mateusz 2026-11-19).
             if LaunchRoute.screen == "search-typed", lookup.text.isEmpty {
+                // And three last searches under them (Mateusz 2026-12-06).
+                RecentSearches.write([
+                    [SearchToken(kind: "word", key: "huśtawka", name: "huśtawka")],
+                    [SearchToken.title("Water Lilies"), SearchToken(kind: "artist", key: "Claude Monet", name: "Claude Monet")],
+                    [SearchToken(kind: "artist", key: "Katsushika Hokusai", name: "Katsushika Hokusai")],
+                ], for: model.me?.id ?? RecentSearches.thisPhone)
                 lookup.text = LaunchRoute.typed ?? "van gogh"
                 try? await Task.sleep(for: .milliseconds(600))
                 fieldFocused = true
