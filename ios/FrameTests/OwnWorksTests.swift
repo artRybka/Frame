@@ -802,6 +802,29 @@ final class OwnWorksTests: XCTestCase {
         XCTAssertNil(OwnCameraSession.kept(nil, was: door, missed: 0).outline)
     }
 
+    /// His scans of 2026-12-06: the model's corners of a mount under glass
+    /// and of a canvas with a chart on its edge leant as the photograph
+    /// did not, and he set them again each time. The outline the camera
+    /// followed tells such corners from those he kept.
+    func testCornersThatLeanAsTheCamerasOutlineDidNotAreNotGoneBy() {
+        let aspect = 0.75
+        // A mount under glass: the model's top edge ran up to the right.
+        let mount = [[0.10092, 0.27726], [0.88994, 0.21405], [0.88374, 0.82468], [0.10401, 0.81528]]
+        let mountSeen = [[0.09867, 0.24986], [0.86063, 0.24452], [0.86061, 0.81396], [0.10797, 0.81026]]
+        XCTAssertFalse(OwnLocalCut.borneOut(mount, by: mountSeen, aspect: aspect))
+        // A canvas with a chart on its edge.
+        let canvas = [[0.21771, 0.19407], [0.71484, 0.05562], [0.98764, 0.84611], [0.23268, 0.95345]]
+        let canvasSeen = [[0.22104, 0.17539], [0.89316, 0.1871], [0.87222, 0.83943], [0.22873, 0.84791]]
+        XCTAssertFalse(OwnLocalCut.borneOut(canvas, by: canvasSeen, aspect: aspect))
+        // The same canvas taken from a little below: both lean alike.
+        let kept = [[0.10083, 0.2005], [0.91622, 0.19354], [0.89618, 0.95481], [0.1536, 0.97206]]
+        let keptSeen = [[0.125, 0.20703], [0.90972, 0.21094], [0.88194, 0.94922], [0.15972, 0.96484]]
+        XCTAssertTrue(OwnLocalCut.borneOut(kept, by: keptSeen, aspect: aspect))
+        // Nothing followed (a picture from Photos): nothing to doubt them by.
+        XCTAssertTrue(OwnLocalCut.borneOut(mount, by: nil, aspect: aspect))
+        XCTAssertFalse(OwnLocalCut.borneOut([[0, 0], [1, 0]], by: mountSeen, aspect: aspect))
+    }
+
     /// His painting of a tram, 2026-12-06: the colour chart stood on its
     /// top edge, its case was the one rectangle found, and the camera
     /// drew the work's outline about the chart ("aparat łapie w prostokąt

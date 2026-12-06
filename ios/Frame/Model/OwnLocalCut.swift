@@ -38,6 +38,34 @@ enum OwnLocalCut {
         }.value
     }
 
+    /// How far the model's corners may be from the outline the camera
+    /// followed in how they lean (`lean`). The camera takes the first
+    /// photograph from the front, so the work's outline leans as little
+    /// in it as what the camera followed does. In his scans of 2026-12-06
+    /// the model's corners he kept leant within 0.011 of the camera's; the
+    /// three he had to set again (a mount under glass twice, a canvas
+    /// with a colour chart on its edge) 0.066, 0.11 and 0.33.
+    static let leanApart = 0.05
+
+    /// Whether the model's corners are borne out by the outline the camera
+    /// followed as it took the photograph (`aspect`: the photograph's
+    /// width to its height); with no outline there is nothing to doubt
+    /// them by.
+    static func borneOut(_ work: [[Double]], by outline: [[Double]]?, aspect: Double) -> Bool {
+        guard let outline, let seen = lean(outline, aspect: aspect) else { return true }
+        guard let found = lean(work, aspect: aspect) else { return false }
+        return abs(found.across - seen.across) <= leanApart && abs(found.down - seen.down) <= leanApart
+    }
+
+    /// How four corners lean: the logs of the left side over the right and
+    /// of the top over the bottom (`OwnScanView.sides`).
+    static func lean(_ quad: [[Double]], aspect: Double) -> (across: Double, down: Double)? {
+        guard quad.count == 4, quad.allSatisfy({ $0.count == 2 }) else { return nil }
+        let s = OwnScanView.sides(quad.map { CGPoint(x: $0[0], y: $0[1]) }, aspect: aspect)
+        guard s.left > 0, s.right > 0, s.top > 0, s.bottom > 0 else { return nil }
+        return (log(s.left / s.right), log(s.top / s.bottom))
+    }
+
     /// A frame's area to its work's: less is the work's own edge or a
     /// slip of the model, more is a wall, a door, the photograph.
     static let frameArea = 1.04 ... 3.0

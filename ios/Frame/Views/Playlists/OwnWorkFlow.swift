@@ -431,7 +431,13 @@ struct OwnWorkFlow: View {
                 spare["chart"] = PhoneScan.spare()
             }
             findingText = "Szukam dzieła na zdjęciu…"
-            let spotted = await OwnLocalCut.find(file: file, picture: Self.upright(shots.first))
+            var spotted = await OwnLocalCut.find(file: file, picture: Self.upright(shots.first))
+            // Corners that lean as the camera's outline did not are a
+            // slip of the model: what the camera followed is the start.
+            if let work = spotted?.work,
+               !OwnLocalCut.borneOut(work, by: shots.outline, aspect: Double(size.columns) / Double(size.rows)) {
+                spotted = nil
+            }
             var sent = OwnIncoming(token: OwnHere.token(), width: size.columns, height: size.rows)
             sent.corners = spotted?.work
             sent.surround = spotted?.surround
