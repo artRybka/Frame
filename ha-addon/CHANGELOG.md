@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.145.549
+
+- Spisy muzeów czytane nocą czekają na koniec krótkiej przerwy muzeum,
+  jeśli zmieści się w czasie czytania (spis Paris Musées trafił minutę
+  przed końcem 10-minutowej przerwy i nie przeczytał nic do następnej
+  nocy).
+
 ## 1.145.548
 
 - Skan własnych dzieł: gdy telefon nie połączył zdjęć bocznych
