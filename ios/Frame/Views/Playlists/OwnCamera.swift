@@ -1032,6 +1032,10 @@ final class OwnCameraSession: NSObject, AVCapturePhotoCaptureDelegate, AVCapture
     /// A photograph and its sensor's light on their way (`captureRaw`).
     private var pair: ((AVCapturePhoto?, Data?) -> Void)?
     private var paired: [AVCapturePhoto] = []
+    /// A pair without the lamp and with it under way (`lampPair`): whom
+    /// to tell, once; and how many there have been.
+    private var pairDone: ((OwnPairShot?) -> Void)?
+    private var pairs = 0
     /// How the phone is held, by the horizon (also lying flat over a work
     /// on the table: the last way it was held).
     private var rotation: AVCaptureDevice.RotationCoordinator?
@@ -1471,14 +1475,25 @@ final class OwnCameraSession: NSObject, AVCapturePhotoCaptureDelegate, AVCapture
     func lampPair(angle: Double, _ done: @escaping (OwnPairShot?) -> Void) {
         let turn = rotation?.videoRotationAngleForHorizonLevelCapture ?? 90
         queue.async { [self] in
-            guard let device = current, output.isAppleProRAWEnabled, device.isExposureModeSupported(.custom) else {
+            guard pairDone == nil else {
                 DispatchQueue.main.async { done(nil) }
+                return
+            }
+            pairDone = done
+            pairs += 1
+            let mine = pairs
+            guard let device = current, output.isAppleProRAWEnabled, device.isExposureModeSupported(.custom) else {
+                pairEnded(nil, nil)
                 return
             }
             if !session.isRunning { session.startRunning() }
             guard session.isRunning else {
-                DispatchQueue.main.async { done(nil) }
+                pairEnded(nil, nil)
                 return
+            }
+            // Whatever the camera does, the scan goes on.
+            queue.asyncAfter(deadline: .now() + OwnPair.patience) { [self] in
+                if pairs == mine { pairEnded(device, nil) }
             }
             queue.asyncAfter(deadline: .now() + OwnPair.settles) { [self] in
                 let was = (seconds: CMTimeGetSeconds(device.exposureDuration), iso: Double(device.iso))
@@ -1488,26 +1503,41 @@ final class OwnCameraSession: NSObject, AVCapturePhotoCaptureDelegate, AVCapture
                 }
                 var shot = OwnPairShot()
                 shot.angle = angle
-                pairNext(device, turn: turn, was: was, left: OwnPair.names, shot: shot, done)
+                pairNext(device, turn: turn, was: was, left: OwnPair.names, shot: shot)
             }
         }
     }
 
-    /// On the camera's queue: the next of a pair's photographs, then the
-    /// rest of them; after the last the lamp is out and the camera rests.
-    private func pairNext(
-        _ device: AVCaptureDevice, turn: CGFloat, was: (seconds: Double, iso: Double),
-        left: [String], shot: OwnPairShot, _ done: @escaping (OwnPairShot?) -> Void
-    ) {
-        guard let name = left.first, was.seconds > 0, was.iso > 0 else {
+    /// On the camera's queue: a pair ends, once, with what it has: the
+    /// lamp is out, the camera's light and focus are its own again and
+    /// it rests.
+    private func pairEnded(_ device: AVCaptureDevice?, _ shot: OwnPairShot?) {
+        guard let done = pairDone else { return }
+        pairDone = nil
+        pair = nil
+        paired = []
+        if let device {
             pairLamp(device, false)
             if (try? device.lockForConfiguration()) != nil {
                 if device.isExposureModeSupported(.continuousAutoExposure) { device.exposureMode = .continuousAutoExposure }
                 if device.isFocusModeSupported(.continuousAutoFocus) { device.focusMode = .continuousAutoFocus }
                 device.unlockForConfiguration()
             }
-            if session.isRunning { session.stopRunning() }
-            DispatchQueue.main.async { done(shot.frames.isEmpty ? nil : shot) }
+        }
+        if session.isRunning { session.stopRunning() }
+        DispatchQueue.main.async { done(shot) }
+    }
+
+    /// On the camera's queue: the next of a pair's photographs, then the
+    /// rest of them, and the pair's end after the last.
+    private func pairNext(
+        _ device: AVCaptureDevice, turn: CGFloat, was: (seconds: Double, iso: Double),
+        left: [String], shot: OwnPairShot
+    ) {
+        // (It was given up meanwhile.)
+        guard pairDone != nil else { return }
+        guard let name = left.first, was.seconds > 0, was.iso > 0 else {
+            pairEnded(device, shot.frames.isEmpty ? nil : shot)
             return
         }
         let rest = Array(left.dropFirst())
@@ -1551,7 +1581,7 @@ final class OwnCameraSession: NSObject, AVCapturePhotoCaptureDelegate, AVCapture
                     one.told["torch"] = device.torchMode == .on ? 1 : 0
                     shot.frames.append(one)
                 }
-                pairNext(device, turn: turn, was: was, left: rest, shot: shot, done)
+                pairNext(device, turn: turn, was: was, left: rest, shot: shot)
             }
             if !captureRaw(turn, modest: true, flash: name == "flash", took) { took(nil, nil) }
         }

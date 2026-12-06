@@ -34,6 +34,8 @@ enum OwnPair {
     static let settles: TimeInterval = 0.6
     static let exposes: TimeInterval = 0.25
     static let lights: TimeInterval = 0.4
+    /// A pair not taken in this long is given up, and the scan goes on.
+    static let patience: TimeInterval = 12
     /// A photograph of at least this many pixels, and the least there is
     /// of those: what a pair tells is broad, and the hand moves the less
     /// between two the sooner they are written.
