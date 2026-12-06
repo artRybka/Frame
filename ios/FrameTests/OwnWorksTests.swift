@@ -825,9 +825,16 @@ final class OwnWorksTests: XCTestCase {
         let wide = [CGPoint(x: -0.2, y: -0.1), CGPoint(x: 1.2, y: -0.1), CGPoint(x: 1.2, y: 1.1), CGPoint(x: -0.2, y: 1.1)]
         let near = OwnCornerArrows.marks(wide, out: false, in: field)
         XCTAssertEqual(near.count, 12)
-        XCTAssertTrue(near.allSatisfy { mark in
-            [mark.from, mark.tip, mark.to].allSatisfy { $0.x > 0 && $0.x < 400 && $0.y > 0 && $0.y < 400 }
-        })
+        func within(_ point: CGPoint) -> Bool {
+            let across = point.x > 0 && point.x < 400
+            let down = point.y > 0 && point.y < 400
+            return across && down
+        }
+        for mark in near {
+            XCTAssertTrue(within(mark.from))
+            XCTAssertTrue(within(mark.tip))
+            XCTAssertTrue(within(mark.to))
+        }
         XCTAssertTrue(near.allSatisfy { far($0.tip) < far($0.from) })
         // The chart's word stands over it, under it at the picture's top.
         let low = square.map { CGPoint(x: $0.x, y: $0.y) }
