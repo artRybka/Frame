@@ -163,12 +163,22 @@ enum OwnScanView {
     /// Before the first photograph: the work whole in the picture, large
     /// enough, seen from the front. `lean`: how far the phone leans back
     /// or forth off upright by its own sense of gravity (degrees,
-    /// `OwnScanGuide.leaning`; nil where it has none).
-    static func first(_ outline: [CGPoint]?, aspect: Double = 0.75, lean: Double? = nil) -> OwnScanAdvice {
+    /// `OwnScanGuide.leaning`; nil where it has none). `metres`: how far
+    /// the work is, where the LiDAR says; `least`: the least distance the
+    /// lens focuses at (`OwnReach`).
+    static func first(
+        _ outline: [CGPoint]?, aspect: Double = 0.75, lean: Double? = nil, metres: Double? = nil, least: Double? = nil
+    ) -> OwnScanAdvice {
         guard let outline, outline.count == 4 else { return .lost }
         guard fits(outline) else { return .farther }
+        // Nearer than the lens focuses: no photograph from here is sharp.
+        let times = OwnReach.times(metres: metres, least: least)
+        if let times, times < OwnReach.close { return .close }
         let xs = outline.map(\.x), ys = outline.map(\.y)
-        if xs.max()! - xs.min()! < small, ys.max()! - ys.min()! < small { return .nearer }
+        if xs.max()! - xs.min()! < small, ys.max()! - ys.min()! < small {
+            // A small work is as near as the lens lets it be.
+            guard let times, times <= OwnReach.enough else { return .nearer }
+        }
         let s = sides(outline, aspect: aspect)
         guard s.left > 0, s.right > 0, s.top > 0, s.bottom > 0 else { return .lost }
         if let lean, down(lean) {
@@ -399,6 +409,8 @@ enum OwnScanAdvice: Equatable {
     case lost
     case nearer
     case farther
+    /// Nearer than the lens focuses (`OwnReach`): step back.
+    case close
     /// Stand in front of it.
     case straight
     /// Hold the phone upright, at the work's height: it leans back or forth.

@@ -139,6 +139,10 @@ struct OwnCamera: View {
     /// The room's light falls on the work unevenly, by the wall about its
     /// outline in the running picture (`OwnEven.said`).
     @State private var uneven = false
+    /// How far the work is while he aims (metres, where the LiDAR says)
+    /// and the least distance the lens focuses at (`OwnReach`).
+    @State private var metres: Double?
+    @State private var least: Double?
     /// What is drawn over the picture and said under it.
     @State private var look = OwnScanLook()
     /// What the helper says, held until something else has been true a moment.
@@ -203,7 +207,7 @@ struct OwnCamera: View {
         guard scan != nil else {
             look.live = outline
             look.down = OwnScanView.down(guide.lean)
-            look.advice = OwnScanView.first(upright, aspect: aspect, lean: guide.lean)
+            look.advice = OwnScanView.first(upright, aspect: aspect, lean: guide.lean, metres: metres, least: least)
             return look
         }
         look.left = arc.done(left: true)
@@ -370,6 +374,12 @@ struct OwnCamera: View {
                 let now = OwnEven.said(spread, was: uneven)
                 if now != uneven { uneven = now }
             }
+            camera.away = { far, limit in
+                // To the centimetre: the LiDAR's numbers tremble.
+                let now = far.map { ($0 * 100).rounded() / 100 }
+                if now != metres { metres = now }
+                if limit != least { least = limit }
+            }
             access = await camera.start()
             // No pictures to look for the work in: he presses the shutter.
             if access == .ready, !camera.sees { manual = true }
@@ -389,6 +399,7 @@ struct OwnCamera: View {
             camera.turned = nil
             camera.seen = nil
             camera.lit = nil
+            camera.away = nil
             ar.began = nil
             ar.seen = nil
             ar.failed = nil
@@ -850,7 +861,8 @@ struct OwnCamera: View {
             arc = OwnScanArc()
             haptics.rest()
             began = .now
-            trace = [:]
+            // How near the work was and how its focus rested (`OwnReach`).
+            trace = camera.focused
             plain = !OwnScanArc.extras(server: model.serverUpdate?.version)
             let shots = OwnShots(
                 first: image, depth: depth, files: file.map { [$0] } ?? [],
@@ -993,6 +1005,7 @@ final class OwnScanGuide {
 /// the LiDAR's photographs have fewer pixels, it is taken once more at once
 /// with the sharper camera, which takes the rest.
 final class OwnCameraSession: NSObject, AVCapturePhotoCaptureDelegate, AVCaptureVideoDataOutputSampleBufferDelegate,
+    AVCaptureDepthDataOutputDelegate,
     @unchecked Sendable {
     enum Access { case none, ready, denied }
 
@@ -1011,6 +1024,24 @@ final class OwnCameraSession: NSObject, AVCapturePhotoCaptureDelegate, AVCapture
     /// running picture, by the wall about its outline (`OwnEven.spread`;
     /// nil where no wall tells), every `lightPace` (on the main thread).
     var lit: ((Double?) -> Void)?
+    /// The LiDAR's running depth, for how far the work is while he aims
+    /// (`OwnReach`); in the session only with the LiDAR's camera.
+    private let depths = AVCaptureDepthDataOutput()
+    /// How far what the camera's middle looks at is (metres; nil where
+    /// the LiDAR does not say), and the least distance the camera that
+    /// takes the first photograph focuses at (metres; nil where it does
+    /// not say), every `pace` (on the main thread).
+    var away: ((Double?, Double?) -> Void)?
+    /// On the looking queue: when the depth was last looked at, and what
+    /// it said.
+    private var measured = Date.distantPast
+    private var metres: Double?
+    /// The least distance the first photograph's camera focuses at.
+    private var least: Double?
+    /// What the first photograph's focus was like (`shootFirst`), for the
+    /// scan's note: set on the camera's queue before the photograph is
+    /// told of.
+    private(set) var focused: [String: Double] = [:]
     /// On the looking queue: when the light was last looked at.
     private var lightLooked = Date.distantPast
     private static let lightPace: TimeInterval = 0.7
@@ -1076,6 +1107,7 @@ final class OwnCameraSession: NSObject, AVCapturePhotoCaptureDelegate, AVCapture
                        Self.pixels(Self.sharpest(wide)?.size) > Self.pixels(output.maxPhotoDimensions) * 3 / 2 {
                         sharper = wide
                     }
+                    least = OwnReach.least(millimetres: (sharper ?? first).minimumFocusDistance)
                 }
                 if !session.isRunning { session.startRunning() }
                 done.resume(returning: session.isRunning ? .ready : .none)
@@ -1112,6 +1144,16 @@ final class OwnCameraSession: NSObject, AVCapturePhotoCaptureDelegate, AVCapture
         if let largest = Self.largest(device.activeFormat) { output.maxPhotoDimensions = largest }
         output.maxPhotoQualityPrioritization = .quality
         output.isDepthDataDeliveryEnabled = depth && output.isDepthDataDeliverySupported
+        // How far the work is, all the while (`OwnReach`): as the LiDAR
+        // gives it, its holes left holes.
+        if depth, !session.outputs.contains(depths), session.canAddOutput(depths) {
+            depths.alwaysDiscardsLateDepthData = true
+            depths.isFilteringEnabled = false
+            depths.setDelegate(self, callbackQueue: looking)
+            session.addOutput(depths)
+        } else if !depth, session.outputs.contains(depths) {
+            session.removeOutput(depths)
+        }
         // The sensor's light of the first photograph, where the camera
         // gives it: a colour chart beside the work is read in it.
         output.isAppleProRAWEnabled = output.isAppleProRAWSupported
@@ -1154,6 +1196,38 @@ final class OwnCameraSession: NSObject, AVCapturePhotoCaptureDelegate, AVCapture
 
     /// How often the running picture is looked at.
     private static let pace: TimeInterval = 0.11
+
+    func depthDataOutput(
+        _ output: AVCaptureDepthDataOutput, didOutput depthData: AVDepthData, timestamp: CMTime,
+        connection: AVCaptureConnection
+    ) {
+        guard Date.now.timeIntervalSince(measured) >= Self.pace else { return }
+        measured = .now
+        let far = Self.middle(of: depthData)
+        metres = far
+        let limit = self.least
+        DispatchQueue.main.async { [weak self] in self?.away?(far, limit) }
+    }
+
+    /// How far what the middle of the LiDAR's picture shows is (metres).
+    private static func middle(of depth: AVDepthData) -> Double? {
+        var data = depth
+        if data.depthDataType != kCVPixelFormatType_DepthFloat32 {
+            data = data.converting(toDepthDataType: kCVPixelFormatType_DepthFloat32)
+        }
+        let map = data.depthDataMap
+        CVPixelBufferLockBaseAddress(map, .readOnly)
+        defer { CVPixelBufferUnlockBaseAddress(map, .readOnly) }
+        let width = CVPixelBufferGetWidth(map), height = CVPixelBufferGetHeight(map)
+        let row = CVPixelBufferGetBytesPerRow(map)
+        guard width > 0, height > 0, let base = CVPixelBufferGetBaseAddress(map) else { return nil }
+        var values = [Float](repeating: 0, count: width * height)
+        for y in 0 ..< height {
+            let line = base.advanced(by: y * row).assumingMemoryBound(to: Float32.self)
+            for x in 0 ..< width { values[y * width + x] = line[x] }
+        }
+        return OwnReach.middle(values, width: width, height: height)
+    }
 
     func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
         guard Date.now.timeIntervalSince(looked) >= Self.pace, let picture = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
@@ -1383,6 +1457,11 @@ final class OwnCameraSession: NSObject, AVCapturePhotoCaptureDelegate, AVCapture
         queue.async { [self] in
             let measuring = lidar != nil && current == lidar && output.isDepthDataDeliveryEnabled
             let view = current?.activeFormat.videoFieldOfView
+            // What the scan notes of how near the work was (`OwnReach`).
+            var noted: [String: Double] = [:]
+            if let far = looking.sync(execute: { metres }) { noted["metres"] = (far * 1000).rounded() / 1000 }
+            if let least { noted["least"] = least }
+            focused = noted
             capture(angle, depth: measuring) { [self] photo in
                 let file = photo?.fileDataRepresentation()
                 let image = file.flatMap(Self.picture)
@@ -1401,15 +1480,50 @@ final class OwnCameraSession: NSObject, AVCapturePhotoCaptureDelegate, AVCapture
                     DispatchQueue.main.async { took(image, file, depth, nil) }
                     return
                 }
-                // Another camera needs a moment for its focus and light.
-                again(angle, after: sharper != nil ? 0.7 : 0.05, tries: 3, raw: raw) { sharp, dng in
-                    let sharpFile = sharp?.fileDataRepresentation()
-                    if let sharpFile, let picture = Self.picture(sharpFile) {
-                        DispatchQueue.main.async { took(picture, sharpFile, depth, dng) }
-                    } else {
-                        DispatchQueue.main.async { took(image, file, depth, nil) }
+                // Another camera needs a moment for its focus and light:
+                // until its focus rests, which near a small work is longer.
+                rested(sharper) { [self] waited in
+                    if let device = current {
+                        focused["focus"] = (waited * 100).rounded() / 100
+                        focused["focus_moving"] = device.isAdjustingFocus ? 1 : 0
+                        focused["focus_lens"] = Double((device.lensPosition * 1000).rounded() / 1000)
                     }
+                    shootSharp(angle, raw: raw, image: image, file: file, depth: depth, took)
                 }
+            }
+        }
+    }
+
+    /// On the camera's queue: `then` once the focus of a camera just put
+    /// in the session (`fresh`; none: the camera that was there) rests:
+    /// after `OwnReach.settles` at the least, and at the most. `then` is
+    /// told how long it waited.
+    private func rested(_ fresh: AVCaptureDevice?, since began: Date = .now, _ then: @escaping (TimeInterval) -> Void) {
+        guard let fresh else {
+            queue.asyncAfter(deadline: .now() + 0.05) { then(0.05) }
+            return
+        }
+        let waited = Date.now.timeIntervalSince(began)
+        if waited >= OwnReach.settles.upperBound || (waited >= OwnReach.settles.lowerBound && !fresh.isAdjustingFocus) {
+            then(waited)
+            return
+        }
+        let next = waited < OwnReach.settles.lowerBound ? OwnReach.settles.lowerBound - waited : OwnReach.look
+        queue.asyncAfter(deadline: .now() + next) { [self] in rested(fresh, since: began, then) }
+    }
+
+    /// On the camera's queue: the first photograph again, at the camera's
+    /// most pixels and with the sensor's light (`shootFirst`).
+    private func shootSharp(
+        _ angle: CGFloat, raw: Bool, image: UIImage?, file: Data?, depth: OwnDepth?,
+        _ took: @escaping (UIImage?, Data?, OwnDepth?, Data?) -> Void
+    ) {
+        again(angle, after: 0, tries: 3, raw: raw) { sharp, dng in
+            let sharpFile = sharp?.fileDataRepresentation()
+            if let sharpFile, let picture = Self.picture(sharpFile) {
+                DispatchQueue.main.async { took(picture, sharpFile, depth, dng) }
+            } else {
+                DispatchQueue.main.async { took(image, file, depth, nil) }
             }
         }
     }
