@@ -504,6 +504,55 @@ final class OwnWorksTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(OwnScanView.turn(of: seen, shape: wideShape, aspect: 4.0 / 3, focal: lens)), 30, accuracy: 0.01)
     }
 
+    /// Mateusz 2026-12-06 17:13 UTC: "Zdjęcia małych dzieł »np. 10x10
+    /// cm«. Wychodzą teraz nieostre." The helper asked him nearer than
+    /// the lens focuses: it goes by how far the work is and by the least
+    /// distance the lens says it focuses at, where both are known.
+    func testASmallWorkIsNotAskedNearerThanTheLensFocuses() throws {
+        let front = [CGPoint(x: 0.2, y: 0.3), CGPoint(x: 0.8, y: 0.3), CGPoint(x: 0.8, y: 0.7), CGPoint(x: 0.2, y: 0.7)]
+        let small = front.map { CGPoint(x: 0.5 + ($0.x - 0.5) / 2, y: 0.5 + ($0.y - 0.5) / 2) }
+        // Far from the lens's least distance, a small work is asked nearer as ever.
+        XCTAssertEqual(OwnScanView.first(small, metres: 1.2, least: 0.2), .nearer)
+        XCTAssertEqual(OwnScanView.first(small, metres: 0.33, least: 0.2), .nearer)
+        // Near enough to it, it is taken as small as it is.
+        XCTAssertEqual(OwnScanView.first(small, metres: 0.3, least: 0.2), .hold)
+        XCTAssertEqual(OwnScanView.first(small, metres: 0.24, least: 0.2), .hold)
+        // Nearer than the lens focuses, he is asked back, whatever the work's size.
+        XCTAssertEqual(OwnScanView.first(small, metres: 0.22, least: 0.2), .close)
+        XCTAssertEqual(OwnScanView.first(front, metres: 0.15, least: 0.2), .close)
+        XCTAssertEqual(OwnScanView.first(front, metres: 0.5, least: 0.2), .hold)
+        // A work cut off is cut off first; one not seen is not seen.
+        XCTAssertEqual(OwnScanView.first(front.map { CGPoint(x: $0.x - 0.2, y: $0.y) }, metres: 0.15, least: 0.2), .farther)
+        XCTAssertEqual(OwnScanView.first(nil, metres: 0.15, least: 0.2), .lost)
+        // Where the LiDAR or the lens says nothing, nothing changes.
+        XCTAssertEqual(OwnScanView.first(small, metres: nil, least: 0.2), .nearer)
+        XCTAssertEqual(OwnScanView.first(small, metres: 0.3, least: nil), .nearer)
+        XCTAssertEqual(OwnScanView.first(front, metres: 0.1, least: nil), .hold)
+        XCTAssertNil(OwnReach.least(millimetres: -1))
+        XCTAssertNil(OwnReach.least(millimetres: 0))
+        XCTAssertEqual(OwnReach.least(millimetres: 200), 0.2)
+        XCTAssertNil(OwnReach.times(metres: 0, least: 0.2))
+
+        // How far the work is: the middle one of the depths about the
+        // middle of the LiDAR's picture, its holes left out.
+        let width = 20, height = 10
+        var depths = [Float](repeating: 2.5, count: width * height)
+        for y in 4 ..< 6 {
+            for x in 8 ..< 12 { depths[y * width + x] = 0.3 }
+        }
+        XCTAssertEqual(try XCTUnwrap(OwnReach.middle(depths, width: width, height: height)), 0.3, accuracy: 1e-6)
+        depths[4 * width + 8] = .nan
+        depths[4 * width + 9] = 0
+        depths[5 * width + 10] = 0.31
+        XCTAssertEqual(try XCTUnwrap(OwnReach.middle(depths, width: width, height: height)), 0.3, accuracy: 1e-6)
+        // Too few of them known tells nothing; nor does a picture that is none.
+        for x in 8 ..< 12 { depths[4 * width + x] = .nan }
+        depths[5 * width + 8] = .infinity
+        XCTAssertNil(OwnReach.middle(depths, width: width, height: height))
+        XCTAssertNil(OwnReach.middle(depths, width: width, height: height + 1))
+        XCTAssertNil(OwnReach.middle([], width: 0, height: 0))
+    }
+
     /// What the helper says (Mateusz 2026-11-16 09:52 UTC: "Czy pomocnik
     /// przy aparacie mówi żeby zbliżyć się do dzieła, oddalić? Mógłby to
     /// robić?").

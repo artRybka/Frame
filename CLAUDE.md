@@ -131,6 +131,14 @@ uv run mypy src
   (`rawchart.REFERENCE_LAB`; his is a Calibrite Passport Photo 2), the
   older sRGB table (`colorchecker.REFERENCE`) is the photographs' own
   way's alone.
+  A work is never photographed nearer than its lens focuses (`OwnReach`;
+  Mateusz 2026-12-06 17:13 UTC: small works "wychodzą teraz nieostre"):
+  the LiDAR's running depth says how far it is, the camera the least
+  distance it focuses at, and near that the helper asks him back and no
+  longer nearer, however small the work is in the picture; the first
+  photograph waits for its camera's focus to rest. His lens is wide open
+  at f/1.48 in every photograph: stopping it down (iOS 27's
+  `lensAperture`) needs Xcode 27 on CI.
   The ways below are what older apps and his scans kept before it use.
   The merge of a scan (`imaging/reflections.py`) is written a second time
   in C++ for the phone (`core/scan`), and the phone makes his scans with

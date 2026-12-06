@@ -70,6 +70,7 @@ struct OwnScanLook: Equatable {
         case .hold: ("Nie ruszaj", "camera.aperture", Self.good)
         case .nearer: ("Podejdź bliżej", "arrow.up.left.and.arrow.down.right", Self.wait)
         case .farther: ("Odsuń się", "arrow.down.right.and.arrow.up.left", Self.wait)
+        case .close: ("Odsuń się", "arrow.down.right.and.arrow.up.left", Self.wait)
         case .straight: ("Stań na wprost", "arrow.left.and.right", Self.wait)
         case .level: ("Trzymaj telefon prosto", "iphone", Self.wait)
         case .aim: ("Wyceluj w dzieło", "scope", Self.wait)
@@ -88,6 +89,7 @@ struct OwnScanLook: Equatable {
         case .hold: return number == 1 ? "Dobrze. Robię zdjęcie na wprost" : "Dobrze. Robię zdjęcie z \(side)"
         case .nearer: return "Dzieło jest za małe w kadrze"
         case .farther: return "Dzieło nie mieści się w kadrze"
+        case .close: return "Za blisko na ostre zdjęcie"
         // Asked for a while and it did not come (`OwnScanStuck`).
         case .straight where manual, .level where manual: return "Możesz też zrobić zdjęcie sam"
         case .straight: return "Dzieło widać z boku"
@@ -114,6 +116,7 @@ struct OwnScanLook: Equatable {
         switch advice {
         case .nearer: "Im bliżej, tym więcej szczegółów na zdjęciu."
         case .farther: "Całe ma być widoczne, z kawałkiem ściany wokół."
+        case .close: "Z tak bliska obiektyw nie ustawi ostrości. Małe dzieło może zajmować mniejszą część kadru."
         case .straight where manual, .level where manual: "Tak bywa, gdy dzieło nie jest prostokątem."
         case .straight: "Przesuń się tak, żeby lewy i prawy bok dzieła były równej wysokości."
         case .level where down: "Trzymaj go poziomo, nad środkiem dzieła."
