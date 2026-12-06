@@ -147,7 +147,14 @@ final class TermLookupTests: XCTestCase {
         lookup.remembers = true
         lookup.remember(as: "anna", from: defaults)
         XCTAssertEqual(lookup.recent, recent)
+        // Before anything is typed, as soon as the field is tapped (Mateusz
+        // 2026-12-06); not with the field away, nor in a playlist's field.
+        XCTAssertTrue(lookup.recalling(true, besides: []))
+        XCTAssertFalse(lookup.recalling(false, besides: []))
+        XCTAssertFalse(lookup.recalling(true, besides: recent.flatMap { $0 }))
+        XCTAssertFalse(other.recalling(true, besides: []))
         lookup.text = "d"
+        XCTAssertFalse(lookup.recalling(true, besides: []))
         // Not the row Return picks, nor what the field already has.
         XCTAssertEqual(lookup.recentShown(besides: [word("c")]), [[word("b")]])
         defaults.removePersistentDomain(forName: "recent-searches-test")
