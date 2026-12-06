@@ -109,9 +109,15 @@ BORDER_STEPS = 5
 #: of the glass before it, not of the light)…
 BORDER_SHARE = 0.7
 BORDER_LIGHT = 0.12
+#: …but for so many of the four: he cut one scan of his cows of
+#: 2026-12-06 close above their top row, and the band there lay on the
+#: prints; the three other sides tell the light as well…
+BORDER_MISSING = 1
 #: …and where it is no more than this off the field (the middle error,
-#: log of light): paint is never so plain.
-BORDER_LEFT = 0.03
+#: log of light): paint is never so plain. (0.03 until 2026-12-06: a
+#: mount under glass keeps a little of the room's reflections after the
+#: three photographs are made one, and his cows' was 0.035 off.)
+BORDER_LEFT = 0.045
 #: How light a colour is (linear light).
 LUMA = (0.2126, 0.7152, 0.0722)
 
@@ -348,7 +354,8 @@ def _by_border(light: Floats, seen: Floats, usable: NDArray[np.bool_], work: Flo
     other. A mount is of one colour as a wall is, lies in the work's own
     plane and under its glass: where a work has one it is the better
     gauge. None where the band inside the work's edge is no plain light
-    surface on all four sides (a painting: the wall tells)."""
+    surface on at least three of its four sides (a painting: the wall
+    tells)."""
     for step in range(BORDER_STEPS):
         told = _by_band(light, seen, usable, work, step * BORDER_STEP)
         if told is not None:
@@ -379,12 +386,19 @@ def _by_band(
     blue = np.log(there[:, 2] / there[:, 1])
     own = np.zeros(len(ys), bool)
     own[good] = (np.abs(red - np.median(red)) < TINT) & (np.abs(blue - np.median(blue)) < TINT)
+    kept = np.ones(len(ys), bool)
+    missing = 0
     for side in sides:
         count = int((own & side).sum())
         if count < SIDE_FEW or count < BORDER_SHARE * int(side.sum()):
-            return None
+            # No plain border on this side: it tells nothing.
+            missing += 1
+            kept &= ~side
+    if missing > BORDER_MISSING:
+        return None
+    own &= kept
     told = _told(light, ys[own], xs[own], (0, 1, 2, 3, 4, 5), BORDER_LEFT)
-    return (*told, 4) if told is not None else None
+    return (*told, 4 - missing) if told is not None else None
 
 
 def _within(quad: Floats, place: Floats) -> Floats:

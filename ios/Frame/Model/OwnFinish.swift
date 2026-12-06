@@ -270,8 +270,8 @@ struct OwnSources: Sendable {
     /// from the first's own place (`OwnShots.same`).
     var sides: [Data] = []
     var same: Data?
-    /// The room's light measured with the phone's lamp (`OwnLamp`): four
-    /// pictures from each side.
+    /// The work in the phone's lamp's light (`OwnLamp`): three pictures
+    /// from each side.
     var lamps: [OwnLampShot] = []
     /// The first in a chart's colours, and the scan of the three before
     /// he set how light it is; nil where there was none.

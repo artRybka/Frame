@@ -296,11 +296,11 @@ final class OwnArSession: NSObject, ARSessionDelegate, @unchecked Sendable {
         var done: (OwnLampShot?) -> Void
     }
 
-    /// The room's light on the work measured with the phone's lamp, from
-    /// where the phone stands now (`OwnLamp`): four of the session's
-    /// running pictures, a second and a quarter in all. The room as it
-    /// is; the room with less light let in; the lamp lit with the same;
-    /// the lamp with less still. Then the camera has the light it had.
+    /// The work in the phone's lamp's light, from where the phone stands
+    /// now (`OwnLamp`): the session's running picture of the room as it
+    /// is, then with the lamp lit and little light let in its running
+    /// picture and its sharpest one (12 MP), a second in all. Then the
+    /// camera has the light it had.
     /// `done` on the main thread: nil where the phone has no lamp to
     /// light or its camera cannot be told what light to let in.
     func lamp(quarter: Int, angle: Double, _ done: @escaping (OwnLampShot?) -> Void) {
@@ -320,68 +320,102 @@ final class OwnArSession: NSObject, ARSessionDelegate, @unchecked Sendable {
     }
 
     /// The next of a measuring's pictures, when the camera has had the
-    /// time to be as it was asked (on the looking queue).
+    /// time to be as it was asked (on the looking queue): the room as it
+    /// is, then with the lamp lit and little light let in the running
+    /// picture and the session's sharpest one, then the camera as it was.
     private func measure(_ frame: ARFrame) {
         guard var now = measuring else { return }
-        let waited = frame.timestamp - now.since
-        guard now.step == 0 || waited >= (now.step == 2 ? OwnLamp.lights : OwnLamp.settles) else { return }
         guard let device = ARWorldTrackingConfiguration.configurableCaptureDeviceForPrimaryCamera else {
             measured()
             return
         }
-        if now.step == 0 {
+        switch now.step {
+        case 0:
             now.was = (CMTimeGetSeconds(device.exposureDuration), Double(device.iso))
-        }
-        if now.step < OwnLamp.names.count {
-            // The picture itself, and what the phone knows of it.
-            guard let file = Self.file(frame.capturedImage, quarter: now.quarter) else {
+            guard let room = Self.pictured(frame, name: OwnLamp.names[0], quarter: now.quarter, asked: now.was, lamp: false),
+                  dimmed(device, by: OwnLamp.less, of: &now), lit(device, true)
+            else {
+                // Without the lamp or the camera's light by hand: nothing to tell.
+                measuring = now
                 measured()
                 return
             }
-            var one = OwnLampShot.Frame(name: OwnLamp.names[now.step], file: file)
-            let asked = now.asked ?? now.was
-            one.told["asked_seconds"] = asked?.seconds
-            one.told["asked_iso"] = asked?.iso
-            one.told["lamp"] = now.step >= 2 ? 1 : 0
-            if let seconds = frame.exifData["ExposureTime"] as? Double { one.told["seconds"] = seconds }
-            if let gains = frame.exifData["ISOSpeedRatings"] as? [NSNumber], let iso = gains.first {
-                one.told["iso"] = iso.doubleValue
-            }
-            let at = frame.camera.transform, optics = frame.camera.intrinsics, size = frame.camera.imageResolution
-            one.pose = [at.columns.0, at.columns.1, at.columns.2, at.columns.3].flatMap {
-                [Double($0.x), Double($0.y), Double($0.z), Double($0.w)]
-            }
-            one.optics = [optics.columns.0, optics.columns.1, optics.columns.2].flatMap {
-                [Double($0.x), Double($0.y), Double($0.z)]
-            } + [Double(size.width), Double(size.height)]
-            now.shot.frames.append(one)
-        }
-        // What the next one needs.
-        var went = true
-        switch now.step {
-        case 0:
-            went = dimmed(device, by: OwnLamp.less[0], of: &now)
+            now.shot.frames.append(room)
+            now.step = 1
+            now.since = frame.timestamp
+            measuring = now
         case 1:
-            went = lit(device, true)
+            guard frame.timestamp - now.since >= OwnLamp.lights else { return }
+            if let less = Self.pictured(frame, name: OwnLamp.names[1], quarter: now.quarter, asked: now.asked, lamp: true) {
+                now.shot.frames.append(less)
+            }
+            now.step = 2
+            now.since = frame.timestamp
+            measuring = now
+            let quarter = now.quarter, asked = now.asked
+            tracking.captureHighResolutionFrame { [self] sharp, _ in
+                looking.async { [self] in
+                    // (Unless it ended meanwhile, or waited too long for this.)
+                    guard var now = measuring, now.step == 2 else { return }
+                    if let sharp,
+                       let high = Self.pictured(sharp, name: OwnLamp.names[2], quarter: quarter, asked: asked, lamp: true) {
+                        now.shot.frames.append(high)
+                    }
+                    measuring = now
+                    settle()
+                }
+            }
         case 2:
-            went = dimmed(device, by: OwnLamp.less[1], of: &now)
-        case 3:
+            // The sharp picture is on its way; it is not waited for for ever.
+            if frame.timestamp - now.since >= OwnLamp.patience { settle() }
+        default:
+            if now.since < 0 {
+                now.since = frame.timestamp
+                measuring = now
+            } else if frame.timestamp - now.since >= OwnLamp.settles {
+                // The camera is as it was: the measuring is done.
+                measured()
+            }
+        }
+    }
+
+    /// The lamp out and the camera's light as it was before the
+    /// measuring; the measuring ends once the camera has had the time to
+    /// be so (on the looking queue).
+    private func settle() {
+        guard var now = measuring else { return }
+        if let device = ARWorldTrackingConfiguration.configurableCaptureDeviceForPrimaryCamera {
             _ = lit(device, false)
             restore(device, now.was)
-        default:
-            // The camera is as it was: the measuring is done.
-            measuring = now
-            measured()
-            return
         }
-        now.step += 1
-        now.since = frame.timestamp
+        now.step = 3
+        now.since = -1
         measuring = now
-        if !went {
-            // Without the lamp or the camera's light by hand: nothing to tell.
-            measuring?.shot.frames = []
-            measured()
+    }
+
+    /// One of a measuring's pictures with what the phone knows of it:
+    /// what the camera was asked for and what the picture says it had,
+    /// and where the phone was in the room.
+    private static func pictured(
+        _ frame: ARFrame, name: String, quarter: Int, asked: (seconds: Double, iso: Double)?, lamp: Bool
+    ) -> OwnLampShot.Frame? {
+        guard let file = file(frame.capturedImage, quarter: quarter) else { return nil }
+        var one = OwnLampShot.Frame(name: name, file: file)
+        one.told["asked_seconds"] = asked?.seconds
+        one.told["asked_iso"] = asked?.iso
+        one.told["lamp"] = lamp ? 1 : 0
+        if let seconds = frame.exifData["ExposureTime"] as? Double { one.told["seconds"] = seconds }
+        if let gains = frame.exifData["ISOSpeedRatings"] as? [NSNumber], let iso = gains.first {
+            one.told["iso"] = iso.doubleValue
         }
+        let at = frame.camera.transform, optics = frame.camera.intrinsics, size = frame.camera.imageResolution
+        one.pose = [at.columns.0, at.columns.1, at.columns.2, at.columns.3].flatMap {
+            [Double($0.x), Double($0.y), Double($0.z), Double($0.w)]
+        }
+        one.optics = [optics.columns.0, optics.columns.1, optics.columns.2].flatMap {
+            [Double($0.x), Double($0.y), Double($0.z)]
+        } + [Double(size.width), Double(size.height)]
+        return one
     }
 
     /// The measuring ends, with what it has (on the looking queue; the
@@ -390,12 +424,12 @@ final class OwnArSession: NSObject, ARSessionDelegate, @unchecked Sendable {
         guard let now = measuring else { return }
         measuring = nil
         // (Unless it came to its end, the camera is not yet as it was.)
-        if now.step <= OwnLamp.names.count - 1 || now.shot.frames.count < OwnLamp.names.count,
-           let device = ARWorldTrackingConfiguration.configurableCaptureDeviceForPrimaryCamera {
+        if now.step < 3, let device = ARWorldTrackingConfiguration.configurableCaptureDeviceForPrimaryCamera {
             _ = lit(device, false)
             restore(device, now.was)
         }
-        let whole = now.shot.frames.count == OwnLamp.names.count
+        // The room's picture and one with the lamp: less tells nothing.
+        let whole = now.shot.frames.count >= 2 && now.shot.frames.contains { $0.told["lamp"] == 1 }
         DispatchQueue.main.async { now.done(whole ? now.shot : nil) }
     }
 

@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.145.556
+
+- Skan: światło wyrównane także wtedy, gdy passe-partout jest przycięte
+  kadrem z jednej strony (pole z trzech boków tektury), z trochę
+  luźniejszym progiem; krowy za szkłem dostają wyrównanie na wszystkich
+  zachowanych skanach.
+- Skan: suwak jasności startuje od jasności karty koloru (lewy koniec),
+  nie od połowy.
+- Skan: seria z lampą krótsza i ostrzejsza: klatka pokoju, klatka z lampą
+  i ta sama w 12 MP z każdego boku; dalej tylko zbierane ze źródłami
+  skanu, nic w skanie się przez nie nie zmienia. Serwer przyjmuje nowe
+  nazwy plików źródeł (lamp1-high.jpg).
+
 ## 1.145.555
 
 - Szukaj: ostatnie wyszukania widać od razu po stuknięciu w puste pole,

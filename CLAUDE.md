@@ -91,15 +91,23 @@ uv run mypy src
   (a work under glass loses its reflections first) and before the
   balance and the brightness. Where the work has a plain light border
   within its corners (a passe-partout: `evenness._by_border`, looked
-  for up to `BORDER_STEPS` steps in, past a frame's shade or its bar),
+  for up to `BORDER_STEPS` steps in, past a frame's shade or its bar,
+  and on three sides where his corners cut the fourth away),
   that tells the light and the wall is not asked (his cows under glass of
   2026-12-05, whose wall lay in their deep frame's shade). Where neither
   is there the phone's lamp is to tell it (`OwnLamp`; Mateusz 2026-12-06
   10:02 UTC: "Spróbujmy 2"): so far the scan only takes its pictures
   where a side has its photograph (`OwnArSession.lamp`, the camera's
   light set by hand and noted) and sends them with the sources
-  (`lamp1-room.jpg`…); nothing of a scan is made by them until they have
-  agreed with the wall and the mount on his own scans. The side
+  (`lamp1-room.jpg`, `-less`, `-high`); nothing of a scan is made by
+  them until they have agreed with the wall and the mount on his own
+  scans (his eight of 2026-12-06: the room's picture over the lamp's
+  with little light let in, never one less the other, and 7–8 % off
+  from both sides). Behind glass the lamp's picture has all but none of
+  the room's reflections: it is to say where a scan's are, not to be
+  the scan. The brightness starts at the chart's own light
+  (`brightness.DEFAULT`, `OwnBright.middle`; Mateusz 2026-12-06 11:47
+  UTC: half "wychodzi za blade, za jasne"; 12:12: his choice of 0). The side
   photographs are the room tracking's frames, another camera's way with
   colour than the first's sensor light: the tracking's picture from the
   first's own place (`OwnArSession.same`, `merge`'s `same`) teaches the

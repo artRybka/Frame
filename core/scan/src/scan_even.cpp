@@ -250,20 +250,33 @@ Told by_band(const Light& light, const cv::Point2d work[4], double deeper) {
     }
     if (int(xs.size()) < 4 * SIDE_FEW || red.empty()) return Told();
     const double red_mid = median(red), blue_mid = median(blue);
-    Places own;
     int all[4] = {0, 0, 0, 0}, count[4] = {0, 0, 0, 0};
+    std::vector<char> its(xs.size());
     for (size_t i = 0; i < xs.size(); i++) {
         const bool side[4] = {xs[i] < x0, xs[i] > x1, ys[i] < y0, ys[i] > y1};
         const cv::Vec3d& c = there[i];
-        const bool its = good[i] && std::abs(std::log(c[0] / c[1]) - red_mid) < TINT &&
-                         std::abs(std::log(c[2] / c[1]) - blue_mid) < TINT;
-        for (int k = 0; k < 4; k++) all[k] += side[k], count[k] += side[k] && its;
-        if (its) own.add(xs[i], ys[i], c);
+        its[i] = good[i] && std::abs(std::log(c[0] / c[1]) - red_mid) < TINT &&
+                 std::abs(std::log(c[2] / c[1]) - blue_mid) < TINT;
+        for (int k = 0; k < 4; k++) all[k] += side[k], count[k] += side[k] && its[i];
     }
-    for (int k = 0; k < 4; k++)
-        if (count[k] < SIDE_FEW || count[k] < BORDER_SHARE * all[k]) return Told();
+    // A side with no plain border tells nothing; no more of them than so many.
+    bool gone[4];
+    int missing = 0;
+    for (int k = 0; k < 4; k++) {
+        gone[k] = count[k] < SIDE_FEW || count[k] < BORDER_SHARE * all[k];
+        missing += gone[k];
+    }
+    if (missing > BORDER_MISSING) return Told();
+    Places own;
+    for (size_t i = 0; i < xs.size(); i++) {
+        if (!its[i]) continue;
+        const bool side[4] = {xs[i] < x0, xs[i] > x1, ys[i] < y0, ys[i] > y1};
+        bool left_out = false;
+        for (int k = 0; k < 4; k++) left_out = left_out || (side[k] && gone[k]);
+        if (!left_out) own.add(xs[i], ys[i], there[i]);
+    }
     Told told = told_by(own, rows, columns, {0, 1, 2, 3, 4, 5}, BORDER_LEFT);
-    told.sides = 4;
+    told.sides = 4 - missing;
     return told;
 }
 

@@ -41,7 +41,7 @@ struct OwnShots {
     /// taken (`OwnArSession.same`), as a side photograph's file is: the
     /// side photographs' colours are brought to the first's by it.
     var same: Data? = nil
-    /// The room's light measured with the phone's lamp where a side had
+    /// The work in the phone's lamp's light where a side had
     /// its photograph (`OwnLamp`): kept with what the scan was made of,
     /// and nothing of the scan is made by them yet.
     var lamps: [OwnLampShot] = []
@@ -784,9 +784,9 @@ struct OwnCamera: View {
                 }
             }
             if pinning {
-                // Where this photograph is a side's own, the room's light
-                // is measured with the lamp before he walks on: the side
-                // is told done only after it.
+                // Where this photograph is a side's own, the work is
+                // pictured in the lamp's light before he walks on: the
+                // side is told done only after it.
                 var after = arc
                 after.took(at)
                 let sides = [after.done(left: true), after.done(left: false)] != [arc.done(left: true), arc.done(left: false)]
