@@ -781,8 +781,8 @@ final class OwnWorksTests: XCTestCase {
         XCTAssertNil(look.walk)
         look.advice = .nearer
         XCTAssertEqual(look.pill?.text, "Podejdź bliżej")
-        // Arrows at the work's corners say the same: away from it, the
-        // work is to grow in the picture; into it, to be smaller.
+        // A sign in the work's middle says the same (`OwnStepSign`): the
+        // work is to grow in the picture, or to be smaller in it.
         XCTAssertEqual(look.grows, true)
         look.advice = .aim
         XCTAssertEqual(look.pill?.text, "Wyceluj w dzieło")
@@ -810,36 +810,55 @@ final class OwnWorksTests: XCTestCase {
         look.dim = true
         XCTAssertEqual(look.said(), "Mało światła. Doświetl dzieło, jeśli możesz.")
 
-        // The arrows at the corners: three to each, beyond it pointing
-        // away from the work's middle, or within it pointing at the middle.
+        // The way to step: three arrowheads in the work's middle, the far
+        // one small at the top and the near one large, pointing into the
+        // picture and lit from the near one for "come nearer", pointing
+        // out of it and lit from the far one for "step back".
         let square = [CGPoint(x: 0.25, y: 0.25), CGPoint(x: 0.75, y: 0.25), CGPoint(x: 0.75, y: 0.75), CGPoint(x: 0.25, y: 0.75)]
-        let field = CGSize(width: 400, height: 400), middle = CGPoint(x: 200, y: 200)
-        func far(_ point: CGPoint) -> Double { hypot(point.x - middle.x, point.y - middle.y) }
-        let corner = far(CGPoint(x: 100, y: 100))
-        let out = OwnCornerArrows.marks(square, out: true, in: field)
-        XCTAssertEqual(out.count, 12)
-        XCTAssertTrue(out.allSatisfy { far($0.tip) > far($0.from) && far($0.from) > corner })
-        XCTAssertEqual(far(out[1].tip) - far(out[0].tip), Double(OwnCornerArrows.apart), accuracy: 1e-6)
-        let into = OwnCornerArrows.marks(square, out: false, in: field)
-        XCTAssertEqual(into.count, 12)
-        XCTAssertTrue(into.allSatisfy { far($0.tip) < far($0.from) && far($0.from) < corner })
-        XCTAssertTrue(OwnCornerArrows.marks(Array(square.prefix(3)), out: true, in: field).isEmpty)
-        // A work too near has its corners beyond the picture: the arrows
-        // pointing in are within it all the same.
-        let wide = [CGPoint(x: -0.2, y: -0.1), CGPoint(x: 1.2, y: -0.1), CGPoint(x: 1.2, y: 1.1), CGPoint(x: -0.2, y: 1.1)]
-        let near = OwnCornerArrows.marks(wide, out: false, in: field)
-        XCTAssertEqual(near.count, 12)
-        func within(_ point: CGPoint) -> Bool {
-            let across = point.x > 0 && point.x < 400
-            let down = point.y > 0 && point.y < 400
-            return across && down
+        let field = CGSize(width: 400, height: 400)
+        let sign = OwnStepSign.large
+        let into = OwnStepSign.marks(nearer: true, in: sign)
+        let back = OwnStepSign.marks(nearer: false, in: sign)
+        XCTAssertEqual(into.count, 3)
+        XCTAssertEqual(back.count, 3)
+        for row in 0 ..< 3 {
+            XCTAssertLessThan(into[row].tip.y, into[row].from.y)
+            XCTAssertGreaterThan(back[row].tip.y, back[row].from.y)
+            XCTAssertEqual(into[row].tip.x, sign.width / 2, accuracy: 1e-9)
+            XCTAssertEqual(into[row].from.y, into[row].to.y, accuracy: 1e-9)
+            XCTAssertEqual(into[row].step, 2 - row)
+            XCTAssertEqual(back[row].step, row)
+            // (Each within the sign, its line's width and all.)
+            for mark in [into[row], back[row]] {
+                let slack: CGFloat = mark.line / 2 - 1e-6
+                let right: CGFloat = sign.width - slack
+                let foot: CGFloat = sign.height - slack
+                for point in [mark.from, mark.tip, mark.to] {
+                    XCTAssertGreaterThanOrEqual(point.x, slack)
+                    XCTAssertLessThanOrEqual(point.x, right)
+                    XCTAssertGreaterThanOrEqual(point.y, slack)
+                    XCTAssertLessThanOrEqual(point.y, foot)
+                }
+            }
         }
-        for mark in near {
-            XCTAssertTrue(within(mark.from))
-            XCTAssertTrue(within(mark.tip))
-            XCTAssertTrue(within(mark.to))
+        for row in 1 ..< 3 {
+            let wide: CGFloat = into[row].to.x - into[row].from.x
+            let before: CGFloat = into[row - 1].to.x - into[row - 1].from.x
+            XCTAssertGreaterThan(wide, before)
+            XCTAssertGreaterThan(into[row].tip.y, into[row - 1].from.y)
+            XCTAssertGreaterThan(back[row].from.y, back[row - 1].tip.y)
         }
-        XCTAssertTrue(near.allSatisfy { far($0.tip) < far($0.from) })
+        XCTAssertTrue(OwnStepSign.marks(nearer: true, in: .zero).isEmpty)
+        XCTAssertEqual(OwnStepSign.marks(nearer: true, in: OwnStepSign.small).count, 3)
+        // It stands in the work's middle, and within the picture where
+        // the work is half out of it.
+        XCTAssertEqual(OwnStepSign.place(square, in: field), CGPoint(x: 200, y: 200))
+        let aside = square.map { CGPoint(x: $0.x - 0.6, y: $0.y + 0.6) }
+        let held = OwnStepSign.place(aside, in: field)
+        XCTAssertEqual(held?.x ?? 0, sign.width / 2 + 8, accuracy: 1e-9)
+        XCTAssertEqual(held?.y ?? 0, 400 - sign.height / 2 - 8, accuracy: 1e-9)
+        XCTAssertNil(OwnStepSign.place(Array(square.prefix(3)), in: field))
+        XCTAssertNil(OwnStepSign.place(square, in: CGSize(width: 100, height: 100)))
         // The chart's word stands over it, under it at the picture's top.
         let low = square.map { CGPoint(x: $0.x, y: $0.y) }
         XCTAssertEqual(OwnChartMark.tag(low, in: field).y, 80, accuracy: 1e-9)
