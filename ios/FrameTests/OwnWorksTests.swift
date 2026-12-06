@@ -578,13 +578,17 @@ final class OwnWorksTests: XCTestCase {
             light: [0, -0.3, 0.2, 0, 0, 0], red: [0, 0, 0], blue: [0, 0, 0], at: [0.5, 0.5],
             left: 0.03, sides: 4, spread: 1.5
         )
-        XCTAssertTrue(OwnAhead.spares(told))
+        // (A wall's word, the same from a little further out.)
+        XCTAssertTrue(OwnAhead.spares(OwnAhead.Light(field: told, sure: true)))
+        XCTAssertFalse(OwnAhead.spares(OwnAhead.Light(field: told, sure: false)))
         told.border = true
-        XCTAssertFalse(OwnAhead.spares(told))
+        XCTAssertFalse(OwnAhead.spares(OwnAhead.Light(field: told, sure: true)))
         told.border = false
         told.lamp = true
-        XCTAssertFalse(OwnAhead.spares(told))
+        XCTAssertFalse(OwnAhead.spares(OwnAhead.Light(field: told, sure: true)))
+        XCTAssertFalse(OwnAhead.spares(OwnAhead.Light()))
         XCTAssertFalse(OwnAhead.spares(nil))
+        XCTAssertTrue(OwnPair.spared)
     }
 
     /// What the helper says (Mateusz 2026-11-16 09:52 UTC: "Czy pomocnik

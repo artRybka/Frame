@@ -9,6 +9,7 @@ import re
 from pathlib import Path
 from typing import Any
 
+import numpy
 import pytest
 
 CORE = Path(__file__).resolve().parents[2] / "core" / "scan"
@@ -790,6 +791,37 @@ def test_the_phones_lamp_tells_the_rooms_light_as_the_server_says() -> None:
     most = re.search(r"static let apartMost = ([\d.]+)", even)
     assert most is not None and float(most.group(1)) == evenness.APART_MOST
     assert "apart > apartMost && lamp.spread < told.spread ? lamp : told" in even
+
+    # A wall's word held against the same wall read from further out
+    # (`evenness.twice`): the app's numbers and its way with the two.
+    for name, here in (
+        ("ringOut", evenness.RING_OUT),
+        ("ringSure", evenness.RING_SURE),
+        ("ringDoubt", evenness.RING_DOUBT),
+    ):
+        said = re.search(rf"static let {name} = ([\d.]+)", even)
+        assert said is not None and float(said.group(1)) == here, name
+    assert "if off > ringDoubt { return (further, false) }" in even
+    assert "return (told, off <= ringSure)" in even
+    assert "read(grown(surround ?? work, by: ringOut))" in even
+    further = evenness.Field(
+        held("lampLight"), none, none, (0.5, 0.5), 0.01, 4, held("lampSpread")[0]
+    )
+    assert evenness.settled(wall, further, square) == (further, False)
+    assert evenness.settled(wall, wall, square) == (wall, True)
+    some = evenness.Field(
+        [v + 0.6 * (n == 2) for n, v in enumerate(held("evenLight"))],
+        none,
+        none,
+        (0.5, 0.5),
+        0.01,
+        4,
+        held("evenSpread")[0],
+    )
+    assert evenness.RING_SURE < evenness.apart(wall, some, square) <= evenness.RING_DOUBT
+    assert evenness.settled(wall, some, square) == (wall, False)
+    grown = evenness._grown(numpy.array(square), evenness.RING_OUT)
+    assert grown[0, 0] == pytest.approx(0.235) and grown[2, 1] == pytest.approx(0.765)
 
     # The app reads the pair as it is to be given: its longest side, the
     # lamp's photograph by name, the lens.

@@ -1632,9 +1632,35 @@ final class PhoneScanTests: XCTestCase {
         near.lamp = true
         near.spread = 2.0
         XCTAssertEqual(OwnEven.chosen(wall, lamp: near, work: square), wall)
+        // The wall read a second time from further out (`OwnEven.twice`):
+        // far apart, the further ring's word and nothing sure; the same
+        // from both, sure.
+        var further = lamp
+        further.lamp = false
+        let unsure = OwnEven.settled(wall, further: further, work: square)
+        XCTAssertEqual(unsure.field, further)
+        XCTAssertFalse(unsure.sure)
+        let sure = OwnEven.settled(wall, further: wall, work: square)
+        XCTAssertEqual(sure.field, wall)
+        XCTAssertTrue(sure.sure)
+        // (A little apart: the wall's word as it was, not sure.)
+        var nearby = wall
+        nearby.light[2] += 0.6
+        let off = try XCTUnwrap(OwnEven.apart(wall, nearby, work: square))
+        XCTAssertTrue(off > OwnEven.ringSure && off <= OwnEven.ringDoubt)
+        let doubted = OwnEven.settled(wall, further: nearby, work: square)
+        XCTAssertEqual(doubted.field, wall)
+        XCTAssertFalse(doubted.sure)
+        XCTAssertFalse(OwnEven.settled(wall, further: nil, work: square).sure)
+        XCTAssertNil(OwnEven.settled(nil, further: wall, work: square).field)
+        let grown = OwnEven.grown(square, by: OwnEven.ringOut)
+        XCTAssertEqual(grown[0][0], 0.235, accuracy: 1e-9)
+        XCTAssertEqual(grown[2][1], 0.765, accuracy: 1e-9)
         // (A border's word is not doubted.)
         wall.border = true
         XCTAssertEqual(OwnEven.chosen(wall, lamp: lamp, work: square), wall)
+        XCTAssertFalse(OwnEven.settled(wall, further: further, work: square).sure)
+        XCTAssertEqual(OwnEven.settled(wall, further: further, work: square).field, wall)
 
         // A lamp that adds little beside the room tells nothing.
         let weak: [Float] = zip(bare, lit).map { (room: Float, lamp: Float) -> Float in

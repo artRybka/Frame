@@ -169,6 +169,41 @@ enum OwnEven {
         return apart > apartMost && lamp.spread < told.spread ? lamp : told
     }
 
+    /// A wall's word is held against the same wall read from a ring begun
+    /// so much of the work's size further out: sure where the two leave
+    /// the work no further apart than `ringSure` times, and the further
+    /// ring's where they are more than `ringDoubt` apart
+    /// (`evenness.RING_OUT`, `RING_SURE`, `RING_DOUBT`). The shadow a
+    /// canvas casts lies nearest it: his bridge of 2026-12-06 read 3.5
+    /// times by the nearer ring and 1.9 by the further (1.8 apart; its
+    /// flash said 2.15), where his other walls were 1.01 to 1.15 apart.
+    static let ringOut = 0.03
+    static let ringSure = 1.1
+    static let ringDoubt = 1.25
+
+    /// `quad` with each corner so much of its size further from its
+    /// middle (`evenness._grown`).
+    static func grown(_ quad: [[Double]], by: Double) -> [[Double]] {
+        guard !quad.isEmpty, quad.allSatisfy({ $0.count == 2 }) else { return quad }
+        let x = quad.map { $0[0] }.reduce(0, +) / Double(quad.count)
+        let y = quad.map { $0[1] }.reduce(0, +) / Double(quad.count)
+        let times = 1 + 2 * by
+        return quad.map { [x + ($0[0] - x) * times, y + ($0[1] - y) * times] }
+    }
+
+    /// What a wall's word comes to, held against the same wall read from
+    /// further out, and whether it is sure (`evenness.settled`). A
+    /// border's word and no word are as they are, and neither is sure.
+    static func settled(
+        _ told: ScanCore.Even?, further: ScanCore.Even?, work: [[Double]]
+    ) -> (field: ScanCore.Even?, sure: Bool) {
+        guard let told, !told.border, let further, !further.border,
+              let off = apart(told, further, work: work)
+        else { return (told, false) }
+        if off > ringDoubt { return (further, false) }
+        return (told, off <= ringSure)
+    }
+
     /// Whether there is anything to take out (`evenness.uneven`).
     static func uneven(_ field: ScanCore.Even?) -> Bool {
         guard let field else { return false }
@@ -201,6 +236,27 @@ enum OwnEven {
         return try? ScanCore.evenField(
             in: small.pixels, rows: small.rows, columns: small.columns, work: work, surround: surround, chart: chart
         )
+    }
+
+    /// The same, a wall's word held against the same wall read from a
+    /// ring begun `ringOut` further out: the light, and whether the wall
+    /// tells it surely (`evenness.twice`). A sure wall needs no second
+    /// witness: the scan whose first photograph has one takes no pair
+    /// with the phone's flash (Mateusz 2026-12-06 20:26 UTC: "Wolę
+    /// szybszy skan gdy błysk nie jest potrzebny"). Never on the main
+    /// thread.
+    static func twice(
+        in image: UIImage, work: [[Double]], surround: [[Double]]?, chart: [[Double]]?
+    ) -> (field: ScanCore.Even?, sure: Bool) {
+        guard let small = drawn(image, side: lookedSide) else { return (nil, false) }
+        func read(_ about: [[Double]]?) -> ScanCore.Even? {
+            try? ScanCore.evenField(
+                in: small.pixels, rows: small.rows, columns: small.columns, work: work, surround: about, chart: chart
+            )
+        }
+        let near = read(surround)
+        guard let told = near, !told.border else { return (near, false) }
+        return settled(told, further: read(grown(surround ?? work, by: ringOut)), work: work)
     }
 
     /// `image` (the photograph the field was found in, at any size) in

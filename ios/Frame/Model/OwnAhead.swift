@@ -17,19 +17,27 @@ struct OwnAhead {
     /// The work the phone's model found in it (`OwnLocalCut.find`).
     let cut: Task<OwnLocalCut.Found?, Never>
 
-    /// The room's light as this photograph tells it (`OwnEven.find`, by
+    /// The room's light as this photograph tells it (`OwnEven.twice`, by
     /// the corners the model found and in the chart's colours where there
-    /// are any), once both are there; none where nothing tells it. Where
-    /// the wall about the work tells it (`spares`), the scan's pair with
-    /// the phone's flash need not be taken (Mateusz 2026-12-06 18:25
-    /// UTC: "na pewno 5 jeżeli zadziała"; `OwnPair.spared` says whether
-    /// it is left out yet): the pair is asked only where no wall and no
-    /// mount tells the light, and the wall is the same in this
-    /// photograph as in the scan made of the three. A mount's word
-    /// spares no pair: under glass the room lies on it in this
+    /// are any), once both are there, and whether the wall tells it
+    /// surely; none where nothing tells it. Where the wall about the work
+    /// tells it surely (`spares`), the scan's pair with the phone's flash
+    /// is not taken (Mateusz 2026-12-06 18:25 UTC: "na pewno 5 jeżeli
+    /// zadziała"; 20:26: "Wolę szybszy skan gdy błysk nie jest
+    /// potrzebny"; `OwnPair.spared`): the pair is for where no wall and
+    /// no mount tells the light, and a second witness beside a wall
+    /// whose word is not the same from a little further out. A mount's
+    /// word spares no pair: under glass the room lies on it in this
     /// photograph, and his cows' pair was the one that bore their mount
     /// out.
-    let light: Task<ScanCore.Even?, Never>
+    let light: Task<Light, Never>
+
+    /// What the first photograph tells of the room's light.
+    struct Light: Equatable, Sendable {
+        var field: ScanCore.Even?
+        /// A wall's word, the same from a ring further out (`OwnEven.settled`).
+        var sure = false
+    }
 
     /// `raw`: the sensor's light of the photograph (ProRAW), where the
     /// camera gave it; `picture`: the photograph upright; `outline`: what
@@ -47,22 +55,24 @@ struct OwnAhead {
         self.chart = chart
         self.cut = cut
         let aspect = Double(picture.size.width / max(picture.size.height, 1))
-        light = Task.detached(priority: .utility) { () -> ScanCore.Even? in
+        light = Task.detached(priority: .utility) { () -> Light in
             guard let found = await cut.value, OwnLocalCut.borneOut(found.work, by: outline, aspect: aspect)
-            else { return nil }
+            else { return Light() }
             let made = await chart.value
-            guard !Task.isCancelled else { return nil }
-            return OwnEven.find(
+            guard !Task.isCancelled else { return Light() }
+            let told = OwnEven.twice(
                 in: made?.shown ?? picture, work: found.work,
                 surround: OwnEven.held(found.surround, about: found.work), chart: made?.chart.corners
             )
+            return Light(field: told.field, sure: told.sure)
         }
     }
 
-    /// Whether `light` spares the scan its pair: the wall told it.
-    static func spares(_ light: ScanCore.Even?) -> Bool {
-        guard let light else { return false }
-        return !light.border && !light.lamp
+    /// Whether `light` spares the scan its pair: the wall told it, the
+    /// same from a little further out.
+    static func spares(_ light: Light?) -> Bool {
+        guard let light, let field = light.field else { return false }
+        return light.sure && !field.border && !field.lamp
     }
 
     /// What stays of `was` when the scan's photographs so far begin with

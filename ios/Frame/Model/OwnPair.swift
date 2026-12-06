@@ -43,16 +43,17 @@ import Foundation
 enum OwnPair {
     /// The photographs are taken.
     static let takes = true
-    /// They are left out where the wall told the room's light in the
-    /// scan's first photograph (`OwnAhead.spares`; Mateusz 2026-12-06
-    /// 18:25 UTC: "na pewno 5 jeżeli zadziała"). Not yet: the pair is
-    /// what showed that the wall's own word can be wrong (his bridge of
-    /// that day: 3.3 times by the wall, 2.15 by the flash, and 1.9 by the
-    /// same wall read a little further from the canvas's shadow), and
-    /// until the wall is read more surely every scan keeps its pair to be
-    /// held against. What the first photograph told is noted meanwhile
-    /// (`first_light` in the scan's note).
-    static let spared = false
+    /// They are left out where the wall told the room's light surely in
+    /// the scan's first photograph (`OwnAhead.spares`; Mateusz 2026-12-06
+    /// 18:25 UTC: "na pewno 5 jeżeli zadziała"; 20:26: "Wolę szybszy skan
+    /// gdy błysk nie jest potrzebny"). The pair is what showed that a
+    /// wall's own word can be wrong (his bridge of that day: 3.3 times by
+    /// the wall, 2.15 by the flash, and 1.9 by the same wall read a
+    /// little further from the canvas's shadow), so a wall spares it only
+    /// where it reads the same from that little further out
+    /// (`OwnEven.twice`); what the first photograph told is in the scan's
+    /// note (`first_light`).
+    static let spared = true
     /// With the lamp the camera lets in this many times less light.
     static let less = 4.0
     /// The camera that the room's tracking had has its focus and light

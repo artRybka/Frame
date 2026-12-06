@@ -153,6 +153,17 @@ LAMP_SHAPE = 0.25
 #: somewhere on the work: one of them is wrong (:func:`chosen`).
 APART_MOST = 1.3
 
+#: A wall's word is held against the same wall read from a ring begun so
+#: much of the work's size further out (:func:`twice`): sure where the
+#: two leave the work no further apart than :data:`RING_SURE` times, and
+#: the further ring's where they are more than :data:`RING_DOUBT` apart.
+#: The shadow a canvas casts lies nearest it: his bridge of 2026-12-06
+#: read 3.5 times by the nearer ring and 1.9 by the further (1.8 apart;
+#: its flash said 2.15), where his other walls were 1.01 to 1.15 apart.
+RING_OUT = 0.03
+RING_SURE = 1.1
+RING_DOUBT = 1.25
+
 LUMA = (0.2126, 0.7152, 0.0722)
 
 
@@ -658,6 +669,41 @@ def apart(one: Field, other: Field, work: Quad) -> float:
     ]
     off = (logs[0][:-1] - logs[0][-1]) - (logs[1][:-1] - logs[1][-1])
     return float(np.exp(np.abs(off).max()))
+
+
+def settled(told: Field | None, further: Field | None, work: Quad) -> tuple[Field | None, bool]:
+    """What a wall's word comes to, held against the same wall read from
+    further out, and whether it is sure (:func:`twice`). A border's word
+    and no word are as they are, and neither is sure: under glass the
+    room lies on a mount in the scan's first photograph."""
+    if told is None or told.border:
+        return told, False
+    if further is None or further.border:
+        return told, False
+    off = apart(told, further, work)
+    if off > RING_DOUBT:
+        return further, False
+    return told, off <= RING_SURE
+
+
+def twice(
+    picture: NDArray[np.uint8],
+    work: Quad,
+    surround: Quad | None = None,
+    chart: Quad | None = None,
+) -> tuple[Field | None, bool]:
+    """:func:`find`, a wall's word held against the same wall read from a
+    ring begun :data:`RING_OUT` further out: the light, and whether the
+    wall tells it surely. A sure wall needs no second witness: the scan
+    whose first photograph has one takes no pair with the phone's flash
+    (Mateusz 2026-12-06 20:26 UTC: "Wolę szybszy skan gdy błysk nie jest
+    potrzebny")."""
+    told = find(picture, work, surround, chart)
+    if told is None or told.border:
+        return told, False
+    outer = _grown(np.array(surround if surround is not None else work, np.float64), RING_OUT)
+    further = find(picture, work, [(float(x), float(y)) for x, y in outer], chart)
+    return settled(told, further, work)
 
 
 def chosen(told: Field | None, lamp: Field | None, work: Quad) -> Field | None:

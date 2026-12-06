@@ -135,9 +135,19 @@ CHART = _quad(0.3, 0.04, 0.6, 0.14)
 #: the work's.
 SHADE = (-1.6, -1.3, -1.4, 0.3, -0.4, 0.2)
 
+
 #: What the phone's core is held to as well (``core/scan/tools/even.py``).
+def _further(made: Scene) -> Scene:
+    """The scene with its wall read from further out (``evenness.twice``)."""
+    picture, work, surround, chart = made
+    outer = evenness._grown(np.array(surround if surround is not None else work), evenness.RING_OUT)
+    return picture, work, tuple((float(x), float(y)) for x, y in outer), chart
+
+
 SCENES: dict[str, Callable[[], Scene]] = {
     "wall all round": lambda: scene(),
+    "read from further out": lambda: _further(scene()),
+    "framed, read from further out": lambda: _further(scene(frame=0.04, chart=CHART)),
     "framed, a chart": lambda: scene(frame=0.04, chart=CHART),
     "walls beside": lambda: scene(work=_quad(0.25, 0.0, 0.75, 1.0)),
     "a wall's corner": lambda: scene(work=_quad(0.3, 0.3, 1.0, 1.0)),
@@ -492,3 +502,47 @@ def test_a_wall_and_a_lamp_far_apart_go_by_the_one_that_changes_less() -> None:
     assert evenness.chosen(None, lamp, work) is lamp
     assert evenness.chosen(wall, None, work) is wall
     assert evenness.chosen(None, None, work) is None
+
+
+def test_a_wall_read_the_same_from_further_out_is_sure() -> None:
+    """Mateusz 2026-12-06 20:26 UTC: "Wolę szybszy skan gdy błysk nie jest
+    potrzebny". His bridge's wall read 3.5 times from beside the canvas
+    (its shadow) and 1.9 from a little further out, where his other walls
+    read the same from both."""
+    picture, work, surround, chart = scene()
+    field, sure = evenness.twice(picture, work, surround, chart)
+    assert field == evenness.find(picture, work, surround, chart) and sure
+    # A mount's word is as it is, and spares the scan nothing.
+    picture, work, surround, chart = scene(mount=0.06)
+    field, sure = evenness.twice(picture, work, surround, chart)
+    assert field is not None and field.border and not sure
+    # No wall: nothing, and nothing sure.
+    picture, work, surround, chart = scene(blotches=0.5)
+    assert evenness.twice(picture, work, surround, chart) == (None, False)
+
+    square = ((0.2, 0.2), (0.8, 0.2), (0.8, 0.8), (0.2, 0.8))
+    none = [0.0, 0.0, 0.0]
+
+    def told(light: list[float], spread: float, **kind: bool) -> evenness.Field:
+        return evenness.Field(
+            light + [0.0] * (6 - len(light)), none, none, (0.5, 0.1), 0.02, 4, spread, **kind
+        )
+
+    near = told([0.0, -0.45, -1.0, 0.0, -0.8, 0.0], 3.3)
+    far = told([0.0, -0.45, -0.55], 1.9)
+    # Far apart: the ring further out is gone by, and it is not sure.
+    assert evenness.apart(near, far, square) > evenness.RING_DOUBT
+    assert evenness.settled(near, far, square) == (far, False)
+    # A little apart: the wall's word as it was, not sure.
+    some = told([0.0, -0.45, -0.75], 2.05)
+    assert evenness.RING_SURE < evenness.apart(far, some, square) <= evenness.RING_DOUBT
+    assert evenness.settled(far, some, square) == (far, False)
+    # The same from both: sure.
+    same = told([0.0, -0.44, -0.57], 1.92)
+    assert evenness.settled(far, same, square) == (far, True)
+    # Nothing further out, or a mount there or here: as it was, not sure.
+    assert evenness.settled(far, None, square) == (far, False)
+    mount = told([0.0, -0.45, -0.55], 1.9, border=True)
+    assert evenness.settled(far, mount, square) == (far, False)
+    assert evenness.settled(mount, same, square) == (mount, False)
+    assert evenness.settled(None, same, square) == (None, False)
