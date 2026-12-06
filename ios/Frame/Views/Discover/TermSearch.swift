@@ -635,11 +635,12 @@ extension View {
         tokens: Binding<[SearchToken]>,
         focused: FocusState<Bool>.Binding,
         overKeyboard: CGFloat = TermFacetBar.overField,
+        overGroups: CGFloat = 0,
         pickedFromMuseums: @escaping () -> Void = {}
     ) -> some View {
         modifier(SuggestionsPanel(
             lookup: lookup, tokens: tokens, focused: focused, overKeyboard: overKeyboard,
-            pickedFromMuseums: pickedFromMuseums
+            overGroups: overGroups, pickedFromMuseums: pickedFromMuseums
         ))
     }
 }
@@ -647,6 +648,13 @@ extension View {
 extension TermLookup {
     /// The suggestions' panel is over the field (the groups make way for it).
     func suggesting(_ focused: Bool) -> Bool { typing && focused && narrowing == nil }
+
+    /// Nothing typed yet in Szukaj's field: the last searches show at once
+    /// (Mateusz 2026-12-06: "Podpowiedzi historii powinny być widoczne zanim
+    /// zacznę wpisywać hasło szukania"), the groups staying under them.
+    func recalling(_ focused: Bool, besides tokens: [SearchToken]) -> Bool {
+        remembers && !typing && focused && narrowing == nil && !recentShown(besides: tokens).isEmpty
+    }
 }
 
 private struct SuggestionsPanel: ViewModifier {
@@ -657,12 +665,17 @@ private struct SuggestionsPanel: ViewModifier {
     /// right on it where there is no bar (a playlist's page, Mateusz
     /// 2026-11-20: "Teraz jest na środku, kompletnie bez ładu i składu").
     let overKeyboard: CGFloat
+    /// How much higher it stands while nothing is typed: over the groups,
+    /// which stay then (`TermLookup.recalling`).
+    let overGroups: CGFloat
     let pickedFromMuseums: () -> Void
     /// The suggestions' own height: the panel is as tall, up to the room
     /// over the field, and scrolls beyond it.
     @State private var listHeight: CGFloat = 44
 
-    private var shown: Bool { lookup.suggesting(focused.wrappedValue) }
+    private var suggesting: Bool { lookup.suggesting(focused.wrappedValue) }
+    private var recalling: Bool { lookup.recalling(focused.wrappedValue, besides: tokens) }
+    private var shown: Bool { suggesting || recalling }
 
     /// As an open group's panel (PanelGlass, grown).
     private static let shape = RoundedRectangle(cornerRadius: 28, style: .continuous)
@@ -670,15 +683,18 @@ private struct SuggestionsPanel: ViewModifier {
     func body(content: Content) -> some View {
         content.overlay {
             ZStack(alignment: .bottom) {
-                if shown {
+                if suggesting {
                     // The page stays as it is under the glass; a tap on it
-                    // still puts the panel away.
+                    // still puts the panel away. (Not over the last
+                    // searches alone: the groups under them stay to be tapped.)
                     Color.clear
                         .ignoresSafeArea()
                         .contentShape(Rectangle())
                         .onTapGesture(perform: putKeyboardAway)
                         .accessibilityHidden(true)
                         .transition(.opacity)
+                }
+                if shown {
                     VStack(spacing: 0) {
                         Spacer(minLength: 12)
                         ScrollView {
@@ -698,7 +714,7 @@ private struct SuggestionsPanel: ViewModifier {
                     }
                     .padding(.horizontal, Theme.gutter)
                     // Where the groups' bar ends over the keyboard.
-                    .padding(.bottom, overKeyboard)
+                    .padding(.bottom, overKeyboard + (suggesting ? 0 : overGroups))
                     .transition(.opacity.combined(with: .offset(y: 12)))
                 }
             }
@@ -753,7 +769,7 @@ struct TermSuggestions: View {
         let chosen = lookup.chosen
         VStack(alignment: .leading, spacing: 0) {
             if let chosen { chosenRow(chosen) }
-            if lookup.hits.isEmpty, lookup.hint == nil, !lookup.askingMuseums {
+            if lookup.typing, lookup.hits.isEmpty, lookup.hint == nil, !lookup.askingMuseums {
                 // Asking the catalogue (the words are still being typed).
                 SearchWaiting(height: 72)
             }
@@ -776,9 +792,12 @@ struct TermSuggestions: View {
             // ostatnich wyszukań").
             let recent = lookup.recentShown(besides: tokens)
             if !recent.isEmpty {
-                Divider()
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 4)
+                // Under the suggestions; alone before anything is typed.
+                if lookup.typing {
+                    Divider()
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 4)
+                }
                 ForEach(recent, id: \.self) { entry in
                     recentRow(entry)
                 }

@@ -66,6 +66,9 @@ struct MuseumSearchView: View {
     @State private var groupOpen = false
     /// On its side, where the row of groups ends on the screen (`RowFade`).
     @State private var rowEnd: CGFloat = 0
+    /// The closed groups' height over the field: the last searches stand
+    /// over them while nothing is typed (the groups stay to be tapped).
+    @State private var groupsHeight: CGFloat = 0
     /// Where the squares start, from the top of the scrolled content.
     @State private var squaresTop: CGFloat = 0
     /// Where the results are scrolled to: back to the top for a new search.
@@ -225,6 +228,9 @@ struct MuseumSearchView: View {
             // out, they gave it up, and coming back covered the end.)
             if !onSide {
                 groupsBar
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { bar in
+                        if !groupOpen { groupsHeight = bar }
+                    }
                     // While typing the suggestions take their place (keeping the room).
                     .shownAsGroups(groups, suggesting: lookup.suggesting(fieldFocused))
             }
@@ -267,7 +273,10 @@ struct MuseumSearchView: View {
             // as upright, and the suggestions stand over it (Mateusz
             // 2026-12-04 00:11, 1.145.524: "podpowiedzi nachodzą na pasek
             // szukaj").
-            overKeyboard: onSide && !fieldBelow ? TermFacetBar.underNothing : TermFacetBar.overField
+            overKeyboard: onSide && !fieldBelow ? TermFacetBar.underNothing : TermFacetBar.overField,
+            // Upright the groups stay over the field while nothing is typed:
+            // the last searches over them.
+            overGroups: onSide ? 0 : groupsHeight + 8
         )
         .task {
             guard let status = try? await model.backend.looksStatus() else { return }
