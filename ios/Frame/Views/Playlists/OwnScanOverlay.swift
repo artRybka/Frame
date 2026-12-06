@@ -442,7 +442,7 @@ struct OwnCornerArrows: View {
 
     /// How far from its corner the first stands, how far apart they are,
     /// how deep and how wide one is (points).
-    static let first = 16.0, apart = 15.0, deep = 9.0, wide = 11.0
+    static let first: CGFloat = 16, apart: CGFloat = 15, deep: CGFloat = 9, wide: CGFloat = 11
 
     /// The arrowheads for `corners` in a picture of `size`: beyond each
     /// corner on the line from the work's middle through it, pointing
@@ -459,11 +459,12 @@ struct OwnCornerArrows: View {
             let across = CGPoint(x: -way.y, y: way.x)
             let sign: CGFloat = out ? 1 : -1
             for step in 0 ..< 3 {
-                let along = sign * (first + apart * Double(step))
+                let along: CGFloat = sign * (first + apart * CGFloat(step))
+                let point: CGFloat = sign * deep
                 let base = CGPoint(x: corner.x + way.x * along, y: corner.y + way.y * along)
                 marks.append(Mark(
                     from: CGPoint(x: base.x + across.x * wide, y: base.y + across.y * wide),
-                    tip: CGPoint(x: base.x + way.x * sign * deep, y: base.y + way.y * sign * deep),
+                    tip: CGPoint(x: base.x + way.x * point, y: base.y + way.y * point),
                     to: CGPoint(x: base.x - across.x * wide, y: base.y - across.y * wide),
                     step: step
                 ))

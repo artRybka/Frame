@@ -781,7 +781,7 @@ final class OwnWorksTests: XCTestCase {
         let out = OwnCornerArrows.marks(square, out: true, in: field)
         XCTAssertEqual(out.count, 12)
         XCTAssertTrue(out.allSatisfy { far($0.tip) > far($0.from) && far($0.from) > corner })
-        XCTAssertEqual(far(out[1].tip) - far(out[0].tip), OwnCornerArrows.apart, accuracy: 1e-6)
+        XCTAssertEqual(far(out[1].tip) - far(out[0].tip), Double(OwnCornerArrows.apart), accuracy: 1e-6)
         let into = OwnCornerArrows.marks(square, out: false, in: field)
         XCTAssertEqual(into.count, 12)
         XCTAssertTrue(into.allSatisfy { far($0.tip) < far($0.from) && far($0.from) < corner })
