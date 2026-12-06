@@ -104,6 +104,9 @@ struct OwnWorkFlow: View {
     /// A scan's photographs on their way to the server from the moment
     /// each is taken.
     @State private var sending = OwnSending()
+    /// What is made of a scan's first photograph while he walks round
+    /// the work.
+    @State private var ahead: OwnAhead?
     /// The three photographs being made one, while he sets the corners on
     /// the first: by the phone itself (`PhoneScan`; Mateusz 2026-11-19
     /// 07:42 UTC: "Tak, składaj na iPhonie"), by the server where the
@@ -242,6 +245,11 @@ struct OwnWorkFlow: View {
         if shots?.sides.isEmpty ?? true { sending = OwnSending() }
         // Made whole here: nothing goes before the one photograph.
         if let shots, !Self.madeHere(shots, demo: model.demoMode) { sending.send(shots, with: model.backend) }
+        ahead?.drop()
+        ahead = nil
+        if let shots, shots.sides.isEmpty, Self.madeHere(shots, demo: model.demoMode), let file = shots.file(0) {
+            ahead = OwnAhead(file: file, raw: shots.raw, picture: Self.upright(shots.first))
+        }
     }
 
     /// Back to the camera, for the photographs anew.
@@ -251,6 +259,8 @@ struct OwnWorkFlow: View {
         merging?.cancel()
         merging = nil
         mergeLater = nil
+        ahead?.drop()
+        ahead = nil
         forget()
         withAnimation(.easeInOut(duration: 0.3)) {
             compared = nil
@@ -422,8 +432,15 @@ struct OwnWorkFlow: View {
             if !shots.lamps.isEmpty { made.taken["lamp"] = shots.lamps.map(\.told) }
             if let pair = shots.pair { made.taken["pair"] = pair.told }
             var shots = shots
+            // What was begun of the first photograph while he walked
+            // round the work (`OwnAhead`), where it is this photograph's.
+            let before = ahead.flatMap { $0.file == file ? $0 : nil }
+            ahead = nil
+            if before != nil { made.note["ahead"] = true }
             var own: PhoneChart.Made?
-            if let raw = shots.raw {
+            if let before {
+                own = await before.chart.value
+            } else if let raw = shots.raw {
                 own = await Task.detached(priority: .userInitiated) {
                     try? PhoneChart.make(raw: raw, picture: file)
                 }.value
@@ -440,7 +457,12 @@ struct OwnWorkFlow: View {
                 spare["chart"] = PhoneScan.spare()
             }
             findingText = "Szukam dzieła na zdjęciu…"
-            var spotted = await OwnLocalCut.find(file: file, picture: Self.upright(shots.first))
+            var spotted: OwnLocalCut.Found?
+            if let before {
+                spotted = await before.cut.value
+            } else {
+                spotted = await OwnLocalCut.find(file: file, picture: Self.upright(shots.first))
+            }
             // Corners that lean as the camera's outline did not are a
             // slip of the model: what the camera followed is the start.
             if let work = spotted?.work,
