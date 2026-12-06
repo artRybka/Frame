@@ -49,10 +49,17 @@ enum PhoneScan {
     /// as the server no longer merges is made again there of its kept
     /// photographs.
     static let merging = 6
-    /// The most the merge holds for each pixel of the first photograph
-    /// (1.6 GB of 48 MP, measured on a Mac), and a third more: with less
-    /// to spare the server makes the scan.
-    static let bytesPerPixel = 44
+    /// The most the merge holds, and a third more: 1.25 GB whatever the
+    /// first photograph (the working size's pictures, the finding of the
+    /// side photographs' places) and little more for each of its pixels
+    /// (1.3 GB of 48 MP on six cores, 1.66 GB counted with what a system
+    /// keeps of the memory given back; measured on his two scans of
+    /// 2026-12-06 with the core's last step two bands at a time: all its
+    /// bands at once had 2.2 to 2.7 GB). With less to spare the scan is
+    /// the one photograph.
+    static let holds = 1536 << 20
+    static let bytesPerPixel = 5
+    static func wanted(pixels: Int) -> Int { holds + pixels * bytesPerPixel }
 
     struct Failed: LocalizedError {
         let told: String
@@ -170,7 +177,7 @@ enum PhoneScan {
     /// photograph of so many pixels (`available`: what this app may still
     /// take, 0 where the system does not say).
     static func roomy(pixels: Int, available: Int = Int(clamping: os_proc_available_memory())) -> Bool {
-        available <= 0 || available >= pixels * bytesPerPixel
+        available <= 0 || available >= wanted(pixels: pixels)
     }
 
     // MARK: The photographs read
@@ -583,7 +590,7 @@ final class OwnPhoneScan {
         }
         let pixels = first.columns * first.rows
         guard PhoneScan.roomy(pixels: pixels, available: available) else {
-            return .memory(spare: available, wanted: pixels * PhoneScan.bytesPerPixel)
+            return .memory(spare: available, wanted: PhoneScan.wanted(pixels: pixels))
         }
         return nil
     }
