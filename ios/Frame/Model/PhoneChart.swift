@@ -227,12 +227,12 @@ enum PhoneChart {
 /// (`imaging/brightness.py`, the core's `bright`: the server keeps the work
 /// so).
 enum OwnBright {
-    /// Where the slider starts (`brightness.DEFAULT`): a quarter of the
-    /// way from the chart's light to the phone's. It was the middle until
-    /// 2026-12-06 (Mateusz 11:47 UTC: "suwak rozjaśnienia ustawiony
-    /// domyślnie w połowie to błąd. Zwykle takie ustawienie powoduje że
-    /// dzieło wychodzi za blade, za jasne").
-    static let middle = 0.25
+    /// Where the slider starts (`brightness.DEFAULT`): the chart's own
+    /// light. It was the middle until 2026-12-06 (Mateusz 11:47 UTC:
+    /// "suwak rozjaśnienia ustawiony domyślnie w połowie to błąd. Zwykle
+    /// takie ustawienie powoduje że dzieło wychodzi za blade, za jasne";
+    /// asked, he chose the chart's light, 12:12 UTC).
+    static let middle = 0.0
 
     /// `-scanBright dark|light`: the slider as the screenshots have it.
     static var launched: Double {

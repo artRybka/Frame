@@ -105,9 +105,9 @@ uv run mypy src
   with little light let in, never one less the other, and 7–8 % off
   from both sides). Behind glass the lamp's picture has all but none of
   the room's reflections: it is to say where a scan's are, not to be
-  the scan. The brightness starts a quarter of the way from the chart's
-  light to the phone's (`brightness.DEFAULT`, `OwnBright.middle`;
-  Mateusz 2026-12-06 11:47 UTC: half "wychodzi za blade, za jasne"). The side
+  the scan. The brightness starts at the chart's own light
+  (`brightness.DEFAULT`, `OwnBright.middle`; Mateusz 2026-12-06 11:47
+  UTC: half "wychodzi za blade, za jasne"; 12:12: his choice of 0). The side
   photographs are the room tracking's frames, another camera's way with
   colour than the first's sensor light: the tracking's picture from the
   first's own place (`OwnArSession.same`, `merge`'s `same`) teaches the

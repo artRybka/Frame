@@ -339,7 +339,7 @@ struct OwnBrightSlider: View {
     }
 
     private var said: String {
-        if bright == OwnBright.middle { return "jak na początku" }
+        if bright == OwnBright.middle { return OwnBright.middle > 0 ? "jak na początku" : "jak według wzornika" }
         return bright < OwnBright.middle ? "jak według wzornika" : "jaśniej, jak w telefonie"
     }
 

@@ -238,7 +238,7 @@ inline constexpr int CANDIDATES = 3;
 inline constexpr int CELLS = 17;
 inline constexpr std::array<double, 6> CHART_GREYS{241.1, 201.9, 162.7, 120.8, 83.8, 49.7};
 inline constexpr double CLIPPED = 0.98;
-inline constexpr double DEFAULT = 0.25;
+inline constexpr double DEFAULT = 0.0;
 inline constexpr double HELD = 24.0;
 inline constexpr int LEARNT_SIDE = 1024;
 inline constexpr double LEFT_MOST = 0.025;
