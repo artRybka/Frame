@@ -6,6 +6,7 @@ zrobić takiego spisu?”)."""
 from __future__ import annotations
 
 import json
+import shutil
 from pathlib import Path
 from urllib.parse import parse_qs
 
@@ -184,3 +185,45 @@ def test_the_ycba_is_read_whole_and_stands_in_for_lux_while_it_rests(
     # Two months on, what changed since the reading began.
     asked.clear()
     assert index.due(tmp_path, now=10**12)
+
+
+def test_a_short_rest_is_waited_out_within_the_nights_time(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Paris Musées 2026-12-06: its index came up one minute before the end
+    # of a ten-minute rest and read nothing till the next night.
+    from frame_server.library import hosts
+
+    monkeypatch.setattr(paris_index, "PAGE", 2)
+    works = [_paris_work(3), _paris_work(7)]
+    rest = [60.0]
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        if rest[0]:
+            raise hosts.Resting("turned us away", request=request)
+        query = json.loads(request.content)["query"]
+        after = int(query.split('operator: GREATER_THAN, value: "')[1].split('"')[0])
+        page = [w for w in works if int(w["entityId"]) > after]
+        return httpx.Response(200, json={"data": {"nodeQuery": {"count": 2, "entities": page}}})
+
+    monkeypatch.setattr(hosts.guard, "resting", lambda host: rest[0])
+    waited: list[float] = []
+
+    def pause(seconds: float) -> bool:
+        waited.append(seconds)
+        rest[0] = 0.0
+        return True
+
+    paris_index._token_value[0] = "t"
+    http = httpx.Client(transport=httpx.MockTransport(answer))
+    assert paris_index.INDEX.read(tmp_path, lambda: True, pause, seconds=600, http=http) == 2
+    assert waited[0] == pytest.approx(61.0)
+    assert paris_index.local_index(tmp_path) is not None
+    # A rest longer than the night's time is not waited for.
+    rest[0] = 3600.0
+    waited.clear()
+    shutil.rmtree(tmp_path)
+    tmp_path.mkdir()
+    http = httpx.Client(transport=httpx.MockTransport(answer))
+    assert paris_index.INDEX.read(tmp_path, lambda: True, pause, seconds=600, http=http) == 0
+    assert waited == []

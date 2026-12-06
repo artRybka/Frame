@@ -38,6 +38,9 @@ CREATE TABLE IF NOT EXISTS state (key TEXT PRIMARY KEY, value TEXT);
 #: A reading whose place is lost (the source forgot its token) or that
 #: failed is not tried again for this long.
 FAILED_REST = 3600.0
+#: A source that rests a short while (less than what is left of the
+#: night's reading) is waited for, at most this many times a night.
+RESTS_WAITED = 3
 
 
 @dataclass
@@ -279,30 +282,46 @@ class PagedIndex:
             if not token:
                 store.set(since=since, started=None)
             with http or client() as session:
-                try:
-                    for page in self.pages(session, since, token):
-                        for kept in page.records:
-                            found = self.entry(kept)
-                            if found is None:
-                                store.remove(str(kept.get("id") or ""))
-                            else:
-                                store.put(found)
-                        for work in page.gone:
-                            store.remove(work)
-                        done += 1
-                        if not store.get("started"):
-                            store.set(started=page.answered)
-                        if page.size is not None:
-                            store.set(size=str(page.size))
-                        store.set(token=page.token or None)
-                        store.commit()
-                        if not page.token:
-                            self._finish(store, path, live)
-                            return done
-                        if time.monotonic() >= until or not pause(self.pause) or not go():
+                rests = 0
+                while True:
+                    try:
+                        for page in self.pages(session, since, token):
+                            for kept in page.records:
+                                found = self.entry(kept)
+                                if found is None:
+                                    store.remove(str(kept.get("id") or ""))
+                                else:
+                                    store.put(found)
+                            for work in page.gone:
+                                store.remove(work)
+                            done += 1
+                            if not store.get("started"):
+                                store.set(started=page.answered)
+                            if page.size is not None:
+                                store.set(size=str(page.size))
+                            store.set(token=page.token or None)
+                            store.commit()
+                            if not page.token:
+                                self._finish(store, path, live)
+                                return done
+                            if time.monotonic() >= until or not pause(self.pause) or not go():
+                                break
+                        break
+                    except Resting as err:  # its quota spent, or it rests
+                        log.info("%s: %s", self.key, err)
+                        left = _rest_left(err)
+                        rests += 1
+                        if (
+                            left is None
+                            or not left
+                            or rests > RESTS_WAITED
+                            or time.monotonic() + left >= until
+                            or not pause(left + 1.0)
+                            or not go()
+                        ):
                             break
-                except Resting as err:  # its quota spent, or it rests
-                    log.info("%s: %s", self.key, err)
+                        token = store.get("token")
+                        since = store.get("since")
             log.info(
                 "%s: %d pages read in %.0f s (%d works), the rest another night",
                 self.key,
@@ -370,3 +389,19 @@ class PagedIndex:
             target=self.read, args=(folder, go, pause), name=f"{self.key}-index", daemon=True
         ).start()
         return True
+
+
+def _rest_left(err: Exception) -> float | None:
+    """Seconds until the host that rests is asked again, when only a rest
+    (not a spent quota) stopped a reading: Paris Musées' index came up on
+    2026-12-06 one minute before the end of a ten-minute rest, read nothing
+    and waited for the next night."""
+    from .hosts import OverBudget, guard, part
+
+    if isinstance(err, OverBudget):
+        return None
+    try:
+        url = err.request.url  # type: ignore[attr-defined]
+    except (AttributeError, RuntimeError):
+        return None
+    return max(guard.resting(url.host), guard.resting(part(url)))
