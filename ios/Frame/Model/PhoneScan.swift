@@ -520,6 +520,8 @@ final class OwnPhoneScan {
     /// What the camera noted of the scan this is made of.
     private(set) var outline: [[Double]]?
     private(set) var trace: [String: Double] = [:]
+    /// What the last scan stopped on, where `make` gave none.
+    private(set) var failed: String?
     private let folder = FileManager.default.temporaryDirectory
         .appendingPathComponent("own-scan-\(UUID().uuidString)", isDirectory: true)
 
@@ -534,11 +536,56 @@ final class OwnPhoneScan {
     /// the camera's own files of them all, the first as large as the
     /// server keeps it (`size`), and the memory to spare.
     static func can(_ shots: OwnShots, size: (width: Int, height: Int)) -> Bool {
-        guard !shots.sides.isEmpty, shots.files.count == shots.sides.count + 1,
-              let first = PhoneScan.size(of: shots.files[0]),
-              first.columns == size.width, first.rows == size.height
-        else { return false }
-        return PhoneScan.roomy(pixels: first.columns * first.rows)
+        cannot(shots, size: size) == nil
+    }
+
+    /// Why the phone cannot make the scan of these photographs; nil when
+    /// it can. His second scan of 2026-12-06 went to the server as the
+    /// one photograph from the front, its reflections in it, and nothing
+    /// said why (Mateusz 00:55 UTC: "zweryfikuj dlaczego za 2 razem nie
+    /// usunęło odbić"; the same photographs merged well by the core here):
+    /// what stops a scan is noted with it and said on "Kadr".
+    enum Cannot: Equatable {
+        /// The photographs are not what a scan is made of.
+        case photographs(String)
+        /// The app may not take what the merge holds (bytes).
+        case memory(spare: Int, wanted: Int)
+
+        /// In a few words, for the scan's note.
+        var told: String {
+            switch self {
+            case let .photographs(what): what
+            case let .memory(spare, wanted): "memory: \(spare >> 20) MB to spare of the \(wanted >> 20) MB a scan takes"
+            }
+        }
+    }
+
+    /// How many times the memory is asked about again, a second apart,
+    /// before the scan is given up: what developing the first photograph
+    /// took is given back a moment after "Kadr" opens.
+    static let memoryWaits = 8
+
+    static func cannot(
+        _ shots: OwnShots, size: (width: Int, height: Int),
+        available: Int = Int(clamping: os_proc_available_memory())
+    ) -> Cannot? {
+        guard !shots.sides.isEmpty else { return .photographs("no photographs from the sides") }
+        guard shots.files.count == shots.sides.count + 1 else {
+            return .photographs("\(shots.files.count) files of \(shots.sides.count + 1) photographs")
+        }
+        guard let first = PhoneScan.size(of: shots.files[0]) else {
+            return .photographs("the first photograph's file cannot be read")
+        }
+        guard first.columns == size.width, first.rows == size.height else {
+            return .photographs(
+                "the first photograph is \(first.columns) × \(first.rows), not \(size.width) × \(size.height)"
+            )
+        }
+        let pixels = first.columns * first.rows
+        guard PhoneScan.roomy(pixels: pixels, available: available) else {
+            return .memory(spare: available, wanted: pixels * PhoneScan.bytesPerPixel)
+        }
+        return nil
     }
 
     /// The scan of `shots` within `corners`; nil when the phone could not
@@ -555,21 +602,29 @@ final class OwnPhoneScan {
         trace = shots.trace
         bend = straight
         let used = PhoneScan.chosen(angles: shots.sides.indices.map { shots.angle($0) })
-        let made = await Task.detached(priority: .userInitiated) { () -> (PhoneScan.Read, PhoneScan.Made)? in
+        failed = nil
+        let made = await Task.detached(priority: .userInitiated) { () -> Result<(PhoneScan.Read, PhoneScan.Made), Error> in
             do {
                 let read = try PhoneScan.read(
                     first: files[0], sides: used.map { files[$0 + 1] }, same: same, into: folder, chart: chart,
                     table: table
                 )
                 let scan = try PhoneScan.make(read, corners: corners, straight: straight)
-                return (read, scan)
+                return .success((read, scan))
             } catch {
                 try? FileManager.default.removeItem(at: folder)
-                return nil
+                return .failure(error)
             }
         }.value
-        read = made?.0
-        return made?.1
+        switch made {
+        case let .success((read, scan)):
+            self.read = read
+            return scan
+        case let .failure(error):
+            read = nil
+            failed = error.localizedDescription
+            return nil
+        }
     }
 
     /// The scan once more, within other corners.

@@ -936,6 +936,32 @@ final class PhoneScanTests: XCTestCase {
         XCTAssertFalse(OwnPhoneScan.can(OwnShots(first: small, files: [file]), size: (30, 40)))
     }
 
+    /// What stops the phone's scan is said (his second scan of 2026-12-06
+    /// went on as the one photograph, and nothing told why): the
+    /// photographs, or the memory the app may still take.
+    @MainActor
+    func testWhatStopsThePhonesScanIsSaid() throws {
+        let file = try XCTUnwrap(PhoneScan.jpeg(of: Self.picture(rows: 40, columns: 30) { _, _, _ in 90 }))
+        let small = UIImage()
+        let shots = OwnShots(first: small, sides: [small, small], files: [file, file, file])
+        XCTAssertNil(OwnPhoneScan.cannot(shots, size: (30, 40), available: 0))
+        XCTAssertNil(OwnPhoneScan.cannot(shots, size: (30, 40), available: 30 * 40 * PhoneScan.bytesPerPixel))
+        let short = OwnPhoneScan.cannot(shots, size: (30, 40), available: 1000)
+        XCTAssertEqual(short, .memory(spare: 1000, wanted: 30 * 40 * PhoneScan.bytesPerPixel))
+        XCTAssertEqual(
+            OwnPhoneScan.Cannot.memory(spare: 1800 << 20, wanted: 2146 << 20).told,
+            "memory: 1800 MB to spare of the 2146 MB a scan takes"
+        )
+        XCTAssertEqual(
+            OwnPhoneScan.cannot(shots, size: (40, 30), available: 0),
+            .photographs("the first photograph is 30 × 40, not 40 × 30")
+        )
+        XCTAssertEqual(
+            OwnPhoneScan.cannot(OwnShots(first: small, files: [file]), size: (30, 40), available: 0),
+            .photographs("no photographs from the sides")
+        )
+    }
+
     /// The scan the phone made goes to the server; a server that will not
     /// take it has answered (it then makes the scan itself), one that
     /// could not be reached may be asked again.
