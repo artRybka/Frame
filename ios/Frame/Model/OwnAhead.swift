@@ -30,6 +30,21 @@ struct OwnAhead {
         cut = Task { await OwnLocalCut.find(file: file, picture: picture) }
     }
 
+    /// What stays of `was` when the scan's photographs so far begin with
+    /// `first` (nil: the scan is begun anew, or is not made here): itself
+    /// where it is that photograph's, and nothing, let go of, where it is
+    /// not. (1.145.560 let go of it at every side photograph, two seconds
+    /// after the first: the chart was read a second time when the camera
+    /// closed, as before, and nothing was sooner.)
+    static func kept(_ was: OwnAhead?, first: Data?) -> OwnAhead? {
+        guard let was else { return nil }
+        guard let first, was.file == first else {
+            was.drop()
+            return nil
+        }
+        return was
+    }
+
     /// The photograph was let go of: what is still being made is not waited for.
     func drop() {
         chart.cancel()

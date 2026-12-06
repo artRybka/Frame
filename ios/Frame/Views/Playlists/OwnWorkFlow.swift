@@ -245,10 +245,12 @@ struct OwnWorkFlow: View {
         if shots?.sides.isEmpty ?? true { sending = OwnSending() }
         // Made whole here: nothing goes before the one photograph.
         if let shots, !Self.madeHere(shots, demo: model.demoMode) { sending.send(shots, with: model.backend) }
-        ahead?.drop()
-        ahead = nil
-        if let shots, shots.sides.isEmpty, Self.madeHere(shots, demo: model.demoMode), let file = shots.file(0) {
-            ahead = OwnAhead(file: file, raw: shots.raw, picture: Self.upright(shots.first))
+        // What was begun of the first photograph stays while it is the
+        // scan's first: a side photograph taken changes nothing of it.
+        let first = shots.flatMap { Self.madeHere($0, demo: model.demoMode) ? $0.file(0) : nil }
+        ahead = OwnAhead.kept(ahead, first: first)
+        if ahead == nil, let shots, let first {
+            ahead = OwnAhead(file: first, raw: shots.raw, picture: Self.upright(shots.first))
         }
     }
 

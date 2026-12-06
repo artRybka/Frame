@@ -553,6 +553,21 @@ final class OwnWorksTests: XCTestCase {
         XCTAssertNil(OwnReach.middle([], width: 0, height: 0))
     }
 
+    /// What is begun of a scan's first photograph while he walks round
+    /// the work stays through its side photographs (1.145.560 let go of
+    /// it at the first of them, and nothing was sooner), and goes with
+    /// the photograph.
+    func testWhatIsBegunOfTheFirstPhotographStaysThroughTheSides() {
+        let picture = UIGraphicsImageRenderer(size: CGSize(width: 8, height: 8)).image { _ in }
+        let first = Data([1, 2, 3]), other = Data([1, 2, 4])
+        let begun = OwnAhead(file: first, raw: nil, picture: picture)
+        XCTAssertEqual(OwnAhead.kept(begun, first: first)?.file, first)
+        XCTAssertNil(OwnAhead.kept(begun, first: other))
+        XCTAssertNil(OwnAhead.kept(begun, first: nil))
+        XCTAssertNil(OwnAhead.kept(nil, first: first))
+        begun.drop()
+    }
+
     /// What the helper says (Mateusz 2026-11-16 09:52 UTC: "Czy pomocnik
     /// przy aparacie mówi żeby zbliżyć się do dzieła, oddalić? Mógłby to
     /// robić?").

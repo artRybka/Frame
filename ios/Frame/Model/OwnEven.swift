@@ -166,9 +166,9 @@ enum OwnEven {
     /// The same, with what the scan notes of the asking (`lamp` in its
     /// note): whether the pair was read, at what measure, and whether it
     /// told a light, nothing, or failed (his still life of 2026-12-06
-    /// 18:28 UTC had no wall and no mount and its pair told nothing on
-    /// the phone, where the server's own reading of the same pair told
-    /// a light: the note is to say why).
+    /// 18:28 UTC had no wall and no mount and its pair told nothing: the
+    /// flash added a third of the room's light there, where it is to add
+    /// four fifths, and nothing in the scan's note said so).
     static func asked(
         in image: UIImage, work: [[Double]], chart: [[Double]]?, by pair: OwnPairShot
     ) -> (field: ScanCore.Even?, said: [String: Any]) {
