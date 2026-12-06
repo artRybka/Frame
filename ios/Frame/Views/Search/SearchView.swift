@@ -11,7 +11,12 @@ struct SearchView: View {
     @State private var rules = PlaylistRules()
     @State private var sources: [String] = []
     @State private var search = WorkSearch()
-    @State private var lookup = TermLookup()
+    /// Szukaj's field keeps each person's last searches (`RecentSearches`).
+    @State private var lookup: TermLookup = {
+        let lookup = TermLookup()
+        lookup.remembers = true
+        return lookup
+    }()
     /// Turned upright again, the system left the search tab's field at the
     /// top of the page (under the bar), not down in the tab bar, and once
     /// away and back it had no field at all (Mateusz 2026-12-03 21:55: "Po
