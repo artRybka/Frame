@@ -18,9 +18,15 @@ struct OwnAhead {
     let cut: Task<OwnLocalCut.Found?, Never>
 
     /// The room's light as this photograph tells it (`OwnEven.twice`, by
-    /// the corners the model found and in the chart's colours where there
-    /// are any), once both are there, and whether the wall tells it
-    /// surely; none where nothing tells it. Where the wall about the work
+    /// the corners the model found), and whether the wall tells it
+    /// surely; none where nothing tells it. In the phone's own picture
+    /// and not in the chart's colours: read beside the room's tracking
+    /// the chart takes 8.7 to 9 s (2.5 s once the camera is closed), his
+    /// arcs of 2026-12-06 were walked in 8 to 13, and no scan of
+    /// 1.145.562 had its light in time to spare its pair. The chart is
+    /// kept out of the wall by where the camera saw it (`seen`), and
+    /// this light only says whether the wall is sure: what the scan is
+    /// evened by is read anew in the picture he sees. Where the wall about the work
     /// tells it surely (`spares`), the scan's pair with the phone's flash
     /// is not taken (Mateusz 2026-12-06 18:25 UTC: "na pewno 5 jeżeli
     /// zadziała"; 20:26: "Wolę szybszy skan gdy błysk nie jest
@@ -37,13 +43,33 @@ struct OwnAhead {
         var field: ScanCore.Even?
         /// A wall's word, the same from a ring further out (`OwnEven.settled`).
         var sure = false
+        /// Seconds after the photograph it was known.
+        var seconds = 0.0
+        /// Why it tells nothing: the model found no work (`cut`), its
+        /// corners lean as the camera's outline did not (`outline`), the
+        /// photograph was let go of (`dropped`), no wall tells (`wall`).
+        var why: String?
+
+        /// What the scan notes of it (`first_light`).
+        var told: [String: Any] {
+            var said: [String: Any] = ["sure": sure, "seconds": (seconds * 100).rounded() / 100]
+            if let field {
+                said["spread"] = field.spread
+                said["left"] = field.left
+                said["sides"] = field.sides
+                said["border"] = field.border
+            }
+            if let why { said["why"] = why }
+            return said
+        }
     }
 
     /// `raw`: the sensor's light of the photograph (ProRAW), where the
     /// camera gave it; `picture`: the photograph upright; `outline`: what
     /// the camera followed as it took it (the model's corners are doubted
-    /// by it, `OwnLocalCut.borneOut`).
-    init(file: Data, raw: Data?, picture: UIImage, outline: [[Double]]? = nil) {
+    /// by it, `OwnLocalCut.borneOut`); `seen`: where it saw a colour
+    /// chart's patches.
+    init(file: Data, raw: Data?, picture: UIImage, outline: [[Double]]? = nil, seen: [[Double]]? = nil) {
         self.file = file
         // Below the room's tracking, which the side photographs need now;
         // whoever waits for it lifts it.
@@ -55,16 +81,18 @@ struct OwnAhead {
         self.chart = chart
         self.cut = cut
         let aspect = Double(picture.size.width / max(picture.size.height, 1))
+        let began = ProcessInfo.processInfo.systemUptime
         light = Task.detached(priority: .utility) { () -> Light in
-            guard let found = await cut.value, OwnLocalCut.borneOut(found.work, by: outline, aspect: aspect)
-            else { return Light() }
-            let made = await chart.value
-            guard !Task.isCancelled else { return Light() }
+            func said(_ field: ScanCore.Even?, sure: Bool = false, why: String? = nil) -> Light {
+                Light(field: field, sure: sure, seconds: ProcessInfo.processInfo.systemUptime - began, why: why)
+            }
+            guard let found = await cut.value else { return said(nil, why: "cut") }
+            guard OwnLocalCut.borneOut(found.work, by: outline, aspect: aspect) else { return said(nil, why: "outline") }
+            guard !Task.isCancelled else { return said(nil, why: "dropped") }
             let told = OwnEven.twice(
-                in: made?.shown ?? picture, work: found.work,
-                surround: OwnEven.held(found.surround, about: found.work), chart: made?.chart.corners
+                in: picture, work: found.work, surround: OwnEven.held(found.surround, about: found.work), chart: seen
             )
-            return Light(field: told.field, sure: told.sure)
+            return said(told.field, sure: told.sure, why: told.field == nil ? "wall" : nil)
         }
     }
 

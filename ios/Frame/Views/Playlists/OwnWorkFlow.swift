@@ -109,9 +109,7 @@ struct OwnWorkFlow: View {
     @State private var ahead: OwnAhead?
     /// The room's light as the scan's first photograph told it while he
     /// walked round the work (`OwnAhead.light`), and whose it is: where
-    /// the wall told it surely the camera takes no pair with the flash,
-    /// and it is the light to go by should the scan itself tell none, or
-    /// its wall not surely.
+    /// the wall told it surely the camera takes no pair with the flash.
     @State private var firstLight: OwnAhead.Light?
     @State private var firstLit: Data?
     /// The three photographs being made one, while he sets the corners on
@@ -262,7 +260,8 @@ struct OwnWorkFlow: View {
         }
         if ahead == nil, let shots, let first {
             let begun = OwnAhead(
-                file: first, raw: shots.raw, picture: Self.upright(shots.first), outline: shots.outline
+                file: first, raw: shots.raw, picture: Self.upright(shots.first), outline: shots.outline,
+                seen: shots.chart
             )
             ahead = begun
             Task {
@@ -452,6 +451,7 @@ struct OwnWorkFlow: View {
                 "trace": shots.trace.filter { $0.value.isFinite },
             ]
             if let outline = shots.outline { made.taken["outline"] = outline }
+            if let seen = shots.chart { made.taken["chart_seen"] = seen }
             if !shots.lamps.isEmpty { made.taken["lamp"] = shots.lamps.map(\.told) }
             if let pair = shots.pair { made.taken["pair"] = pair.told }
             var shots = shots
@@ -630,12 +630,7 @@ struct OwnWorkFlow: View {
         }
         // What the first photograph told of it while he walked round the
         // work, and whether that is what was gone by.
-        if let first = firstLight, let field = first.field {
-            note["first_light"] = [
-                "spread": field.spread, "left": field.left, "sides": field.sides,
-                "border": field.border, "sure": first.sure, "used": evenField == field,
-            ] as [String: Any]
-        }
+        if let firstLight { note["first_light"] = firstLight.told }
         told["note"] = note
         guard let body = try? JSONSerialization.data(withJSONObject: told, options: [.sortedKeys]) else { return false }
         do {
@@ -947,7 +942,7 @@ struct OwnWorkFlow: View {
         let surround = OwnEven.held(frameFound, about: work), chart = Self.shown(waiting.chart, of: waiting)
         let clean = self.clean, pair = here?.pair
         // What the wall told in the first photograph, while he walked on.
-        let first = OwnPair.spared && OwnAhead.spares(firstLight) ? firstLight?.field : nil
+        let spared = OwnPair.spared && OwnAhead.spares(firstLight)
         typealias Found = (ScanCore.Even, UIImage, UIImage?)
         // (What the pair and the wall said goes as JSON: it crosses from
         // the task.)
@@ -976,12 +971,16 @@ struct OwnWorkFlow: View {
                 lamp = try? JSONSerialization.data(withJSONObject: said)
             }
             // The wall told it surely in the first photograph (no pair
-            // was taken for that) and the scan tells nothing, or its wall
-            // not surely (the three made one move a shadow's edge): the
-            // same wall, by the corners the model found.
-            if let first, field?.border != true, field == nil || (pair == nil && !told.sure) {
-                field = first
-                noted["first"] = true
+            // was taken for that) and the scan made of the three tells
+            // nothing, or its wall not surely (the three made one move a
+            // shadow's edge): the first photograph's own wall, by the
+            // same corners, where that tells it.
+            if spared, pair == nil, clean != nil, field?.border != true, field == nil || !told.sure {
+                let first = OwnEven.twice(in: photo, work: work, surround: surround, chart: chart)
+                if let one = first.field, !one.border, field == nil || first.sure {
+                    field = one
+                    noted["first"] = true
+                }
             }
             let wall = try? JSONSerialization.data(withJSONObject: noted)
             // (`-scanEven YES`: a light made up, for the screenshots.)

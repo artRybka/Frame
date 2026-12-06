@@ -580,6 +580,17 @@ final class OwnWorksTests: XCTestCase {
         )
         // (A wall's word, the same from a little further out.)
         XCTAssertTrue(OwnAhead.spares(OwnAhead.Light(field: told, sure: true)))
+        // What the scan notes of it, and of a photograph that told nothing.
+        let said = OwnAhead.Light(field: told, sure: true, seconds: 1.234).told
+        XCTAssertEqual(said["sure"] as? Bool, true)
+        XCTAssertEqual(said["seconds"] as? Double, 1.23)
+        XCTAssertEqual(said["spread"] as? Double, 1.5)
+        XCTAssertEqual(said["border"] as? Bool, false)
+        XCTAssertNil(said["why"])
+        let nothing = OwnAhead.Light(seconds: 2, why: "cut").told
+        XCTAssertEqual(nothing["why"] as? String, "cut")
+        XCTAssertEqual(nothing["sure"] as? Bool, false)
+        XCTAssertNil(nothing["spread"])
         XCTAssertFalse(OwnAhead.spares(OwnAhead.Light(field: told, sure: false)))
         told.border = true
         XCTAssertFalse(OwnAhead.spares(OwnAhead.Light(field: told, sure: true)))

@@ -113,9 +113,15 @@ uv run mypy src
   the scan's first photograph while he walked round the work
   (`OwnAhead.light`, `spares`; Mateusz 2026-12-06 18:25 UTC: "na pewno 5
   jeżeli zadziała"): a mount's word spares none (under glass the room
-  lies on it in that photograph), and what that wall told is gone by
-  where the scan made of the three tells nothing, or its wall not
-  surely. The pair is spared only by a wall that tells the light surely
+  lies on it in that photograph). That light is read at once, in the
+  phone's own picture and with the chart kept out by where the camera
+  saw it (`OwnShots.chart`), never after the chart's colours (read
+  beside the room's tracking the chart takes some 9 s, and no scan of
+  1.145.562 had its light before its last side): it only says whether
+  the pair is taken, and where no pair was and the scan made of the
+  three tells nothing, or its wall not surely, the first photograph's
+  wall is read anew by his corners (`lightFound`). The pair is spared
+  only by a wall that tells the light surely
   (Mateusz 2026-12-06 20:26 UTC: "Wolę szybszy skan gdy błysk nie jest
   potrzebny"; `OwnPair.spared`): the pair showed the wall's word wrong
   on his bridge of 2026-12-06 (3.3 times by the wall, 2.15 by the flash;
@@ -151,7 +157,11 @@ uv run mypy src
   core's `coloured`); never a side photograph itself, whose reflections
   are not the first's (tried: a veil went in as the sky's colour). The chart's patches in the
   sensor's light are their maker's for charts made since November 2014
-  (`rawchart.REFERENCE_LAB`; his is a Calibrite Passport Photo 2), the
+  (`rawchart.REFERENCE_LAB`; his is a Calibrite Passport Photo 2; a
+  chart counts while its patches come back within `rawchart.LEFT_MOST`,
+  0.05 since his Girl with a Pearl of 2026-12-06 was refused at 0.027
+  in a warm mixed light, where his thirty before were 0.009 to 0.017
+  and nothing but a chart comes within 0.08), the
   older sRGB table (`colorchecker.REFERENCE`) is the photographs' own
   way's alone.
   A work is never photographed nearer than its lens focuses (`OwnReach`;

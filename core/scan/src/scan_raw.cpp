@@ -162,7 +162,7 @@ bool fit_raw(const std::vector<cv::Vec3d>& measured, double top, cv::Matx34d& ma
         std::vector<double> amongst;
         for (int n = 0; n < 24; n++)
             if (told[n]) amongst.push_back(far[n]);
-        double limit = std::max(OUTLIER * median(amongst), LEFT_MOST);
+        double limit = std::max(OUTLIER * median(amongst), OUTLYING);
         std::vector<bool> again(24);
         for (int n = 0; n < 24; n++) again[n] = told[n] && far[n] <= limit;
         if (again == kept) break;
