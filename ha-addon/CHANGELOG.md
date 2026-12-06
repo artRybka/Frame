@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.145.555
+
+- Szukaj: ostatnie wyszukania widać od razu po stuknięciu w puste pole,
+  w panelu nad grupami.
+
 ## 1.145.554
 
 - Skan: po zdjęciu z każdego boku telefon na chwilę zapala lampę i robi
