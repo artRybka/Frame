@@ -86,9 +86,10 @@ struct OwnCamera: View {
     /// server while he walks to the side.
     var early: ((OwnShots?) -> Void)? = nil
     /// The wall about the work told the room's light in the scan's first
-    /// photograph (`OwnAhead.light`): the pair with the phone's flash,
-    /// which is for where no wall and no mount tells it, is not taken
-    /// (Mateusz 2026-12-06 18:25 UTC: "na pewno 5 jeżeli zadziała").
+    /// photograph (`OwnAhead.light`) and the pair with the phone's
+    /// flash, which is for where no wall and no mount tells it, is left
+    /// out (`OwnPair.spared`; Mateusz 2026-12-06 18:25 UTC: "na pewno 5
+    /// jeżeli zadziała").
     var walled = false
     /// The server is looking at the photograph: it stays, frozen, under a word.
     var finding: UIImage? = nil

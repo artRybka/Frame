@@ -158,7 +158,7 @@ struct OwnWorkFlow: View {
                         OwnScanSketch(close: back)  // the scan's camera as a scene, for screenshots
                     } else {
                         OwnCamera(
-                            close: back, took: take, early: early, walled: OwnAhead.spares(firstLight),
+                            close: back, took: take, early: early, walled: OwnPair.spared && OwnAhead.spares(firstLight),
                             finding: finding ? photo : nil, findingText: findingText
                         )
                     }
@@ -939,7 +939,7 @@ struct OwnWorkFlow: View {
         let surround = OwnEven.held(frameFound, about: work), chart = Self.shown(waiting.chart, of: waiting)
         let clean = self.clean, pair = here?.pair
         // What the wall told in the first photograph, while he walked on.
-        let first = OwnAhead.spares(firstLight) ? firstLight : nil
+        let first = OwnPair.spared && OwnAhead.spares(firstLight) ? firstLight : nil
         typealias Found = (ScanCore.Even, UIImage, UIImage?)
         // (What the pair said goes as JSON: it crosses from the task.)
         let (made, lamp) = await Task.detached(priority: .userInitiated) { () -> (Found?, Data?) in

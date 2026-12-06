@@ -21,10 +21,11 @@ struct OwnAhead {
     /// the corners the model found and in the chart's colours where there
     /// are any), once both are there; none where nothing tells it. Where
     /// the wall about the work tells it (`spares`), the scan's pair with
-    /// the phone's flash is not taken (Mateusz 2026-12-06 18:25 UTC:
-    /// "na pewno 5 jeżeli zadziała"): the pair is asked only where no
-    /// wall and no mount tells the light, and the wall is the same in
-    /// this photograph as in the scan made of the three. A mount's word
+    /// the phone's flash need not be taken (Mateusz 2026-12-06 18:25
+    /// UTC: "na pewno 5 jeżeli zadziała"; `OwnPair.spared` says whether
+    /// it is left out yet): the pair is asked only where no wall and no
+    /// mount tells the light, and the wall is the same in this
+    /// photograph as in the scan made of the three. A mount's word
     /// spares no pair: under glass the room lies on it in this
     /// photograph, and his cows' pair was the one that bore their mount
     /// out.
