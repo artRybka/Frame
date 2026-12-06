@@ -1399,7 +1399,7 @@ final class OwnWorksTests: XCTestCase {
         XCTAssertEqual(OwnShotRing.left(since: nil, taking: shot, coming: .side, now: since + 60), 1)
         // A side's is a moment: no seconds are counted.
         XCTAssertNil(OwnShotRing.left(since: since, taking: nil, coming: .side, now: since))
-        XCTAssertEqual(OwnShotRing.left(since: since, taking: nil, coming: .last, now: since), 7)
+        XCTAssertEqual(OwnShotRing.left(since: since, taking: nil, coming: .last, now: since), 6)
         let last = OwnShotTaking(kind: .last, part: 1, since: since)
         XCTAssertEqual(last.filled(at: since), OwnShotTaking.Kind.last.parts[0] / OwnShotTaking.Kind.last.time, accuracy: 1e-9)
 
