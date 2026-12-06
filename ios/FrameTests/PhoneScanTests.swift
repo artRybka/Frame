@@ -1528,9 +1528,11 @@ final class PhoneScanTests: XCTestCase {
         let jpeg = Data([0xFF, 0xD8, 0xFF, 0xE0]), heic = Data([0, 0, 0, 0x18, 0x66, 0x74, 0x79, 0x70])
         var lamp = OwnLampShot()
         lamp.frames = OwnLamp.names.map { OwnLampShot.Frame(name: $0, file: jpeg) }
+        var pair = OwnPairShot()
+        pair.frames = (OwnPair.names + ["other"]).map { OwnPairShot.Frame(name: $0, file: Data([2])) }
         let all = OwnSources(
-            raw: Data([1]), first: heic, sides: [jpeg, heic], same: jpeg, lamps: [lamp, lamp, lamp], trued: jpeg,
-            merged: jpeg, note: Data("{}".utf8)
+            raw: Data([1]), first: heic, sides: [jpeg, heic], same: jpeg, lamps: [lamp, lamp, lamp], pair: pair,
+            trued: jpeg, merged: jpeg, note: Data("{}".utf8)
         )
         XCTAssertEqual(
             all.files.map(\.name),
@@ -1539,16 +1541,34 @@ final class PhoneScanTests: XCTestCase {
                 "lamp1-room.jpg", "lamp1-less.jpg", "lamp1-high.jpg",
                 "lamp2-room.jpg", "lamp2-less.jpg", "lamp2-high.jpg",
                 "merged.jpg", "true.jpg", "first.dng",
+                "pair-room.dng", "pair-torch.dng", "pair-flash.dng",
             ]
         )
         let one = OwnSources(raw: nil, first: jpeg, note: Data("{}".utf8))
         XCTAssertEqual(one.files.map(\.name), ["sources.json", "first.jpg"])
         let known = try NSRegularExpression(
-            pattern: #"^(first\.(dng|heic|jpg)|true\.jpg|merged\.jpg|side[1-9]\.(heic|jpg)|same\.jpg|lamp[12]-(room|dark|lit|less|high)\.jpg|sources\.json)$"#
+            pattern: #"^(first\.(dng|heic|jpg)|true\.jpg|merged\.jpg|side[1-9]\.(heic|jpg)|same\.jpg|lamp[12]-(room|dark|lit|less|high)\.jpg|pair-(room|torch|flash)\.dng|sources\.json)$"#
         )
         for name in all.files.map(\.name) {
             XCTAssertEqual(known.numberOfMatches(in: name, range: NSRange(name.startIndex..., in: name)), 1, name)
         }
+    }
+
+    /// A pair's note says what the camera was asked for and had, and
+    /// nothing that is no number.
+    func testAPairsNoteIsNumbersAndNames() throws {
+        var frame = OwnPairShot.Frame(name: "torch", file: Data([1, 2, 3]))
+        frame.told = ["seconds": 0.01, "iso": 64, "torch": 1, "asked_seconds": .infinity]
+        var shot = OwnPairShot()
+        shot.frames = [frame]
+        shot.angle = -29.5
+        XCTAssertTrue(JSONSerialization.isValidJSONObject(shot.told))
+        let frames = try XCTUnwrap(shot.told["frames"] as? [[String: Any]])
+        XCTAssertEqual(frames.first?["name"] as? String, "torch")
+        XCTAssertEqual(frames.first?["bytes"] as? Int, 3)
+        XCTAssertNil(frames.first?["asked_seconds"])
+        XCTAssertEqual(shot.files.map(\.name), ["pair-torch.dng"])
+        XCTAssertEqual(OwnPair.names.first, "room")
     }
 
     /// The room's light is measured with the phone's lamp with less

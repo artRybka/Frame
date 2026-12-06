@@ -2187,6 +2187,9 @@ def test_what_the_phone_made_a_scan_of_is_kept_as_it_came(service: FrameService)
         assert client.put(f"{put}/lamp2-high.jpg", content=b"lit").status_code == 200
         assert client.put(f"{put}/lamp3-lit.jpg", content=b"lit").status_code == 404
         assert client.put(f"{put}/lamp1-bright.jpg", content=b"lit").status_code == 404
+        # The work from a side as the sensor took it, without the lamp and with it.
+        assert client.put(f"{put}/pair-torch.dng", content=raw).status_code == 200
+        assert client.put(f"{put}/pair-dark.dng", content=raw).status_code == 404
         # The work added and its photograph gone, the rest still comes.
         works.path(token).unlink()
         assert client.put(f"{put}/merged.jpg", content=first).status_code == 200
@@ -2198,6 +2201,7 @@ def test_what_the_phone_made_a_scan_of_is_kept_as_it_came(service: FrameService)
             "first.heic",
             "lamp2-high.jpg",
             "merged.jpg",
+            "pair-torch.dng",
             "same.jpg",
             "side1.heic",
             "sources.json",

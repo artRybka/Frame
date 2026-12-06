@@ -166,11 +166,13 @@ PHONE_BYTES = 200 << 20
 #: it is, the work in the phone's lamp's light from either side (the
 #: app's ``OwnLamp``: the room, the lamp with little light let in as the
 #: room tracking's running picture and as its sharpest; 1.145.554 sent
-#: ``dark`` and ``lit`` as well), and what the phone noted. Nothing here
-#: is made of them.
+#: ``dark`` and ``lit`` as well), the work from the last side as the
+#: sensor took it without the lamp and with it (``OwnPair``: the room,
+#: the lamp as a torch and as a flash), and what the phone noted.
+#: Nothing here is made of them.
 _SOURCE_FILE = re.compile(
     r"^(first\.(dng|heic|jpg)|true\.jpg|merged\.jpg|side[1-9]\.(heic|jpg)|same\.jpg"
-    r"|lamp[12]-(room|dark|lit|less|high)\.jpg|sources\.json)$"
+    r"|lamp[12]-(room|dark|lit|less|high)\.jpg|pair-(room|torch|flash)\.dng|sources\.json)$"
 )
 #: The most one of them may be (a ProRAW of 48 MP is some 60 to 90 MB)…
 SOURCE_BYTES = 200 << 20

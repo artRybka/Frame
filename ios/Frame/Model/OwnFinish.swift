@@ -273,6 +273,9 @@ struct OwnSources: Sendable {
     /// The work in the phone's lamp's light (`OwnLamp`): three pictures
     /// from each side.
     var lamps: [OwnLampShot] = []
+    /// The work from the last side as the sensor took it, without the
+    /// lamp and with it (`OwnPair`).
+    var pair: OwnPairShot?
     /// The first in a chart's colours, and the scan of the three before
     /// he set how light it is; nil where there was none.
     var trued: Data?
@@ -290,6 +293,7 @@ struct OwnSources: Sendable {
         if let merged { out.append(("merged.jpg", merged)) }
         if let trued { out.append(("true.jpg", trued)) }
         if let raw { out.append(("first.dng", raw)) }
+        if let pair { out += pair.files }
         return out
     }
 
