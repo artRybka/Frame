@@ -177,7 +177,9 @@ bool fit_raw(const std::vector<cv::Vec3d>& measured, double top, cv::Matx34d& ma
     return true;
 }
 
-RawChart find_raw(const cv::Mat& light) {
+RawChart find_raw(const cv::Mat& light) { return find_raw(light, LEFT_MOST); }
+
+RawChart find_raw(const cv::Mat& light, double most_off) {
     if (light.type() != CV_32FC3) throw std::runtime_error("raw: the light is not rows × columns × 3 floats");
     RawChart best;
     cv::Mat small = light;
@@ -228,7 +230,7 @@ RawChart find_raw(const cv::Mat& light) {
             double left;
             int used;
             if (!fit_raw(*measured, top, matrix, left, used)) continue;
-            if (left <= LEFT_MOST && (!best.found || left < best.left)) {
+            if (left <= most_off && (!best.found || left < best.left)) {
                 best.found = true;
                 best.left = left;
                 best.used = used;

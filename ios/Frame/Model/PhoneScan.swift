@@ -60,6 +60,8 @@ enum PhoneScan {
     static let holds = 1536 << 20
     static let bytesPerPixel = 5
     static func wanted(pixels: Int) -> Int { holds + pixels * bytesPerPixel }
+    /// What the app may still take now, in MB (0 where the system does not say).
+    static func spare() -> Int { Int(clamping: os_proc_available_memory()) >> 20 }
 
     struct Failed: LocalizedError {
         let told: String

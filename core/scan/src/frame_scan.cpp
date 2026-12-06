@@ -144,6 +144,12 @@ cv::Mat light_of(const float* light, int rows, int columns, int channels) {
 
 int frame_scan_raw_find(const float* light, int rows, int columns, int channels, frame_scan_raw_chart* chart,
                         char* error, int error_size) {
+    // (Less than nothing: as far off as `rawchart.find` lets them be.)
+    return frame_scan_raw_seen(light, rows, columns, channels, -1.0, chart, error, error_size);
+}
+
+int frame_scan_raw_seen(const float* light, int rows, int columns, int channels, double most,
+                        frame_scan_raw_chart* chart, char* error, int error_size) {
     try {
         cv::Mat seen = light_of(light, rows, columns, channels);
         if (channels == 4) {
@@ -151,7 +157,7 @@ int frame_scan_raw_find(const float* light, int rows, int columns, int channels,
             cv::cvtColor(seen, three, cv::COLOR_RGBA2RGB);
             seen = three;
         }
-        auto found = frame::scan::find_raw(seen);
+        auto found = most < 0 ? frame::scan::find_raw(seen) : frame::scan::find_raw(seen, most);
         if (chart) {
             *chart = frame_scan_raw_chart{};
             chart->found = found.found ? 1 : 0;

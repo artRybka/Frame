@@ -372,6 +372,20 @@ struct OwnCamera: View {
             camera.stop()
             ar.stop()
             guide.stop()
+            // What the two tell is let go of with the camera: each word of
+            // theirs holds this view's state, which holds them, and so a
+            // scan's photographs and pictures stayed in memory after it
+            // (half a gigabyte a scan: his third and fourth of 2026-12-06
+            // had 1615 and 1119 MB to spare and were not merged; Mateusz
+            // 09:15 UTC: "Potem zamknąłem apkę i otworzyłem ponownie.
+            // Kolejny skan tramwaju usunął odbicia.").
+            camera.turned = nil
+            camera.seen = nil
+            camera.lit = nil
+            ar.began = nil
+            ar.seen = nil
+            ar.failed = nil
+            ar.same = nil
         }
     }
 
@@ -962,6 +976,9 @@ final class OwnCameraSession: NSObject, AVCapturePhotoCaptureDelegate, AVCapture
     private var last: [CGPoint]?
     /// Looks in a row in which the work was not found and a part of it was.
     private var missed = 0
+    /// On the looking queue: a colour chart beside the work, not to be
+    /// taken for it.
+    private let charts = OwnChartSeen()
     /// The photograph being taken, on the camera's queue.
     private var pending: ((AVCapturePhoto?) -> Void)?
     /// A photograph and its sensor's light on their way (`captureRaw`).
@@ -1089,8 +1106,11 @@ final class OwnCameraSession: NSObject, AVCapturePhotoCaptureDelegate, AVCapture
     func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
         guard Date.now.timeIntervalSince(looked) >= Self.pace, let picture = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
         looked = .now
+        let chart = charts.look(at: picture)
         let (found, paper) = Self.looked(at: picture)
-        let (outline, slipped) = Self.kept(Self.work(among: found, paper: paper, last: last), was: last, missed: missed)
+        let (outline, slipped) = Self.kept(
+            Self.work(among: found, paper: paper, last: last, chart: chart), was: last, missed: missed
+        )
         last = outline
         missed = slipped
         // A long exposure or a high gain: the photograph will be blurred or grainy.
@@ -1171,6 +1191,18 @@ final class OwnCameraSession: NSObject, AVCapturePhotoCaptureDelegate, AVCapture
         guard let paper, paper.count == 4, whole(paper), large(paper) else { return seen }
         guard let seen else { return paper }
         return part(seen, of: paper) ? paper : seen
+    }
+
+    /// The same with a colour chart known to lie at `chart`
+    /// (`OwnChartSeen`): the chart is no work, as a rectangle, as the
+    /// sheet, or as the one followed a moment ago. With nothing else
+    /// found there is no outline, and he takes the photograph himself.
+    static func work(among found: [[CGPoint]], paper: [CGPoint]?, last: [CGPoint]?, chart: [CGPoint]?) -> [CGPoint]? {
+        guard let chart else { return work(among: found, paper: paper, last: last) }
+        func kept(_ outline: [CGPoint]?) -> [CGPoint]? {
+            outline.flatMap { OwnChartSeen.isChart($0, patches: chart) ? nil : $0 }
+        }
+        return work(among: OwnChartSeen.without(found, patches: chart), paper: kept(paper), last: kept(last))
     }
 
     /// As large as a rectangle is looked for (`minimumSize`): across and down.

@@ -74,6 +74,9 @@ enum PhoneChart {
     /// all the phone's cores: never on the main thread.
     static func make(raw: Data, picture: Data) throws -> Made? {
         let began = ProcessInfo.processInfo.systemUptime
+        // What drawing 48 MP of the sensor's light left with the context
+        // is given back at once: the merge that follows wants the memory.
+        defer { context.clearCaches() }
         guard let filter = CIRAWFilter(imageData: raw, identifierHint: nil) else { return nil }
         // The sensor's light as it is: no tone curve, no local lifting of
         // the shadows, no colours brought into a gamut.

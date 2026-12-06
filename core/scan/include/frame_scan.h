@@ -85,6 +85,13 @@ typedef struct frame_scan_raw_chart {
 int frame_scan_raw_find(const float* light, int rows, int columns, int channels, frame_scan_raw_chart* chart,
                         char* error, int error_size);
 
+/* The same with its patches no farther off than `most` once put back
+ * (`rawchart.find`'s `most`): a chart in the camera's running picture,
+ * which is not the sensor's light, known for one so that the work's
+ * outline is not drawn about it. Its matrix is not to put colours back by. */
+int frame_scan_raw_seen(const float* light, int rows, int columns, int channels, double most,
+                        frame_scan_raw_chart* chart, char* error, int error_size);
+
 /* `light` (as above) as true light by `matrix` (12, row after row), into
  * `into` (rows × columns × 3 bytes, sRGB). Done strip by strip of a 48 MP
  * photograph. */

@@ -399,6 +399,9 @@ struct OwnWorkFlow: View {
             defer { finding = false }
             let began = ProcessInfo.processInfo.systemUptime
             var made = OwnHere(first: file, said: said)
+            // What the app may still take, step by step (MB): a scan after
+            // another had less each time, and nothing told where it went.
+            var spare = ["taken": PhoneScan.spare()]
             made.raw = shots.raw
             made.camera = file
             made.sides = shots.sides.indices.compactMap { shots.file($0 + 1) }
@@ -425,6 +428,7 @@ struct OwnWorkFlow: View {
                 var told = own.chart.told
                 told["seconds"] = (own.seconds * 100).rounded() / 100
                 made.note["chart"] = told
+                spare["chart"] = PhoneScan.spare()
             }
             findingText = "Szukam dzieła na zdjęciu…"
             let spotted = await OwnLocalCut.find(file: file, picture: Self.upright(shots.first))
@@ -444,6 +448,8 @@ struct OwnWorkFlow: View {
                 }
             }
             made.note["ready"] = ((ProcessInfo.processInfo.systemUptime - began) * 100).rounded() / 100
+            spare["ready"] = PhoneScan.spare()
+            made.note["spare"] = spare
             here = made
             incoming = sent
             let seen = sent.corners == nil ? shots.outline : nil
@@ -474,6 +480,7 @@ struct OwnWorkFlow: View {
                         return
                     }
                     let scanning = self.scanning, heat = ProcessInfo.processInfo.thermalState
+                    spared("merge")
                     guard let scan = await scanning.make(shots, corners: within, table: table, straight: straight)
                     else {
                         unmerged(scanning.failed ?? "the scan could not be made", token: token)
@@ -482,6 +489,7 @@ struct OwnWorkFlow: View {
                     guard incoming?.token == token, !Task.isCancelled else { return }
                     if waited > 0 { here?.note["waited"] = waited }
                     await scanMade(scan, by: scanning, token: token, heat: (heat, ProcessInfo.processInfo.thermalState))
+                    spared("merged")
                 }
             }
             withAnimation(.easeInOut(duration: 0.3)) { step = .cut }
@@ -496,10 +504,18 @@ struct OwnWorkFlow: View {
         here?.note["unmerged"] = why
     }
 
+    /// What the app may still take at `step` of the scan, into its note.
+    private func spared(_ step: String) {
+        var all = here?.note["spare"] as? [String: Int] ?? [:]
+        all[step] = PhoneScan.spare()
+        here?.note["spare"] = all
+    }
+
     /// The scan he saw made whole (the one photograph where he chose it:
     /// `single`) and sent to the server, before anything goes on from it.
     /// False, and a word of it, where it could not be.
     private func finishHere(single: Bool) async -> Bool {
+        spared("finish")
         guard var made = here, let waiting = incoming else { return true }
         let scan = single ? nil : made.made?.picture
         let bend = waiting.straight

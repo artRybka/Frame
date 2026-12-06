@@ -51,6 +51,8 @@ final class OwnArSession: NSObject, ARSessionDelegate, @unchecked Sendable {
     /// with only a part of it found, when the first picture came, and
     /// whether the camera's light is held.
     private var missed = 0
+    /// And a colour chart beside the work, not to be pinned for it.
+    private let charts = OwnChartSeen()
     private var first: Date?
     private var held = false
     /// And the first photograph's white balance (the camera's gains for
@@ -162,8 +164,9 @@ final class OwnArSession: NSObject, ARSessionDelegate, @unchecked Sendable {
         // prawda nie pojawiają się od razu, ale dopiero gdy stanę pod
         // kątem"): the session knows where the phone is only after it
         // has moved a little, and until then nothing can be pinned.
+        let chart = charts.look(at: frame.capturedImage, now: now)
         let (found, paper) = OwnCameraSession.looked(at: frame.capturedImage)
-        let fresh = OwnCameraSession.work(among: found, paper: paper, last: last)
+        let fresh = OwnCameraSession.work(among: found, paper: paper, last: last, chart: chart)
         if let fresh, let last, OwnScanView.off(fresh, frame: last) < 0.04 { settled += 1 } else { settled = 0 }
         let (outline, slipped) = OwnCameraSession.kept(fresh, was: last, missed: missed)
         last = outline

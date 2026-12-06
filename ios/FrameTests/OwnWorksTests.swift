@@ -802,6 +802,44 @@ final class OwnWorksTests: XCTestCase {
         XCTAssertNil(OwnCameraSession.kept(nil, was: door, missed: 0).outline)
     }
 
+    /// His painting of a tram, 2026-12-06: the colour chart stood on its
+    /// top edge, its case was the one rectangle found, and the camera
+    /// drew the work's outline about the chart ("aparat łapie w prostokąt
+    /// kartę koloru a nie obraz"). A chart known for one is no work.
+    func testAColourChartIsNotTakenForTheWork() {
+        func box(_ x0: Double, _ y0: Double, _ x1: Double, _ y1: Double) -> [CGPoint] {
+            [CGPoint(x: x0, y: y0), CGPoint(x: x1, y: y0), CGPoint(x: x1, y: y1), CGPoint(x: x0, y: y1)]
+        }
+        // As in his screenshot: the case lying open, the 24 patches in
+        // its right half, the canvas under it.
+        let lying = box(0.266, 0.065, 0.679, 0.289)
+        let patches = box(0.50, 0.08, 0.66, 0.27)
+        let canvas = box(0.14, 0.29, 0.855, 0.97)
+        XCTAssertTrue(OwnChartSeen.isChart(lying, patches: patches))
+        XCTAssertTrue(OwnChartSeen.isChart(patches, patches: patches))
+        // (The case's one half with the patches in it.)
+        XCTAssertTrue(OwnChartSeen.isChart(box(0.48, 0.065, 0.679, 0.289), patches: patches))
+        XCTAssertFalse(OwnChartSeen.isChart(canvas, patches: patches))
+        // A work the chart leans against is the work.
+        XCTAssertFalse(OwnChartSeen.isChart(box(0.1, 0.05, 0.9, 0.95), patches: patches))
+        XCTAssertEqual(OwnChartSeen.without([lying, canvas], patches: patches), [canvas])
+        XCTAssertEqual(OwnChartSeen.without([lying, canvas], patches: nil), [lying, canvas])
+
+        // With no chart known, as it was: the case is all there is.
+        XCTAssertEqual(OwnCameraSession.work(among: [lying], paper: nil, last: nil, chart: nil), lying)
+        // Known, nothing is the work (he takes the photograph himself) …
+        XCTAssertNil(OwnCameraSession.work(among: [lying], paper: nil, last: nil, chart: patches))
+        XCTAssertNil(OwnCameraSession.work(among: [lying], paper: lying, last: lying, chart: patches))
+        // … or the canvas is, found as a rectangle or as the sheet, also
+        // where the chart was followed a moment ago.
+        XCTAssertEqual(OwnCameraSession.work(among: [lying, canvas], paper: nil, last: lying, chart: patches), canvas)
+        XCTAssertEqual(OwnCameraSession.work(among: [lying], paper: canvas, last: lying, chart: patches), canvas)
+        // The sensor's picture lies on its side: its top left is the
+        // upright picture's top right.
+        XCTAssertEqual(OwnChartSeen.upright(x: 0, y: 0), CGPoint(x: 1, y: 0))
+        XCTAssertEqual(OwnChartSeen.upright(x: 1, y: 0), CGPoint(x: 1, y: 1))
+    }
+
     /// Mateusz 2026-11-18 08:08 UTC, a canvas with no frame ("ani z jednego
     /// ani drugiego kąta dzieło nie zostało wykryte automatycznie i
     /// musiałem robić zdjęcie ręcznie"): the rectangles found nothing in
