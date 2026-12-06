@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.145.551
+
+- Szukaj: pierwsza, zaznaczona podpowiedź (ta, którą wybiera klawisz
+  Szukaj) to zawsze wpisane słowa, a gdy wpisano nazwisko artysty, ten
+  artysta. Dzieło, którego tytuł wpisano w całości, jest teraz wierszem
+  pod słowami, a nie na pierwszym miejscu.
+
 ## 1.145.550
 
 - Skan własnych dzieł: łączenie zdjęć na telefonie trzyma teraz ok.

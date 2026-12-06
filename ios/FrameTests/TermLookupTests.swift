@@ -97,12 +97,8 @@ final class TermLookupTests: XCTestCase {
         XCTAssertFalse(TermLookup.isName("Claude Monet", typed: "claude"))
         XCTAssertFalse(TermLookup.isName("Claude Monet", typed: "mon"))
 
-        // A work's title typed: its works ("Tytuł"), before a look; one the
-        // words are only part of is a row, not Return's.
-        let starry = TermHit(kind: "title", key: "Gwiaździsta noc", name: "Gwiaździsta noc", item: "met:1", exact: true)
+        // A work's title is a chip of its own ("Tytuł"), picked from its row.
         let night = TermHit(kind: "title", key: "Noc", name: "Noc", item: "met:2", exact: false)
-        XCTAssertNil(TermLookup.typedTitle(in: [night]))
-        XCTAssertEqual(TermLookup.typedTitle(in: [night, starry]), SearchToken.title("Gwiaździsta noc"))
         XCTAssertEqual(SearchToken.title("Noc").kindName, "Tytuł")
         // A title comes with its artist's chip: his work, not every title
         // with the word (Mateusz 2026-11-13, "Słoneczniki").
@@ -127,6 +123,27 @@ final class TermLookupTests: XCTestCase {
         XCTAssertEqual(rules.tokens(names: [:]).last, SearchToken.look("mglisty poranek"))
         rules.setTokens([])
         XCTAssertTrue(rules.isEmpty)
+    }
+
+    /// A work's title typed whole: the words stay first and Return's, the
+    /// work a row under them (Mateusz 2026-12-06: "Na 1 pozycji (domyślnej
+    /// wyboru) szukanie słowem albo autor. Propozycje nazw dzieł, kierunków,
+    /// etc. Pod spodem").
+    func testTypedTitleIsARowUnderTheWords() async {
+        let lookup = TermLookup()
+        lookup.text = "Water Lilies"
+        let asking = Task { await lookup.lookUp(DemoBackend(), vocabulary: DemoDiscover.terms) }
+        // Past the typing pause, to the demo catalogue's answer.
+        for _ in 0 ..< 150 where !lookup.hits.contains(where: { $0.kind == SearchToken.titleKind && $0.exact == true }) {
+            try? await Task.sleep(for: .milliseconds(20))
+        }
+        XCTAssertTrue(lookup.hits.contains { $0.kind == SearchToken.titleKind && $0.exact == true })
+        XCTAssertEqual(lookup.chosen, SearchToken(kind: "word", key: "Water Lilies", name: "Water Lilies"))
+        let ordered = TermSuggestions.ordered(lookup.hits, typed: lookup.trimmed)
+        XCTAssertEqual(ordered.first?.kind, "word")
+        XCTAssertTrue(ordered.contains { $0.kind == SearchToken.titleKind && $0.exact == true })
+        asking.cancel()
+        await asking.value
     }
 
     /// "Szukaj podobnych" on a work's card: Szukaj's chip, the work's title

@@ -204,9 +204,11 @@ final class TermLookup {
     /// What Return picks, the row marked first in the suggestions (Mateusz
     /// 2026-11-13: "domyślna opcja (pod lupą na klawiaturze) gdy wpisano
     /// więcej niż 1 słowo. Wyjątek stanowi nazwisko artysty"): an artist
-    /// whose name or surname was typed, then a work's title typed, else the
-    /// words ("Słowa": what the works are described with and what they show,
-    /// Mateusz 2026-11-19).
+    /// whose name or surname was typed, else the words ("Słowa": what the
+    /// works are described with and what they show, Mateusz 2026-11-19).
+    /// A work whose title the words are is a row under them, never Return's
+    /// (Mateusz 2026-12-06: "Na 1 pozycji (domyślnej wyboru) szukanie słowem
+    /// albo autor. Propozycje nazw dzieł, kierunków, etc. Pod spodem").
     var chosen: SearchToken? {
         let words = trimmed
         guard !words.isEmpty else { return nil }
@@ -214,8 +216,6 @@ final class TermLookup {
         // "katalog", "nowe": "Nowe w katalogu", which the server suggests
         // only for such words, and to the owner (Mateusz 2026-12-02).
         if let new = hits.first(where: { $0.key == MineTerm.new.key }) { return new.token }
-        // A work's title typed ("gwiaździsta noc"): its works.
-        if let title = Self.typedTitle(in: hits) { return title }
         return SearchToken(kind: "word", key: words, name: words)
     }
 
@@ -228,12 +228,6 @@ final class TermLookup {
         return artists.first { hit in
             [hit.name, Names.artist(hit.name)].contains { Self.isName($0, typed: typed) }
         }?.token
-    }
-
-    /// The title of a work that the words typed are (the server says so),
-    /// as a chip: Return picks it before a look.
-    static func typedTitle(in hits: [TermHit]) -> SearchToken? {
-        hits.first { $0.kind == SearchToken.titleKind && $0.exact == true }?.token
     }
 
     /// A title's artist (the server's name for them, as their own row
