@@ -41,6 +41,10 @@ struct OwnShots {
     /// taken (`OwnArSession.same`), as a side photograph's file is: the
     /// side photographs' colours are brought to the first's by it.
     var same: Data? = nil
+    /// The room's light measured with the phone's lamp where a side had
+    /// its photograph (`OwnLamp`): kept with what the scan was made of,
+    /// and nothing of the scan is made by them yet.
+    var lamps: [OwnLampShot] = []
 
     /// The file of the `index`-th photograph (0, the first), if it has one.
     func file(_ index: Int) -> Data? {
@@ -780,7 +784,26 @@ struct OwnCamera: View {
                 }
             }
             if pinning {
-                ar.shoot(quarter: heldAs, taken)
+                // Where this photograph is a side's own, the room's light
+                // is measured with the lamp before he walks on: the side
+                // is told done only after it.
+                var after = arc
+                after.took(at)
+                let sides = [after.done(left: true), after.done(left: false)] != [arc.done(left: true), arc.done(left: false)]
+                let held = heldAs
+                ar.shoot(quarter: held) { image, file in
+                    guard image != nil, OwnLamp.measures, !passing, pinned, sides, shots.lamps.count < OwnLamp.most else {
+                        taken(image, file)
+                        return
+                    }
+                    ar.lamp(quarter: held, angle: at) { lamp in
+                        if let lamp {
+                            shots.lamps.append(lamp)
+                            note("lamp\(shots.lamps.count)")
+                        }
+                        taken(image, file)
+                    }
+                }
             } else {
                 camera.shoot { image, file, _ in taken(image, file) }
             }

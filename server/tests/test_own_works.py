@@ -2183,6 +2183,10 @@ def test_what_the_phone_made_a_scan_of_is_kept_as_it_came(service: FrameService)
         assert client.put(f"{put}/first.heic", content=b"heic").status_code == 200
         assert client.put(f"{put}/side1.heic", content=b"side").status_code == 200
         assert client.put(f"{put}/same.jpg", content=b"same").status_code == 200
+        # The room's light measured with the phone's lamp, from either side.
+        assert client.put(f"{put}/lamp2-lit.jpg", content=b"lit").status_code == 200
+        assert client.put(f"{put}/lamp3-lit.jpg", content=b"lit").status_code == 404
+        assert client.put(f"{put}/lamp1-bright.jpg", content=b"lit").status_code == 404
         # The work added and its photograph gone, the rest still comes.
         works.path(token).unlink()
         assert client.put(f"{put}/merged.jpg", content=first).status_code == 200
@@ -2192,6 +2196,7 @@ def test_what_the_phone_made_a_scan_of_is_kept_as_it_came(service: FrameService)
         assert sorted(kept[0]["files"]) == [
             "first.dng",
             "first.heic",
+            "lamp2-lit.jpg",
             "merged.jpg",
             "same.jpg",
             "side1.heic",

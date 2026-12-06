@@ -163,9 +163,13 @@ PHONE_BYTES = 200 << 20
 #: the first photograph as the sensor took it and as the camera made it,
 #: the same in a chart's colours, the side ones and the room tracking's
 #: picture from the first's own place, the scan before he set how light
-#: it is, and what the phone noted. Nothing here is made of them.
+#: it is, the room's light measured with the phone's lamp from either
+#: side (the app's ``OwnLamp``: the room, the room with less light let
+#: in, the lamp, the lamp with less still), and what the phone noted.
+#: Nothing here is made of them.
 _SOURCE_FILE = re.compile(
-    r"^(first\.(dng|heic|jpg)|true\.jpg|merged\.jpg|side[1-9]\.(heic|jpg)|same\.jpg|sources\.json)$"
+    r"^(first\.(dng|heic|jpg)|true\.jpg|merged\.jpg|side[1-9]\.(heic|jpg)|same\.jpg"
+    r"|lamp[12]-(room|dark|lit|less)\.jpg|sources\.json)$"
 )
 #: The most one of them may be (a ProRAW of 48 MP is some 60 to 90 MB)…
 SOURCE_BYTES = 200 << 20
