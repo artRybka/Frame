@@ -184,9 +184,12 @@ def seen(light: NDArray[Any]) -> tuple[NDArray[np.uint8], NDArray[np.float32]]:
     return np.round(coded * 255).astype(np.uint8), small
 
 
-def find(light: NDArray[Any]) -> RawChart | None:
+def find(light: NDArray[Any], most: float = LEFT_MOST) -> RawChart | None:
     """The ColorChecker Classic in ``light`` (the sensor's, H × W × 3), or
-    None: none there, or none whose patches can be put back."""
+    None: none there, or none whose patches can be put back (no farther
+    off than ``most``: the phone's camera asks with more of its running
+    picture, which is not the sensor's light, only to know a chart for
+    one and not draw the work's outline about it)."""
     picture, small = seen(light)
     detector = cv2.mcc.CCheckerDetector.create()
     detector.setColorChartType(cv2.mcc.MCC24)
@@ -210,7 +213,7 @@ def find(light: NDArray[Any]) -> RawChart | None:
             if fitted is None:
                 continue
             matrix, left, used = fitted
-            if left <= LEFT_MOST and (best is None or left < best.left):
+            if left <= most and (best is None or left < best.left):
                 best = RawChart(
                     corners=[(round(float(x), 5), round(float(y), 5)) for x, y in box],
                     matrix=[[round(float(v), 8) for v in row] for row in matrix],

@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.145.553
+
+- Skan: pamięć po skanie wraca. Wcześniej każdy kolejny skan miał ok.
+  0,5 GB mniej i trzeci z rzędu szedł bez łączenia zdjęć, dopóki nie
+  zamknęło się aplikacji.
+- Skan: karta koloru postawiona na krawędzi obrazu nie jest już brana za
+  dzieło.
+- Skan: światło wyrównane także na dziele za szkłem w głębokiej ramie przy
+  oknie z boku (passe-partout krów było z lewej wyraźnie ciemniejsze niż
+  z prawej). Światło jest szukane na skanie po zdjęciu odbić, a pasek
+  passe-partout omija cień ramy.
+- Skan: gotowy skan jest zapisywany jako JPEG tylko raz, w pełnej jakości
+  barwy (było trzy razy). Kafle do powiększania na serwerze też w wyższej
+  jakości. Plik skanu ma teraz ok. 27 MB zamiast 10 MB.
+- Skan: propozycja kadru nie jest już krzywa. Gdy narożniki znalezione
+  przez model są pochylone inaczej niż obrys śledzony przez aparat,
+  „Kadr” startuje od obrysu aparatu.
+
 ## 1.145.552
 
 - Szukaj: na dole podpowiedzi trzy ostatnie wyszukania, osobno dla

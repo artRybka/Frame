@@ -85,6 +85,10 @@ struct RawChart {
 
 /// The chart in `light` (the sensor's, RGB floats): `rawchart.find`.
 RawChart find_raw(const cv::Mat& light);
+/// The same with its patches no farther off than `most` once put back:
+/// the camera's running picture has a tone curve the sensor's light has
+/// not, and a chart in it is only to be known for one.
+RawChart find_raw(const cv::Mat& light, double most);
 /// `rawchart.fit` of the patches as measured (24, the chart's order).
 bool fit_raw(const std::vector<cv::Vec3d>& measured, double top, cv::Matx34d& matrix, double& left, int& used);
 /// `light` (RGB or RGBA floats) as true light by `matrix`, written in

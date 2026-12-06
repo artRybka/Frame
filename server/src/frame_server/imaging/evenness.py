@@ -97,6 +97,13 @@ TINT_MOST = 0.15
 #: the shade a deep frame throws on a mount) to so much.
 BORDER_NEAR = 0.012
 BORDER_FAR = 0.05
+#: Where that band is no plain border it is looked for further in, so
+#: much at a time and so many times: his cows of 2026-12-06 lay in light
+#: from a window beside them, their deep frame's shade lay further on the
+#: mount than the band's start and the mount was 0.033 off its field;
+#: and corners set on a frame have its bar before the mount.
+BORDER_STEP = 0.01
+BORDER_STEPS = 5
 #: It is one where on each of the four sides so much of the band is of
 #: the band's middle colour and no darker than this (a dark mount tells
 #: of the glass before it, not of the light)…
@@ -342,9 +349,22 @@ def _by_border(light: Floats, seen: Floats, usable: NDArray[np.bool_], work: Flo
     plane and under its glass: where a work has one it is the better
     gauge. None where the band inside the work's edge is no plain light
     surface on all four sides (a painting: the wall tells)."""
+    for step in range(BORDER_STEPS):
+        told = _by_band(light, seen, usable, work, step * BORDER_STEP)
+        if told is not None:
+            return told
+    return None
+
+
+def _by_band(
+    light: Floats, seen: Floats, usable: NDArray[np.bool_], work: Floats, deeper: float
+) -> Told | None:
+    """:func:`_by_border` of the band ``deeper`` in than the first."""
     rows, columns = light.shape[:2]
-    inner = _grown(work, -BORDER_FAR)
-    band = _inside(_grown(work, -BORDER_NEAR), (rows, columns)) & ~_inside(inner, (rows, columns))
+    inner = _grown(work, -(BORDER_FAR + deeper))
+    band = _inside(_grown(work, -(BORDER_NEAR + deeper)), (rows, columns)) & ~_inside(
+        inner, (rows, columns)
+    )
     ys, xs = np.nonzero(band)
     if len(ys) < 4 * SIDE_FEW:
         return None

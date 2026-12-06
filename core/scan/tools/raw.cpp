@@ -1,4 +1,5 @@
-// raw find <light.npy>: the colour chart in the sensor's light (rows × columns × 3 floats), as a line:
+// raw find <light.npy> [most]: the colour chart in the sensor's light (rows × columns × 3 floats; `most`:
+//   how far off its patches may be, for the camera's running picture), as a line:
 //   found left used m00 … m23 x0 y0 … x3 y3
 // raw true <light.npy> <out.npy> m00 … m23: the light as true light, sRGB 8 bits.
 // raw bright <photo.npy> <bright>: the photograph (8 bits) as light as that, in place.
@@ -15,11 +16,15 @@
 int main(int argc, char** argv) {
     char error[512] = "";
     std::string what = argc > 1 ? argv[1] : "";
-    if (what == "find" && argc == 3) {
+    if (what == "find" && (argc == 3 || argc == 4)) {
         cv::Mat light = npy::load(argv[2]).mat();
         frame_scan_raw_chart chart;
-        if (frame_scan_raw_find(light.ptr<float>(), light.rows, light.cols, light.channels(), &chart, error,
-                                sizeof(error)) != 0) {
+        int status = argc == 4
+            ? frame_scan_raw_seen(light.ptr<float>(), light.rows, light.cols, light.channels(),
+                                  std::strtod(argv[3], nullptr), &chart, error, sizeof(error))
+            : frame_scan_raw_find(light.ptr<float>(), light.rows, light.cols, light.channels(), &chart, error,
+                                  sizeof(error));
+        if (status != 0) {
             std::fprintf(stderr, "%s\n", error);
             return 1;
         }

@@ -44,6 +44,14 @@ enum PhoneScan {
     static let square = 16.0
     /// The server keeps a scan as a JPEG of this quality.
     static let quality = 0.95
+    /// The quality of the one JPEG a finished scan is written as (Mateusz
+    /// 2026-12-06 09:16 UTC: "Oglądam też skany w powiększeniu na
+    /// telefonie. Zależy mi na jakości."). ImageIO halves the colour's
+    /// size (4:2:0) at every quality under 0.995 and has no word to ask
+    /// otherwise; from there up it keeps it whole and rounds next to
+    /// nothing away (measured on his Mac: 27 MB of a 48 MP scan, where
+    /// 0.95 made 10 MB).
+    static let finished = 1.0
     /// `own_works.MERGING`: how this app's core merges. Said with every
     /// scan: the app is updated apart from the server, and a scan merged
     /// as the server no longer merges is made again there of its kept
@@ -60,6 +68,8 @@ enum PhoneScan {
     static let holds = 1536 << 20
     static let bytesPerPixel = 5
     static func wanted(pixels: Int) -> Int { holds + pixels * bytesPerPixel }
+    /// What the app may still take now, in MB (0 where the system does not say).
+    static func spare() -> Int { Int(clamping: os_proc_available_memory()) >> 20 }
 
     struct Failed: LocalizedError {
         let told: String
@@ -100,6 +110,9 @@ enum PhoneScan {
         /// took; nil, it is as the photographs were taken.
         var straight: OwnBend? = nil
         var straightened = 0.0
+        /// `picture` pixel for pixel, as the merge left it: what the
+        /// finished scan is made of (`OwnScanFile`).
+        var whole: OwnScanFile? = nil
     }
 
     // MARK: Which photographs
@@ -301,8 +314,14 @@ enum PhoneScan {
     /// (`OwnShots.same`), read and coloured as a side photograph is. A
     /// file of it that cannot be read is no picture: the scan is made
     /// without it.
+    ///
+    /// `whole`: the first photograph pixel for pixel where the phone has
+    /// it so (`PhoneChart.Made.whole`), read in its file's place: the
+    /// merge is then of what the chart's colours were put in, not of a
+    /// JPEG written of it and read back.
     static func read(
-        first: Data, sides: [Data], same: Data? = nil, into folder: URL, chart: Data? = nil, table: [Float]? = nil
+        first: Data, sides: [Data], same: Data? = nil, into folder: URL, chart: Data? = nil, table: [Float]? = nil,
+        whole: URL? = nil
     ) throws -> Read {
         let began = ProcessInfo.processInfo.systemUptime
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -314,7 +333,8 @@ enum PhoneScan {
         }
         let firstAt = folder.appendingPathComponent("first.npy")
         // One at a time: the first whole is 200 MB while it is drawn.
-        let shape = try autoreleasepool { try write(first, into: firstAt) }
+        let shape = try whole.flatMap { tables == nil ? OwnScanFile.copied($0, to: firstAt) : nil }
+            ?? autoreleasepool { try write(first, into: firstAt) }
         if let tables { try ScanCore.chart(firstAt, by: tables) }
         var sidesAt: [URL] = []
         for (n, side) in sides.enumerated() {
@@ -356,6 +376,7 @@ enum PhoneScan {
     static func make(_ read: Read, corners: [[Double]], straight: OwnBend? = nil) throws -> Made {
         let into = read.folder.appendingPathComponent("made.npy")
         defer { try? FileManager.default.removeItem(at: into) }
+        var whole: OwnScanFile?
         let note = try ScanCore.merge(
             first: read.first, sides: read.sides, same: read.same, corners: corners.flatMap { $0 }, anyway: true,
             into: into
@@ -377,10 +398,11 @@ enum PhoneScan {
             }
             picture = jpeg
             written = ProcessInfo.processInfo.systemUptime - began
+            whole = OwnScanFile.taking(into)
         }
         return Made(
             corners: corners, note: note, picture: picture, read: read.seconds, written: written,
-            trued: read.trued, straight: by, straightened: straightened
+            trued: read.trued, straight: by, straightened: straightened, whole: whole
         )
     }
 
@@ -394,6 +416,11 @@ enum PhoneScan {
 
     /// Pixels (rows × columns × RGB in sRGB) as such a JPEG.
     static func jpeg(pixels: Data, rows: Int, columns: Int) -> Data? {
+        jpeg(pixels: pixels, rows: rows, columns: columns, quality: quality)
+    }
+
+    /// The same at another `quality`.
+    static func jpeg(pixels: Data, rows: Int, columns: Int, quality: Double) -> Data? {
         guard pixels.count == rows * columns * 3, let provider = CGDataProvider(data: pixels as CFData),
               let image = CGImage(
                   width: columns, height: rows, bitsPerComponent: 8, bitsPerPixel: 24, bytesPerRow: columns * 3,
@@ -600,8 +627,10 @@ final class OwnPhoneScan {
     /// the colour chart it read beside the work (`PhoneScan.read`);
     /// `table`: the way to the colours of a chart the phone read itself.
     /// `straight`: the lens's bend, taken out of the scan (`PhoneScan.make`).
+    /// `whole`: the first photograph pixel for pixel (`PhoneScan.read`).
     func make(
-        _ shots: OwnShots, corners: [[Double]], chart: Data? = nil, table: [Float]? = nil, straight: OwnBend? = nil
+        _ shots: OwnShots, corners: [[Double]], chart: Data? = nil, table: [Float]? = nil, straight: OwnBend? = nil,
+        whole: OwnScanFile? = nil
     ) async -> PhoneScan.Made? {
         let files = shots.files, folder = self.folder, same = shots.same
         guard files.count == shots.sides.count + 1 else { return nil }
@@ -614,7 +643,7 @@ final class OwnPhoneScan {
             do {
                 let read = try PhoneScan.read(
                     first: files[0], sides: used.map { files[$0 + 1] }, same: same, into: folder, chart: chart,
-                    table: table
+                    table: table, whole: whole?.at
                 )
                 let scan = try PhoneScan.make(read, corners: corners, straight: straight)
                 return .success((read, scan))
@@ -680,4 +709,71 @@ final class OwnPhoneScan {
     }
 
     deinit { try? FileManager.default.removeItem(at: folder) }
+}
+
+/// A picture kept whole on the phone's disk between a scan's steps (a
+/// `.npy` of rows × columns × RGB in a folder of its own), so that the
+/// scan is written as a JPEG once, when it is finished, and not read
+/// back from one at each step (Mateusz 2026-12-06 09:16 UTC: "Jeden
+/// zapis JPEG - Oglądam też skany w powiększeniu na telefonie. Zależy mi
+/// na jakości."; a scan with a chart was a JPEG of a JPEG of a JPEG, its
+/// colour at half the size each time). Gone with the last that holds it;
+/// what the app left on being closed, `OwnPhoneScan.sweep` takes.
+final class OwnScanFile: @unchecked Sendable {
+    let at: URL
+
+    private init(_ at: URL) { self.at = at }
+
+    deinit { try? FileManager.default.removeItem(at: at.deletingLastPathComponent()) }
+
+    private static func place() throws -> URL {
+        let folder = FileManager.default.temporaryDirectory
+            .appendingPathComponent("own-scan-whole-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        return folder.appendingPathComponent("whole.npy")
+    }
+
+    /// `pixels` (rows × columns × RGB) kept; nil where they could not be.
+    static func keeping(pixels: Data, rows: Int, columns: Int) -> OwnScanFile? {
+        guard pixels.count == rows * columns * 3, let at = try? place() else { return nil }
+        let file = OwnScanFile(at)
+        guard FileManager.default.createFile(atPath: at.path, contents: ScanPicture.head(rows: rows, columns: columns)),
+              let handle = try? FileHandle(forWritingTo: at)
+        else { return nil }
+        defer { try? handle.close() }
+        do {
+            try handle.seekToEnd()
+            try handle.write(contentsOf: pixels)
+        } catch {
+            return nil
+        }
+        return file
+    }
+
+    /// The picture's file at `from` taken away to be kept; nil where it
+    /// could not be.
+    static func taking(_ from: URL) -> OwnScanFile? {
+        guard let at = try? place() else { return nil }
+        let file = OwnScanFile(at)
+        return (try? FileManager.default.moveItem(at: from, to: at)) != nil ? file : nil
+    }
+
+    /// The picture at `from` copied to `to` (a clone on the phone's disk:
+    /// no time, no room), and its rows and columns; nil where it is none.
+    static func copied(_ from: URL, to: URL) -> (rows: Int, columns: Int)? {
+        guard let data = try? Data(contentsOf: from, options: .mappedIfSafe),
+              let shape = ScanPicture.shape(of: data)
+        else { return nil }
+        try? FileManager.default.removeItem(at: to)
+        guard (try? FileManager.default.copyItem(at: from, to: to)) != nil else { return nil }
+        return (shape.rows, shape.columns)
+    }
+
+    /// The picture's pixels (rows × columns × RGB); nil where it is none.
+    func pixels() -> (pixels: [UInt8], rows: Int, columns: Int)? {
+        guard let data = try? Data(contentsOf: at, options: .mappedIfSafe),
+              let shape = ScanPicture.shape(of: data)
+        else { return nil }
+        return ([UInt8](data[(data.startIndex + shape.from)...]), shape.rows, shape.columns)
+    }
 }

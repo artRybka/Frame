@@ -61,10 +61,10 @@ enum OwnEven {
     }
 
     /// A running picture's pixels (rows × columns × RGB, a byte each), no
-    /// longer than `liveSide`, each the one at its place (none averaged):
+    /// longer than `side`, each the one at its place (none averaged):
     /// of the camera's two planes (light, and colour at half the size) or
     /// of BGRA.
-    static func pixels(of picture: CVPixelBuffer) -> (pixels: [UInt8], rows: Int, columns: Int)? {
+    static func pixels(of picture: CVPixelBuffer, side: Int = liveSide) -> (pixels: [UInt8], rows: Int, columns: Int)? {
         let kind = CVPixelBufferGetPixelFormatType(picture)
         let full = kind == kCVPixelFormatType_420YpCbCr8BiPlanarFullRange
         let video = kind == kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
@@ -73,7 +73,7 @@ enum OwnEven {
         defer { CVPixelBufferUnlockBaseAddress(picture, .readOnly) }
         let width = CVPixelBufferGetWidth(picture), height = CVPixelBufferGetHeight(picture)
         guard width > 1, height > 1 else { return nil }
-        let step = max(1, (max(width, height) + liveSide - 1) / liveSide)
+        let step = max(1, (max(width, height) + side - 1) / side)
         let columns = width / step, rows = height / step
         guard columns > 0, rows > 0 else { return nil }
         var out = [UInt8](repeating: 0, count: rows * columns * 3)

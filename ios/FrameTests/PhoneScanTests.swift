@@ -1327,6 +1327,71 @@ final class PhoneScanTests: XCTestCase {
         XCTAssertNotEqual(even.file, jpeg)
     }
 
+    /// One JPEG of a scan (Mateusz 2026-12-06 09:16 UTC: "Jeden zapis
+    /// JPEG… Zależy mi na jakości"): where the phone kept a picture pixel
+    /// for pixel between the scan's steps, the finished scan is made of
+    /// that, never of the JPEG beside it.
+    func testTheFinishedScanIsMadeOfThePixelsKept() throws {
+        let rows = 16, columns = 24
+        let dark = Data(repeating: 20, count: rows * columns * 3)
+        let light = Data(repeating: 200, count: rows * columns * 3)
+        let jpeg = try XCTUnwrap(PhoneScan.jpeg(pixels: dark, rows: rows, columns: columns))
+        let kept = try XCTUnwrap(OwnScanFile.keeping(pixels: light, rows: rows, columns: columns))
+        let read = try XCTUnwrap(kept.pixels())
+        XCTAssertEqual(read.rows, rows)
+        XCTAssertEqual(read.columns, columns)
+        XCTAssertEqual(Data(read.pixels), light)
+        XCTAssertNil(OwnScanFile.keeping(pixels: light, rows: rows, columns: columns + 1))
+
+        func level(_ file: Data) throws -> Double {
+            let size = try XCTUnwrap(PhoneScan.size(of: file))
+            XCTAssertEqual(size.columns, columns)
+            XCTAssertEqual(size.rows, rows)
+            let pixels = try XCTUnwrap(PhoneScan.pixels(of: file, columns: columns, rows: rows))
+            return Double(pixels.reduce(0) { $0 + Int($1) }) / Double(pixels.count)
+        }
+        // The merge's picture kept: the scan is of it, written the once.
+        let merged = try XCTUnwrap(
+            OwnFinish.make(
+                first: Data(), merged: jpeg, mergedStraight: nil, bend: nil, balance: 0, bright: nil,
+                mergedWhole: kept
+            )
+        )
+        XCTAssertNotEqual(merged.file, jpeg)
+        XCTAssertEqual(try level(merged.file), 200, accuracy: 2)
+        // The one photograph (no merge): the chart's colours' picture kept.
+        let single = try XCTUnwrap(
+            OwnFinish.make(
+                first: jpeg, merged: nil, mergedStraight: nil, bend: nil, balance: 0, bright: nil, firstWhole: kept
+            )
+        )
+        XCTAssertEqual(try level(single.file), 200, accuracy: 2)
+        // (And the first's is not what a merged scan is made of.)
+        let other = try XCTUnwrap(
+            OwnFinish.make(
+                first: Data(), merged: jpeg, mergedStraight: nil, bend: nil, balance: 0, bright: nil,
+                firstWhole: kept
+            )
+        )
+        XCTAssertEqual(other.file, jpeg)
+
+        // The merge reads the first photograph's kept pixels in its file's place.
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("kept-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let scan = try PhoneScan.read(first: jpeg, sides: [], into: folder, whole: kept.at)
+        XCTAssertEqual(scan.rows, rows)
+        XCTAssertEqual(scan.columns, columns)
+        let first = try Data(contentsOf: scan.first)
+        let shape = try XCTUnwrap(ScanPicture.shape(of: first))
+        XCTAssertEqual(first[(first.startIndex + shape.from)...].first, 200)
+        // Gone with the last that holds it.
+        var held: OwnScanFile? = try XCTUnwrap(OwnScanFile.keeping(pixels: dark, rows: rows, columns: columns))
+        let at = try XCTUnwrap(held?.at)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: at.path))
+        held = nil
+        XCTAssertFalse(FileManager.default.fileExists(atPath: at.path))
+    }
+
     /// What `evenness.find` and `apply` make of the wall drawn below (the
     /// server's `tests/test_scan_core.py` draws the same and holds these).
     static let evenLight: [Double] = [-1.001584, -0.659906, -0.878311, -0.094225, -0.244783, -0.165179]

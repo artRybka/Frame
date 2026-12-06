@@ -159,23 +159,36 @@ enum OwnFinish {
     /// `even`: the room's light to take out of it (found in the
     /// photograph he saw, which is this one small), before the balance
     /// and how light it is. nil where it could not be made.
+    ///
+    /// `firstWhole`, `mergedWhole`: the same two pixel for pixel, where
+    /// the phone kept them so (`OwnScanFile`): the finished scan is then
+    /// made of those and is the one JPEG ever written of it (Mateusz
+    /// 2026-12-06 09:16 UTC: "Jeden zapis JPEG… Zależy mi na jakości").
     static func make(
         first: Data, merged: Data?, mergedStraight: OwnBend?, bend: OwnBend?, balance: Double, bright: Double?,
-        even: ScanCore.Even? = nil
+        even: ScanCore.Even? = nil, firstWhole: OwnScanFile? = nil, mergedWhole: OwnScanFile? = nil
     ) -> Made? {
         let began = ProcessInfo.processInfo.systemUptime
         let base = merged ?? first
+        let whole = merged != nil ? mergedWhole : firstWhole
         var straight = merged != nil ? mergedStraight : nil
         let bending = straight == nil ? bend : nil
-        // The phone's own scan, with nothing more to do: as it is.
-        if merged != nil, bending == nil, abs(balance) < 1e-3, bright == nil, even == nil {
+        // The phone's own scan as a JPEG alone, with nothing more to do:
+        // as it is.
+        if merged != nil, whole == nil, bending == nil, abs(balance) < 1e-3, bright == nil, even == nil {
             return Made(file: base, straight: straight, seconds: 0)
         }
         return autoreleasepool {
-            guard let size = PhoneScan.size(of: base),
-                  var pixels = PhoneScan.pixels(of: base, columns: size.columns, rows: size.rows)
-            else { return nil }
-            let rows = size.rows, columns = size.columns
+            var pixels: [UInt8]
+            let rows: Int, columns: Int
+            if let kept = whole?.pixels() {
+                (pixels, rows, columns) = kept
+            } else {
+                guard let size = PhoneScan.size(of: base),
+                      let read = PhoneScan.pixels(of: base, columns: size.columns, rows: size.rows)
+                else { return nil }
+                (pixels, rows, columns) = (read, size.rows, size.columns)
+            }
             if let bending, (try? ScanCore.straight(&pixels, rows: rows, columns: columns, by: bending)) != nil {
                 straight = bending
             }
@@ -188,7 +201,9 @@ enum OwnFinish {
                 guard (try? ScanCore.bright(&pixels, rows: rows, columns: columns, bright: bright)) != nil
                 else { return nil }
             }
-            guard let file = PhoneScan.jpeg(pixels: Data(pixels), rows: rows, columns: columns) else { return nil }
+            guard let file = PhoneScan.jpeg(
+                pixels: Data(pixels), rows: rows, columns: columns, quality: PhoneScan.finished
+            ) else { return nil }
             return Made(
                 file: file, straight: straight, seconds: ProcessInfo.processInfo.systemUptime - began, evened: evened
             )

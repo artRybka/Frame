@@ -399,6 +399,9 @@ struct OwnWorkFlow: View {
             defer { finding = false }
             let began = ProcessInfo.processInfo.systemUptime
             var made = OwnHere(first: file, said: said)
+            // What the app may still take, step by step (MB): a scan after
+            // another had less each time, and nothing told where it went.
+            var spare = ["taken": PhoneScan.spare()]
             made.raw = shots.raw
             made.camera = file
             made.sides = shots.sides.indices.compactMap { shots.file($0 + 1) }
@@ -425,9 +428,16 @@ struct OwnWorkFlow: View {
                 var told = own.chart.told
                 told["seconds"] = (own.seconds * 100).rounded() / 100
                 made.note["chart"] = told
+                spare["chart"] = PhoneScan.spare()
             }
             findingText = "Szukam dzieła na zdjęciu…"
-            let spotted = await OwnLocalCut.find(file: file, picture: Self.upright(shots.first))
+            var spotted = await OwnLocalCut.find(file: file, picture: Self.upright(shots.first))
+            // Corners that lean as the camera's outline did not are a
+            // slip of the model: what the camera followed is the start.
+            if let work = spotted?.work,
+               !OwnLocalCut.borneOut(work, by: shots.outline, aspect: Double(size.columns) / Double(size.rows)) {
+                spotted = nil
+            }
             var sent = OwnIncoming(token: OwnHere.token(), width: size.columns, height: size.rows)
             sent.corners = spotted?.work
             sent.surround = spotted?.surround
@@ -444,6 +454,8 @@ struct OwnWorkFlow: View {
                 }
             }
             made.note["ready"] = ((ProcessInfo.processInfo.systemUptime - began) * 100).rounded() / 100
+            spare["ready"] = PhoneScan.spare()
+            made.note["spare"] = spare
             here = made
             incoming = sent
             let seen = sent.corners == nil ? shots.outline : nil
@@ -451,7 +463,7 @@ struct OwnWorkFlow: View {
             foundByCamera = seen != nil
             frameFound = seen == nil ? Self.shown(sent.surround, of: sent) : nil
             if !shots.sides.isEmpty {
-                let token = sent.token, table = own?.table, straight = sent.straight
+                let token = sent.token, table = own?.table, straight = sent.straight, whole = own?.whole
                 let within = PhoneScan.valid(sent.corners) ?? PhoneScan.valid(shots.outline)
                 let size = (sent.width, sent.height)
                 merging = Task {
@@ -474,7 +486,10 @@ struct OwnWorkFlow: View {
                         return
                     }
                     let scanning = self.scanning, heat = ProcessInfo.processInfo.thermalState
-                    guard let scan = await scanning.make(shots, corners: within, table: table, straight: straight)
+                    spared("merge")
+                    guard let scan = await scanning.make(
+                        shots, corners: within, table: table, straight: straight, whole: whole
+                    )
                     else {
                         unmerged(scanning.failed ?? "the scan could not be made", token: token)
                         return
@@ -482,6 +497,7 @@ struct OwnWorkFlow: View {
                     guard incoming?.token == token, !Task.isCancelled else { return }
                     if waited > 0 { here?.note["waited"] = waited }
                     await scanMade(scan, by: scanning, token: token, heat: (heat, ProcessInfo.processInfo.thermalState))
+                    spared("merged")
                 }
             }
             withAnimation(.easeInOut(duration: 0.3)) { step = .cut }
@@ -496,10 +512,18 @@ struct OwnWorkFlow: View {
         here?.note["unmerged"] = why
     }
 
+    /// What the app may still take at `step` of the scan, into its note.
+    private func spared(_ step: String) {
+        var all = here?.note["spare"] as? [String: Int] ?? [:]
+        all[step] = PhoneScan.spare()
+        here?.note["spare"] = all
+    }
+
     /// The scan he saw made whole (the one photograph where he chose it:
     /// `single`) and sent to the server, before anything goes on from it.
     /// False, and a word of it, where it could not be.
     private func finishHere(single: Bool) async -> Bool {
+        spared("finish")
         guard var made = here, let waiting = incoming else { return true }
         let scan = single ? nil : made.made?.picture
         let bend = waiting.straight
@@ -507,10 +531,14 @@ struct OwnWorkFlow: View {
         let bright = lightable ? self.bright : nil
         let first = made.first, mergedStraight = made.made?.straight
         let light = even ? evenField : nil
+        // Pixel for pixel where the phone kept them so: the chart's
+        // colours' picture (only where that is the first), the merge's.
+        let firstWhole = phoneChart.flatMap { $0.file == first ? $0.whole : nil }
+        let mergedWhole = scan != nil ? made.made?.whole : nil
         guard let finished = await Task.detached(priority: .userInitiated, operation: {
             OwnFinish.make(
                 first: first, merged: scan, mergedStraight: mergedStraight, bend: bend, balance: balance,
-                bright: bright, even: light
+                bright: bright, even: light, firstWhole: firstWhole, mergedWhole: mergedWhole
             )
         }).value
         else {
@@ -813,7 +841,10 @@ struct OwnWorkFlow: View {
     /// The room's light looked for by the wall about the work as he cut
     /// it (`OwnEven`), where the scan is made whole here, and the
     /// photograph and the scan he is shown put in even light: the scan's
-    /// page offers it then, and the one photograph is made so.
+    /// page offers it then, and the one photograph is made so. It is
+    /// looked for in the scan of the three where there is one: a mount
+    /// under glass with the room's reflections on it was too far off any
+    /// field to tell the light (his cows of 2026-12-06).
     private func lightFound() async {
         evenField = nil
         evened = nil
@@ -823,7 +854,7 @@ struct OwnWorkFlow: View {
         let surround = OwnEven.held(frameFound, about: work), chart = Self.shown(waiting.chart, of: waiting)
         let clean = self.clean
         let made = await Task.detached(priority: .userInitiated) { () -> (ScanCore.Even, UIImage, UIImage?)? in
-            var field = OwnEven.find(in: photo, work: work, surround: surround, chart: chart)
+            var field = OwnEven.find(in: clean ?? photo, work: work, surround: surround, chart: chart)
             // (`-scanEven YES`: a light made up, for the screenshots.)
             if staged, !OwnEven.uneven(field) {
                 field = ScanCore.Even(

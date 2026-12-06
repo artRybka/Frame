@@ -170,12 +170,19 @@ enum ScanCore {
     /// The chart in `light` (rows × columns × `channels` floats, 3 or 4:
     /// the sensor's light, upright), as the server's `rawchart.find`; nil
     /// where there is none whose patches can be put back.
-    static func rawChart(in light: UnsafePointer<Float>, rows: Int, columns: Int, channels: Int) throws -> RawChart? {
+    /// `most`: how far off its patches may be once put back, for a chart
+    /// only to be known for one in the camera's running picture
+    /// (`OwnChartSeen`); nil, as far as its colours can be gone by.
+    static func rawChart(
+        in light: UnsafePointer<Float>, rows: Int, columns: Int, channels: Int, most: Double? = nil
+    ) throws -> RawChart? {
         var chart = frame_scan_raw_chart()
         var error = [CChar](repeating: 0, count: 512)
         let size = Int32(error.count)
-        guard frame_scan_raw_find(light, Int32(rows), Int32(columns), Int32(channels), &chart, &error, size) == 0
-        else { throw Failed(told: told(error)) }
+        let status = most.map {
+            frame_scan_raw_seen(light, Int32(rows), Int32(columns), Int32(channels), $0, &chart, &error, size)
+        } ?? frame_scan_raw_find(light, Int32(rows), Int32(columns), Int32(channels), &chart, &error, size)
+        guard status == 0 else { throw Failed(told: told(error)) }
         guard chart.found != 0 else { return nil }
         let corners = withUnsafeBytes(of: chart.corners) { Array($0.bindMemory(to: Double.self)) }
         let matrix = withUnsafeBytes(of: chart.matrix) { Array($0.bindMemory(to: Double.self)) }
