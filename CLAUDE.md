@@ -95,23 +95,30 @@ uv run mypy src
   and on three sides where his corners cut the fourth away),
   that tells the light and the wall is not asked (his cows under glass of
   2026-12-05, whose wall lay in their deep frame's shade). Where neither
-  is there the phone's lamp is to tell it (`OwnLamp`; Mateusz 2026-12-06
-  10:02 UTC: "Spróbujmy 2"): so far the scan only takes its pictures
-  where a side has its photograph (`OwnArSession.lamp`, the camera's
-  light set by hand and noted) and sends them with the sources
-  (`lamp1-room.jpg`, `-less`, `-high`); nothing of a scan is made by
-  them until they have agreed with the wall and the mount on his own
-  scans (his eight of 2026-12-06: the room's picture over the lamp's
-  with little light let in, never one less the other, and 7–8 % off
-  from both sides). Behind glass the lamp's picture has all but none of
-  the room's reflections, but the tracking's camera makes every picture
-  its own way and nothing can be taken off the first photograph by them
-  (tried three ways on his cows: a tint on the mount, twice the light
-  gone). What can tell both the reflections and the room's light is the
-  sensor's own light from one place without the lamp and with it
-  (`OwnPair`, `OwnCameraSession.lampPair`: three ProRAW photographs
-  after the last side's, `pair-room.dng`, `-torch`, `-flash`); so far
-  only taken and sent with the sources. The brightness starts at the chart's own light
+  is there the phone's lamp tells it (Mateusz 2026-12-06 10:02 UTC:
+  "Spróbujmy 2"): the scan's pair, the sensor's own light from one place
+  beside the work without the lamp and with its flash (`OwnPair`,
+  `OwnCameraSession.lampPair`: two ProRAW photographs after the last
+  side's, `pair-room.dng` and `-flash`, sent with the sources). The flash
+  only adds light and lights evenly within the lens's view, so the room's
+  photograph over the flash's light alone, by where the phone stood, is
+  how the room's light leans across the work (`evenness.by_lamp`, the
+  truth; the core's `frame_scan_even_lamp`, checked with `tools/even.py`;
+  the app's `OwnPairLight`, its fixture and numbers held by
+  `tests/test_scan_core.py`): a plane and never a bend, only where the
+  flash adds as much as the room has (`LAMP_LEAST`) and says the light
+  differs by more than it is sure of (`LAMP_WORTH`); on his cows of
+  2026-12-06 it was 5–6 % off what their mount said, where nothing done
+  left 16 %. A ProRAW's numbers are not the sensor's as they stand: two
+  photographs are at one measure by their times, their gains and each
+  DNG's baseline exposure (−1.6 to +4.7 stops in his), and in green
+  alone (red and blue are kept in each photograph's own white balance).
+  The torch has a narrow beam (a third off) and is no longer taken, nor
+  are the room tracking's pictures with the lamp (`OwnLamp.measures`:
+  that camera makes every picture its own way). Reflections are not
+  taken off by the pair: tried on his cows, it came out worse than the
+  scan of the three (the pair is from the side, and the lamp's light is
+  of another colour than the room's). The brightness starts at the chart's own light
   (`brightness.DEFAULT`, `OwnBright.middle`; Mateusz 2026-12-06 11:47
   UTC: half "wychodzi za blade, za jasne"; 12:12: his choice of 0). The side
   photographs are the room tracking's frames, another camera's way with

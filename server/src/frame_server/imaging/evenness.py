@@ -118,6 +118,36 @@ BORDER_MISSING = 1
 #: mount under glass keeps a little of the room's reflections after the
 #: three photographs are made one, and his cows' was 0.035 off.)
 BORDER_LEFT = 0.045
+#: The phone's lamp (:func:`by_lamp`): the longest side the pair's two
+#: photographs are laid on each other and on the photograph at, and the
+#: fewest marks that must hold a laying.
+LAMP_SIDE = 1024
+LAMP_MARKS = 40
+#: So much of the work's size within its corners is left out: a frame's
+#: bar, the shade at a canvas's edge.
+LAMP_IN = 0.03
+#: The lamp tells nothing where it adds less than this to the room's
+#: light over the work (the middle of all places): his still life of
+#: 2026-12-06 stood in daylight, the flash added 0.18 and what it said
+#: was noise; his cows had 1.2 and 1.5, his bridge 2.3, his tram 9.6…
+LAMP_LEAST = 0.8
+#: …and a place counts only where it adds this much (a black the lamp
+#: hardly lights, the lamp's own shadow).
+LAMP_HERE = 0.25
+#: The fewest such places.
+LAMP_FEW = 400
+#: The most the places may be off the field (the middle error, log of
+#: light): paint that shines back at the lamp and a print's reflections
+#: are off it (his cows 0.09–0.10, his bridge 0.11, his tram's thick
+#: paint 0.16), what is no work in a room's light is further.
+LAMP_LEFT = 0.2
+#: The lamp is no surer than this: light it says differs less across the
+#: work is left as it is (it was 0.05 off his cows' mount in the middle
+#: and 0.16 at a corner).
+LAMP_WORTH = 1.3
+#: The plane found from the work's corners must be one a lens of this
+#: length sees: its two sides' lengths within this of each other (log).
+LAMP_SHAPE = 0.25
 #: How light a colour is (linear light).
 LUMA = (0.2126, 0.7152, 0.0722)
 
@@ -145,6 +175,8 @@ class Field:
     #: Told by the work's own plain border (a passe-partout), not by the
     #: wall about it.
     border: bool = False
+    #: Told by the phone's lamp (:func:`by_lamp`), not by wall or border.
+    lamp: bool = False
 
     def to_json(self) -> dict[str, Any]:
         return asdict(self)
@@ -160,6 +192,7 @@ class Field:
             sides=int(data["sides"]),
             spread=float(data["spread"]),
             border=bool(data.get("border", False)),
+            lamp=bool(data.get("lamp", False)),
         )
 
 
@@ -399,6 +432,184 @@ def _by_band(
     own &= kept
     told = _told(light, ys[own], xs[own], (0, 1, 2, 3, 4, 5), BORDER_LEFT)
     return (*told, 4 - missing) if told is not None else None
+
+
+def _seen(light: NDArray[Any]) -> NDArray[np.uint8]:
+    """Linear light (one number a place) as a grey picture marks are
+    found in: its middle light at a fifth, the photograph's curve."""
+    grey = np.asarray(light, np.float64)
+    middle = float(np.median(grey))
+    grey = np.clip(grey * (0.2 / middle if middle > 0 else 1.0), 0, 1)
+    coded = np.where(grey <= 0.0031308, grey * 12.92, 1.055 * grey ** (1 / 2.4) - 0.055)
+    return np.rint(255 * coded).astype(np.uint8)
+
+
+def _laid(theirs: NDArray[np.uint8], ours: NDArray[np.uint8]) -> Floats | None:
+    """How ``theirs`` (a grey picture) lies on ``ours``: the 3 × 3 that
+    takes a place of the first to the second, None where too few marks
+    hold it."""
+    sift = cv2.SIFT_create(8000, contrastThreshold=0.02)  # type: ignore[attr-defined]
+    k1, d1 = sift.detectAndCompute(theirs, None)
+    k2, d2 = sift.detectAndCompute(ours, None)
+    if d1 is None or d2 is None or len(k1) < LAMP_MARKS or len(k2) < LAMP_MARKS:
+        return None
+    pairs = cv2.BFMatcher(cv2.NORM_L2).knnMatch(d1, d2, k=2)
+    good = [p[0] for p in pairs if len(p) == 2 and p[0].distance < 0.8 * p[1].distance]
+    if len(good) < LAMP_MARKS:
+        return None
+    src = np.array([k1[m.queryIdx].pt for m in good], np.float32)
+    dst = np.array([k2[m.trainIdx].pt for m in good], np.float32)
+    found, held = cv2.findHomography(src, dst, cv2.USAC_MAGSAC, 2.0)
+    if found is None or held is None or int(held.sum()) < LAMP_MARKS:
+        return None
+    return np.asarray(found, np.float64)
+
+
+def _small(picture: NDArray[Any], side: int) -> NDArray[Any]:
+    rows, columns = picture.shape[:2]
+    scale = min(1.0, side / max(rows, columns))
+    if scale >= 1:
+        return picture
+    size = (max(1, round(columns * scale)), max(1, round(rows * scale)))
+    return cv2.resize(picture, size, interpolation=cv2.INTER_AREA)
+
+
+def by_lamp(
+    room: NDArray[np.float32],
+    lit: NDArray[np.float32],
+    scale: float,
+    picture: NDArray[np.uint8],
+    work: Quad,
+    focal: float,
+    chart: Quad | None = None,
+) -> Field | None:
+    """How the room's light goes across ``picture``, told by the phone's
+    lamp where no wall and no border tells it (Mateusz 2026-12-06 09:58
+    UTC: "Zastanów się jak możemy wyrównywać światło dla dzieł które nie
+    wiszą na jednolitej ścianie"; 10:02: "Spróbujmy 2").
+
+    ``room`` and ``lit`` are the scan's pair: the work from one place
+    without the lamp and with it (the sensor's linear light, one number a
+    place, each 0–1 of its own photograph: its green, which a ProRAW
+    keeps as the sensor had it while red and blue are stored in each
+    photograph's own white balance), ``scale`` what ``lit`` is multiplied by to be
+    at ``room``'s exposure (their times and gains, and what each DNG says
+    of its own numbers). The lamp only adds light, so ``lit·scale − room``
+    is the work in the lamp's light alone, and the room's picture over it
+    is the room's light over the lamp's, whatever is painted there. The
+    lamp's light on a plane is known: it falls with the square of the way
+    to a place and with the slant it meets it at (the flash of his phone
+    is even within its lens's view: on his cows' mount and his bridge's
+    wall of 2026-12-06 that alone told it to 6–9 %, and how the room's
+    light leans across the whole work to 5–6 % of what the mount said,
+    0.16 at a corner, where nothing done left 16 %; its torch has a
+    narrow beam and was 34 % off). It tells a plane of light, never a
+    bend. The work's own plane is known by its corners in ``picture``
+    (``work``), seen in the pair by where the pair lies on the photograph,
+    with a lens whose length is ``focal`` of its picture's diagonal.
+
+    None where the two cannot be laid on each other or on the photograph,
+    where the lamp is weak beside the room (:data:`LAMP_LEAST`), where
+    what it says is no smooth light (:data:`LAMP_LEFT`), or light that
+    differs less than the lamp is sure of (:data:`LAMP_WORTH`)."""
+    if room.shape != lit.shape or room.ndim != 2 or scale <= 0 or focal <= 0:
+        return None
+    bare = _small(np.asarray(room, np.float32), LAMP_SIDE)
+    lamp = _small(np.asarray(lit, np.float32), LAMP_SIDE)
+    rows, columns = bare.shape[:2]
+    front = _small(picture, LAMP_SIDE)
+    prow, pcolumn = front.shape[:2]
+    seen = _seen(bare)
+    on_room = _laid(_seen(lamp), seen)
+    on_picture = _laid(seen, np.asarray(cv2.cvtColor(front, cv2.COLOR_RGB2GRAY), np.uint8))
+    if on_room is None or on_picture is None:
+        return None
+
+    # The work in the pair's picture, and the plane it lies in.
+    quad = np.array(work, np.float64)
+    corners = quad * np.array([pcolumn, prow], np.float64)
+    back = np.linalg.inv(on_picture)
+    there = cv2.perspectiveTransform(corners[None], back)[0]
+    across = (np.linalg.norm(corners[1] - corners[0]) + np.linalg.norm(corners[2] - corners[3])) / 2
+    down = (np.linalg.norm(corners[3] - corners[0]) + np.linalg.norm(corners[2] - corners[1])) / 2
+    if across <= 0 or down <= 0:
+        return None
+    shape = down / across
+    plane = cv2.getPerspectiveTransform(
+        np.array([[0, 0], [1, 0], [1, shape], [0, shape]], np.float32), there.astype(np.float32)
+    )
+    length = focal * math.hypot(columns, rows)
+    lens = np.array([[length, 0, columns / 2], [0, length, rows / 2], [0, 0, 1]])
+    posed = np.linalg.inv(lens) @ plane
+    first, second = float(np.linalg.norm(posed[:, 0])), float(np.linalg.norm(posed[:, 1]))
+    if min(first, second) <= 0 or abs(math.log(first / second)) > LAMP_SHAPE:
+        return None
+    each = 2 / (first + second)
+    normal = np.cross(posed[:, 0], posed[:, 1])
+    normal /= np.linalg.norm(normal)
+    origin = posed[:, 2] * each
+
+    # The lamp's picture on the room's, both as small as the wall is looked at.
+    over = cv2.warpPerspective(
+        lamp, on_room, (columns, rows), flags=cv2.INTER_LINEAR, borderValue=-1.0
+    )
+    whole = ((over >= 0) & (over < TOP) & (bare < TOP)).astype(np.float32)
+    small = min(1.0, SIDE / max(rows, columns))
+    size = (max(1, round(columns * small)), max(1, round(rows * small)))
+    a = cv2.resize(bare, size, interpolation=cv2.INTER_AREA).astype(np.float64)
+    b = cv2.resize(over, size, interpolation=cv2.INTER_AREA).astype(np.float64) * scale
+    sure = cv2.resize(whole, size, interpolation=cv2.INTER_AREA) > 0.999
+    alone = b - a
+    inner = _grown(there, -LAMP_IN) * small
+    within = _inside(inner, a.shape) & sure & (a > 0)
+    if int(within.sum()) < LAMP_FEW:
+        return None
+    if float(np.median(alone[within] / a[within])) < LAMP_LEAST:
+        return None
+    within &= alone > LAMP_HERE * a
+    if int(within.sum()) < LAMP_FEW:
+        return None
+    ys, xs = np.nonzero(within)
+
+    # Each place's way from the lens and the slant the lamp meets it at.
+    places = np.stack([(xs + 0.5) / small, (ys + 0.5) / small, np.ones(len(xs))])
+    rays = np.linalg.inv(lens) @ places
+    rays /= np.linalg.norm(rays, axis=0)
+    slant = np.abs(normal @ rays)
+    way = (normal @ origin) / (normal @ rays)
+    if (slant <= 0).any() or (way <= 0).any():
+        return None
+    told = np.log(a[ys, xs]) - np.log(alone[ys, xs]) + np.log(slant) - 2 * np.log(way)
+
+    # Where each lies in the photograph.
+    at_picture = cv2.perspectiveTransform(places[:2].T[None], on_picture)[0]
+    x = at_picture[:, 0] / pcolumn - 0.5
+    y = at_picture[:, 1] / prow - 0.5
+    # A plane and no more: the lamp is not sure enough to tell a bend
+    # (with one, it was 0.08 off his cows' mount and a quarter at a
+    # corner; as a plane 0.05 and 0.16).
+    plane_, _, left = _fitted(np.stack([np.ones_like(x), x, y], axis=1), told)
+    if left > LAMP_LEFT:
+        return None
+    field = np.array([*plane_, 0.0, 0.0, 0.0])
+
+    middle = quad.mean(axis=0)
+    at = _within(quad, np.array(chart, np.float64).mean(axis=0)) if chart is not None else middle
+    spots = np.vstack([quad, middle[None], (quad + np.roll(quad, -1, axis=0)) / 2])
+    logs = _poly(field, spots[:, 0] - 0.5, spots[:, 1] - 0.5)
+    spread = float(np.exp(logs.max() - logs.min()))
+    if spread > SPREAD_MOST or spread < LAMP_WORTH:
+        return None
+    return Field(
+        light=[round(float(v), 6) for v in field],
+        red=[0.0, 0.0, 0.0],
+        blue=[0.0, 0.0, 0.0],
+        at=(round(float(at[0]), 5), round(float(at[1]), 5)),
+        left=round(left, 4),
+        sides=0,
+        spread=round(spread, 3),
+        lamp=True,
+    )
 
 
 def _within(quad: Floats, place: Floats) -> Floats:

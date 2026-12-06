@@ -233,6 +233,39 @@ int frame_scan_even_find(const unsigned char* pixels, int rows, int columns, con
     }
 }
 
+int frame_scan_even_lamp(const float* room, const float* lit, int pair_rows, int pair_columns, double scale,
+                         const unsigned char* pixels, int rows, int columns, const double* work,
+                         const double* chart, double focal, frame_scan_even_field* field, char* error,
+                         int error_size) {
+    try {
+        if (!room || !lit || pair_rows <= 0 || pair_columns <= 0 || !pixels || rows <= 0 || columns <= 0 || !work ||
+            !field)
+            return failed("no pair, no pixels or no work", error, error_size);
+        cv::Mat bare(pair_rows, pair_columns, CV_32F, const_cast<float*>(room));
+        cv::Mat lamp(pair_rows, pair_columns, CV_32F, const_cast<float*>(lit));
+        cv::Mat photo(rows, columns, CV_8UC3, const_cast<unsigned char*>(pixels));
+        cv::Point2d quads[2][4];
+        const double* given[2] = {work, chart};
+        for (int q = 0; q < 2; q++)
+            for (int k = 0; given[q] && k < 4; k++) quads[q][k] = cv::Point2d(given[q][2 * k], given[q][2 * k + 1]);
+        auto found = frame::scan::lamp_even(bare, lamp, scale, photo, quads[0], chart ? quads[1] : nullptr, focal);
+        *field = frame_scan_even_field{};
+        field->found = found.found ? 1 : 0;
+        for (int k = 0; k < 6; k++) field->light[k] = found.light[k];
+        for (int k = 0; k < 3; k++) field->red[k] = found.red[k], field->blue[k] = found.blue[k];
+        field->at[0] = found.at[0], field->at[1] = found.at[1];
+        field->left = found.left;
+        field->sides = found.sides;
+        field->spread = found.spread;
+        field->lamp = found.lamp ? 1 : 0;
+        return 0;
+    } catch (const std::exception& err) {
+        return failed(err.what(), error, error_size);
+    } catch (...) {
+        return failed("the lamp's light could not be looked at", error, error_size);
+    }
+}
+
 int frame_scan_even_pixels(unsigned char* pixels, int rows, int columns, const frame_scan_even_field* field,
                            char* error, int error_size) {
     try {

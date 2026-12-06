@@ -122,6 +122,7 @@ typedef struct frame_scan_even_field {
     int sides;
     double spread;
     int border; /* told by the work's own plain border (a passe-partout), not by the wall */
+    int lamp;   /* told by the phone's lamp (frame_scan_even_lamp), not by wall or border */
 } frame_scan_even_field;
 
 /* The field in `pixels` (rows × columns × 3 bytes, sRGB, the whole
@@ -131,6 +132,19 @@ typedef struct frame_scan_even_field {
  * (found or not). */
 int frame_scan_even_find(const unsigned char* pixels, int rows, int columns, const double* work,
                          const double* surround, const double* chart, frame_scan_even_field* field, char* error,
+                         int error_size);
+
+/* The field in `pixels` (as above; `rows` × `columns`) by the scan's
+ * pair where no wall and no border tells it: the work from one place
+ * without the phone's lamp (`room`) and with it (`lit`), each
+ * `pair_rows` × `pair_columns` floats, the sensor's green 0–1 of its own
+ * photograph; `scale` what `lit` is multiplied by to be at `room`'s
+ * exposure; `focal` the pair's lens over its picture's diagonal; `work`
+ * and `chart` as above: `evenness.by_lamp`. Zero when it went well
+ * (found or not). */
+int frame_scan_even_lamp(const float* room, const float* lit, int pair_rows, int pair_columns, double scale,
+                         const unsigned char* pixels, int rows, int columns, const double* work,
+                         const double* chart, double focal, frame_scan_even_field* field, char* error,
                          int error_size);
 
 /* `pixels` (as above, the photograph the field was found in, at any

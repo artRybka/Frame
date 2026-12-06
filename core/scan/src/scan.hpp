@@ -117,7 +117,15 @@ struct Even {
     int sides = 0;
     double spread = 1;
     bool border = false;  // told by the work's own plain border, not by the wall
+    bool lamp = false;    // told by the phone's lamp, not by wall or border
 };
+
+/// `evenness.by_lamp`: the field in `picture` by the scan's pair, the
+/// work from one place without the lamp (`room`) and with it (`lit`):
+/// floats, one a place, the sensor's green, `lit` times `scale` at
+/// `room`'s exposure; `focal` the pair's lens over its picture's diagonal.
+Even lamp_even(const cv::Mat& room, const cv::Mat& lit, double scale, const cv::Mat& picture,
+               const cv::Point2d work[4], const cv::Point2d* chart, double focal);
 
 /// `evenness.find`: the field in `picture` (8 bits, sRGB) by the wall
 /// about `work` (four corners, 0–1 across and down; `surround` its

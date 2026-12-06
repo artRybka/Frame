@@ -7,6 +7,8 @@
 #include "constants.hpp"
 
 #include <opencv2/core/utility.hpp>
+#include <opencv2/features.hpp>
+#include <opencv2/geometry.hpp>
 #include <opencv2/imgproc.hpp>
 
 #include <algorithm>
@@ -307,7 +309,204 @@ cv::Point2d within(const cv::Point2d quad[4], cv::Point2d place) {
     return middle + way * reach;
 }
 
+// `evenness._small`: no longer than `side`.
+cv::Mat smaller(const cv::Mat& picture, int side) {
+    double scale = std::min(1.0, double(side) / std::max(picture.rows, picture.cols));
+    if (scale >= 1) return picture;
+    cv::Size size(std::max(1, int(std::nearbyint(picture.cols * scale))),
+                  std::max(1, int(std::nearbyint(picture.rows * scale))));
+    cv::Mat out;
+    cv::resize(picture, out, size, 0, 0, cv::INTER_AREA);
+    return out;
+}
+
+// `evenness._seen`: linear light (floats, one a place) as a grey picture
+// marks are found in.
+cv::Mat seen_grey(const cv::Mat& light) {
+    std::vector<double> all;
+    all.reserve(size_t(light.total()));
+    for (int y = 0; y < light.rows; y++) {
+        const float* row = light.ptr<float>(y);
+        for (int x = 0; x < light.cols; x++) all.push_back(row[x]);
+    }
+    const double middle = median(all), by = middle > 0 ? 0.2 / middle : 1.0;
+    cv::Mat out(light.size(), CV_8U);
+    for (int y = 0; y < light.rows; y++) {
+        const float* row = light.ptr<float>(y);
+        uint8_t* to = out.ptr<uint8_t>(y);
+        for (int x = 0; x < light.cols; x++) to[x] = byte(coded(double(row[x]) * by));
+    }
+    return out;
+}
+
+// `evenness._laid`: how `theirs` lies on `ours` (grey pictures); false
+// where too few marks hold it.
+bool laid(const cv::Mat& theirs, const cv::Mat& ours, cv::Matx33d& found) {
+    auto sift = cv::SIFT::create(8000, 3, 0.02);
+    std::vector<cv::KeyPoint> k1, k2;
+    cv::Mat d1, d2;
+    sift->detectAndCompute(theirs, cv::noArray(), k1, d1);
+    sift->detectAndCompute(ours, cv::noArray(), k2, d2);
+    if (d1.empty() || d2.empty() || int(k1.size()) < LAMP_MARKS || int(k2.size()) < LAMP_MARKS) return false;
+    std::vector<std::vector<cv::DMatch>> pairs;
+    cv::BFMatcher(cv::NORM_L2).knnMatch(d1, d2, pairs, 2);
+    std::vector<cv::Point2f> src, dst;
+    for (const auto& p : pairs)
+        if (p.size() == 2 && p[0].distance < 0.8 * p[1].distance) {
+            src.push_back(k1[p[0].queryIdx].pt);
+            dst.push_back(k2[p[0].trainIdx].pt);
+        }
+    if (int(src.size()) < LAMP_MARKS) return false;
+    cv::Mat held;
+    cv::Mat homography = cv::findHomography(src, dst, cv::USAC_MAGSAC, 2.0, held);
+    if (homography.empty() || held.empty() || cv::countNonZero(held) < LAMP_MARKS) return false;
+    homography.convertTo(homography, CV_64F);
+    found = cv::Matx33d(homography.ptr<double>());
+    return true;
+}
+
 }  // namespace
+
+Even lamp_even(const cv::Mat& room, const cv::Mat& lit, double scale, const cv::Mat& picture,
+               const cv::Point2d work[4], const cv::Point2d* chart, double focal) {
+    if (room.type() != CV_32F || lit.type() != CV_32F)
+        throw std::runtime_error("even: the pair is not rows × columns of floats");
+    if (picture.type() != CV_8UC3) throw std::runtime_error("even: the photograph is not rows × columns × 3 of 8 bits");
+    Even none;
+    if (room.size() != lit.size() || scale <= 0 || focal <= 0) return none;
+    const cv::Mat bare = smaller(room, LAMP_SIDE), lamp = smaller(lit, LAMP_SIDE), front = smaller(picture, LAMP_SIDE);
+    const int rows = bare.rows, columns = bare.cols, prow = front.rows, pcolumn = front.cols;
+    const cv::Mat seen = seen_grey(bare);
+    cv::Mat grey;
+    cv::cvtColor(front, grey, cv::COLOR_RGB2GRAY);
+    cv::Matx33d on_room, on_picture;
+    if (!laid(seen_grey(lamp), seen, on_room) || !laid(seen, grey, on_picture)) return none;
+
+    // The work in the pair's picture, and the plane it lies in.
+    std::vector<cv::Point2d> corners(4), there;
+    for (int k = 0; k < 4; k++) corners[k] = cv::Point2d(work[k].x * pcolumn, work[k].y * prow);
+    cv::perspectiveTransform(corners, there, on_picture.inv());
+    const double across = (cv::norm(corners[1] - corners[0]) + cv::norm(corners[2] - corners[3])) / 2;
+    const double down = (cv::norm(corners[3] - corners[0]) + cv::norm(corners[2] - corners[1])) / 2;
+    if (across <= 0 || down <= 0) return none;
+    const float shape = float(down / across);
+    const cv::Point2f flat[4] = {{0, 0}, {1, 0}, {1, shape}, {0, shape}};
+    cv::Point2f theirs[4];
+    for (int k = 0; k < 4; k++) theirs[k] = cv::Point2f(float(there[k].x), float(there[k].y));
+    cv::Mat plane_ = cv::getPerspectiveTransform(flat, theirs);
+    plane_.convertTo(plane_, CV_64F);
+    const double length = focal * std::hypot(double(columns), double(rows));
+    const cv::Matx33d lens(length, 0, columns / 2.0, 0, length, rows / 2.0, 0, 0, 1);
+    const cv::Matx33d unlens = lens.inv();
+    const cv::Matx33d posed = unlens * cv::Matx33d(plane_.ptr<double>());
+    const cv::Vec3d one(posed(0, 0), posed(1, 0), posed(2, 0)), two(posed(0, 1), posed(1, 1), posed(2, 1));
+    const double first = cv::norm(one), second = cv::norm(two);
+    if (std::min(first, second) <= 0 || std::abs(std::log(first / second)) > LAMP_SHAPE) return none;
+    const double each = 2 / (first + second);
+    cv::Vec3d normal = one.cross(two);
+    normal /= cv::norm(normal);
+    const cv::Vec3d origin = cv::Vec3d(posed(0, 2), posed(1, 2), posed(2, 2)) * each;
+
+    // The lamp's picture on the room's, both as small as the wall is looked at.
+    cv::Mat over;
+    cv::warpPerspective(lamp, over, on_room, cv::Size(columns, rows), cv::INTER_LINEAR, cv::BORDER_CONSTANT,
+                        cv::Scalar(-1.0));
+    cv::Mat whole(rows, columns, CV_32F);
+    for (int y = 0; y < rows; y++) {
+        const float *o = over.ptr<float>(y), *r = bare.ptr<float>(y);
+        float* w = whole.ptr<float>(y);
+        for (int x = 0; x < columns; x++) w[x] = o[x] >= 0 && o[x] < float(TOP) && r[x] < float(TOP) ? 1.f : 0.f;
+    }
+    const double small = std::min(1.0, double(SIDE) / std::max(rows, columns));
+    const cv::Size size(std::max(1, int(std::nearbyint(columns * small))), std::max(1, int(std::nearbyint(rows * small))));
+    cv::Mat a, b, sure;
+    cv::resize(bare, a, size, 0, 0, cv::INTER_AREA);
+    cv::resize(over, b, size, 0, 0, cv::INTER_AREA);
+    cv::resize(whole, sure, size, 0, 0, cv::INTER_AREA);
+    cv::Point2d inner[4];
+    for (int k = 0; k < 4; k++) inner[k] = there[k] * small;
+    const cv::Mat in = inside(inner, -LAMP_IN, size);
+    struct Place {
+        int x, y;
+        double room, alone;
+    };
+    std::vector<Place> lit_at;
+    std::vector<double> adds;
+    for (int y = 0; y < size.height; y++)
+        for (int x = 0; x < size.width; x++) {
+            const double room_ = a.at<float>(y, x), with = double(b.at<float>(y, x)) * scale;
+            if (!in.at<uint8_t>(y, x) || !(sure.at<float>(y, x) > 0.999f) || !(room_ > 0)) continue;
+            lit_at.push_back({x, y, room_, with - room_});
+            adds.push_back((with - room_) / room_);
+        }
+    if (int(lit_at.size()) < LAMP_FEW || median(adds) < LAMP_LEAST) return none;
+    lit_at.erase(std::remove_if(lit_at.begin(), lit_at.end(),
+                                [](const Place& p) { return !(p.alone > LAMP_HERE * p.room); }),
+                 lit_at.end());
+    if (int(lit_at.size()) < LAMP_FEW) return none;
+
+    // Each place's way from the lens and the slant the lamp meets it at,
+    // and where it lies in the photograph.
+    const size_t kept = lit_at.size();
+    std::vector<std::array<double, 6>> all(kept);
+    std::vector<double> wanted(kept);
+    std::vector<cv::Point2d> places(kept), at_picture;
+    for (size_t i = 0; i < kept; i++) {
+        const cv::Point2d p((lit_at[i].x + 0.5) / small, (lit_at[i].y + 0.5) / small);
+        places[i] = p;
+        cv::Vec3d ray = unlens * cv::Vec3d(p.x, p.y, 1);
+        ray /= cv::norm(ray);
+        const double facing = normal.dot(ray), slant = std::abs(facing), way = normal.dot(origin) / facing;
+        if (!(slant > 0) || !(way > 0)) return none;
+        wanted[i] = std::log(lit_at[i].room) - std::log(lit_at[i].alone) + std::log(slant) - 2 * std::log(way);
+    }
+    cv::perspectiveTransform(places, at_picture, on_picture);
+    for (size_t i = 0; i < kept; i++) {
+        const double x = at_picture[i].x / pcolumn - 0.5, y = at_picture[i].y / prow - 0.5;
+        all[i] = {1.0, x, y, x * x, x * y, y * y};
+    }
+    // A plane and no more (`evenness._fitted`).
+    const std::vector<int> terms = {0, 1, 2};
+    std::vector<double> weight(kept, 1.0), answer, off(kept);
+    double error = ERROR_LEAST;
+    for (int round = 0; round < ROUNDS; round++) {
+        answer = solved(all, terms, wanted, weight);
+        for (size_t i = 0; i < kept; i++)
+            off[i] = std::abs(wanted[i] - (answer[0] + all[i][1] * answer[1] + all[i][2] * answer[2]));
+        error = std::max(1.4826 * median(off), ERROR_LEAST);
+        for (size_t i = 0; i < kept; i++) weight[i] = 1 / std::max(1.0, off[i] / (ODD * error));
+    }
+    if (error > LAMP_LEFT) return none;
+    const double field[6] = {answer[0], answer[1], answer[2], 0, 0, 0};
+
+    cv::Point2d middle(0, 0), at(0, 0);
+    for (int k = 0; k < 4; k++) middle += work[k];
+    middle *= 0.25;
+    if (chart) {
+        for (int k = 0; k < 4; k++) at += chart[k];
+        at = within(work, at * 0.25);
+    } else {
+        at = middle;
+    }
+    double low = 0, high = 0;
+    for (int k = 0; k < 9; k++) {
+        cv::Point2d p = k < 4 ? work[k] : k == 4 ? middle : (work[k - 5] + work[(k - 4) % 4]) * 0.5;
+        double log = poly(field, p.x - 0.5, p.y - 0.5);
+        low = k ? std::min(low, log) : log, high = k ? std::max(high, log) : log;
+    }
+    const double spread = std::exp(high - low);
+    if (spread > SPREAD_MOST || spread < LAMP_WORTH) return none;
+
+    Even found;
+    found.found = true;
+    for (int k = 0; k < 6; k++) found.light[k] = rounded(field[k], 1e6);
+    found.at[0] = rounded(at.x, 1e5), found.at[1] = rounded(at.y, 1e5);
+    found.left = rounded(error, 1e4);
+    found.sides = 0;
+    found.spread = rounded(spread, 1e3);
+    found.lamp = true;
+    return found;
+}
 
 Even find_even(const cv::Mat& picture, const cv::Point2d work[4], const cv::Point2d* surround,
                const cv::Point2d* chart) {

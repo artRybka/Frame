@@ -1520,6 +1520,110 @@ final class PhoneScanTests: XCTestCase {
         XCTAssertNil(OwnEven.held(nil, about: work))
     }
 
+    /// What `evenness.by_lamp` says of the pair drawn below (the server's
+    /// `tests/test_scan_core.py` draws the same and holds these).
+    static let lampLight: [Double] = [-2.284356, -0.505035, 0.358463, 0.0, 0.0, 0.0]
+    static let lampSpread = 1.656
+
+    /// Mateusz 2026-12-06 09:58 UTC: "Zastanów się jak możemy wyrównywać
+    /// światło dla dzieł które nie wiszą na jednolitej ścianie"; 10:02:
+    /// "Spróbujmy 2". Where no wall tells the room's light, the scan's
+    /// pair does: a work of blocks on a wall in light that leans,
+    /// photographed from the front and twice from 28° beside it, without
+    /// a lamp at the lens and with one.
+    func testThePhonesLampTellsTheRoomsLightWhereNoWallDoes() throws {
+        func paint(_ x: Double, _ y: Double) -> Double {
+            guard x >= 0.2, x < 0.8, y >= 0.3, y < 1.05 else { return 0.7 }
+            let i = Int(floor(x * 40)), j = Int(floor(y * 40))
+            return 0.08 + 0.5 * Double((i * 73 + j * 151 + i * j * 7) % 97) / 97
+        }
+        func room(_ x: Double, _ y: Double) -> Double { exp(-0.5 * (x - 0.5) + 0.35 * (y * 0.75 - 0.5)) }
+        let rows = 640, columns = 480
+        var pixels = [UInt8](repeating: 0, count: rows * columns * 3)
+        for py in 0 ..< rows {
+            for px in 0 ..< columns {
+                let x = (Double(px) + 0.5) / 480, y = (Double(py) + 0.5) / 480
+                let light = min(1, 0.6 * paint(x, y) * room(x, y))
+                let coded = light <= 0.0031308 ? light * 12.92 : 1.055 * pow(light, 1 / 2.4) - 0.055
+                let byte = UInt8((255 * coded).rounded(.toNearestOrEven))
+                for c in 0 ..< 3 { pixels[(py * columns + px) * 3 + c] = byte }
+            }
+        }
+
+        let pairRows = 768, pairColumns = 1024
+        let focal = 24 / 43.27
+        let length = focal * Double(pairColumns * pairColumns + pairRows * pairRows).squareRoot()
+        let turn = 28.0 * Double.pi / 180
+        let eye = (x: 0.5 + 1.25 * sin(turn), y: 640.0 / 480 / 2, z: -1.25 * cos(turn))
+        // The lens looks at the work's middle: right (cos, 0, sin), up (0, 1, 0), ahead (-sin, 0, cos).
+        func seen(_ u: Int, _ v: Int) -> (x: Double, y: Double, lamp: Double) {
+            let a = (Double(u) + 0.5 - 512) / length, b = (Double(v) + 0.5 - 384) / length
+            let long = (a * a + b * b + 1).squareRoot()
+            let ray = (a / long, b / long, 1 / long)
+            let across = ray.0 * cos(turn) - ray.2 * sin(turn), deep = ray.0 * sin(turn) + ray.2 * cos(turn)
+            let way = -eye.z / deep
+            return (eye.x + way * across, eye.y + way * ray.1, deep / (way * way))
+        }
+        let strong = 2.0 * room(0.5, 640.0 / 480 / 2) / seen(512, 384).lamp
+        var bare = [Float](repeating: 0, count: pairRows * pairColumns)
+        var lit = bare
+        for v in 0 ..< pairRows {
+            for u in 0 ..< pairColumns {
+                let (x, y, lamp) = seen(u, v)
+                bare[v * pairColumns + u] = Float(0.3 * paint(x, y) * room(x, y))
+                lit[v * pairColumns + u] = Float(0.3 * paint(x, y) * (room(x, y) + strong * lamp) / 3.0)
+            }
+        }
+        let work = [[0.2, 0.225], [0.8, 0.225], [0.8, 0.7875], [0.2, 0.7875]]
+        let found = try ScanCore.lampField(
+            room: bare, lit: lit, pairRows: pairRows, pairColumns: pairColumns, scale: 3,
+            in: pixels, rows: rows, columns: columns, work: work, chart: nil, focal: focal
+        )
+        let field = try XCTUnwrap(found)
+        XCTAssertTrue(field.lamp)
+        XCTAssertFalse(field.border)
+        XCTAssertEqual(field.sides, 0)
+        XCTAssertEqual(field.light.count, 6)
+        for (one, held) in zip(field.light, Self.lampLight) { XCTAssertEqual(one, held, accuracy: 2e-3) }
+        XCTAssertEqual(field.spread, Self.lampSpread, accuracy: 5e-3)
+        XCTAssertEqual(field.red, [0, 0, 0])
+        XCTAssertEqual(field.told["lamp"] as? Bool, true)
+        XCTAssertTrue(OwnEven.uneven(field))
+
+        // A lamp that adds little beside the room tells nothing.
+        let weak = zip(bare, lit).map { ($0 + 0.2 * ($1 * 3 - $0)) / 3 }
+        XCTAssertNil(try ScanCore.lampField(
+            room: bare, lit: weak, pairRows: pairRows, pairColumns: pairColumns, scale: 3,
+            in: pixels, rows: rows, columns: columns, work: work, chart: nil, focal: focal
+        ))
+        // A pair that is not of its size is no pair.
+        XCTAssertThrowsError(try ScanCore.lampField(
+            room: bare, lit: Array(lit.dropLast()), pairRows: pairRows, pairColumns: pairColumns, scale: 3,
+            in: pixels, rows: rows, columns: columns, work: work, chart: nil, focal: focal
+        ))
+    }
+
+    /// A pair's two photographs are at one measure by their times, their
+    /// gains and what each DNG says of its own numbers, in the sensor's
+    /// green (his fifteen ProRAWs of 2026-12-06).
+    func testAPairsPhotographsAreBroughtToOneMeasure() {
+        let room = OwnPairLight.Read(
+            light: [], rows: 0, columns: 0, seconds: 1.0 / 59, iso: 320, baseline: -0.5035, lens: 24
+        )
+        let flash = OwnPairLight.Read(
+            light: [], rows: 0, columns: 0, seconds: 1.0 / 24, iso: 80, baseline: -0.0538, lens: 24
+        )
+        // (His cows: 2.22.)
+        XCTAssertEqual(room.measure / flash.measure, 2.222, accuracy: 0.005)
+        let greens = OwnPairLight.greens([1, 1, 1, 1, 0.5, 0.2, 0.1, 1, -1, -1, -1, 0])
+        XCTAssertEqual(greens.count, 3)
+        XCTAssertEqual(Double(greens[0]), 1.009, accuracy: 1e-3)
+        XCTAssertEqual(Double(greens[1]), 0.129 * 0.5 + 0.852 * 0.2 + 0.028 * 0.1, accuracy: 1e-6)
+        XCTAssertEqual(greens[2], 0)
+        XCTAssertEqual(OwnPair.names, ["room", "flash"])
+        XCTAssertFalse(OwnLamp.measures)
+    }
+
     /// What a scan was made of goes to the server under the names it
     /// keeps (`_SOURCE_FILE` in `own_works.py`), the note first and the
     /// sensor's light last (Mateusz 2026-12-05 17:21 UTC: "Na pewno
@@ -1541,7 +1645,7 @@ final class PhoneScanTests: XCTestCase {
                 "lamp1-room.jpg", "lamp1-less.jpg", "lamp1-high.jpg",
                 "lamp2-room.jpg", "lamp2-less.jpg", "lamp2-high.jpg",
                 "merged.jpg", "true.jpg", "first.dng",
-                "pair-room.dng", "pair-torch.dng", "pair-flash.dng",
+                "pair-room.dng", "pair-flash.dng",
             ]
         )
         let one = OwnSources(raw: nil, first: jpeg, note: Data("{}".utf8))
@@ -1557,18 +1661,18 @@ final class PhoneScanTests: XCTestCase {
     /// A pair's note says what the camera was asked for and had, and
     /// nothing that is no number.
     func testAPairsNoteIsNumbersAndNames() throws {
-        var frame = OwnPairShot.Frame(name: "torch", file: Data([1, 2, 3]))
-        frame.told = ["seconds": 0.01, "iso": 64, "torch": 1, "asked_seconds": .infinity]
+        var frame = OwnPairShot.Frame(name: "flash", file: Data([1, 2, 3]))
+        frame.told = ["seconds": 0.01, "iso": 64, "flash": 1, "asked_seconds": .infinity]
         var shot = OwnPairShot()
         shot.frames = [frame]
         shot.angle = -29.5
         XCTAssertTrue(JSONSerialization.isValidJSONObject(shot.told))
         let frames = try XCTUnwrap(shot.told["frames"] as? [[String: Any]])
-        XCTAssertEqual(frames.first?["name"] as? String, "torch")
+        XCTAssertEqual(frames.first?["name"] as? String, "flash")
         XCTAssertEqual(frames.first?["bytes"] as? Int, 3)
         XCTAssertNil(frames.first?["asked_seconds"])
-        XCTAssertEqual(shot.files.map(\.name), ["pair-torch.dng"])
-        XCTAssertEqual(OwnPair.names.first, "room")
+        XCTAssertEqual(shot.files.map(\.name), ["pair-flash.dng"])
+        XCTAssertEqual(OwnPair.names, ["room", "flash"])
     }
 
     /// The room's light is measured with the phone's lamp with less

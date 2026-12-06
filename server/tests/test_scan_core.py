@@ -695,3 +695,91 @@ def test_the_phone_names_what_a_scan_was_made_of_as_the_server_keeps_it() -> Non
     for name in re.findall(r'"(\w+)"', names.group(1)):
         assert _SOURCE_FILE.match(f"pair-{name}.dng")
     assert not _SOURCE_FILE.match("pair-room.jpg")
+
+
+def _lamp_pair() -> tuple[Any, Any, float, Any, tuple[tuple[float, float], ...], float]:
+    """The pair the app's test draws (``PhoneScanTests``): a work of
+    blocks on a wall in light that leans, photographed from the front and
+    twice from 28° beside it, without a lamp at the lens and with one."""
+    import numpy as np
+
+    def paint(x: Any, y: Any) -> Any:
+        i, j = np.floor(x * 40).astype(np.int64), np.floor(y * 40).astype(np.int64)
+        block = 0.08 + 0.5 * ((i * 73 + j * 151 + i * j * 7) % 97) / 97
+        return np.where((x >= 0.2) & (x < 0.8) & (y >= 0.3) & (y < 1.05), block, 0.7)
+
+    def room(x: Any, y: Any) -> Any:
+        return np.exp(-0.5 * (x - 0.5) + 0.35 * (y * 0.75 - 0.5))
+
+    py, px = np.mgrid[0:640, 0:480]
+    x, y = (px + 0.5) / 480, (py + 0.5) / 480
+    light = np.minimum(1.0, 0.6 * paint(x, y) * room(x, y))
+    coded = np.where(light <= 0.0031308, light * 12.92, 1.055 * light ** (1 / 2.4) - 0.055)
+    picture = np.repeat(np.rint(255 * coded).astype(np.uint8)[..., None], 3, axis=2)
+
+    length = 24 / 43.27 * float(np.hypot(1024, 768))
+    turn = np.radians(28.0)
+    eye = np.array([0.5 + 1.25 * np.sin(turn), 640 / 480 / 2, -1.25 * np.cos(turn)])
+    v, u = np.mgrid[0:768, 0:1024]
+    ray = np.stack([(u + 0.5 - 512) / length, (v + 0.5 - 384) / length, np.ones(u.shape)])
+    ray /= np.linalg.norm(ray, axis=0)
+    # The lens looks at the work's middle: right (cos, 0, sin), up (0, 1, 0), ahead (-sin, 0, cos).
+    across = ray[0] * np.cos(turn) - ray[2] * np.sin(turn)
+    deep = ray[0] * np.sin(turn) + ray[2] * np.cos(turn)
+    way = -eye[2] / deep
+    x, y = eye[0] + way * across, eye[1] + way * ray[1]
+    lamp = deep / way**2
+    strong = 2.0 * float(room(np.array(0.5), np.array(640 / 480 / 2))) / float(lamp[384, 512])
+    bare = 0.3 * paint(x, y) * room(x, y)
+    lit = 0.3 * paint(x, y) * (room(x, y) + strong * lamp) / 3.0
+    work = ((0.2, 0.225), (0.8, 0.225), (0.8, 0.7875), (0.2, 0.7875))
+    return bare.astype(np.float32), lit.astype(np.float32), 3.0, picture, work, 24 / 43.27
+
+
+def test_the_phones_lamp_tells_the_rooms_light_as_the_server_says() -> None:
+    """Mateusz 2026-12-06 09:58 UTC: "Zastanów się jak możemy wyrównywać
+    światło dla dzieł które nie wiszą na jednolitej ścianie"; 10:02:
+    "Spróbujmy 2". The pair the app's test draws is drawn here the same
+    way, and what ``evenness.by_lamp`` says of it is what that test holds
+    the core to; the app reads a pair as ``by_lamp`` is to be given one."""
+    import re
+
+    from frame_server.imaging import evenness
+
+    source = IOS / "FrameTests" / "PhoneScanTests.swift"
+    if not source.is_file():
+        pytest.skip("the server's tree without the app beside it")
+    text = source.read_text()
+
+    def held(name: str) -> list[float]:
+        found = re.search(rf"static let {name}(?:: \[\w+\])? = \[?([-\d., ]+)\]?", text)
+        assert found is not None, name
+        return [float(v) for v in found.group(1).split(",")]
+
+    for line in (
+        "(i * 73 + j * 151 + i * j * 7) % 97",
+        "exp(-0.5 * (x - 0.5) + 0.35 * (y * 0.75 - 0.5))",
+        "let turn = 28.0 * Double.pi / 180",
+        "0.3 * paint(x, y) * (room(x, y) + strong * lamp) / 3.0",
+    ):
+        assert line in text, line
+    field = evenness.by_lamp(*_lamp_pair())
+    assert field is not None and field.lamp and field.at == (0.5, 0.50625)
+    # (The app's build of OpenCV lays the pictures a hair otherwise.)
+    assert field.light == pytest.approx(held("lampLight"), abs=2e-3)
+    assert [field.spread] == pytest.approx(held("lampSpread"), abs=5e-3)
+    # The light that was drawn: a plane, to a fiftieth.
+    assert field.light[1] == pytest.approx(-0.5, abs=0.02)
+    assert field.light[2] == pytest.approx(0.35, abs=0.02)
+    assert field.light[3:] == [0.0, 0.0, 0.0]
+
+    # The app reads the pair as it is to be given: its longest side, the
+    # lamp's photograph by name, the lens.
+    app = (IOS / "Frame" / "Model" / "OwnPairLight.swift").read_text()
+    side = re.search(r"static let side = (\d+)", app)
+    assert side is not None and int(side.group(1)) == evenness.LAMP_SIDE
+    assert "static let film = 43.27" in app and "static let lens = 24.0" in app
+    assert '$0.name == "flash"' in app
+    assert "seconds * iso * pow(2, -baseline)" in app
+    pair = (IOS / "Frame" / "Model" / "OwnPair.swift").read_text()
+    assert 'static let names = ["room", "flash"]' in pair
