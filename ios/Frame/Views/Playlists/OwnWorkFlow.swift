@@ -111,6 +111,9 @@ struct OwnWorkFlow: View {
     @State private var merging: Task<Void, Never>?
     /// It is done with them (whether or not anything was taken out).
     @State private var mergeEnded = false
+    /// The phone's scan still to be made, within the corners he sets:
+    /// nothing was found on the photograph for it to go by.
+    @State private var mergeLater: (([[Double]]) async -> Void)?
     /// The phone's own scan of this scan's photographs.
     @State private var scanning = OwnPhoneScan()
     /// The corners the phone's scan was made within; nil, the server made it.
@@ -247,6 +250,7 @@ struct OwnWorkFlow: View {
         here = nil
         merging?.cancel()
         merging = nil
+        mergeLater = nil
         forget()
         withAnimation(.easeInOut(duration: 0.3)) {
             compared = nil
@@ -275,6 +279,7 @@ struct OwnWorkFlow: View {
         even = true
         merging?.cancel()
         merging = nil
+        mergeLater = nil
         mergeEnded = false
         forget()
         here = nil
@@ -470,12 +475,9 @@ struct OwnWorkFlow: View {
                 let token = sent.token, table = own?.table, straight = sent.straight, whole = own?.whole
                 let within = PhoneScan.valid(sent.corners) ?? PhoneScan.valid(shots.outline)
                 let size = (sent.width, sent.height)
-                merging = Task {
+                // The scan of the three, within four corners of the work.
+                let make: ([[Double]]) async -> Void = { within in
                     defer { if incoming?.token == token { mergeEnded = true } }
-                    guard let within else {
-                        unmerged("no four corners of the work to go by", token: token)
-                        return
-                    }
                     // What developing the first photograph took is given
                     // back a moment later: short of memory, the scan waits.
                     var cannot = OwnPhoneScan.cannot(shots, size: size)
@@ -502,6 +504,16 @@ struct OwnWorkFlow: View {
                     if waited > 0 { here?.note["waited"] = waited }
                     await scanMade(scan, by: scanning, token: token, heat: (heat, ProcessInfo.processInfo.thermalState))
                     spared("merged")
+                }
+                if let within {
+                    merging = Task { await make(within) }
+                } else {
+                    // Neither the model nor the camera found the work:
+                    // the scan is made within his corners, once he has
+                    // set them (his still life of 2026-12-06 14:08 UTC
+                    // went on with its reflections: "nie połączył 3
+                    // obrazów").
+                    mergeLater = make
                 }
             }
             withAnimation(.easeInOut(duration: 0.3)) { step = .cut }
@@ -749,8 +761,10 @@ struct OwnWorkFlow: View {
         // taken again (it went on in silence, the reflections with it).
         let alone = here != nil && merged == nil && merging != nil && mergeEnded
         let stays = "Nie udało się połączyć zdjęć z boków, więc odblaski zostają. Możesz zrobić zdjęcia jeszcze raz. "
+        let later = "Nie znalazłem dzieła na zdjęciu. Ustaw narożniki, a połączę trzy zdjęcia i usunę odblaski. "
         let glare = chart + (cleaned ? "Odblaski usunięte z trzech zdjęć. "
             : merged == nil && merging != nil && !mergeEnded ? "W tle łączę trzy zdjęcia i usuwam odblaski. "
+            : merged == nil && mergeLater != nil ? later
             : alone ? stays : "")
         if foundByCamera { return glare + "Zaznaczyłem to, co widział aparat. Popraw narożniki, jeśli trzeba." }
         if found != nil, frameFound != nil {
@@ -799,6 +813,19 @@ struct OwnWorkFlow: View {
             awaited = !mergeEnded
             await merging.value
             awaited = false
+        }
+        // Nothing was found for the scan to go by: it is made now,
+        // within his corners.
+        if merged == nil, let later = mergeLater, let token = incoming?.token {
+            mergeLater = nil
+            if let his = PhoneScan.valid(corners) {
+                awaited = true
+                await later(his)
+                awaited = false
+                if merged != nil { here?.note["late"] = true }
+            } else {
+                unmerged("no four corners of the work to go by", token: token)
+            }
         }
         // His corners reach beyond what the phone's scan cleaned: it is
         // made once more within them, for him to see (the server does so

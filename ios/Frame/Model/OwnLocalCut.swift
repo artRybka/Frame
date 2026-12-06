@@ -50,9 +50,12 @@ enum OwnLocalCut {
     /// Whether the model's corners are borne out by the outline the camera
     /// followed as it took the photograph (`aspect`: the photograph's
     /// width to its height); with no outline there is nothing to doubt
-    /// them by.
+    /// them by, nor with one that is no work's itself (`PhoneScan.valid`:
+    /// his still life of 2026-12-06 14:08 UTC was followed as a slanting
+    /// four-sided shape, the model's corners were dropped for not leaning
+    /// as it did, and the scan had no corners to be made within).
     static func borneOut(_ work: [[Double]], by outline: [[Double]]?, aspect: Double) -> Bool {
-        guard let outline, let seen = lean(outline, aspect: aspect) else { return true }
+        guard let outline, PhoneScan.valid(outline) != nil, let seen = lean(outline, aspect: aspect) else { return true }
         guard let found = lean(work, aspect: aspect) else { return false }
         return abs(found.across - seen.across) <= leanApart && abs(found.down - seen.down) <= leanApart
     }
