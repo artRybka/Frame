@@ -316,6 +316,9 @@ jobs:
             capture own-scan 10 "own-scan-turned-$appearance" -scanLook turned
             capture own-scan 10 "own-scan-right-$appearance" -scanLook right
             capture own-scan 10 "own-scan-arc-$appearance" -scanLook arc
+            capture own-scan 10 "own-scan-taking-$appearance" -scanLook taking
+            capture own-scan 10 "own-scan-near-$appearance" -scanLook near
+            capture own-scan 10 "own-scan-pair-$appearance" -scanLook pair
             # The phone on its side: what is said turns with it.
             capture own-scan 12 "own-scan-held-side-$appearance" -scanLook side -scanHeld left
             capture own-scan 12 "own-scan-held-front-$appearance" -scanLook front -scanHeld left

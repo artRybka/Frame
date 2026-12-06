@@ -908,11 +908,16 @@ struct OwnWorkFlow: View {
         guard here != nil || staged, let photo, let work = cutShown, let waiting = incoming else { return }
         let surround = OwnEven.held(frameFound, about: work), chart = Self.shown(waiting.chart, of: waiting)
         let clean = self.clean, pair = here?.pair
-        let made = await Task.detached(priority: .userInitiated) { () -> (ScanCore.Even, UIImage, UIImage?)? in
+        typealias Found = (ScanCore.Even, UIImage, UIImage?)
+        // (What the pair said goes as JSON: it crosses from the task.)
+        let (made, lamp) = await Task.detached(priority: .userInitiated) { () -> (Found?, Data?) in
             var field = OwnEven.find(in: clean ?? photo, work: work, surround: surround, chart: chart)
+            var lamp: Data?
             // No wall and no mount: the phone's lamp, where the scan has its pair.
             if field == nil, let pair {
-                field = OwnEven.find(in: clean ?? photo, work: work, chart: chart, by: pair)
+                let asked = OwnEven.asked(in: clean ?? photo, work: work, chart: chart, by: pair)
+                field = asked.field
+                lamp = try? JSONSerialization.data(withJSONObject: asked.said)
             }
             // (`-scanEven YES`: a light made up, for the screenshots.)
             if staged, !OwnEven.uneven(field) {
@@ -921,12 +926,14 @@ struct OwnWorkFlow: View {
                     left: 0.02, sides: 4, spread: 1.6
                 )
             }
-            guard let field, OwnEven.uneven(field), let lit = OwnEven.applied(photo, by: field) else { return nil }
-            guard let clean else { return (field, lit, nil) }
-            guard let scan = OwnEven.applied(clean, by: field) else { return nil }
-            return (field, lit, scan)
+            guard let field, OwnEven.uneven(field), let lit = OwnEven.applied(photo, by: field) else { return (nil, lamp) }
+            guard let clean else { return ((field, lit, nil), lamp) }
+            guard let scan = OwnEven.applied(clean, by: field) else { return (nil, lamp) }
+            return ((field, lit, scan), lamp)
         }.value
-        guard let made, incoming?.token == waiting.token else { return }
+        guard incoming?.token == waiting.token else { return }
+        if let lamp, let said = try? JSONSerialization.jsonObject(with: lamp) { here?.note["lamp"] = said }
+        guard let made else { return }
         evenField = made.0
         evened = (photo: made.1, clean: made.2)
     }
