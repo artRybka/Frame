@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.145.548
+
+- Skan własnych dzieł: gdy telefon nie połączył zdjęć bocznych
+  z pierwszym, mówi to na ekranie „Kadr” („Nie udało się połączyć zdjęć
+  z boków, więc odblaski zostają. Możesz zrobić zdjęcia jeszcze raz.”)
+  zamiast po cichu wysyłać samo zdjęcie na wprost.
+- Gdy na łączenie brakuje pamięci, telefon czeka do 8 s, aż się zwolni,
+  zamiast odpuścić od razu (drugi skan pod rząd).
+- Powód niepołączonego skanu trafia do notatki skanu (`unmerged`), razem
+  z kompletem źródeł.
+
 ## 1.145.547
 
 - Skan własnych dzieł: barwy po połączeniu zdjęć nie bledną. Zdjęcia

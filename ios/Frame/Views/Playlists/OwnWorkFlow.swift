@@ -453,19 +453,47 @@ struct OwnWorkFlow: View {
             if !shots.sides.isEmpty {
                 let token = sent.token, table = own?.table, straight = sent.straight
                 let within = PhoneScan.valid(sent.corners) ?? PhoneScan.valid(shots.outline)
-                let can = within != nil && OwnPhoneScan.can(shots, size: (sent.width, sent.height))
+                let size = (sent.width, sent.height)
                 merging = Task {
                     defer { if incoming?.token == token { mergeEnded = true } }
-                    guard can, let within else { return }
+                    guard let within else {
+                        unmerged("no four corners of the work to go by", token: token)
+                        return
+                    }
+                    // What developing the first photograph took is given
+                    // back a moment later: short of memory, the scan waits.
+                    var cannot = OwnPhoneScan.cannot(shots, size: size)
+                    var waited = 0
+                    while case .memory = cannot, waited < OwnPhoneScan.memoryWaits, !Task.isCancelled {
+                        try? await Task.sleep(for: .seconds(1))
+                        waited += 1
+                        cannot = OwnPhoneScan.cannot(shots, size: size)
+                    }
+                    if let cannot {
+                        unmerged(cannot.told, token: token)
+                        return
+                    }
                     let scanning = self.scanning, heat = ProcessInfo.processInfo.thermalState
-                    guard let scan = await scanning.make(shots, corners: within, table: table, straight: straight),
-                          incoming?.token == token, !Task.isCancelled
-                    else { return }
+                    guard let scan = await scanning.make(shots, corners: within, table: table, straight: straight)
+                    else {
+                        unmerged(scanning.failed ?? "the scan could not be made", token: token)
+                        return
+                    }
+                    guard incoming?.token == token, !Task.isCancelled else { return }
+                    if waited > 0 { here?.note["waited"] = waited }
                     await scanMade(scan, by: scanning, token: token, heat: (heat, ProcessInfo.processInfo.thermalState))
                 }
             }
             withAnimation(.easeInOut(duration: 0.3)) { step = .cut }
         }
+    }
+
+    /// The side photographs were not made one with the first: why, with
+    /// what goes to the server of the scan (its `unmerged`), so that the
+    /// next one that stays with its reflections says what stopped it.
+    private func unmerged(_ why: String, token: String) {
+        guard incoming?.token == token, !Task.isCancelled else { return }
+        here?.note["unmerged"] = why
     }
 
     /// The scan he saw made whole (the one photograph where he chose it:
@@ -685,8 +713,13 @@ struct OwnWorkFlow: View {
         if awaited { return "Jeszcze chwila: kończę łączyć trzy zdjęcia i usuwać odblaski…" }
         let chart = incoming?.chart != nil ? "Barwy ustawione według wzornika. " : ""
         let cleaned = merged.map { $0.replaced > 0 && $0.doubt != true } ?? false
+        // Made here and not made one: said, for the photographs to be
+        // taken again (it went on in silence, the reflections with it).
+        let alone = here != nil && merged == nil && merging != nil && mergeEnded
+        let stays = "Nie udało się połączyć zdjęć z boków, więc odblaski zostają. Możesz zrobić zdjęcia jeszcze raz. "
         let glare = chart + (cleaned ? "Odblaski usunięte z trzech zdjęć. "
-            : merged == nil && merging != nil && !mergeEnded ? "W tle łączę trzy zdjęcia i usuwam odblaski. " : "")
+            : merged == nil && merging != nil && !mergeEnded ? "W tle łączę trzy zdjęcia i usuwam odblaski. "
+            : alone ? stays : "")
         if foundByCamera { return glare + "Zaznaczyłem to, co widział aparat. Popraw narożniki, jeśli trzeba." }
         if found != nil, frameFound != nil {
             return glare + "Zaznaczyłem dzieło i jego ramę. Popraw narożniki, jeśli trzeba."
