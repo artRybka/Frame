@@ -1,5 +1,26 @@
 # Changelog
 
+## 1.145.561
+
+- Własne dzieła: „Dodaj” po skanie nie czeka już kilku sekund. Serwer
+  przygotowuje obrazy dzieła od razu po przyjęciu gotowego skanu, a przy
+  „Dodaj” bierze gotowe (te same pliki co dotąd).
+- Aparat skanu: jedno duże hasło naraz i jedna stała linijka pod obrazem
+  zamiast drobnych, szybko zmieniających się komunikatów; hasła, które
+  o coś proszą, zostają co najmniej 1,2 s.
+- Aparat skanu: kółko postępu z odliczaniem sekund, gdy zdjęcie się robi
+  (na wprost, z boku, ostatnie z błyskiem).
+- Aparat skanu: wykryta karta koloru dostaje ramkę i podpis „Karta
+  koloru” przed pierwszym zdjęciem.
+- Aparat skanu: przy „Podejdź bliżej” i „Odsuń się” od narożników obrysu
+  biegną animowane strzałki.
+- Skan: karta koloru i kadr liczone podczas obchodzenia dzieła naprawdę
+  skracają czekanie (w 1.145.560 ta praca przepadała przy pierwszym
+  zdjęciu z boku).
+- Skan: notatka skanu mówi, ile trwało pierwsze zdjęcie, co powiedziała
+  para z błyskiem i co o świetle powiedziało pierwsze zdjęcie (do testów;
+  para z błyskiem zostaje przy każdym skanie).
+
 ## 1.145.560
 
 - Skan małego dzieła: aparat nie każe już podchodzić bliżej, niż obiektyw

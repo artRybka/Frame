@@ -378,13 +378,24 @@ struct OwnScanStuck: Equatable {
 /// moment: at the edge of "come nearer" or of the side photograph's angle
 /// the word under the picture flickered between two (Mateusz 2026-11-16:
 /// "ramki podpowiedzi, ich skakanie").
+///
+/// And a word that asks something of him stays long enough to be read
+/// before another such word takes its place (Mateusz 2026-12-06 18:35
+/// UTC: "drobne, szybko zmieniające się komunikaty ciężko czytać"). What
+/// asks nothing comes at once all the same: the photograph is taken as
+/// soon as all is right, and a word he has done as it said goes.
 struct OwnScanSteady: Equatable {
     private(set) var said = OwnScanAdvice.lost
     private var next: OwnScanAdvice?
     private var since = Date.distantPast
+    /// Since when `said` has been said.
+    private var saidAt = Date.distantPast
 
     /// How long something else must be true before it is said.
     static let settle: TimeInterval = 0.25
+    /// How long a word that asks something stays before another that
+    /// asks something else is said.
+    static let read: TimeInterval = 1.2
 
     mutating func take(_ advice: OwnScanAdvice, at now: Date = .now) -> OwnScanAdvice {
         guard advice != said else {
@@ -395,11 +406,24 @@ struct OwnScanSteady: Equatable {
             next = advice
             since = now
         }
-        if now.timeIntervalSince(since) >= Self.settle {
+        if now.timeIntervalSince(since) >= Self.settle,
+           !(said.asks && advice.asks && now.timeIntervalSince(saidAt) < Self.read) {
             said = advice
+            saidAt = now
             next = nil
         }
         return said
+    }
+}
+
+extension OwnScanAdvice {
+    /// It asks him to do something other than walk on or hold still: a
+    /// word over the picture says what (`OwnScanLook.pill`).
+    var asks: Bool {
+        switch self {
+        case .nearer, .farther, .close, .straight, .level, .aim, .turned, .rolled, .corners: true
+        default: false
+        }
     }
 }
 

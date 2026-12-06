@@ -160,12 +160,38 @@ enum OwnEven {
     /// The same where no wall and no mount tells it, by the scan's pair
     /// (`OwnPairLight`): the work without the phone's lamp and with it.
     static func find(in image: UIImage, work: [[Double]], chart: [[Double]]?, by pair: OwnPairShot) -> ScanCore.Even? {
-        guard let light = OwnPairLight(pair), let small = drawn(image, side: OwnPairLight.lookedSide) else { return nil }
-        return try? ScanCore.lampField(
-            room: light.room.light, lit: light.lit.light, pairRows: light.room.rows, pairColumns: light.room.columns,
-            scale: light.scale, in: small.pixels, rows: small.rows, columns: small.columns,
-            work: work, chart: chart, focal: light.focal
-        )
+        asked(in: image, work: work, chart: chart, by: pair).field
+    }
+
+    /// The same, with what the scan notes of the asking (`lamp` in its
+    /// note): whether the pair was read, at what measure, and whether it
+    /// told a light, nothing, or failed (his still life of 2026-12-06
+    /// 18:28 UTC had no wall and no mount and its pair told nothing: the
+    /// flash added a third of the room's light there, where it is to add
+    /// four fifths, and nothing in the scan's note said so).
+    static func asked(
+        in image: UIImage, work: [[Double]], chart: [[Double]]?, by pair: OwnPairShot
+    ) -> (field: ScanCore.Even?, said: [String: Any]) {
+        guard let light = OwnPairLight(pair) else { return (nil, ["read": false]) }
+        var said: [String: Any] = [
+            "read": true, "rows": light.room.rows, "columns": light.room.columns,
+            "scale": (light.scale * 1000).rounded() / 1000, "focal": (light.focal * 10000).rounded() / 10000,
+        ]
+        guard let small = drawn(image, side: OwnPairLight.lookedSide) else { return (nil, said) }
+        said["photo"] = [small.rows, small.columns]
+        do {
+            let field = try ScanCore.lampField(
+                room: light.room.light, lit: light.lit.light, pairRows: light.room.rows, pairColumns: light.room.columns,
+                scale: light.scale, in: small.pixels, rows: small.rows, columns: small.columns,
+                work: work, chart: chart, focal: light.focal
+            )
+            said["told"] = field != nil
+            if let field { said["spread"] = (field.spread * 1000).rounded() / 1000 }
+            return (field, said)
+        } catch {
+            said["failed"] = String(describing: error).prefix(200).description
+            return (nil, said)
+        }
     }
 
     static func applied(_ image: UIImage, by field: ScanCore.Even) -> UIImage? {

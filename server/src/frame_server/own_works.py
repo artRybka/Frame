@@ -22,6 +22,7 @@ import math
 import re
 import secrets
 import shutil
+import threading
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -148,6 +149,9 @@ LENS = ".lens.json"
 #: na iPhone? … telefon i tak pewnie zrobi to szybciej"), so the work added
 #: from it is not straightened here once more.
 STRAIGHT = ".straight.json"
+#: Beside a waiting scan the phone made whole: the work its pictures were
+#: made for before he added it (:meth:`OwnWorks.ahead`), and of what.
+AHEAD = ".ahead.json"
 #: A scan's file as :meth:`OwnWorks.merge` names it: the first photograph,
 #: the side ones the scan was made of, and those taken besides.
 _SCAN_FILE = re.compile(r"^(first|side[1-9]|more[1-9])\.jpg$")
@@ -470,6 +474,10 @@ class OwnWorks:
         #: What the phone made its scans of (:data:`_SOURCE_FILE`), a
         #: folder each, for as long: never read here but to be handed out.
         self.sources = images.images.parent / "scan-sources"
+        #: One at a time makes a waiting scan's pictures (:meth:`ahead`)
+        #: or adds its work, by its token.
+        self._aheads: dict[str, threading.Lock] = {}
+        self._aheads_guard = threading.Lock()
 
     # -- the photograph waiting -----------------------------------------------------
 
@@ -1630,10 +1638,13 @@ class OwnWorks:
         photographs, and what the phone made a scan of, after two weeks
         (of the latter no more scans than :data:`SOURCES_MOST`)."""
         old = time.time() - KEEP_SECONDS
-        for path in self.incoming.iterdir():
+        for path in list(self.incoming.iterdir()):
             try:
                 if path.is_file() and path.stat().st_mtime < old:
-                    path.unlink()
+                    if path.name.endswith(AHEAD):
+                        # (The pictures made for a work nobody added.)
+                        self._ahead_dropped(path.name[: -len(AHEAD)])
+                    path.unlink(missing_ok=True)
             except OSError:
                 pass
         old = time.time() - SCANS_SECONDS
@@ -1731,24 +1742,196 @@ class OwnWorks:
         and straightened itself (:meth:`merged_by_phone`) is kept as it
         came, and only the corners go."""
         path = self.path(token)
+        with self._ahead_lock(token):
+            ready = self._ahead_ready(token, corners, shape, balance, bright)
+            if ready is not None:
+                item, bend, bright = ready
+                # Its pictures are made (:meth:`ahead`): it is kept as he
+                # describes it.
+                update: dict[str, Any] = {
+                    "title": text.title.strip(),
+                    "artist": text.artist.strip(),
+                    "description": text.description.strip(),
+                    "added_at": now_iso(),
+                }
+                if item.cut is not None:
+                    whose = "owner" if by == "owner" else "auto"
+                    update["cut"] = item.cut.model_copy(update={"by": whose, "at": now_iso()})
+                item = self.library.upsert(item.model_copy(update=update))
+                item = self._describe(item, text)
+                if text.height_cm and text.width_cm:
+                    # His size is the shape the work is shown in
+                    # (``OwnWork.ratio``): cut anew, now that it is known.
+                    _, straightened, _ = self._straightening(token)
+                    item = self._cut(
+                        item, straightened(corners), by, shape, self._surround(token, straightened)
+                    )
+                elif item.cut is not None:
+                    # (Its colours once more, by the technique he named.)
+                    with contextlib.suppress(OSError):
+                        item = self.importer.measure_again(item)
+            else:
+                item, bend, bright = self._made(token, corners, by, shape, balance, bright, text)
+            self._note_work(token, item, balance, bend, bright)
+            self._done(path)
+        with self._aheads_guard:
+            self._aheads.pop(token, None)
+        log.info("own work %s added%s", item.id, " (its pictures were ready)" if ready else "")
+        return item
+
+    def _made(
+        self,
+        token: str,
+        corners: Quad | None,
+        by: str,
+        shape: str,
+        balance: float,
+        bright: float | None,
+        text: Description | None,
+        ahead: str | None = None,
+    ) -> tuple[Item, Bend | None, float | None]:
+        """The work of the waiting photograph with its pictures made: the
+        photograph whole, its original cut to ``corners``, its tiles and
+        colours. With ``text`` it is in the catalogue as he described it;
+        with none it is not there yet and has the id ``ahead``
+        (:meth:`ahead`). With it: the bend its corners were moved by, and
+        how light it is kept."""
+        path = self.path(token)
         self._again(token, corners)
         bend, straightened, done = self._straightening(token)
         bright = self._bright(token, bright)
         item = self.importer.add_upload(
             self._finished(path, balance, None if done else bend, bright),
             kind=ItemKind.OWN,
-            title=text.title.strip(),
-            artist=text.artist.strip(),
-            description=text.description.strip(),
+            title=text.title.strip() if text is not None else "",
+            artist=text.artist.strip() if text is not None else "",
+            description=text.description.strip() if text is not None else "",
+            ahead=ahead if text is None else None,
         )
-        item = self._describe(item, text)
+        if text is not None:
+            item = self._describe(item, text)
         item = self._cut(
             item, straightened(corners), by, shape, self._surround(token, straightened)
         )
-        self._note_work(token, item, balance, bend, bright)
-        self._done(path)
-        log.info("own work %s added", item.id)
-        return item
+        return item, bend, bright
+
+    # -- a scan's pictures made before he adds it -------------------------------
+
+    def _ahead_lock(self, token: str) -> threading.Lock:
+        with self._aheads_guard:
+            return self._aheads.setdefault(token, threading.Lock())
+
+    def _ahead_of(
+        self,
+        token: str,
+        corners: Quad | None,
+        shape: str,
+        balance: float,
+        bright: float | None,
+    ) -> dict[str, Any]:
+        """What a waiting photograph's pictures are made of: the same
+        again, they are the same."""
+        quad = valid(corners) if corners is not None else None
+        seen = self.path(token).stat()
+        bend, _, done = self._straightening(token)
+        of = {
+            "corners": [[round(x, 6), round(y, 6)] for x, y in quad] if quad else None,
+            "shape": shape if shape in ("rectangle", "round", "irregular") else "",
+            "balance": round(balance, 3),
+            "bright": None if bright is None else round(bright, 3),
+            "photo": [seen.st_size, seen.st_mtime_ns],
+            "bend": [bend.to_json(), done] if bend else None,
+            "surround": self._surround(token),
+        }
+        return json.loads(json.dumps(of, default=list))
+
+    def ahead(self, token: str) -> bool:
+        """The pictures of a scan the phone made whole, made while he
+        describes it (Mateusz 2026-12-06 18:01 UTC: "Zastanów się jak
+        możemy przyspieszyć, uprościć proces robienia skanu bez starty
+        jakości"). "Dodaj" took 8 s on the NAS, 19 at worst: the work's
+        original, its photograph whole and its tiles made of 48 MP. The
+        finished scan comes with its corners, as light as he chose, some
+        seconds before he presses it, and nothing of that changes any
+        more: they are made now, by the very steps :meth:`add` takes,
+        for a work that is not in the catalogue yet, and :meth:`add`
+        keeps it as it is where it is asked for the same. Whether they
+        were made."""
+        with self._ahead_lock(token):
+            try:
+                path = self.path(token)
+                found = Incoming.model_validate_json(path.with_suffix(FOUND).read_text())
+            except (LookupError, OSError, ValueError):
+                return False
+            note = path.with_suffix(AHEAD)
+            # (A scan whose photographs are here may be merged again
+            # within his corners: its pictures are made when he adds it.)
+            if note.is_file() or any((self.scans / token).glob("side*.jpg")):
+                return False
+            name = f"upload:{secrets.token_hex(6)}"
+            try:
+                # Said before they are made: what a making that was cut
+                # short left behind is found by it and taken away.
+                note.write_text(json.dumps({"id": name}))
+                of = self._ahead_of(
+                    token, found.corners, found.shape, 0.0, self._bright(token, None)
+                )
+                item, _, _ = self._made(
+                    token, found.corners, "auto", found.shape, 0.0, None, None, name
+                )
+                note.write_text(
+                    json.dumps({"id": name, "of": of, "item": item.model_dump(mode="json")})
+                )
+            except Exception:
+                log.exception("own photograph %s: its pictures not made ahead", token)
+                self._ahead_gone(note)
+                return False
+            log.info("own photograph %s: its pictures made ahead as %s", token, name)
+            return True
+
+    def _ahead_gone(self, note: Path) -> None:
+        """The pictures :meth:`ahead` made (or began) by ``note``, and the
+        note, gone; never those of a work that is in the catalogue."""
+        try:
+            name = json.loads(note.read_text()).get("id")
+        except (OSError, ValueError, AttributeError):
+            name = None
+        note.unlink(missing_ok=True)
+        if isinstance(name, str) and name.startswith("upload:") and self.library.get(name) is None:
+            self.images.remove(Item(id=name, kind=ItemKind.OWN, source="upload", source_id=""))
+
+    def _ahead_ready(
+        self, token: str, corners: Quad | None, shape: str, balance: float, bright: float | None
+    ) -> tuple[Item, Bend | None, float | None] | None:
+        """Under the token's lock: the work :meth:`ahead` made the
+        pictures of, where they are made of what he adds now and are all
+        still here; else none, and what was made is gone."""
+        path = self.path(token)
+        note = path.with_suffix(AHEAD)
+        try:
+            told = json.loads(note.read_text())
+            item = Item.model_validate(told["item"])
+        except (OSError, ValueError, KeyError, TypeError):
+            self._ahead_gone(note)
+            return None
+        bend, _, _ = self._straightening(token)
+        bright = self._bright(token, bright)
+        same = told.get("of") == self._ahead_of(token, corners, shape, balance, bright)
+        here = self.images.image_path(item).is_file() and self.images.thumb_path(item).is_file()
+        if not same or not here or self.library.get(item.id) is not None:
+            self._ahead_gone(note)
+            return None
+        note.unlink(missing_ok=True)
+        return item, bend, bright
+
+    def _ahead_dropped(self, token: str) -> None:
+        """What :meth:`ahead` made of a waiting photograph is not its
+        work's any more (it is taken again for a work he has, or
+        nobody added it)."""
+        with self._ahead_lock(token):
+            self._ahead_gone((self.incoming / f"{token}.jpg").with_suffix(AHEAD))
+        with self._aheads_guard:
+            self._aheads.pop(token, None)
 
     def _straightening(
         self, token: str
@@ -1828,6 +2011,7 @@ class OwnWorks:
         without the lamp's reflection), cut anew; what he wrote stays."""
         self._check(item)
         path = self.path(token)
+        self._ahead_dropped(token)
         self._again(token, corners)
         bend, straightened, done = self._straightening(token)
         bright = self._bright(token, bright)
@@ -2196,6 +2380,7 @@ class OwnWorks:
         path.with_suffix(RAW_CHART).unlink(missing_ok=True)
         path.with_suffix(LENS).unlink(missing_ok=True)
         path.with_suffix(STRAIGHT).unlink(missing_ok=True)
+        path.with_suffix(AHEAD).unlink(missing_ok=True)
 
     @staticmethod
     def _check(item: Item) -> None:

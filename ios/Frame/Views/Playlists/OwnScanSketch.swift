@@ -5,8 +5,10 @@ import SwiftUI
 /// The scan's camera as the screenshots show it (the simulator has no
 /// camera): the demo's wall photograph, turned as the wall shows from the
 /// side, under the camera's own overlay and words. `-screen own-scan
-/// -scanLook front | ready | far | near | lost | arc | side | match | aim |
-/// turned | right | result` ("arc": the first photograph just taken,
+/// -scanLook front | ready | taking | far | near | lost | arc | side | match |
+/// aim | turned | right | pair | result` ("taking": the first photograph
+/// being taken, a colour chart found beside the work; "pair": the last
+/// side's, with the flash's after it; "arc": the first photograph just taken,
 /// round the work either way now; "side": on the way to the left, one
 /// photograph taken in passing; "match": where the left's is taken;
 /// "aim": there with the phone looking past the work; "turned": the
@@ -34,18 +36,23 @@ struct OwnScanSketch: View {
         case "match", "aim": -29
         case "turned": -7
         case "right": 12
+        case "pair": 29
         default: 0
         }
     }
 
     /// The first photograph is taken in this look: the ones from the sides now.
-    private var walking: Bool { ["arc", "side", "match", "aim", "turned", "right"].contains(name) }
+    private var walking: Bool { ["arc", "side", "match", "aim", "turned", "right", "pair"].contains(name) }
 
     /// From where the side photographs so far were taken in it.
     private var arc: OwnScanArc {
         var taken = OwnScanArc()
-        if ["side", "match", "aim", "right"].contains(name) { taken.took(-12.6) }
-        if name == "right" { taken.took(-29.4) }
+        if ["side", "match", "aim", "right", "pair"].contains(name) { taken.took(-12.6) }
+        if ["right", "pair"].contains(name) { taken.took(-29.4) }
+        if name == "pair" {
+            taken.took(12.6)
+            taken.took(29.4)
+        }
         if walking { taken.walked(to: stands) }
         return taken
     }
@@ -92,8 +99,13 @@ struct OwnScanSketch: View {
             }
         } else {
             look.live = name == "lost" ? nil : live
+            // A colour chart on the wall over the work, found.
+            if name != "lost" {
+                look.chart = [[0.62, 0.10], [0.86, 0.10], [0.86, 0.195], [0.62, 0.195]]
+                    .map { CGPoint(x: 0.5 + ($0[0] - 0.5) * zoom, y: 0.5 + ($0[1] - 0.5) * zoom) }
+            }
             // The demo's work hangs a little askew: its outline is what "from the front" is here.
-            look.advice = name == "ready" ? .hold : name == "lost" ? .lost : OwnScanView.first(live)
+            look.advice = ["ready", "taking"].contains(name) ? .hold : name == "lost" ? .lost : OwnScanView.first(live)
             if look.advice == .hold, name == "front" { look.advice = .straight }
         }
         return look
@@ -101,7 +113,16 @@ struct OwnScanSketch: View {
 
     /// The ring as it is a moment before the photograph.
     private var holding: Date? {
-        look.advice == .hold ? Date.now.addingTimeInterval(-OwnShotRing.time * 0.6) : nil
+        look.advice == .hold && taking == nil ? Date.now.addingTimeInterval(-OwnShotRing.time * 0.6) : nil
+    }
+
+    /// The photograph being taken in this look, part of the way through.
+    private var taking: OwnShotTaking? {
+        switch name {
+        case "taking": OwnShotTaking(kind: .front, part: 1, since: Date.now.addingTimeInterval(-0.4))
+        case "pair": OwnShotTaking(kind: .last, part: 2, since: Date.now.addingTimeInterval(-0.6))
+        default: nil
+        }
     }
 
     var body: some View {
@@ -114,7 +135,7 @@ struct OwnScanSketch: View {
                     top
                     Spacer(minLength: 12)
                     viewfinder
-                    OwnScanCaption(look: look)
+                    OwnScanCaption(look: look, taking: taking?.kind)
                         .padding(.horizontal, Theme.gutter)
                         .padding(.top, 14)
                     Spacer(minLength: 12)
@@ -160,7 +181,7 @@ struct OwnScanSketch: View {
                 Image(uiImage: photo).resizable().scaledToFill().scaleEffect(zoom)
                     .visualEffect { [past] content, proxy in content.offset(x: proxy.size.width * past) }
             }
-            OwnScanOverlay(look: look, holding: holding)
+            OwnScanOverlay(look: look, holding: holding, taking: taking, coming: look.number == 1 ? .front : .side)
         }
         .aspectRatio(3 / 4, contentMode: .fit)
         // Across the whole screen, square (Mateusz 2026-11-16 16:44 UTC:

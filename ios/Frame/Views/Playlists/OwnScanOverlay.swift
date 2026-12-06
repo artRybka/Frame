@@ -41,6 +41,10 @@ struct OwnScanLook: Equatable {
     /// right. The app's screen stays upright, so what is said over the
     /// picture is turned to be read.
     var quarter = 0
+    /// A colour chart beside the work, where the camera has found one
+    /// before the first photograph (0–1 on the screen's picture, the
+    /// corners of its patches; `OwnChartSeen`).
+    var chart: [CGPoint]?
 
     static let good = Color(red: 0.36, green: 0.86, blue: 0.48)
     static let wait = Color(red: 1.0, green: 0.80, blue: 0.30)
@@ -64,10 +68,15 @@ struct OwnScanLook: Equatable {
         return abs(angle) > OwnScanView.near.upperBound && left == (angle > 0)
     }
 
-    /// The word over the picture.
+    /// The word over the picture: the one thing he is to do now, and the
+    /// only thing said that changes as he moves (Mateusz 2026-12-06 18:35
+    /// UTC: "Dobrze teraz działa łuk pod dziełem, strzałki po bokach, ale
+    /// drobne, szybko zmieniające się komunikaty ciężko czytać": a word
+    /// over the picture, a sentence under it and a smaller one under that
+    /// all changed at once).
     var pill: (text: String, symbol: String, colour: Color)? {
         switch advice {
-        case .hold: ("Nie ruszaj", "camera.aperture", Self.good)
+        case .hold: ("Nie ruszaj telefonu", "camera.aperture", Self.good)
         case .nearer: ("Podejdź bliżej", "arrow.up.left.and.arrow.down.right", Self.wait)
         case .farther: ("Odsuń się", "arrow.down.right.and.arrow.up.left", Self.wait)
         case .close: ("Odsuń się", "arrow.down.right.and.arrow.up.left", Self.wait)
@@ -78,62 +87,46 @@ struct OwnScanLook: Equatable {
         case .rolled: ("Nie obracaj telefonu", "iphone", Self.wait)
         case .corners: ("Pokaż całe dzieło", "viewfinder", Self.wait)
         case .lost where manual: ("Nie widzę krawędzi dzieła", "viewfinder", .white)
+        case .go where number > 1 && beyond: ("Wróć trochę", "arrow.uturn.backward", Self.wait)
         default: nil
         }
     }
 
-    /// The line under the picture.
-    var line: String {
-        let side = (angle ?? 0) < 0 ? "lewej" : "prawej"
+    /// The work is to grow in the picture (true) or to be smaller in it
+    /// (false): arrows at its corners say which, with the word (Mateusz
+    /// 2026-12-06 18:46 UTC: "A gdyby do odsuń się / podejdź bliżej -
+    /// dodać strzałki, jakiś animowany symbol od narożników?"). nil when
+    /// neither is asked.
+    var grows: Bool? {
         switch advice {
-        case .hold: return number == 1 ? "Dobrze. Robię zdjęcie na wprost" : "Dobrze. Robię zdjęcie z \(side)"
-        case .nearer: return "Dzieło jest za małe w kadrze"
-        case .farther: return "Dzieło nie mieści się w kadrze"
-        case .close: return "Za blisko na ostre zdjęcie"
-        // Asked for a while and it did not come (`OwnScanStuck`).
-        case .straight where manual, .level where manual: return "Możesz też zrobić zdjęcie sam"
-        case .straight: return "Dzieło widać z boku"
-        case .level: return "Telefon jest pochylony"
-        case .aim: return "Dzieło ucieka z kadru"
-        case .turned(let left): return "Zrób krok w \(left ? "lewo" : "prawo"), a telefon skieruj na dzieło"
-        case .rolled: return "Trzymaj telefon tak jak przy pierwszym zdjęciu"
-        case .corners where manual: return "Zrób zdjęcie sam, gdy całe dzieło jest w kadrze"
-        case .corners: return "Nie widzę wszystkich narożników dzieła"
-        case .lost where manual: return "Zrób zdjęcie sam"
-        case .go where number > 1 && beyond: return "Za daleko w bok, wróć trochę"
-        case .go(let to) where number > 1:
-            let way = to ? "lewo" : "prawo"
-            // One side has its photograph: the other now.
-            if left != right { return "\(left ? "Lewa" : "Prawa") strona gotowa, teraz w \(way)" }
-            return "Przejdź łukiem w \(way), celując w dzieło"
-        default: break
+        case .nearer: true
+        case .farther, .close: false
+        default: nil
         }
-        return number == 1 ? "Stań na wprost dzieła, całe w kadrze" : "Przejdź łukiem w lewo albo w prawo"
     }
 
-    /// The smaller line under it.
-    var note: String {
-        switch advice {
-        case .nearer: "Im bliżej, tym więcej szczegółów na zdjęciu."
-        case .farther: "Całe ma być widoczne, z kawałkiem ściany wokół."
-        case .close: "Z tak bliska obiektyw nie ustawi ostrości. Małe dzieło może zajmować mniejszą część kadru."
-        case .straight where manual, .level where manual: "Tak bywa, gdy dzieło nie jest prostokątem."
-        case .straight: "Przesuń się tak, żeby lewy i prawy bok dzieła były równej wysokości."
-        case .level where down: "Trzymaj go poziomo, nad środkiem dzieła."
-        case .level: "Trzymaj go pionowo, na wysokości środka dzieła."
-        case .aim: "Obróć telefon tak, żeby całe dzieło było w kadrze."
-        case .turned: "Dzieło trzeba zobaczyć z boku. Sam obrót telefonu tego nie da."
-        case .rolled: "Wszystkie zdjęcia mają być zrobione tak samo: pionowo albo poziomo."
-        case .corners: "Cztery narożniki mają być w kadrze, z kawałkiem ściany wokół."
-        case _ where dim: "Mało światła, drobne szczegóły wyjdą mniej ostre. Doświetl dzieło, jeśli możesz."
-        case _ where uneven && number == 1:
-            "Światło pada na dzieło nierówno. Wyrównam je w skanie, ale przy równym wynik będzie lepszy."
-        case .lost where manual: "Tak bywa przy ciemnej ramie na ciemnej ścianie albo w słabym świetle."
-        default:
-            number == 1
-                ? "Zdjęcie zrobi się samo, gdy obrys zrobi się zielony."
-                : "Zwolnij, gdy kropka wejdzie na jasny pas. Zdjęcie zrobi się samo."
+    /// The one line under the picture: what this step is. It stays as it
+    /// is while he does the step, whatever the word over the picture
+    /// asks; only a photograph being taken (`taking`), the shutter being
+    /// his and the room's light change it.
+    func said(taking: OwnShotTaking.Kind? = nil) -> String {
+        switch taking {
+        case .front: return "Robię zdjęcie na wprost"
+        case .side: return "Robię zdjęcie z boku"
+        case .last: return "Ostatnie zdjęcia, lampa błyśnie"
+        case nil: break
         }
+        if manual {
+            return number == 1 ? "Zrób zdjęcie przyciskiem" : "Zrób zdjęcie przyciskiem, gdy widać całe dzieło"
+        }
+        if dim { return "Mało światła. Doświetl dzieło, jeśli możesz." }
+        if number == 1 {
+            return uneven
+                ? "Światło pada na dzieło nierówno. Wyrównam je w skanie."
+                : "Stań na wprost dzieła. Zdjęcie zrobi się samo."
+        }
+        if left != right { return "\(left ? "Lewa" : "Prawa") strona gotowa. Teraz \(left ? "prawa" : "lewa")." }
+        return "Obejdź dzieło łukiem. Zdjęcia zrobią się same."
     }
 }
 
@@ -152,16 +145,19 @@ struct OwnScanOverlay: View {
     let look: OwnScanLook
     /// Since when all has been as the photograph needs it.
     var holding: Date? = nil
-    /// The camera is taking the photograph.
-    var taking = false
+    /// The photograph the camera is taking, and how far it is.
+    var taking: OwnShotTaking? = nil
+    /// What the next photograph is (the ring is its whole time).
+    var coming = OwnShotTaking.Kind.side
 
-    /// The word over the picture: on its side the phone's own lines under
-    /// the picture lie sideways (and are not shown: Mateusz 2026-11-16
+    /// The word over the picture. On its side the phone's own line under
+    /// the picture lies sideways (and is not shown: Mateusz 2026-11-16
     /// 15:02 UTC "tekst u dołu ekranu się nie obraca i zostaje bokiem"),
-    /// so the line is said here too, with the smaller one under it.
+    /// so with no word to say the line is said here.
     private var word: (text: String, symbol: String?, colour: Color)? {
+        if taking != nil { return ("Nie ruszaj telefonu", "camera.aperture", OwnScanLook.good) }
         if let pill = look.pill { return (pill.text, pill.symbol, pill.colour) }
-        return look.quarter == 0 ? nil : (look.line, nil, .white)
+        return look.quarter == 0 ? nil : (look.said(), nil, .white)
     }
 
     var body: some View {
@@ -186,12 +182,21 @@ struct OwnScanOverlay: View {
         .animation(.easeOut(duration: 0.2), value: look.advice)
         .animation(.easeInOut(duration: 0.3), value: look.quarter)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(look.pill?.text ?? look.line)
+        .accessibilityLabel(word?.text ?? look.said(taking: taking?.kind))
     }
 
     /// The outlines, where they are on the screen.
     @ViewBuilder
     private func drawn(_ size: CGSize) -> some View {
+        if look.number == 1, let chart = look.chart, chart.count == 4 {
+            OwnChartMark(corners: chart, quarter: look.quarter, size: size)
+                .animation(.linear(duration: 0.3), value: chart)
+                .transition(.opacity)
+        }
+        if let live = look.live, live.count == 4, let grows = look.grows, taking == nil {
+            OwnCornerArrows(corners: live, out: grows)
+                .transition(.opacity)
+        }
         if look.number == 1, let live = look.live {
             OutlineShape(corners: live)
                 .stroke(look.matched ? OwnScanLook.good : OwnScanLook.wait,
@@ -220,15 +225,15 @@ struct OwnScanOverlay: View {
         return ZStack {
             // Which way to walk; both ways while either will do.
             ForEach([true, false], id: \.self) { left in
-                if look.either || look.walk == left {
+                if taking == nil, look.either || look.walk == left {
                     OwnScanArrows(left: left)
                         .frame(maxWidth: .infinity, alignment: left ? .leading : .trailing)
                         .padding(.horizontal, 12)
                         .transition(.opacity)
                 }
             }
-            if holding != nil || taking {
-                OwnShotRing(since: holding, taking: taking)
+            if holding != nil || taking != nil {
+                OwnShotRing(since: holding, taking: taking, coming: coming)
             }
             VStack(spacing: turned ? 8 : 10) {
                 OwnScanPlan(
@@ -240,7 +245,7 @@ struct OwnScanOverlay: View {
                     .padding(.horizontal, 30)
                 // Its room is kept, so the plan stays where it is.
                 ZStack { spoken(turned: turned) }
-                    .frame(minHeight: 36)
+                    .frame(minHeight: 46)
             }
             .frame(maxHeight: .infinity, alignment: .bottom)
             .padding(.bottom, turned ? 12 : 18)
@@ -257,19 +262,13 @@ struct OwnScanOverlay: View {
                 } icon: {
                     if let symbol = word.symbol { Image(systemName: symbol) }
                 }
-                .font(.subheadline.weight(.semibold))
-                if turned, !look.matched {
-                    Text(bound: look.note)
-                        .font(.caption)
-                        .multilineTextAlignment(.center)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .opacity(0.75)
-                }
+                .font(.title3.weight(.semibold))
+                .multilineTextAlignment(.center)
             }
             .foregroundStyle(.black)
-            .padding(.horizontal, 14)
-            .padding(.vertical, 8)
-            .background(word.colour, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .padding(.horizontal, 18)
+            .padding(.vertical, 10)
+            .background(word.colour, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
             .frame(maxWidth: 440)
             .transition(.opacity)
         }
@@ -307,44 +306,241 @@ struct OwnScanArrows: View {
     }
 }
 
+/// A photograph being taken, in the parts it is taken in: the ring says
+/// how far it is (Mateusz 2026-12-06 18:35 UTC: "Dla ujęcia na wprost
+/// i z prawej pod kątem które chwile trwają (ich zrobienie) dobrze byłoby
+/// dodać jakieś kółko postępu, odliczanie? Coś co da wyraźną informację
+/// że ujęcia są robione i trzeba czekać": the ring was full at once and
+/// only turned, for three seconds before the work and four at the last
+/// side).
+struct OwnShotTaking: Equatable {
+    enum Kind: Equatable {
+        /// The first, from the front: the photograph with the work's
+        /// depth, the sharper camera's focus, its photograph.
+        case front
+        /// One from a side.
+        case side
+        /// The last from a side, and after it the work without the lamp
+        /// and with its flash (`OwnPair`): the side's photograph, the
+        /// camera started again, the room's photograph, the flash's.
+        case last
+
+        /// About how long each part takes (seconds; his scans of
+        /// 2026-12-06: the pair is done 4.0 s after its side's photograph).
+        var parts: [TimeInterval] {
+            switch self {
+            case .front: [0.6, 1.0, 1.4]
+            case .side: [0.4]
+            case .last: [0.4, 0.7, 1.5, 1.8]
+            }
+        }
+
+        var time: TimeInterval { parts.reduce(0, +) }
+    }
+
+    var kind: Kind
+    /// Which part is being taken, and since when.
+    var part = 0
+    var since = Date.now
+
+    /// The part being taken is taken: the next one now.
+    mutating func next(at now: Date = .now) {
+        guard part < kind.parts.count - 1 else { return }
+        part += 1
+        since = now
+    }
+
+    /// How much of it is taken `now` (0–1): the parts taken, and of the
+    /// one being taken as much as its time gone says, never all of it
+    /// (a part that takes longer than it does about creeps on).
+    func filled(at now: Date) -> Double {
+        let parts = kind.parts, here = min(part, parts.count - 1)
+        let gone = max(0, now.timeIntervalSince(since)) / parts[here]
+        let within = gone <= 1 ? 0.9 * gone : 0.9 + 0.1 * (gone - 1) / gone
+        return (parts[..<here].reduce(0, +) + within * parts[here]) / kind.time
+    }
+}
+
 /// The photograph being taken: a ring that fills while the phone is held
-/// as it should be, and turns while the camera writes the photograph.
+/// as it should be and on while the camera takes the photograph, with
+/// the seconds left in it where that is more than a moment.
 struct OwnShotRing: View {
     /// Since when all has been as the photograph needs it.
     let since: Date?
-    /// The camera is taking it.
-    let taking: Bool
+    /// The photograph the camera is taking.
+    let taking: OwnShotTaking?
+    /// What the photograph is that the phone is held for.
+    var coming = OwnShotTaking.Kind.side
 
     /// How long the phone is held before the photograph is taken.
     static let time: TimeInterval = 0.7
 
-    /// How full the ring is `now`.
-    static func filled(since: Date?, taking: Bool, now: Date) -> Double {
-        if taking { return 1 }
+    /// How full the ring is `now`: the holding and the taking are one
+    /// way round it.
+    static func filled(since: Date?, taking: OwnShotTaking?, coming: OwnShotTaking.Kind, now: Date) -> Double {
+        let kind = taking?.kind ?? coming
+        let lead = time / (time + kind.time)
+        if let taking { return lead + (1 - lead) * taking.filled(at: now) }
         guard let since else { return 0 }
-        return min(1, max(0, now.timeIntervalSince(since) / time))
+        return lead * min(1, max(0, now.timeIntervalSince(since) / time))
+    }
+
+    /// The whole seconds left `now`, at least one; nil where the
+    /// photograph is one of a moment (a side's).
+    static func left(since: Date?, taking: OwnShotTaking?, coming: OwnShotTaking.Kind, now: Date) -> Int? {
+        let kind = taking?.kind ?? coming
+        guard kind != .side else { return nil }
+        let all = time + kind.time
+        let left = (1 - filled(since: since, taking: taking, coming: coming, now: now)) * all
+        return max(1, Int((left - 1e-6).rounded(.up)))
     }
 
     var body: some View {
         TimelineView(.animation) { now in
             ZStack {
-                Circle().fill(.black.opacity(0.4))
-                Circle().stroke(.white.opacity(0.35), lineWidth: 6).padding(5)
+                Circle().fill(.black.opacity(0.45))
+                Circle().stroke(.white.opacity(0.35), lineWidth: 9).padding(7)
                 Circle()
-                    .trim(from: 0, to: Self.filled(since: since, taking: taking, now: now.date))
-                    .stroke(OwnScanLook.good, style: StrokeStyle(lineWidth: 6, lineCap: .round))
+                    .trim(from: 0, to: Self.filled(since: since, taking: taking, coming: coming, now: now.date))
+                    .stroke(OwnScanLook.good, style: StrokeStyle(lineWidth: 9, lineCap: .round))
                     .rotationEffect(.degrees(-90))
-                    .padding(5)
-                if taking {
-                    ProgressView().tint(.white)
+                    .padding(7)
+                if let left = Self.left(since: since, taking: taking, coming: coming, now: now.date) {
+                    Text(bound: "\(left)")
+                        .font(.system(size: 46, weight: .semibold, design: .rounded))
+                        .monospacedDigit()
+                        .foregroundStyle(.white)
+                        .contentTransition(.numericText(countsDown: true))
                 } else {
-                    Image(systemName: "camera.fill").font(.title3).foregroundStyle(.white)
+                    Image(systemName: "camera.fill").font(.title2).foregroundStyle(.white)
                 }
             }
-            .frame(width: 84, height: 84)
+            .frame(width: 116, height: 116)
         }
         .transition(.opacity.combined(with: .scale(scale: 0.8)))
         .accessibilityLabel("Robię zdjęcie")
+    }
+}
+
+/// The work is to grow in the picture, or to be smaller in it: three
+/// arrowheads at each of its corners, lit one after another away from
+/// the work or into it (as `OwnScanArrows` say which way to walk).
+struct OwnCornerArrows: View {
+    /// The work's corners (0–1 on the picture).
+    let corners: [CGPoint]
+    /// Away from the work: come nearer, it is to be larger.
+    let out: Bool
+
+    /// One arrowhead: its two ends, its tip, and which of its corner's
+    /// three it is, counted the way they point.
+    struct Mark: Equatable {
+        var from: CGPoint
+        var tip: CGPoint
+        var to: CGPoint
+        var step: Int
+    }
+
+    /// How far from its corner the first stands, how far apart they are,
+    /// how deep and how wide one is (points).
+    static let first: CGFloat = 16, apart: CGFloat = 15, deep: CGFloat = 9, wide: CGFloat = 11
+
+    /// The arrowheads for `corners` in a picture of `size`: beyond each
+    /// corner on the line from the work's middle through it, pointing
+    /// away (`out`), or within it, pointing at the middle.
+    static func marks(_ corners: [CGPoint], out: Bool, in size: CGSize) -> [Mark] {
+        guard corners.count == 4, size.width > 0, size.height > 0 else { return [] }
+        let points = corners.map { CGPoint(x: $0.x * size.width, y: $0.y * size.height) }
+        let middle = CGPoint(x: points.map(\.x).reduce(0, +) / 4, y: points.map(\.y).reduce(0, +) / 4)
+        var marks: [Mark] = []
+        for corner in points {
+            let far = hypot(corner.x - middle.x, corner.y - middle.y)
+            guard far > 1 else { continue }
+            let way = CGPoint(x: (corner.x - middle.x) / far, y: (corner.y - middle.y) / far)
+            let across = CGPoint(x: -way.y, y: way.x)
+            let sign: CGFloat = out ? 1 : -1
+            for step in 0 ..< 3 {
+                let along: CGFloat = sign * (first + apart * CGFloat(step))
+                let point: CGFloat = sign * deep
+                let base = CGPoint(x: corner.x + way.x * along, y: corner.y + way.y * along)
+                marks.append(Mark(
+                    from: CGPoint(x: base.x + across.x * wide, y: base.y + across.y * wide),
+                    tip: CGPoint(x: base.x + way.x * point, y: base.y + way.y * point),
+                    to: CGPoint(x: base.x - across.x * wide, y: base.y - across.y * wide),
+                    step: step
+                ))
+            }
+        }
+        return marks
+    }
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 30)) { time in
+            let phase = time.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1.2) / 1.2
+            Canvas { context, size in
+                for mark in Self.marks(corners, out: out, in: size) {
+                    var path = Path()
+                    path.move(to: mark.from)
+                    path.addLine(to: mark.tip)
+                    path.addLine(to: mark.to)
+                    let lit = OwnScanArrows.lit(mark.step, at: phase)
+                    context.stroke(
+                        path, with: .color(.black.opacity(0.4 * lit)),
+                        style: StrokeStyle(lineWidth: 9, lineCap: .round, lineJoin: .round)
+                    )
+                    context.stroke(
+                        path, with: .color(OwnScanLook.wait.opacity(lit)),
+                        style: StrokeStyle(lineWidth: 5, lineCap: .round, lineJoin: .round)
+                    )
+                }
+            }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
+/// The colour chart beside the work, found: its outline and a word by it
+/// (Mateusz 2026-12-06 18:35 UTC: "Czy możemy jakoś zaznaczyć przy 1
+/// zdjęciu ze wykryto kartę koloru?").
+struct OwnChartMark: View {
+    /// The corners of the chart's patches (0–1 on the picture).
+    let corners: [CGPoint]
+    /// How the phone is held (`OwnScanLook.quarter`): the word is turned
+    /// to be read.
+    let quarter: Int
+    let size: CGSize
+
+    /// Where the word stands (points): over the chart, or under it where
+    /// the picture's top is too near.
+    static func tag(_ corners: [CGPoint], in size: CGSize) -> CGPoint {
+        let xs = corners.map { $0.x * size.width }, ys = corners.map { $0.y * size.height }
+        let top = ys.min() ?? 0, bottom = ys.max() ?? 0
+        let middle = ((xs.min() ?? 0) + (xs.max() ?? 0)) / 2
+        let x = min(max(middle, 70), max(70, size.width - 70))
+        return CGPoint(x: x, y: top > 40 ? top - 20 : bottom + 20)
+    }
+
+    var body: some View {
+        ZStack {
+            OutlineShape(corners: corners)
+                .stroke(OwnScanLook.good, style: StrokeStyle(lineWidth: 2.5, lineJoin: .round))
+                .shadow(color: .black.opacity(0.45), radius: 3)
+            Label {
+                Text(bound: "Karta koloru")
+            } icon: {
+                Image(systemName: "checkmark.circle.fill")
+            }
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(.black)
+            .padding(.horizontal, 9)
+            .padding(.vertical, 4)
+            .background(OwnScanLook.good, in: Capsule())
+            .fixedSize()
+            .rotationEffect(.degrees(Double(quarter) * 90))
+            .position(Self.tag(corners, in: size))
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Karta koloru rozpoznana")
     }
 }
 
@@ -498,18 +694,15 @@ struct OwnScanPlan: View {
 /// The two lines under the camera's picture.
 struct OwnScanCaption: View {
     let look: OwnScanLook
+    /// The photograph being taken, if one is.
+    var taking: OwnShotTaking.Kind? = nil
 
     var body: some View {
-        VStack(spacing: 4) {
-            Text(bound: look.line)
-                .font(.subheadline.weight(.medium))
-                .foregroundStyle(.white.opacity(0.9))
-                .multilineTextAlignment(.center)
-            Text(bound: look.note)
-                .font(.caption)
-                .foregroundStyle(.white.opacity(0.55))
-                .multilineTextAlignment(.center)
-        }
+        Text(bound: look.said(taking: taking))
+            .font(.subheadline.weight(.medium))
+            .foregroundStyle(.white.opacity(0.9))
+            .multilineTextAlignment(.center)
+            .frame(minHeight: 40)
         // With the phone on its side these would lie sideways: they are
         // said over the picture, turned.
         .opacity(look.quarter == 0 ? 1 : 0)

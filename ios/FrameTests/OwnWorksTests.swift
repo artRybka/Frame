@@ -553,6 +553,40 @@ final class OwnWorksTests: XCTestCase {
         XCTAssertNil(OwnReach.middle([], width: 0, height: 0))
     }
 
+    /// What is begun of a scan's first photograph while he walks round
+    /// the work stays through its side photographs (1.145.560 let go of
+    /// it at the first of them, and nothing was sooner), and goes with
+    /// the photograph.
+    func testWhatIsBegunOfTheFirstPhotographStaysThroughTheSides() {
+        let picture = UIGraphicsImageRenderer(size: CGSize(width: 8, height: 8)).image { _ in }
+        let first = Data([1, 2, 3]), other = Data([1, 2, 4])
+        let begun = OwnAhead(file: first, raw: nil, picture: picture)
+        XCTAssertEqual(OwnAhead.kept(begun, first: first)?.file, first)
+        XCTAssertNil(OwnAhead.kept(begun, first: other))
+        XCTAssertNil(OwnAhead.kept(begun, first: nil))
+        XCTAssertNil(OwnAhead.kept(nil, first: first))
+        begun.drop()
+    }
+
+    /// The scan's pair with the phone's flash is for where no wall and no
+    /// mount tells the room's light (Mateusz 2026-12-06 18:25 UTC: "na
+    /// pewno 5 jeżeli zadziała"): the wall's word in the first photograph
+    /// spares it, a mount's does not (under glass the room lies on it
+    /// there), nor does no word at all.
+    func testTheWallsWordSparesTheScanItsPair() {
+        var told = ScanCore.Even(
+            light: [0, -0.3, 0.2, 0, 0, 0], red: [0, 0, 0], blue: [0, 0, 0], at: [0.5, 0.5],
+            left: 0.03, sides: 4, spread: 1.5
+        )
+        XCTAssertTrue(OwnAhead.spares(told))
+        told.border = true
+        XCTAssertFalse(OwnAhead.spares(told))
+        told.border = false
+        told.lamp = true
+        XCTAssertFalse(OwnAhead.spares(told))
+        XCTAssertFalse(OwnAhead.spares(nil))
+    }
+
     /// What the helper says (Mateusz 2026-11-16 09:52 UTC: "Czy pomocnik
     /// przy aparacie mówi żeby zbliżyć się do dzieła, oddalić? Mógłby to
     /// robić?").
@@ -642,23 +676,18 @@ final class OwnWorksTests: XCTestCase {
         var asked = OwnScanLook(number: 1)
         asked.advice = .level
         XCTAssertEqual(asked.pill?.text, "Trzymaj telefon prosto")
-        XCTAssertEqual(asked.line, "Telefon jest pochylony")
+        // (The one line under the picture is the step's, whatever is asked.)
+        XCTAssertEqual(asked.said(), "Stań na wprost dzieła. Zdjęcie zrobi się samo.")
         asked.manual = true
         XCTAssertEqual(asked.pill?.text, "Trzymaj telefon prosto")
-        XCTAssertEqual(asked.line, "Możesz też zrobić zdjęcie sam")
-        XCTAssertEqual(asked.note, "Tak bywa, gdy dzieło nie jest prostokątem.")
+        XCTAssertEqual(asked.said(), "Zrób zdjęcie przyciskiem")
         asked.advice = .straight
         XCTAssertEqual(asked.pill?.text, "Stań na wprost")
-        XCTAssertEqual(asked.line, "Możesz też zrobić zdjęcie sam")
-        asked.advice = .hold
-        XCTAssertEqual(asked.line, "Dobrze. Robię zdjęcie na wprost")
-        // Over a table the phone is held level, not upright.
+        XCTAssertEqual(asked.said(), "Zrób zdjęcie przyciskiem")
         asked.manual = false
-        asked.advice = .level
-        XCTAssertEqual(asked.note, "Trzymaj go pionowo, na wysokości środka dzieła.")
-        asked.down = true
-        XCTAssertEqual(asked.line, "Telefon jest pochylony")
-        XCTAssertEqual(asked.note, "Trzymaj go poziomo, nad środkiem dzieła.")
+        asked.advice = .hold
+        XCTAssertEqual(asked.pill?.text, "Nie ruszaj telefonu")
+        XCTAssertEqual(asked.said(taking: .front), "Robię zdjęcie na wprost")
 
         // The one from the left: on to the left, there, too far, back.
         let left = -OwnScanView.side
@@ -715,59 +744,87 @@ final class OwnWorksTests: XCTestCase {
         XCTAssertNil(look.pill)
         XCTAssertTrue(look.either)
         XCTAssertNil(look.walk)
-        XCTAssertEqual(look.line, "Przejdź łukiem w lewo albo w prawo")
+        XCTAssertEqual(look.said(), "Obejdź dzieło łukiem. Zdjęcia zrobią się same.")
         look.advice = .go(left: true)
         look.angle = -10
         XCTAssertNil(look.pill)
         XCTAssertFalse(look.either)
-        XCTAssertEqual(look.line, "Przejdź łukiem w lewo, celując w dzieło")
+        XCTAssertEqual(look.said(), "Obejdź dzieło łukiem. Zdjęcia zrobią się same.")
         XCTAssertEqual(look.walk, true)
         // Beyond where the photograph is taken: back a little.
         look.advice = .go(left: false)
         look.angle = -45
-        XCTAssertEqual(look.line, "Za daleko w bok, wróć trochę")
+        XCTAssertEqual(look.pill?.text, "Wróć trochę")
         XCTAssertEqual(look.walk, false)
         // The left has its photograph: the right now.
         look.left = true
         look.angle = -30
-        XCTAssertEqual(look.line, "Lewa strona gotowa, teraz w prawo")
+        XCTAssertEqual(look.said(), "Lewa strona gotowa. Teraz prawa.")
         look.left = false
         look.right = true
         look.advice = .go(left: true)
         look.angle = 30
-        XCTAssertEqual(look.line, "Prawa strona gotowa, teraz w lewo")
+        XCTAssertEqual(look.said(), "Prawa strona gotowa. Teraz lewa.")
         look.right = false
         look.angle = -10
         // The phone turned where he was to walk, or held another way than
         // at the first photograph (Mateusz 2026-11-16 15:02 UTC).
         look.advice = .turned(left: true)
         XCTAssertEqual(look.pill?.text, "Nie obracaj telefonu")
-        XCTAssertEqual(look.line, "Zrób krok w lewo, a telefon skieruj na dzieło")
         XCTAssertEqual(look.walk, true)
         look.advice = .rolled
         XCTAssertEqual(look.pill?.text, "Nie obracaj telefonu")
-        XCTAssertEqual(look.line, "Trzymaj telefon tak jak przy pierwszym zdjęciu")
         XCTAssertNil(look.walk)
         look.advice = .nearer
         XCTAssertEqual(look.pill?.text, "Podejdź bliżej")
+        // Arrows at the work's corners say the same: away from it, the
+        // work is to grow in the picture; into it, to be smaller.
+        XCTAssertEqual(look.grows, true)
         look.advice = .aim
         XCTAssertEqual(look.pill?.text, "Wyceluj w dzieło")
+        XCTAssertNil(look.grows)
         look.advice = .corners
-        XCTAssertEqual(look.line, "Nie widzę wszystkich narożników dzieła")
+        XCTAssertEqual(look.pill?.text, "Pokaż całe dzieło")
         look.manual = true
-        XCTAssertEqual(look.line, "Zrób zdjęcie sam, gdy całe dzieło jest w kadrze")
+        XCTAssertEqual(look.said(), "Zrób zdjęcie przyciskiem, gdy widać całe dzieło")
         look.manual = false
         look.advice = .farther
         XCTAssertEqual(look.pill?.text, "Odsuń się")
+        XCTAssertEqual(look.grows, false)
+        look.advice = .close
+        XCTAssertEqual(look.grows, false)
         look.advice = .hold
         XCTAssertTrue(look.matched)
-        XCTAssertEqual(look.line, "Dobrze. Robię zdjęcie z lewej")
-        look.angle = 29
-        XCTAssertEqual(look.line, "Dobrze. Robię zdjęcie z prawej")
+        XCTAssertEqual(look.said(taking: .side), "Robię zdjęcie z boku")
+        XCTAssertEqual(look.said(taking: .last), "Ostatnie zdjęcia, lampa błyśnie")
         look.advice = .lost
         XCTAssertNil(look.pill)
         look.manual = true
-        XCTAssertEqual(look.line, "Zrób zdjęcie sam")
+        XCTAssertEqual(look.said(), "Zrób zdjęcie przyciskiem, gdy widać całe dzieło")
+        // Little light is said in the step's line, and stays there.
+        look.manual = false
+        look.dim = true
+        XCTAssertEqual(look.said(), "Mało światła. Doświetl dzieło, jeśli możesz.")
+
+        // The arrows at the corners: three to each, beyond it pointing
+        // away from the work's middle, or within it pointing at the middle.
+        let square = [CGPoint(x: 0.25, y: 0.25), CGPoint(x: 0.75, y: 0.25), CGPoint(x: 0.75, y: 0.75), CGPoint(x: 0.25, y: 0.75)]
+        let field = CGSize(width: 400, height: 400), middle = CGPoint(x: 200, y: 200)
+        func far(_ point: CGPoint) -> Double { hypot(point.x - middle.x, point.y - middle.y) }
+        let corner = far(CGPoint(x: 100, y: 100))
+        let out = OwnCornerArrows.marks(square, out: true, in: field)
+        XCTAssertEqual(out.count, 12)
+        XCTAssertTrue(out.allSatisfy { far($0.tip) > far($0.from) && far($0.from) > corner })
+        XCTAssertEqual(far(out[1].tip) - far(out[0].tip), Double(OwnCornerArrows.apart), accuracy: 1e-6)
+        let into = OwnCornerArrows.marks(square, out: false, in: field)
+        XCTAssertEqual(into.count, 12)
+        XCTAssertTrue(into.allSatisfy { far($0.tip) < far($0.from) && far($0.from) < corner })
+        XCTAssertTrue(OwnCornerArrows.marks(Array(square.prefix(3)), out: true, in: field).isEmpty)
+        // The chart's word stands over it, under it at the picture's top.
+        let low = square.map { CGPoint(x: $0.x, y: $0.y) }
+        XCTAssertEqual(OwnChartMark.tag(low, in: field).y, 80, accuracy: 1e-9)
+        let high = square.map { CGPoint(x: $0.x, y: $0.y - 0.2) }
+        XCTAssertEqual(OwnChartMark.tag(high, in: field).y, 240, accuracy: 1e-9)
     }
 
     /// The outline's corners in their order, on the screen and as the world
@@ -1278,6 +1335,22 @@ final class OwnWorksTests: XCTestCase {
         XCTAssertEqual(steady.take(.go(left: true), at: start + 0.5), .go(left: true))
         XCTAssertEqual(steady.take(.hold, at: start + 0.6), .go(left: true))
         XCTAssertEqual(steady.take(.hold, at: start + 0.9), .hold)
+        // A word that asks something stays to be read before another that
+        // asks something else (Mateusz 2026-12-06 18:35 UTC: "drobne,
+        // szybko zmieniające się komunikaty ciężko czytać"); what asks
+        // nothing comes as soon as it is true.
+        var read = OwnScanSteady()
+        XCTAssertEqual(read.take(.nearer, at: start), .lost)
+        XCTAssertEqual(read.take(.nearer, at: start + 0.3), .nearer)
+        XCTAssertEqual(read.take(.straight, at: start + 0.4), .nearer)
+        XCTAssertEqual(read.take(.straight, at: start + 0.8), .nearer)
+        XCTAssertEqual(read.take(.straight, at: start + 0.3 + OwnScanSteady.read), .straight)
+        XCTAssertEqual(read.take(.hold, at: start + 1.6), .straight)
+        XCTAssertEqual(read.take(.hold, at: start + 1.9), .hold)
+        XCTAssertEqual(read.take(.level, at: start + 2.0), .hold)
+        XCTAssertEqual(read.take(.level, at: start + 2.3), .level)
+        XCTAssertEqual(read.take(.lost, at: start + 2.4), .level)
+        XCTAssertEqual(read.take(.lost, at: start + 2.7), .lost)
         // A photograph being taken goes on a little beyond the edge.
         XCTAssertEqual(OwnScanView.side(target: -30, angle: -20), .go(left: true))
         XCTAssertEqual(OwnScanView.side(target: -30, angle: -20, held: true), .hold)
@@ -1330,12 +1403,39 @@ final class OwnWorksTests: XCTestCase {
         // The dot stays on the plan however far he goes.
         XCTAssertEqual(OwnScanPlan.place(-80, in: plan), OwnScanPlan.place(-37.5, in: plan))
         XCTAssertGreaterThan(OwnScanPlan.place(-80, in: plan).x, 9)
-        // The ring fills while the phone is held, and is full while the camera writes.
+        // The ring: the holding and the taking are one way round it, by
+        // the parts the photograph is taken in, and it is never full
+        // before the photograph is (Mateusz 2026-12-06 18:35 UTC: "kółko
+        // postępu, odliczanie").
         let since = Date(timeIntervalSinceReferenceDate: 2000)
-        XCTAssertEqual(OwnShotRing.filled(since: nil, taking: false, now: since), 0)
-        XCTAssertEqual(OwnShotRing.filled(since: since, taking: false, now: since + OwnShotRing.time / 2), 0.5, accuracy: 1e-9)
-        XCTAssertEqual(OwnShotRing.filled(since: since, taking: false, now: since + 5), 1)
-        XCTAssertEqual(OwnShotRing.filled(since: nil, taking: true, now: since), 1)
+        let front = OwnShotTaking.Kind.front
+        let lead = OwnShotRing.time / (OwnShotRing.time + front.time)
+        XCTAssertEqual(OwnShotRing.filled(since: nil, taking: nil, coming: front, now: since), 0)
+        XCTAssertEqual(
+            OwnShotRing.filled(since: since, taking: nil, coming: front, now: since + OwnShotRing.time / 2), lead / 2,
+            accuracy: 1e-9
+        )
+        XCTAssertEqual(OwnShotRing.filled(since: since, taking: nil, coming: front, now: since + 5), lead, accuracy: 1e-9)
+        var shot = OwnShotTaking(kind: front, since: since)
+        XCTAssertEqual(OwnShotRing.filled(since: nil, taking: shot, coming: .side, now: since), lead, accuracy: 1e-9)
+        XCTAssertEqual(OwnShotRing.left(since: nil, taking: shot, coming: .side, now: since), 3)
+        // A part that takes longer than it does about creeps on, within itself.
+        let slow = shot.filled(at: since + 3)
+        XCTAssertLessThan(slow, front.parts[0] / front.time)
+        XCTAssertGreaterThan(slow, 0.9 * front.parts[0] / front.time)
+        // The next part starts where the one before ends, whenever it comes.
+        shot.next(at: since + 0.2)
+        XCTAssertEqual(shot.filled(at: since + 0.2), front.parts[0] / front.time, accuracy: 1e-9)
+        shot.next(at: since + 1)
+        shot.next(at: since + 1.1)
+        XCTAssertEqual(shot.part, 2)
+        XCTAssertLessThan(shot.filled(at: since + 60), 1)
+        XCTAssertEqual(OwnShotRing.left(since: nil, taking: shot, coming: .side, now: since + 60), 1)
+        // A side's is a moment: no seconds are counted.
+        XCTAssertNil(OwnShotRing.left(since: since, taking: nil, coming: .side, now: since))
+        XCTAssertEqual(OwnShotRing.left(since: since, taking: nil, coming: .last, now: since), 6)
+        let last = OwnShotTaking(kind: .last, part: 1, since: since)
+        XCTAssertEqual(last.filled(at: since), OwnShotTaking.Kind.last.parts[0] / OwnShotTaking.Kind.last.time, accuracy: 1e-9)
 
         // The gyroscope: before a wall about the gravity's line, over a
         // table about the phone's own upright.

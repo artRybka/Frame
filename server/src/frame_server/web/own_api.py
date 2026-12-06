@@ -5,6 +5,7 @@ work added with what he wrote (:mod:`frame_server.own_works`)."""
 from __future__ import annotations
 
 import json
+import threading
 from collections.abc import Iterator
 from typing import Annotated, Any
 
@@ -119,9 +120,15 @@ async def send_photo(
         except ValidationError as err:
             raise HTTPException(422, "the scan is not said") from err
         try:
-            return await run_in_threadpool(svc.own_works.take, data, None, None, made)
+            seen = await run_in_threadpool(svc.own_works.take, data, None, None, made)
         except ValueError as err:
             raise HTTPException(422, str(err)) from err
+        # Its work's pictures are made while he describes it ("Dodaj"
+        # waited 8 s for them; Mateusz 2026-12-06 18:01 UTC).
+        threading.Thread(
+            target=svc.own_works.ahead, args=(seen.token,), name="own ahead", daemon=True
+        ).start()
+        return seen
     camera: dict[str, Any] | None = None
     if lens:
         try:

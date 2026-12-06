@@ -85,6 +85,12 @@ struct OwnCamera: View {
     /// come (nil: the scan is begun anew): they can be on their way to the
     /// server while he walks to the side.
     var early: ((OwnShots?) -> Void)? = nil
+    /// The wall about the work told the room's light in the scan's first
+    /// photograph (`OwnAhead.light`) and the pair with the phone's
+    /// flash, which is for where no wall and no mount tells it, is left
+    /// out (`OwnPair.spared`; Mateusz 2026-12-06 18:25 UTC: "na pewno 5
+    /// jeżeli zadziała").
+    var walled = false
     /// The server is looking at the photograph: it stays, frozen, under a word.
     var finding: UIImage? = nil
     var findingText = "Szukam dzieła na zdjęciu…"
@@ -115,6 +121,10 @@ struct OwnCamera: View {
     @State private var plain = false
     /// One is being taken in passing: nothing shows of it.
     @State private var quiet = false
+    /// The photograph being taken, in its parts: the ring fills by them.
+    @State private var taking: OwnShotTaking?
+    /// A colour chart beside the work, as the camera sees it now.
+    @State private var chart: [CGPoint]?
     @State private var guide = OwnScanGuide()
     /// The work's outline as the camera sees it now (0–1 on the screen's
     /// picture).
@@ -206,6 +216,7 @@ struct OwnCamera: View {
         look.quarter = quarter
         guard scan != nil else {
             look.live = outline
+            look.chart = chart
             look.down = OwnScanView.down(guide.lean)
             look.advice = OwnScanView.first(upright, aspect: aspect, lean: guide.lean, metres: metres, least: least)
             return look
@@ -318,6 +329,18 @@ struct OwnCamera: View {
         watch()
     }
 
+    /// What the photograph is that the phone is held for now: the first,
+    /// one from a side, or the last of those with the pair after it.
+    private var coming: OwnShotTaking.Kind {
+        guard scan != nil else { return .front }
+        var after = arc
+        after.took(look.angle ?? arc.next)
+        return after.finished && pairing ? .last : .side
+    }
+
+    /// The scan's pair is taken after its last side photograph.
+    private var pairing: Bool { pinning && OwnPair.takes && !walled }
+
     /// The shutter shows: no camera (the demo), or the work is not found.
     private var byHand: Bool { manual || access != .ready }
 
@@ -374,6 +397,14 @@ struct OwnCamera: View {
                 let now = OwnEven.said(spread, was: uneven)
                 if now != uneven { uneven = now }
             }
+            camera.charted = { found in
+                // Before the first photograph only: it is shown found there.
+                let now = scan == nil ? found : nil
+                guard now != chart else { return }
+                chart = now
+                if scan == nil, !shooting { refresh() }
+            }
+            camera.step = { taking?.next() }
             camera.away = { far, limit in
                 // To the centimetre: the LiDAR's numbers tremble.
                 let now = far.map { ($0 * 100).rounded() / 100 }
@@ -399,6 +430,8 @@ struct OwnCamera: View {
             camera.turned = nil
             camera.seen = nil
             camera.lit = nil
+            camera.charted = nil
+            camera.step = nil
             camera.away = nil
             ar.began = nil
             ar.seen = nil
@@ -473,7 +506,9 @@ struct OwnCamera: View {
                 }
             }
             if finding == nil, access == .ready {
-                OwnScanOverlay(look: look, holding: shooting ? nil : holdSince, taking: shooting && !quiet)
+                OwnScanOverlay(
+                    look: look, holding: shooting ? nil : holdSince, taking: quiet ? nil : taking, coming: coming
+                )
             } else if finding == nil, demo != nil {
                 // Without a camera (the demo): where they are taken from.
                 OwnScanPlan(
@@ -504,7 +539,7 @@ struct OwnCamera: View {
         if finding != nil {
             line(findingText)
         } else if access == .ready {
-            OwnScanCaption(look: look)
+            OwnScanCaption(look: look, taking: quiet ? nil : taking?.kind)
         } else if scan != nil {
             line(arc.done(left: true) ? "Zdjęcie z prawej strony dzieła" : "Zdjęcie z lewej strony dzieła")
         } else {
@@ -751,6 +786,8 @@ struct OwnCamera: View {
         // The ring turns until the camera has written the photograph.
         shooting = true
         quiet = passing
+        // (Before the hold is let go of: what it was held for.)
+        taking = passing ? nil : OwnShotTaking(kind: coming)
         holdSince = nil
         if var shots = scan {
             // From where: the phone's count, or (he pressed the shutter
@@ -759,6 +796,7 @@ struct OwnCamera: View {
             let rate = guide.rate, pinned = sight != nil
             let taken: (UIImage?, Data?) -> Void = { image, file in
                 shooting = false
+                taking = nil
                 guard let image else {
                     if passing { plain = true } else { model.notices.warn("Nie udało się zrobić zdjęcia") }
                     return
@@ -790,7 +828,9 @@ struct OwnCamera: View {
                 // The last of them: from where he stands the work is
                 // taken once more without the lamp and with it, and only
                 // then is he told the side is done.
-                let pairs = arc.finished && pinning && OwnPair.takes
+                let pairs = arc.finished && pairing
+                // (The wall told the light: no pair, and the scan says so.)
+                if arc.finished, pinning, OwnPair.takes, walled { note("pair_spared") }
                 if !pairs { told() }
                 if arc.finished {
                     scan = shots
@@ -802,8 +842,11 @@ struct OwnCamera: View {
                         return
                     }
                     shooting = true
+                    // The side's photograph is the first part of the last.
+                    taking = OwnShotTaking(kind: .last, part: 1)
                     camera.lampPair(angle: at) { pair in
                         shooting = false
+                        taking = nil
                         told()
                         if let pair, var now = scan {
                             now.pair = pair
@@ -850,8 +893,10 @@ struct OwnCamera: View {
         guide.zero()
         stands = OwnScanAngle()
         heldAs = quarter
+        let asked = Date.now
         camera.shootFirst { image, file, depth, raw in
             shooting = false
+            taking = nil
             guard let image else {
                 model.notices.warn("Nie udało się zrobić zdjęcia")
                 return
@@ -863,6 +908,8 @@ struct OwnCamera: View {
             began = .now
             // How near the work was and how its focus rested (`OwnReach`).
             trace = camera.focused
+            // And how long the first photograph took (the ring's time).
+            trace["first_took"] = (Date.now.timeIntervalSince(asked) * 100).rounded() / 100
             plain = !OwnScanArc.extras(server: model.serverUpdate?.version)
             let shots = OwnShots(
                 first: image, depth: depth, files: file.map { [$0] } ?? [],
@@ -1024,6 +1071,14 @@ final class OwnCameraSession: NSObject, AVCapturePhotoCaptureDelegate, AVCapture
     /// running picture, by the wall about its outline (`OwnEven.spread`;
     /// nil where no wall tells), every `lightPace` (on the main thread).
     var lit: ((Double?) -> Void)?
+    /// Where a colour chart beside the work lies in the latest picture
+    /// looked at (the corners of its patches, as `seen`'s outline), or
+    /// none (on the main thread).
+    var charted: (([CGPoint]?) -> Void)?
+    /// A part of the photograph being taken is taken (`OwnShotTaking`:
+    /// the first's two photographs and its focus between them, a pair's
+    /// start and each of its two), on the main thread.
+    var step: (() -> Void)?
     /// The LiDAR's running depth, for how far the work is while he aims
     /// (`OwnReach`); in the session only with the LiDAR's camera.
     private let depths = AVCaptureDepthDataOutput()
@@ -1242,7 +1297,10 @@ final class OwnCameraSession: NSObject, AVCapturePhotoCaptureDelegate, AVCapture
         // A long exposure or a high gain: the photograph will be blurred or grainy.
         let device = (connection.inputPorts.first?.input as? AVCaptureDeviceInput)?.device
         let dark = device.map { Self.dim(seconds: $0.exposureDuration.seconds, iso: Double($0.iso)) } ?? false
-        DispatchQueue.main.async { [weak self] in self?.seen?(outline, dark) }
+        DispatchQueue.main.async { [weak self] in
+            self?.seen?(outline, dark)
+            self?.charted?(chart)
+        }
         // How evenly the room lights the work, now and then.
         if lit != nil, Date.now.timeIntervalSince(lightLooked) >= Self.lightPace {
             lightLooked = .now
@@ -1470,6 +1528,7 @@ final class OwnCameraSession: NSObject, AVCapturePhotoCaptureDelegate, AVCapture
                     DispatchQueue.main.async { took(image, file, depth, nil) }
                     return
                 }
+                stepped()
                 if let sharper { use(sharper, depth: false) }
                 // The sensor's light as well, for a colour chart beside the
                 // work to be read in (`PhoneChart`): a photograph of its own.
@@ -1488,10 +1547,16 @@ final class OwnCameraSession: NSObject, AVCapturePhotoCaptureDelegate, AVCapture
                         focused["focus_moving"] = device.isAdjustingFocus ? 1 : 0
                         focused["focus_lens"] = Double((device.lensPosition * 1000).rounded() / 1000)
                     }
+                    stepped()
                     shootSharp(angle, raw: raw, image: image, file: file, depth: depth, took)
                 }
             }
         }
+    }
+
+    /// A part of the photograph being taken is taken (`step`).
+    private func stepped() {
+        DispatchQueue.main.async { [weak self] in self?.step?() }
     }
 
     /// On the camera's queue: `then` once the focus of a camera just put
@@ -1655,6 +1720,8 @@ final class OwnCameraSession: NSObject, AVCapturePhotoCaptureDelegate, AVCapture
             return
         }
         let rest = Array(left.dropFirst())
+        // (The camera is started, or the photograph before this is taken.)
+        stepped()
         let lamp = name != OwnPair.names[0]
         let format = device.activeFormat
         let asked = lamp
