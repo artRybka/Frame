@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.145.550
+
+- Skan własnych dzieł: łączenie zdjęć na telefonie trzyma teraz ok.
+  1,3 GB pamięci zamiast 2,2 do 2,7 GB. Ostatni krok składa obraz po dwa
+  pasy naraz zamiast wszystkich jednocześnie; wynik jest identyczny, krok
+  trwa ok. sekundę dłużej.
+- Aplikacja przed łączeniem wymaga 1,7 GB wolnej pamięci zamiast 2,1 GB
+  (dla zdjęcia 48 MP), więc rzadziej odpuści usuwanie odbić przy drugim
+  skanie pod rząd.
+
 ## 1.145.549
 
 - Spisy muzeów czytane nocą czekają na koniec krótkiej przerwy muzeum,

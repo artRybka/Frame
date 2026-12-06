@@ -48,8 +48,10 @@ Mat subtract(const Mat& first, const Grain& layer, const Mat& mend_, const std::
     int bands = (y1 - y0 + ROWS - 1) / ROWS;
 
     // Each band is worked out by itself: several at a time make the same
-    // picture.
-    cv::parallel_for_(cv::Range(0, bands), [&](const cv::Range& range) {
+    // picture. Never more than `AT_A_TIME` of them: a band holds a quarter of
+    // a gigabyte the while, and a phone's six cores had 2.2 to 2.7 GB of a
+    // 48 MP scan where two at a time have 1.3 to 1.7 GB.
+    auto some = [&](const cv::Range& range) {
         for (int band = range.start; band < range.end; band++) {
             int top = y0 + band * ROWS;
             int count = std::min(ROWS, y1 - top);
@@ -101,7 +103,9 @@ Mat subtract(const Mat& first, const Grain& layer, const Mat& mend_, const std::
             }
             srgb(light).copyTo(out(cv::Rect(x0, top, wide, count)));
         }
-    });
+    };
+    for (int start = 0; start < bands; start += AT_A_TIME)
+        cv::parallel_for_(cv::Range(start, std::min(bands, start + AT_A_TIME)), some);
     return out;
 }
 
@@ -217,6 +221,13 @@ Merged merge(const Mat& first, const std::vector<Mat>& sides, const std::array<c
     mend_ = around(mend_), theirs = around(theirs);
     if (swap) swap->second = around(swap->second);
     mark("mended");
+    // What the whole is not made of is let go before it: half a gigabyte of
+    // the working size's pictures, beside the bands' own.
+    views.clear(), others.clear(), laid.clear();
+    first_own = Alone();
+    known = Marks();
+    for (Mat* gone : {&small, &front8, &front, &alone_, &less, &beside, &layer, &held, &soft, &now, &veiled_, &pressed})
+        gone->release();
     out.image = subtract(first, on, mend_, swap, to_photo, quad, finer_, &theirs);
     out.removed = round4(removed);
     mark("whole");

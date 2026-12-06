@@ -192,12 +192,14 @@ final class PhoneScanTests: XCTestCase {
         XCTAssertFalse(PhoneScan.beyond([], cleaned: had))
     }
 
-    /// The merge of 48 MP holds some 1.6 GB at its most: with less to
-    /// spare the server makes the scan.
+    /// The merge of 48 MP holds some 1.4 GB at its most, and hardly less
+    /// of a smaller photograph: with less to spare the scan is not merged.
     func testThePhoneMakesTheScanOnlyWithTheMemoryToSpare() {
         let pixels = 8064 * 6048
         XCTAssertFalse(PhoneScan.roomy(pixels: pixels, available: 1 << 30))
-        XCTAssertTrue(PhoneScan.roomy(pixels: pixels, available: 3 << 30))
+        XCTAssertTrue(PhoneScan.roomy(pixels: pixels, available: 2 << 30))
+        XCTAssertFalse(PhoneScan.roomy(pixels: 4032 * 3024, available: 1 << 30))
+        XCTAssertGreaterThan(PhoneScan.wanted(pixels: pixels), 1400 << 20)
         // The system does not say: tried.
         XCTAssertTrue(PhoneScan.roomy(pixels: pixels, available: 0))
     }
@@ -945,9 +947,9 @@ final class PhoneScanTests: XCTestCase {
         let small = UIImage()
         let shots = OwnShots(first: small, sides: [small, small], files: [file, file, file])
         XCTAssertNil(OwnPhoneScan.cannot(shots, size: (30, 40), available: 0))
-        XCTAssertNil(OwnPhoneScan.cannot(shots, size: (30, 40), available: 30 * 40 * PhoneScan.bytesPerPixel))
+        XCTAssertNil(OwnPhoneScan.cannot(shots, size: (30, 40), available: PhoneScan.wanted(pixels: 30 * 40)))
         let short = OwnPhoneScan.cannot(shots, size: (30, 40), available: 1000)
-        XCTAssertEqual(short, .memory(spare: 1000, wanted: 30 * 40 * PhoneScan.bytesPerPixel))
+        XCTAssertEqual(short, .memory(spare: 1000, wanted: PhoneScan.wanted(pixels: 30 * 40)))
         XCTAssertEqual(
             OwnPhoneScan.Cannot.memory(spare: 1800 << 20, wanted: 2146 << 20).told,
             "memory: 1800 MB to spare of the 2146 MB a scan takes"
