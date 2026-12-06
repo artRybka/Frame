@@ -37,6 +37,33 @@ final class TermLookup {
     /// answer is on its way.
     @ObservationIgnored private var newToday = 0
 
+    /// Szukaj's own field keeps its last searches (`RecentSearches`); a
+    /// playlist's field and its editor's keep none.
+    var remembers = false
+    /// Whose last searches are shown (`Me.id`): each person's own (Mateusz
+    /// 2026-12-06: "Indywidualnie dla każdego użytkownika").
+    private(set) var searcher: String?
+    /// The last searches, newest first: what each pick put in the field.
+    private(set) var recent: [[SearchToken]] = []
+
+    /// Shows `person`'s last searches (kept on this phone, by person; read
+    /// again each time, three small entries).
+    func remember(as person: String, from defaults: UserDefaults = .standard) {
+        guard remembers else { return }
+        searcher = person
+        recent = RecentSearches.read(person, from: defaults)
+    }
+
+    /// The last searches for the bottom of the suggestions: none already in
+    /// the field, nor the row Return picks.
+    func recentShown(besides tokens: [SearchToken]) -> [[SearchToken]] {
+        let chosen = chosen
+        return recent.filter { entry in
+            guard let first = entry.first else { return false }
+            return !tokens.contains(first) && first != chosen
+        }
+    }
+
     /// The playlist the field searches in (the magnifier on its page):
     /// the suggestions counted in its works, no museums. nil: Szukaj.
     var playlist: Int?
@@ -251,8 +278,21 @@ final class TermLookup {
     /// 2026-11-13 22:45: „Po kliknięciu dostaje jednak listę jak przy słowie
     /// kluczowym?”).
     func pick(_ token: SearchToken, into tokens: Binding<[SearchToken]>) {
-        for chip in [token] + Self.artist(of: token, in: hits) where !tokens.wrappedValue.contains(chip) {
+        put([token] + Self.artist(of: token, in: hits), into: tokens)
+    }
+
+    /// One of the last searches put in again, as it was.
+    func pickRecent(_ entry: [SearchToken], into tokens: Binding<[SearchToken]>) {
+        put(entry, into: tokens)
+    }
+
+    private func put(_ chips: [SearchToken], into tokens: Binding<[SearchToken]>) {
+        for chip in chips where !tokens.wrappedValue.contains(chip) {
             tokens.wrappedValue.append(chip)
+        }
+        if let searcher, !chips.isEmpty {
+            recent = RecentSearches.adding(chips, to: recent)
+            RecentSearches.write(recent, for: searcher)
         }
         text = ""
         hits = []
@@ -441,6 +481,7 @@ private struct TermSearch: ViewModifier {
             }
             .task(id: lookup.trimmed) {
                 lookup.owner = model.isOwner
+                lookup.remember(as: model.me?.id ?? RecentSearches.thisPhone)
                 await lookup.lookUp(model.backend, vocabulary: model.vocabulary)
             }
     }
@@ -729,6 +770,18 @@ struct TermSuggestions: View {
                     .foregroundStyle(Theme.inkSoft)
                     .padding(12)
             }
+            // The last three searches, at the bottom (Mateusz 2026-12-06:
+            // "Dodajmy proszę jeszcze na dole podpowiedzi historię 3
+            // ostatnich wyszukań").
+            let recent = lookup.recentShown(besides: tokens)
+            if !recent.isEmpty {
+                Divider()
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 4)
+                ForEach(recent, id: \.self) { entry in
+                    recentRow(entry)
+                }
+            }
         }
         .padding(.vertical, 4)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -745,6 +798,19 @@ struct TermSuggestions: View {
             row(mark: token.kind, icon: token.icon, title: token.shownName, kind: token.kindName, detail: "",
                 count: nil, chosen: true) { pick(token, fromMuseums: false) }
         }
+    }
+
+    /// A last search: its chip's name, "Ostatnio szukane" and its kind (a title
+    /// with its artist).
+    private func recentRow(_ entry: [SearchToken]) -> some View {
+        let first = entry[0]
+        let artist = entry.dropFirst().first { $0.kind == "artist" }
+        let kind = first.kind == SearchToken.titleKind ? "Dzieło" : first.kindName
+        return row(
+            mark: RecentSearches.mark, icon: RecentSearches.icon, title: first.shownName,
+            kind: "Ostatnio szukane · \(kind)",
+            detail: artist.map { Names.artist($0.name) } ?? "", count: nil
+        ) { lookup.pickRecent(entry, into: $tokens) }
     }
 
     private func hitRow(_ hit: TermHit, fromMuseums: Bool, chosen: Bool) -> some View {
@@ -1034,5 +1100,34 @@ private final class ScrollSpeed {
         }
         offset = new
         time = at
+    }
+}
+
+/// The last searches in Szukaj, each person's own, kept on this phone
+/// (Mateusz 2026-12-06): what each pick put in the field (a title with its
+/// artist), newest first, `kept` of them.
+enum RecentSearches {
+    static let kept = 3
+    /// Whose they are when the server doesn't say who this is.
+    static let thisPhone = "this-phone"
+    /// The rows' mark: a kind `GroupMark` doesn't draw, so the symbol.
+    static let mark = "recent"
+    static let icon = "clock.arrow.circlepath"
+
+    static func key(_ person: String) -> String { "search.recent." + person }
+
+    static func adding(_ entry: [SearchToken], to recent: [[SearchToken]]) -> [[SearchToken]] {
+        Array(([entry] + recent.filter { $0.first != entry.first }).prefix(kept))
+    }
+
+    static func read(_ person: String, from defaults: UserDefaults = .standard) -> [[SearchToken]] {
+        guard let data = defaults.data(forKey: key(person)),
+              let recent = try? JSONDecoder().decode([[SearchToken]].self, from: data) else { return [] }
+        return Array(recent.filter { !$0.isEmpty }.prefix(kept))
+    }
+
+    static func write(_ recent: [[SearchToken]], for person: String, to defaults: UserDefaults = .standard) {
+        guard let data = try? JSONEncoder().encode(recent) else { return }
+        defaults.set(data, forKey: key(person))
     }
 }

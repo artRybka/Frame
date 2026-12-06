@@ -125,6 +125,34 @@ final class TermLookupTests: XCTestCase {
         XCTAssertTrue(rules.isEmpty)
     }
 
+    /// The last three searches, each person's own, newest first; a title
+    /// comes back with its artist (Mateusz 2026-12-06).
+    func testLastSearchesArePerPerson() {
+        let defaults = UserDefaults(suiteName: "recent-searches-test")!
+        defaults.removePersistentDomain(forName: "recent-searches-test")
+        let word = { (w: String) in SearchToken(kind: "word", key: w, name: w) }
+        var recent: [[SearchToken]] = []
+        for w in ["a", "b", "c", "d", "b"] { recent = RecentSearches.adding([word(w)], to: recent) }
+        XCTAssertEqual(recent, [[word("b")], [word("d")], [word("c")]])
+        RecentSearches.write(recent, for: "anna", to: defaults)
+        XCTAssertEqual(RecentSearches.read("anna", from: defaults), recent)
+        XCTAssertEqual(RecentSearches.read("piotr", from: defaults), [])
+
+        // A playlist's field keeps none.
+        let other = TermLookup()
+        other.remember(as: "anna", from: defaults)
+        XCTAssertEqual(other.recent, [])
+
+        let lookup = TermLookup()
+        lookup.remembers = true
+        lookup.remember(as: "anna", from: defaults)
+        XCTAssertEqual(lookup.recent, recent)
+        lookup.text = "d"
+        // Not the row Return picks, nor what the field already has.
+        XCTAssertEqual(lookup.recentShown(besides: [word("c")]), [[word("b")]])
+        defaults.removePersistentDomain(forName: "recent-searches-test")
+    }
+
     /// A work's title typed whole: the words stay first and Return's, the
     /// work a row under them (Mateusz 2026-12-06: "Na 1 pozycji (domyślnej
     /// wyboru) szukanie słowem albo autor. Propozycje nazw dzieł, kierunków,
