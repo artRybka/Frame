@@ -100,9 +100,6 @@ struct OwnCamera: View {
     /// The server is looking at the photograph: it stays, frozen, under a word.
     var finding: UIImage? = nil
     var findingText = "Szukam dzieła na zdjęciu…"
-    /// Shows the scan's guide again (`OwnScanIntro`): the "?" at the top
-    /// right, before the first photograph.
-    var help: (() -> Void)? = nil
 
     @Environment(AppModel.self) private var model
     @State private var camera = OwnCameraSession()
@@ -147,6 +144,8 @@ struct OwnCamera: View {
     /// The work's outline as the camera sees it now (0–1 on the screen's
     /// picture).
     @State private var outline: [CGPoint]?
+    /// That outline as it is drawn before the first photograph: steadied.
+    @State private var shown = OwnOutlineShown()
     /// Since when no outline has been seen.
     @State private var lostSince: Date? = .now
     /// The outline at the first photograph, as the world stands.
@@ -234,7 +233,7 @@ struct OwnCamera: View {
         look.quarter = quarter
         guard scan != nil else {
             look.several = several
-            look.live = outline
+            look.live = outline == nil ? nil : shown.corners ?? outline
             look.chart = chart
             look.down = OwnScanView.down(guide.lean)
             look.advice = OwnScanView.first(upright, aspect: aspect, lean: guide.lean, metres: metres, least: least)
@@ -492,16 +491,6 @@ struct OwnCamera: View {
                     Button("Pomiń") { finish() }
                         .buttonStyle(.glass)
                         .disabled(shooting)
-                } else if let help {
-                    Button(action: help) {
-                        Image(systemName: "questionmark")
-                            .font(.body.weight(.semibold))
-                            .frame(width: 44, height: 44)
-                    }
-                    .buttonStyle(.glass)
-                    .buttonBorderShape(.circle)
-                    .disabled(shooting)
-                    .accessibilityLabel("Jak skanować")
                 } else {
                     Color.clear.frame(width: 44, height: 44)
                 }
@@ -633,6 +622,7 @@ struct OwnCamera: View {
                 withAnimation(.easeInOut(duration: 0.25)) { manual = true }
             }
         }
+        shown.see(outline, held: holdSince != nil)
         refresh(fresh: found != nil)
     }
 

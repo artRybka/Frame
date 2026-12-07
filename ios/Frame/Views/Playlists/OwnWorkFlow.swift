@@ -141,17 +141,6 @@ struct OwnWorkFlow: View {
     /// camera's own photographs never go to the server one by one.
     @State private var here: OwnHere?
 
-    /// The scan's guide before the camera: nil, by itself where it has not
-    /// been seen (`GuideSeen`; never in the demo, whose screens open as
-    /// they are asked for); true once he asks for it with the camera's
-    /// "?", false once he has gone through it or passed it by.
-    @State private var guide: Bool?
-
-    private var guiding: Bool {
-        if LaunchRoute.screen == "own-guide" { return guide ?? true }
-        return guide ?? (!model.demoMode && photo == nil && !GuideSeen.seen(OwnScanIntro.name))
-    }
-
     private var retaking: Item? {
         if case let .retake(item) = mode { return item }
         return nil
@@ -166,13 +155,10 @@ struct OwnWorkFlow: View {
                 case .photo:
                     if ["own-scan", "own-scan2"].contains(LaunchRoute.screen) {
                         OwnScanSketch(close: back)  // the scan's camera as a scene, for screenshots
-                    } else if guiding {
-                        // The scan explained before the first one, and when asked for.
-                        OwnScanIntro(close: back) { guide = false }
                     } else {
                         OwnCamera(
                             close: back, took: take, early: early, walled: OwnPair.spared && OwnAhead.spares(firstLight),
-                            finding: finding ? photo : nil, findingText: findingText, help: { guide = true }
+                            finding: finding ? photo : nil, findingText: findingText
                         )
                     }
                 case .cut:

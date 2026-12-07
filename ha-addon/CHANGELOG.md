@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.145.568
+
+- Skan, pierwsze zdjęcie: znalezione dzieło oznaczają cztery białe
+  narożniki z ciemną krawędzią, odsunięte trochę od dzieła. Nie skaczą:
+  drobne drgania są pomijane, ruch jest płynny, a podczas odliczania
+  stoją w miejscu.
+- Skan: rozpoznana karta koloru dostaje duże zielone kółko z „ptaszkiem”
+  na środku zamiast ramki i napisu.
+- Instrukcja skanowania z 1.145.567 i znak „?” w aparacie usunięte.
+  `Design/GestureGuide.swift` zostaje dla instrukcji Galerii.
+
 ## 1.145.567
 
 - Skan własnego dzieła: przed pierwszym skanem aplikacja pokazuje

@@ -15,7 +15,7 @@ struct PlaylistsView: View {
     /// The same for the cards of the grid (`CardsGrid`).
     @State private var lift = ScrollLift()
     /// "Dodaj własne dzieło" on the whole screen.
-    @State private var addingOwn = ["own-start", "own-scan", "own-scan2", "own-guide", "own-cut", "own-balance", "own-bright", "own-describe", "own-card"].contains(LaunchRoute.screen)
+    @State private var addingOwn = ["own-start", "own-scan", "own-scan2", "own-cut", "own-balance", "own-bright", "own-describe", "own-card"].contains(LaunchRoute.screen)
 
     private var active: PlaylistSummary? {
         guard let id = model.settings?.playlistId else { return nil }
