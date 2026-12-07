@@ -285,6 +285,27 @@ int frame_scan_even_pixels(unsigned char* pixels, int rows, int columns, const f
     }
 }
 
+int frame_scan_glints_pixels(unsigned char* pixels, int rows, int columns, const double* work, int length,
+                             char* error, int error_size) {
+    try {
+        if (!pixels || rows <= 0 || columns <= 0) return failed("no pixels", error, error_size);
+        if (length < 3 || length % 2 == 0) return failed("no such line", error, error_size);
+        cv::Mat photo(rows, columns, CV_8UC3, pixels);
+        cv::Point2d quad[4];
+        for (int k = 0; work && k < 4; k++) quad[k] = cv::Point2d(work[2 * k], work[2 * k + 1]);
+        frame::scan::glints(photo, work ? quad : nullptr, length);
+        return 0;
+    } catch (const std::exception& err) {
+        return failed(err.what(), error, error_size);
+    } catch (...) {
+        return failed("the sparks could not be taken out", error, error_size);
+    }
+}
+
+int frame_scan_glints_length(double pixels, double millimetres) {
+    return frame::scan::glint_length(pixels, millimetres);
+}
+
 int frame_scan_raw_cells(void) { return frame::raw::CELLS * frame::raw::CELLS * frame::raw::CELLS; }
 
 int frame_scan_raw_learn(const unsigned char* picture, const unsigned char* truth, int rows, int columns,

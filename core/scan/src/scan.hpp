@@ -135,4 +135,11 @@ Even find_even(const cv::Mat& picture, const cv::Point2d work[4], const cv::Poin
 /// `evenness.apply`, in place.
 void even(cv::Mat& photo, const Even& field);
 
+/// `glints.length`: how long a line is for a work whose longer side is
+/// `pixels` in the photograph and `millimetres` on the wall (0: unknown).
+int glint_length(double pixels, double millimetres);
+/// `glints.apply`, in place: the sparks of a canvas's weave taken out of
+/// `photo` (8 bits, sRGB) within `work`'s corners (null: all of it).
+void glints(cv::Mat& photo, const cv::Point2d* work, int length);
+
 }  // namespace frame::scan

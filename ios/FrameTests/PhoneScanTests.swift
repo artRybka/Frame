@@ -1520,6 +1520,83 @@ final class PhoneScanTests: XCTestCase {
         XCTAssertNil(OwnEven.held(nil, about: work))
     }
 
+    /// What `glints.apply` makes of the canvas drawn below with lines 17
+    /// and 7 pixels long, and how many of its places change (the server's
+    /// `tests/test_scan_core.py` draws the same and holds these).
+    static let glintSums: [Int] = [17086469, 13056399, 12040357]
+    static let glintShortSums: [Int] = [17092363, 13059822, 12042489]
+    static let glintChanged = 2581
+    /// `glints.length` of a work 4800 pixels long that is unmeasured, 300,
+    /// 400, 600 and 2000 mm long, and of one of 6000 pixels and 150 mm.
+    static let glintLengths: [Int] = [17, 17, 13, 9, 7, 17]
+
+    /// His Girl with a Pearl of 2026-12-07: the sparks of a canvas's weave
+    /// go where he turns that on, what is painted stays (a line drawn with
+    /// a brush, a dot of red), and nothing outside the work's corners. A
+    /// work taller than a band of the core's, so that the bands' joins
+    /// are held too.
+    func testACanvassSparksAreTakenOutAsTheServerDoes() throws {
+        let rows = 640, columns = 200
+        var pixels = [UInt8](repeating: 0, count: rows * columns * 3)
+        var spark = [Bool](repeating: false, count: rows * columns)
+        for y in 0 ..< rows {
+            for x in 0 ..< columns {
+                let at = (y * columns + x) * 3
+                let light = x >= 100 ? 1 : 0
+                pixels[at] = UInt8(60 + 136 * light + (x * 3 + y * 5) % 9)
+                pixels[at + 1] = UInt8(44 + 106 * light + (x * 5 + y * 3) % 7)
+                pixels[at + 2] = UInt8(40 + 100 * light + (x * 7 + y) % 5)
+                if x % 11 == 3 || x % 11 == 4, y % 13 == 5 || y % 13 == 6 {
+                    (pixels[at], pixels[at + 1], pixels[at + 2]) = (236, 232, 226)
+                    spark[y * columns + x] = true
+                }
+                if (300 ..< 303).contains(y), (20 ..< 180).contains(x) {
+                    (pixels[at], pixels[at + 1], pixels[at + 2]) = (238, 236, 230)
+                    spark[y * columns + x] = false
+                }
+                if (100 ..< 104).contains(y), (150 ..< 154).contains(x) {
+                    (pixels[at], pixels[at + 1], pixels[at + 2]) = (220, 40, 30)
+                    spark[y * columns + x] = false
+                }
+            }
+        }
+        let work: [[Double]] = [[0.1, 0.05], [0.9, 0.05], [0.9, 0.95], [0.1, 0.95]]
+        for (length, held) in [(17, Self.glintSums), (7, Self.glintShortSums)] {
+            var made = pixels
+            try ScanCore.glints(&made, rows: rows, columns: columns, work: work, length: length)
+            var sums = [0, 0, 0], changed = 0
+            for n in 0 ..< rows * columns {
+                for c in 0 ..< 3 { sums[c] += Int(made[n * 3 + c]) }
+                if (0 ..< 3).contains(where: { made[n * 3 + $0] != pixels[n * 3 + $0] }) { changed += 1 }
+                let y = n / columns, x = n % columns
+                // Nothing outside his corners, and nothing of what is painted.
+                let inside = (32 ..< 608).contains(y) && (20 ..< 180).contains(x)
+                let line = (300 ..< 303).contains(y) && (30 ..< 170).contains(x)
+                let dot = (100 ..< 104).contains(y) && (150 ..< 154).contains(x)
+                if !inside || line || dot {
+                    for c in 0 ..< 3 { XCTAssertEqual(made[n * 3 + c], pixels[n * 3 + c], "length \(length) at \(x), \(y)") }
+                }
+                // A spark is left near its paint: far darker than it was.
+                if inside, spark[n] { XCTAssertLessThan(Int(made[n * 3 + 1]), 215, "length \(length) at \(x), \(y)") }
+            }
+            for c in 0 ..< 3 {
+                XCTAssertEqual(Double(sums[c]), Double(held[c]), accuracy: 60, "length \(length) channel \(c)")
+            }
+            XCTAssertEqual(Double(changed), Double(Self.glintChanged), accuracy: 4, "length \(length)")
+        }
+
+        // A line is about a millimetre of the work, never longer than was tried.
+        let sizes: [(Double, Double?)] = [(4800, nil), (4800, 300), (4800, 400), (4800, 600), (4800, 2000), (6000, 150)]
+        XCTAssertEqual(sizes.map { ScanCore.glintLength(pixels: $0.0, millimetres: $0.1) }, Self.glintLengths)
+        // The work's longer side in the photograph, by his corners.
+        XCTAssertEqual(OwnSparks.longer(work, rows: rows, columns: columns), 576, accuracy: 1e-6)
+        XCTAssertEqual(OwnSparks.longer(nil, rows: rows, columns: columns), 640)
+        XCTAssertEqual(OwnSparks(work: work, millimetres: 36).length(rows: rows, columns: columns), 17)
+        XCTAssertEqual(OwnSparks(work: work, millimetres: 100).length(rows: rows, columns: columns), 7)
+        XCTAssertThrowsError(try ScanCore.glints(&pixels, rows: rows, columns: columns, work: [[0, 0]], length: 17))
+        XCTAssertThrowsError(try ScanCore.glints(&pixels, rows: rows, columns: columns, work: nil, length: 8))
+    }
+
     /// What `evenness.by_lamp` says of the pair drawn below (the server's
     /// `tests/test_scan_core.py` draws the same and holds these).
     static let lampLight: [Double] = [-2.284356, -0.505035, 0.358463, 0.0, 0.0, 0.0]

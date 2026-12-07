@@ -194,6 +194,20 @@ uv run mypy src
   `near`). His lens is wide open
   at f/1.48 in every photograph: stopping it down (iOS 27's
   `lensAperture`) needs Xcode 27 on CI.
+  The sparks a canvas's weave and a paint's ridges throw back at the
+  camera go out of a scan only where he turns that on at the scan's page
+  (`OwnSparks`, off at every scan; Mateusz 2026-12-07, of his Girl with
+  a Pearl): `imaging/glints.py` is the truth (what a place has over the
+  brightest thing a millimetre long through it any way, where that is
+  much and pale; the line's length by the LiDAR's size of the work,
+  `glints.length`), the core's `scan_glint.cpp` the phone's (checked
+  with `tools/glint.py`, its numbers through `tools/constants.py`, the
+  app's fixture held by `tests/test_scan_core.py`), done within his
+  corners after the room's light and before the balance and the
+  brightness. Never by itself: on his cows behind glass it greyed the
+  small white lettering, and neither the side photographs (58 % of a
+  canvas's sparks told, 19 % of the print still touched) nor the weave's
+  rhythm told canvas from print.
   The ways below are what older apps and his scans kept before it use.
   The merge of a scan (`imaging/reflections.py`) is written a second time
   in C++ for the phone (`core/scan`), and the phone makes his scans with

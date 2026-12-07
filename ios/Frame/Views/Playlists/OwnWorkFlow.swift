@@ -101,6 +101,10 @@ struct OwnWorkFlow: View {
     @State private var evened: (photo: UIImage, clean: UIImage?)?
     @State private var comparedEven: (before: UIImage, after: UIImage)?
     @State private var even = true
+    /// Whether his canvas's sparks are taken out of the scan (`OwnSparks`;
+    /// Mateusz 2026-12-07): his to turn on at each scan, never on by
+    /// itself (it greys a print's small white lettering).
+    @State private var sparks = false
     /// A scan's photographs on their way to the server from the moment
     /// each is taken.
     @State private var sending = OwnSending()
@@ -172,6 +176,7 @@ struct OwnWorkFlow: View {
                             balance: incoming?.chart == nil && !lightable ? $balance : nil,
                             bright: lightable ? $bright : nil,
                             even: comparedEven != nil ? $even : nil,
+                            sparks: here != nil ? $sparks : nil,
                             again: again,
                             next: { single in
                                 Task {
@@ -309,6 +314,7 @@ struct OwnWorkFlow: View {
         evened = nil
         comparedEven = nil
         even = true
+        sparks = false
         merging?.cancel()
         merging = nil
         mergeLater = nil
@@ -592,6 +598,12 @@ struct OwnWorkFlow: View {
         let bright = lightable ? self.bright : nil
         let first = made.first, mergedStraight = made.made?.straight
         let light = even ? evenField : nil
+        // His canvas's sparks, where he turned that on: within his
+        // corners, by the size the LiDAR told of the work.
+        let sized = corners.flatMap { depth?.size($0) }
+        let glints = sparks
+            ? OwnSparks(work: cutShown, millimetres: sized.map { max($0.heightCm, $0.widthCm) * 10 })
+            : nil
         // Pixel for pixel where the phone kept them so: the chart's
         // colours' picture (only where that is the first), the merge's.
         let firstWhole = phoneChart.flatMap { $0.file == first ? $0.whole : nil }
@@ -599,7 +611,7 @@ struct OwnWorkFlow: View {
         guard let finished = await Task.detached(priority: .userInitiated, operation: {
             OwnFinish.make(
                 first: first, merged: scan, mergedStraight: mergedStraight, bend: bend, balance: balance,
-                bright: bright, even: light, firstWhole: firstWhole, mergedWhole: mergedWhole
+                bright: bright, even: light, sparks: glints, firstWhole: firstWhole, mergedWhole: mergedWhole
             )
         }).value
         else {
@@ -620,6 +632,13 @@ struct OwnWorkFlow: View {
         if let evenField {
             note["light"] = evenField.told
             note["evened"] = finished.evened
+        }
+        // His canvas's sparks: asked for, and the line they went by.
+        if let glints {
+            var spark: [String: Any] = ["taken": finished.sparks != nil]
+            if let length = finished.sparks { spark["length"] = length }
+            if let millimetres = glints.millimetres { spark["millimetres"] = millimetres.rounded() }
+            note["sparks"] = spark
         }
         // The corners the light was looked for by (his, on the photograph
         // shown) and the frame's: what the scan's making is tested on.

@@ -1,5 +1,5 @@
 // Made by tools/constants.py from server/src/frame_server/imaging/reflections.py
-// (and cut.py, crop_model.py, descreen.py, restorer.py, rawchart.py, brightness.py, evenness.py): the numbers are set
+// (and cut.py, crop_model.py, descreen.py, restorer.py, rawchart.py, brightness.py, evenness.py, glints.py): the numbers are set
 // there (and told there why),
 // never here.
 #pragma once
@@ -301,3 +301,20 @@ inline constexpr double TINT_MOST = 0.15;
 inline constexpr double TOP = 0.97;
 
 }  // namespace frame::even
+
+namespace frame::glint {
+
+inline constexpr double BLUR = 0.7;
+inline constexpr int BLUR_WIDE = 7;
+inline constexpr double KEEP = 0.6;
+inline constexpr int LENGTH = 17;
+inline constexpr int LENGTH_LEAST = 7;
+inline constexpr double LOW = 0.03;
+inline constexpr int MARGIN = 32;
+inline constexpr double REL = 0.35;
+inline constexpr double SOFT = 2.0;
+inline constexpr double SPAN = 1.06;
+inline constexpr int WAYS = 8;
+inline constexpr double WHITE = 0.25;
+
+}  // namespace frame::glint

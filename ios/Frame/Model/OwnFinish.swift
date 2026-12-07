@@ -137,6 +137,39 @@ enum OwnLensChoice {
     }
 }
 
+/// The sparks a canvas's weave and a paint's ridges throw back at the
+/// camera, taken out of a scan where he turns it on at the scan's page
+/// (Mateusz 2026-12-07; the server's `imaging/glints.py`, the core's
+/// `scan_glint.cpp`). Never done by itself: on a print behind glass the
+/// same step greys small white lettering.
+struct OwnSparks: Sendable, Equatable {
+    /// The work's corners on the photograph the scan is made of (0–1
+    /// across and down); nil, the photograph whole.
+    var work: [[Double]]?
+    /// The work's longer side on the wall, in millimetres (the LiDAR's);
+    /// nil where nobody measured.
+    var millimetres: Double?
+
+    /// How long (pixels) what is under a spark is, in a photograph of
+    /// `rows` × `columns`: about a millimetre of the work where its size
+    /// is known (`glints.length`).
+    func length(rows: Int, columns: Int) -> Int {
+        ScanCore.glintLength(pixels: Self.longer(work, rows: rows, columns: columns), millimetres: millimetres)
+    }
+
+    /// The work's longer side in the photograph, in pixels: the longer of
+    /// its two pairs of sides, each pair's mean.
+    static func longer(_ work: [[Double]]?, rows: Int, columns: Int) -> Double {
+        guard let work, work.count == 4, work.allSatisfy({ $0.count == 2 }) else {
+            return Double(max(rows, columns))
+        }
+        func side(_ a: Int, _ b: Int) -> Double {
+            hypot((work[a][0] - work[b][0]) * Double(columns), (work[a][1] - work[b][1]) * Double(rows))
+        }
+        return max((side(0, 1) + side(2, 3)) / 2, (side(1, 2) + side(3, 0)) / 2)
+    }
+}
+
 /// The scan made whole on the phone (Mateusz 2026-12-05 13:15 UTC: "Cała
 /// obróbka na telefonie. Na serwer idzie już połączone, jedno zdjęcie."):
 /// the one photograph the work is made of, as the server made it of the
@@ -151,6 +184,9 @@ enum OwnFinish {
         var seconds: Double
         /// The room's light was taken out of it (`OwnEven`).
         var evened = false
+        /// The sparks of its canvas were taken out of it (`OwnSparks`),
+        /// with lines this long; nil, they were not.
+        var sparks: Int?
     }
 
     /// `merged`: the scan the phone made (a plain JPEG, without `bend`
@@ -158,7 +194,8 @@ enum OwnFinish {
     /// photograph as taken (the camera's file, or in a chart's colours).
     /// `even`: the room's light to take out of it (found in the
     /// photograph he saw, which is this one small), before the balance
-    /// and how light it is. nil where it could not be made.
+    /// and how light it is. `sparks`: his canvas's sparks to take out
+    /// of it, after the light. nil where it could not be made.
     ///
     /// `firstWhole`, `mergedWhole`: the same two pixel for pixel, where
     /// the phone kept them so (`OwnScanFile`): the finished scan is then
@@ -166,7 +203,8 @@ enum OwnFinish {
     /// 2026-12-06 09:16 UTC: "Jeden zapis JPEG… Zależy mi na jakości").
     static func make(
         first: Data, merged: Data?, mergedStraight: OwnBend?, bend: OwnBend?, balance: Double, bright: Double?,
-        even: ScanCore.Even? = nil, firstWhole: OwnScanFile? = nil, mergedWhole: OwnScanFile? = nil
+        even: ScanCore.Even? = nil, sparks: OwnSparks? = nil, firstWhole: OwnScanFile? = nil,
+        mergedWhole: OwnScanFile? = nil
     ) -> Made? {
         let began = ProcessInfo.processInfo.systemUptime
         let base = merged ?? first
@@ -175,7 +213,8 @@ enum OwnFinish {
         let bending = straight == nil ? bend : nil
         // The phone's own scan as a JPEG alone, with nothing more to do:
         // as it is.
-        if merged != nil, whole == nil, bending == nil, abs(balance) < 1e-3, bright == nil, even == nil {
+        if merged != nil, whole == nil, bending == nil, abs(balance) < 1e-3, bright == nil, even == nil,
+           sparks == nil {
             return Made(file: base, straight: straight, seconds: 0)
         }
         return autoreleasepool {
@@ -196,6 +235,14 @@ enum OwnFinish {
             if let even, (try? ScanCore.even(&pixels, rows: rows, columns: columns, by: even)) != nil {
                 evened = true
             }
+            var sparked: Int?
+            if let sparks {
+                let length = sparks.length(rows: rows, columns: columns)
+                if (try? ScanCore.glints(&pixels, rows: rows, columns: columns, work: sparks.work, length: length))
+                    != nil {
+                    sparked = length
+                }
+            }
             OwnBalance.apply(&pixels, balance: balance)
             if let bright {
                 guard (try? ScanCore.bright(&pixels, rows: rows, columns: columns, bright: bright)) != nil
@@ -205,7 +252,8 @@ enum OwnFinish {
                 pixels: Data(pixels), rows: rows, columns: columns, quality: PhoneScan.finished
             ) else { return nil }
             return Made(
-                file: file, straight: straight, seconds: ProcessInfo.processInfo.systemUptime - began, evened: evened
+                file: file, straight: straight, seconds: ProcessInfo.processInfo.systemUptime - began, evened: evened,
+                sparks: sparked
             )
         }
     }
