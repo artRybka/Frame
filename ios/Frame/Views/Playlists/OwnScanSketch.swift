@@ -218,13 +218,7 @@ struct OwnScanSketch: View {
     /// The demo's wall photograph as the wall shows from `degrees` to the
     /// side (the phone as far from the work and aiming at it).
     private static func wall(from degrees: Double) -> UIImage? {
-        DemoOwn.photo().flatMap { wall($0, from: degrees) }
-    }
-
-    /// `photo`, the demo's wall, as it shows from `degrees` to the side
-    /// (the scan's guide plays it turning, `OwnScanIntro`).
-    static func wall(_ photo: UIImage, from degrees: Double) -> UIImage? {
-        guard let source = CIImage(image: photo) else { return nil }
+        guard let photo = DemoOwn.photo(), let source = CIImage(image: photo) else { return nil }
         guard degrees != 0 else { return photo }
         let w = source.extent.width, h = source.extent.height
         let centre = OwnScanView.middle(DemoOwn.outer.map { CGPoint(x: $0[0], y: $0[1]) })
