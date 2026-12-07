@@ -2,13 +2,13 @@
 the museum crop's as `imaging/cut.py` and `imaging/crop_model.py` have them, and the restorer's as
 `imaging/descreen.py` and `restorer.py` have them, and the colour chart read on the phone's as
 `imaging/rawchart.py` and `imaging/brightness.py` have them, and the light's evening's as
-`imaging/evenness.py` has them, and the sparks' as `imaging/glints.py` has them, so
+`imaging/evenness.py` has them, so
 the C++ core cannot fall out of step with them unnoticed (`tests/test_scan_core.py` makes the file
 again and compares). Run it with the server's Python: `cd server && uv run python
 ../core/scan/tools/constants.py > ../core/scan/src/constants.hpp`."""
 
 from frame_server import restorer
-from frame_server.imaging import brightness, crop_model, cut, descreen, evenness, glints, rawchart
+from frame_server.imaging import brightness, crop_model, cut, descreen, evenness, rawchart
 from frame_server.imaging import reflections as R
 
 #: What of `restorer.py` the phone's restorer goes by (`scan_restore.cpp`).
@@ -20,7 +20,7 @@ RESTORER = ("COLOUR_SIGMA", "GRAIN_SIGMA", "DRAWN", "LAID_SIDE", "LAID_MATCH", "
 def text() -> str:
     lines = [
         "// Made by tools/constants.py from server/src/frame_server/imaging/reflections.py",
-        "// (and cut.py, crop_model.py, descreen.py, restorer.py, rawchart.py, brightness.py, evenness.py, glints.py): the numbers are set",
+        "// (and cut.py, crop_model.py, descreen.py, restorer.py, rawchart.py, brightness.py, evenness.py): the numbers are set",
         "// there (and told there why),",
         "// never here.",
         "#pragma once\n\n#include <array>\n\nnamespace frame::scan {\n",
@@ -36,9 +36,7 @@ def text() -> str:
                        "LUMA": tuple(float(v) for v in rawchart.LUMA)})
     lines.append("\n}  // namespace frame::raw\n\nnamespace frame::even {\n")
     lines += _numbers({n: getattr(evenness, n) for n in vars(evenness)})
-    lines.append("\n}  // namespace frame::even\n\nnamespace frame::glint {\n")
-    lines += _numbers({n: getattr(glints, n) for n in vars(glints)})
-    lines.append("\n}  // namespace frame::glint")
+    lines.append("\n}  // namespace frame::even")
     return "\n".join(lines) + "\n"
 
 

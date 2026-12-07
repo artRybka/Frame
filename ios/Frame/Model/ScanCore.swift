@@ -386,42 +386,6 @@ enum ScanCore {
         guard status == 0 else { throw Failed(told: told(error)) }
     }
 
-    /// The sparks a canvas's weave and a paint's ridges throw back at the
-    /// camera taken out of `pixels` (rows × columns × RGB, the whole
-    /// photograph), in place, within `work` (the work's four corners, 0–1
-    /// across and down; nil, all of it), with lines `length` pixels long
-    /// (`glintLength`): the server's `glints.apply`.
-    static func glints(_ pixels: inout [UInt8], rows: Int, columns: Int, work: [[Double]]?, length: Int) throws {
-        guard rows > 0, columns > 0, pixels.count == rows * columns * 3 else {
-            throw Failed(told: "the picture is not rows × columns × 3")
-        }
-        var quad: [Double]?
-        if let work {
-            guard work.count == 4, work.allSatisfy({ $0.count == 2 }) else {
-                throw Failed(told: "the work is not four corners")
-            }
-            quad = work.flatMap { $0 }
-        }
-        var error = [CChar](repeating: 0, count: 512)
-        let size = Int32(error.count)
-        let status = pixels.withUnsafeMutableBufferPointer { raw in
-            if let quad {
-                return frame_scan_glints_pixels(
-                    raw.baseAddress, Int32(rows), Int32(columns), quad, Int32(length), &error, size
-                )
-            }
-            return frame_scan_glints_pixels(raw.baseAddress, Int32(rows), Int32(columns), nil, Int32(length), &error, size)
-        }
-        guard status == 0 else { throw Failed(told: told(error)) }
-    }
-
-    /// How long that line is for a work whose longer side is `pixels` in
-    /// the photograph and `millimetres` on the wall (nil where nobody
-    /// measured): the server's `glints.length`.
-    static func glintLength(pixels: Double, millimetres: Double?) -> Int {
-        Int(frame_scan_glints_length(pixels, millimetres ?? 0))
-    }
-
     /// The floats of a way from the phone's picture to a chart's colours.
     static var rawTableCount: Int { Int(frame_scan_raw_cells()) * 3 }
 

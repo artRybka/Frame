@@ -62,12 +62,6 @@ struct OwnScanResult: View {
     /// 17:21 UTC): the two pictures given are then in even light, or as
     /// taken. nil where there is nothing to take out, and nothing to choose.
     var even: Binding<Bool>?
-    /// Whether the sparks his canvas's weave throws back at the camera
-    /// are taken out of the scan (`OwnSparks`; Mateusz 2026-12-07). Off
-    /// until he turns it on: it greys a print's small white lettering.
-    /// The pictures here are too small to show it; the work's card does.
-    /// nil where the phone does not make the scan whole.
-    var sparks: Binding<Bool>?
     /// Back to the camera, for the three anew.
     let again: () -> Void
     /// On, with the scan or (`true`) with the one photograph from the
@@ -175,27 +169,6 @@ struct OwnScanResult: View {
                     .padding(.top, 10)
                     .disabled(busy)
                     .accessibilityLabel("Światło na dziele")
-                }
-                if let sparks {
-                    Picker("Iskierki", selection: sparks) {
-                        Text(bound: "Z iskierkami").tag(false)
-                        Text("Bez iskierek").tag(true)
-                    }
-                    .pickerStyle(.segmented)
-                    .frame(maxWidth: 300)
-                    .padding(.horizontal, Theme.gutter)
-                    .padding(.top, 10)
-                    .disabled(busy)
-                    .accessibilityLabel("Iskierki na splocie płótna")
-                    if sparks.wrappedValue {
-                        Text(bound: "Tylko dla obrazów na płótnie. Efekt widać w powiększeniu, po dodaniu dzieła.")
-                            .font(.caption)
-                            .foregroundStyle(.white.opacity(0.7))
-                            .multilineTextAlignment(.center)
-                            .padding(.horizontal, Theme.gutter)
-                            .padding(.top, 6)
-                            .transition(.opacity)
-                    }
                 }
                 Spacer(minLength: 12)
                 HStack(spacing: 12) {

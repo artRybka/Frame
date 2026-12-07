@@ -152,20 +152,6 @@ int frame_scan_even_lamp(const float* room, const float* lit, int pair_rows, int
 int frame_scan_even_pixels(unsigned char* pixels, int rows, int columns, const frame_scan_even_field* field,
                            char* error, int error_size);
 
-/* The sparks a canvas's weave and a paint's ridges throw back at the
- * camera (Mateusz 2026-12-07), taken out of `pixels` (rows × columns × 3
- * bytes, sRGB, the whole photograph) in place, within `work` (x and y of
- * the work's four corners, 0–1 across and down; null: all of it), with
- * lines `length` pixels long (frame_scan_glints_length): `glints.apply`.
- * His to turn on, never done by itself: it greys small white print. */
-int frame_scan_glints_pixels(unsigned char* pixels, int rows, int columns, const double* work, int length,
-                             char* error, int error_size);
-
-/* How long that line is for a work whose longer side is `pixels` in the
- * photograph and `millimetres` on the wall (0 where nobody measured):
- * `glints.length`. */
-int frame_scan_glints_length(double pixels, double millimetres);
-
 /* The cells a way from the phone's picture to the chart's colours has
  * (`rawchart.CELLS` cubed, three floats each). */
 int frame_scan_raw_cells(void);
