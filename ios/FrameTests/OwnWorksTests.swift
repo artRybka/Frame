@@ -890,16 +890,8 @@ final class OwnWorksTests: XCTestCase {
         XCTAssertEqual(held?.y ?? 0, 400 - sign.height / 2 - 8, accuracy: 1e-9)
         XCTAssertNil(OwnStepSign.place(Array(square.prefix(3)), in: field))
         XCTAssertNil(OwnStepSign.place(square, in: CGSize(width: 100, height: 100)))
-        // The chart's word stands over it, under it at the picture's top.
-        let low = square.map { CGPoint(x: $0.x, y: $0.y) }
-        XCTAssertEqual(OwnChartMark.tag(low, in: field).y, 80, accuracy: 1e-9)
-        let high = square.map { CGPoint(x: $0.x, y: $0.y - 0.2) }
-        XCTAssertEqual(OwnChartMark.tag(high, in: field).y, 240, accuracy: 1e-9)
-        // Held on its side the word stands on its end, beside the chart.
-        XCTAssertEqual(OwnChartMark.tag(low, turned: true, in: field).x, 320, accuracy: 1e-9)
-        XCTAssertEqual(OwnChartMark.tag(low, turned: true, in: field).y, 200, accuracy: 1e-9)
-        let right = square.map { CGPoint(x: $0.x + 0.2, y: $0.y) }
-        XCTAssertEqual(OwnChartMark.tag(right, turned: true, in: field).x, 160, accuracy: 1e-9)
+        // The chart's tick stands in its middle.
+        XCTAssertEqual(OwnChartMark.place(square, in: field).at, CGPoint(x: 200, y: 200))
     }
 
     /// The outline's corners in their order, on the screen and as the world
