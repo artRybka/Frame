@@ -178,7 +178,7 @@ struct OwnScanResult: View {
                 }
                 if let sparks {
                     Picker("Iskierki", selection: sparks) {
-                        Text("Z iskierkami").tag(false)
+                        Text(bound: "Z iskierkami").tag(false)
                         Text("Bez iskierek").tag(true)
                     }
                     .pickerStyle(.segmented)
