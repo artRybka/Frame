@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.145.569
+
+- Skan własnego dzieła z kartą koloru: ciemne tony są domyślnie głębsze
+  (jedna trzecia drogi do tego, jak pokazują je zdjęcia telefonu; skan
+  ciemnego portretu wychodził zbyt blady). Suwak jasności działa teraz
+  w obie strony: głębsze ciemne tony, pomiar z karty, jasność telefonu,
+  i sam zatrzymuje się na ustawieniu startowym oraz na pomiarze z karty.
+- Aparat skanu: znaleziona karta koloru jest zaznaczona zieloną ramką
+  wokół pól z małym znakiem na rogu (zamiast dużego kółka na karcie),
+  ramka stoi spokojnie.
+- Serwer przyjmuje jasność skanu od −1 do 1 (zaktualizować serwer razem
+  z aplikacją).
+
 ## 1.145.568
 
 - Skan, pierwsze zdjęcie: znalezione dzieło oznaczają cztery białe
