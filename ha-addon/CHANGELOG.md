@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.145.565
+
+- Skan: ruch telefonu podczas pierwszego zdjęcia (ok. 4 s) przerywa je;
+  aparat mówi „Telefon się poruszył” i robi zdjęcie od nowa, gdy telefon
+  znów stoi (`OwnShotStill`; notatki skanu `first_slipped`,
+  `slip_turned`, `slip_pushed`).
+- Skan: przy kilku dziełach w kadrze dziełem jest to w środku, obrys nie
+  przeskakuje od razu na inne, a stuknięcie w dzieło na podglądzie je
+  wybiera; śledzenie pokoju szuka dzieła tam, gdzie miało je pierwsze
+  zdjęcie.
+
 ## 1.145.564
 
 - Skan: barwy pierwszego zdjęcia zostają po łączeniu także wtedy, gdy
