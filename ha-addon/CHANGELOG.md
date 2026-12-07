@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.145.564
+
+- Skan: barwy pierwszego zdjęcia zostają po łączeniu także wtedy, gdy
+  zdjęcia z boków mają inny balans bieli niż klatka śledzenia (bok
+  sprowadzany do jej balansu przed tabelą barw; `reflections._coloured`,
+  to samo w jądrze telefonu).
+- Skan: aparat szuka balansu bieli od nowa przy każdym skanie (od
+  1.145.558 zostawał zamrożony ze skanu na skan); notatki skanu
+  `white_locked`, `white_moving`.
+
 ## 1.145.563
 
 - Skan: karta koloru jest przyjmowana także w cieplejszym, mieszanym
