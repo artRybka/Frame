@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.145.570
+
+- Skan własnego dzieła: gdy jedno ze zdjęć z boku nie wyjdzie (brak
+  pliku, plik nie do odczytania, zdjęcie nie do nałożenia), skan powstaje
+  z dwóch pozostałych zamiast zostać bez łączenia. Ekran po skanie
+  i „Kadr” mówią wtedy „z dwóch zdjęć”.
+- Ekran po skanie: bez przełącznika „Światło jak było / Wyrównane”.
+  Nierówne światło jest zawsze wyrównywane tam, gdzie skan je wykrył.
+
 ## 1.145.569
 
 - Skan własnego dzieła z kartą koloru: ciemne tony są domyślnie głębsze
