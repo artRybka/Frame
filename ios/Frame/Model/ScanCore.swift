@@ -210,7 +210,8 @@ enum ScanCore {
     }
 
     /// `pixels` (rows × columns × RGB, a byte each, in a chart's colours)
-    /// as light as `bright` has it (0 the chart's … 1 the phone's), in
+    /// as light as `bright` has it (-1 deeper dark tones … 0 the chart's … 1
+    /// the phone's), in
     /// place: the server's `brightness.apply`.
     static func bright(_ pixels: inout [UInt8], rows: Int, columns: Int, bright: Double) throws {
         guard rows > 0, columns > 0, pixels.count == rows * columns * 3 else {

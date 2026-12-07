@@ -290,13 +290,16 @@ void true_raw(const cv::Mat& light, const cv::Matx34d& m, cv::Mat& into) {
 
 void bright(cv::Mat& photo, double at) {
     if (photo.type() != CV_8UC3) throw std::runtime_error("bright: the photograph is not rows × columns × 3 of 8 bits");
-    at = std::min(std::max(at, 0.0), 1.0);
-    // `brightness.curve`: through each grey from where the chart has it towards where the phone does.
+    at = std::min(std::max(at, -1.0), 1.0);
+    // `brightness.curve`: through each grey from where the chart has it towards where the phone does
+    // (above 0) or towards the deeper dark tones' (below).
+    const auto& towards = at >= 0 ? PHONE_GREYS : DEEP_GREYS;
+    const double far = std::abs(at);
     double from[8], to[8];
     from[0] = to[0] = 0;
     for (int i = 0; i < 6; i++) {
         from[i + 1] = CHART_GREYS[5 - i];
-        to[i + 1] = CHART_GREYS[5 - i] + (PHONE_GREYS[5 - i] - CHART_GREYS[5 - i]) * at;
+        to[i + 1] = CHART_GREYS[5 - i] + (towards[5 - i] - CHART_GREYS[5 - i]) * far;
     }
     from[7] = to[7] = 255;
     std::vector<float> table(4096);

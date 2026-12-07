@@ -227,18 +227,26 @@ enum PhoneChart {
 /// (`imaging/brightness.py`, the core's `bright`: the server keeps the work
 /// so).
 enum OwnBright {
-    /// Where the slider starts (`brightness.DEFAULT`): the chart's own
-    /// light. It was the middle until 2026-12-06 (Mateusz 11:47 UTC:
-    /// "suwak rozjaśnienia ustawiony domyślnie w połowie to błąd. Zwykle
-    /// takie ustawienie powoduje że dzieło wychodzi za blade, za jasne";
-    /// asked, he chose the chart's light, 12:12 UTC).
-    static let middle = 0.0
+    /// Where the slider starts (`brightness.DEFAULT`): a third of the way
+    /// from the chart's own light (0) to the deeper dark tones (-1); the
+    /// phone's light is 1. Mateusz 2026-12-07 21:03 UTC, of a dark
+    /// portrait that came out at the chart's light "zdecydowanie zbyt
+    /// blady": the chart's dark greys were shown as they are (121, 84, 50
+    /// of 255) where the phone's own photographs have them at 102, 58
+    /// and 16; 21:19, shown the black alone made deeper: "powinno chyba
+    /// też dotknąć innych, ciemnych tonów"; 21:29, shown the phone's
+    /// dark tones whole: "E to za mocno. 1/3 z tego wzmocnienia." It was
+    /// the chart's light from 2026-12-06 (11:47 UTC: "suwak rozjaśnienia
+    /// ustawiony domyślnie w połowie to błąd. Zwykle takie ustawienie
+    /// powoduje że dzieło wychodzi za blade, za jasne"; asked, he chose
+    /// the chart's light, 12:12 UTC).
+    static let middle = -0.33
 
     /// `-scanBright dark|light`: the slider as the screenshots have it.
     static var launched: Double {
         switch UserDefaults.standard.string(forKey: "scanBright") {
-        case "dark": 0.1
-        case "light": 0.9
+        case "dark": -0.8
+        case "light": 0.8
         default: middle
         }
     }

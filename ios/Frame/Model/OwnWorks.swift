@@ -188,8 +188,9 @@ struct OwnPhotoCut: Codable, Hashable, Sendable {
     /// photograph in it (Mateusz 2026-11-17 16:27 UTC).
     var balance: Double = 0
     /// How light he chose the work shown where the phone set its colours
-    /// by a chart (0 the chart's light … 1 the phone's, `OwnBright`; Mateusz
-    /// 2026-12-05 09:08 UTC: "daj wybór przy każdym skanie"); nil elsewhere.
+    /// by a chart (-1 deeper dark tones … 0 the chart's light … 1 the phone's,
+    /// `OwnBright`; Mateusz 2026-12-05 09:08 UTC: "daj wybór przy każdym
+    /// skanie"); nil elsewhere.
     var bright: Double? = nil
 }
 

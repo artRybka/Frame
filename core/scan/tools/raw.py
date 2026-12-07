@@ -59,7 +59,7 @@ for label, light in lights.items():
     print(f"{'':14s} true: {(made != truth).mean():.1e} differ, most {np.abs(made - truth).max()}")
 
 photo = rng.integers(0, 256, (600, 800, 3), dtype=np.uint8)
-for at in (0.0, 0.25, 0.5, 0.75, 1.0):
+for at in (-1.0, -0.5, 0.0, 0.25, 0.5, 0.75, 1.0):
     np.save(shm / "p.npy", photo)
     run("bright", shm / "p.npy", at)
     made = np.load(shm / "p.npy").astype(int)

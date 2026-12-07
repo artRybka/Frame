@@ -890,8 +890,8 @@ final class OwnWorksTests: XCTestCase {
         XCTAssertEqual(held?.y ?? 0, 400 - sign.height / 2 - 8, accuracy: 1e-9)
         XCTAssertNil(OwnStepSign.place(Array(square.prefix(3)), in: field))
         XCTAssertNil(OwnStepSign.place(square, in: CGSize(width: 100, height: 100)))
-        // The chart's tick stands in its middle.
-        XCTAssertEqual(OwnChartMark.place(square, in: field).at, CGPoint(x: 200, y: 200))
+        // The chart's tick stands on its line's corner, right and down.
+        XCTAssertEqual(OwnChartMark.place(square, in: field), CGPoint(x: 300 + OwnChartMark.gap, y: 300 + OwnChartMark.gap))
     }
 
     /// The outline's corners in their order, on the screen and as the world
@@ -1287,6 +1287,33 @@ final class OwnWorksTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(pull, 0.04)
     }
 
+    /// Mateusz 2026-12-07 21:03 UTC, of a dark portrait at the chart's own
+    /// light: "wyszedł zdecydowanie zbyt blady". The brightness goes below
+    /// the chart's light to deeper dark tones, starts a third of the way
+    /// there (21:29: "E to za mocno. 1/3 z tego wzmocnienia."), and the
+    /// knob stops of itself there and at the chart's light.
+    func testTheBrightnessGoesBelowTheChartsLightToDeeperDarkTones() {
+        let pull = OwnBalanceSlider.pull
+        XCTAssertEqual(OwnBright.middle, -0.33)
+        XCTAssertEqual(OwnBrightSlider.stops, [-0.33, 0])
+        XCTAssertEqual(OwnBrightSlider.settled(-3), -1)
+        XCTAssertEqual(OwnBrightSlider.settled(3), 1)
+        XCTAssertEqual(OwnBrightSlider.settled(-0.33 + pull * 0.9), -0.33)
+        XCTAssertEqual(OwnBrightSlider.settled(-0.33 - pull * 0.9), -0.33)
+        XCTAssertEqual(OwnBrightSlider.settled(pull * 0.9), 0)
+        XCTAssertEqual(OwnBrightSlider.settled(-pull * 0.9), 0)
+        XCTAssertEqual(OwnBrightSlider.settled(-0.7), -0.7, accuracy: 1e-12)
+        XCTAssertEqual(OwnBrightSlider.settled(0.4), 0.4, accuracy: 1e-12)
+        // The two stops are apart: the knob is never between two pulls.
+        XCTAssertGreaterThan(abs(OwnBright.middle), 3 * pull)
+        XCTAssertEqual(OwnBrightSlider.along(-1), 0)
+        XCTAssertEqual(OwnBrightSlider.along(0), 0.5)
+        XCTAssertEqual(OwnBrightSlider.along(1), 1)
+        XCTAssertEqual(OwnBrightSlider.said(OwnBright.middle), "głębsze ciemne tony")
+        XCTAssertEqual(OwnBrightSlider.said(0), "jak według wzornika")
+        XCTAssertEqual(OwnBrightSlider.said(0.5), "jaśniej, jak w telefonie")
+    }
+
     func testTheWhiteBalanceIsDrawnAsTheServerMakesItAndGoesWithTheCut() throws {
         // The server's numbers.
         let cool = OwnBalance.gains(-1), warm = OwnBalance.gains(0.5)
@@ -1619,7 +1646,8 @@ final class OwnWorksTests: XCTestCase {
 
     /// Before the first photograph (Mateusz 2026-12-07 19:03 UTC): the
     /// work's outline is drawn steadied, and a found colour chart has a
-    /// large tick in its middle.
+    /// line round it with a small tick on the line's corner (21:03: "Trzeba
+    /// jednak zaznaczyć samą kartę").
     func testTheWorksOutlineIsDrawnSteadyAndTheChartHasItsTick() {
         let work = [CGPoint(x: 0.2, y: 0.3), CGPoint(x: 0.8, y: 0.3), CGPoint(x: 0.8, y: 0.7), CGPoint(x: 0.2, y: 0.7)]
         func moved(_ by: Double) -> [CGPoint] { work.map { CGPoint(x: $0.x + by, y: $0.y) } }
@@ -1647,13 +1675,23 @@ final class OwnWorksTests: XCTestCase {
         XCTAssertEqual(Double(apart[2].x), 0.8 + Double(OwnOutlineShown.gap) / 400, accuracy: 1e-9)
         XCTAssertEqual(Double(apart[2].y), 0.7 + Double(OwnOutlineShown.gap) / 533, accuracy: 1e-9)
 
-        // The chart's tick: in its middle, large, smaller on a small chart.
+        // The chart: a line a little way off its patches, the tick on the
+        // line's corner right and down the screen, whole within the picture.
         let chart = [CGPoint(x: 0.6, y: 0.1), CGPoint(x: 0.9, y: 0.1), CGPoint(x: 0.9, y: 0.25), CGPoint(x: 0.6, y: 0.25)]
-        let place = OwnChartMark.place(chart, in: size)
-        XCTAssertEqual(Double(place.at.x), 300, accuracy: 1e-6)
-        XCTAssertEqual(Double(place.at.y), 0.175 * 533, accuracy: 1e-6)
-        XCTAssertEqual(place.across, OwnChartMark.large)
-        let far = chart.map { CGPoint(x: 0.6 + ($0.x - 0.6) / 10, y: 0.1 + ($0.y - 0.1) / 10) }
-        XCTAssertEqual(OwnChartMark.place(far, in: size).across, OwnChartMark.small)
+        let line = OwnChartMark.apart(chart, in: size)
+        XCTAssertEqual(Double(line[0].x), 0.6 - Double(OwnChartMark.gap) / 400, accuracy: 1e-9)
+        XCTAssertEqual(Double(line[0].y), 0.1 - Double(OwnChartMark.gap) / 533, accuracy: 1e-9)
+        XCTAssertEqual(Double(line[2].x), 0.9 + Double(OwnChartMark.gap) / 400, accuracy: 1e-9)
+        XCTAssertEqual(Double(line[2].y), 0.25 + Double(OwnChartMark.gap) / 533, accuracy: 1e-9)
+        let tick = OwnChartMark.place(chart, in: size)
+        XCTAssertEqual(Double(tick.x), 360 + Double(OwnChartMark.gap), accuracy: 1e-6)
+        XCTAssertEqual(Double(tick.y), 0.25 * 533 + Double(OwnChartMark.gap), accuracy: 1e-6)
+        // The phone on its side: the same corner of the screen, whichever comes first in the list.
+        XCTAssertEqual(OwnChartMark.place(Array(chart.reversed()), in: size), tick)
+        let edge = chart.map { CGPoint(x: $0.x + 0.1, y: $0.y + 0.75) }
+        let kept = OwnChartMark.place(edge, in: size)
+        XCTAssertEqual(Double(kept.x), 400 - Double(OwnChartMark.tick) / 2 - 4, accuracy: 1e-6)
+        XCTAssertEqual(Double(kept.y), 533 - Double(OwnChartMark.tick) / 2 - 4, accuracy: 1e-6)
+        XCTAssertLessThan(OwnChartMark.tick, 30)
     }
 }

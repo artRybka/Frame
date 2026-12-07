@@ -37,7 +37,8 @@ import SwiftUI
 /// light (`PhoneChart`), there is no white balance to set: how light the
 /// work is shown is his instead, at each scan (Mateusz 2026-12-05 09:08
 /// UTC: "Ustawienie jasności - daj wybór przy każdym skanie";
-/// `OwnBrightSlider`), between the chart's own light and the phone's.
+/// `OwnBrightSlider`), from dark tones deeper than the chart's through
+/// the chart's own light to the phone's.
 struct OwnScanResult: View {
     /// The first photograph as the camera took it.
     let before: UIImage
@@ -318,12 +319,14 @@ struct OwnBalanceSlider: View {
 }
 
 /// How light the work is shown, where the phone set its colours by a chart:
-/// a small sun to the left (the chart's own light, as the colours truly
-/// are under the lamp), a large one to the right (the phone's way of
-/// lighting a picture), a round knob between them and nothing written, as
-/// the white balance's (`OwnBalanceSlider`). Where it starts
-/// (`OwnBright.middle`, marked on its way) draws the knob to itself and
-/// taps under the finger.
+/// a small sun to the left (dark tones deeper than the chart's, as the
+/// phone's own photographs have them), a large one to the right (the
+/// phone's way of lighting a picture), the chart's own light between
+/// them, a round knob and nothing written, as the white balance's
+/// (`OwnBalanceSlider`). Where it starts (`OwnBright.middle`) and the
+/// chart's own light are marked on its way, draw the knob to themselves
+/// and tap under the finger (Mateusz 2026-12-07 21:03 UTC, of a dark
+/// portrait at the chart's light: "wyszedł zdecydowanie zbyt blady").
 struct OwnBrightSlider: View {
     @Binding var bright: Double
 
@@ -331,17 +334,31 @@ struct OwnBrightSlider: View {
     /// How light where the finger came down.
     @State private var from: Double?
 
-    /// How light with the finger at `raw`: the middle within the pull of
-    /// it, else as far as the finger is, no further than the ends.
+    /// The ends of its way (`brightness.curve`): the deeper dark tones,
+    /// the phone's light.
+    static let ends = (deep: -1.0, light: 1.0)
+    /// Where the knob stops of itself: where it starts, the chart's light.
+    static var stops: [Double] { OwnBright.middle == 0 ? [0] : [OwnBright.middle, 0] }
+
+    /// How light with the finger at `raw`: a stop within the pull of it,
+    /// else as far as the finger is, no further than the ends.
     static func settled(_ raw: Double) -> Double {
-        let at = min(1, max(0, raw))
-        return abs(at - OwnBright.middle) < OwnBalanceSlider.pull / 2 ? OwnBright.middle : at
+        let at = min(ends.light, max(ends.deep, raw))
+        return stops.first { abs(at - $0) < OwnBalanceSlider.pull } ?? at
     }
 
-    private var said: String {
-        if bright == OwnBright.middle { return OwnBright.middle > 0 ? "jak na początku" : "jak według wzornika" }
-        return bright < OwnBright.middle ? "jak według wzornika" : "jaśniej, jak w telefonie"
+    /// How far along its way (0 … 1) the knob is at `bright`.
+    static func along(_ bright: Double) -> Double {
+        (min(ends.light, max(ends.deep, bright)) - ends.deep) / (ends.light - ends.deep)
     }
+
+    /// What VoiceOver says of `bright`.
+    static func said(_ bright: Double) -> String {
+        if bright == 0 { return "jak według wzornika" }
+        return bright < 0 ? "głębsze ciemne tony" : "jaśniej, jak w telefonie"
+    }
+
+    private var stopped: Bool { Self.stops.contains(bright) }
 
     var body: some View {
         HStack(spacing: 12) {
@@ -354,16 +371,18 @@ struct OwnBrightSlider: View {
                         .fill(.white.opacity(0.24))
                         .frame(height: 4)
                         .padding(.horizontal, OwnBalanceSlider.knob / 2 - 2)
-                    // Where it starts.
-                    Capsule()
-                        .fill(.white.opacity(0.55))
-                        .frame(width: 2, height: 10)
-                        .offset(x: OwnBalanceSlider.knob / 2 + CGFloat(OwnBright.middle) * room - 1)
+                    // Where it stops of itself.
+                    ForEach(Self.stops, id: \.self) { stop in
+                        Capsule()
+                            .fill(.white.opacity(0.55))
+                            .frame(width: 2, height: 10)
+                            .offset(x: OwnBalanceSlider.knob / 2 + CGFloat(Self.along(stop)) * room - 1)
+                    }
                     Circle()
                         .fill(.white)
                         .frame(width: OwnBalanceSlider.knob, height: OwnBalanceSlider.knob)
                         .shadow(color: .black.opacity(0.35), radius: 3, y: 1)
-                        .offset(x: CGFloat(bright) * room)
+                        .offset(x: CGFloat(Self.along(bright)) * room)
                 }
                 .frame(width: geo.size.width, height: geo.size.height, alignment: .leading)
                 .contentShape(Rectangle())
@@ -372,10 +391,10 @@ struct OwnBrightSlider: View {
                         .onChanged { drag in
                             let began = from ?? bright
                             from = began
-                            let now = Self.settled(began + Double(drag.translation.width / room))
+                            let moved = Double(drag.translation.width / room) * (Self.ends.light - Self.ends.deep)
+                            let now = Self.settled(began + moved)
                             guard now != bright else { return }
-                            let middle = OwnBright.middle
-                            if (now == middle) != (bright == middle) {
+                            if Self.stops.contains(now) != stopped {
                                 withAnimation(.snappy(duration: 0.14)) { bright = now }
                             } else {
                                 bright = now
@@ -390,13 +409,13 @@ struct OwnBrightSlider: View {
         }
         .font(.body)
         .opacity(enabled ? 1 : 0.5)
-        .sensoryFeedback(.impact(flexibility: .rigid, intensity: 0.7), trigger: bright == OwnBright.middle) { _, now in now }
+        .sensoryFeedback(.impact(flexibility: .rigid, intensity: 0.7), trigger: stopped) { _, now in now }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Jasność")
-        .accessibilityValue(said)
+        .accessibilityValue(Self.said(bright))
         .accessibilityAdjustableAction { way in
-            let step = way == .increment ? 0.1 : -0.1
-            bright = Self.settled(((bright + step) * 10).rounded() / 10)
+            let step = way == .increment ? 0.2 : -0.2
+            bright = Self.settled(((bright + step) * 5).rounded() / 5)
         }
     }
 }

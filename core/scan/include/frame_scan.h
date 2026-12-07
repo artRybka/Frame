@@ -99,7 +99,8 @@ int frame_scan_raw_true(const float* light, int rows, int columns, int channels,
                         unsigned char* into, char* error, int error_size);
 
 /* `pixels` (rows × columns × 3 bytes, true colours) as light as `bright`
- * (0 the chart's … 1 the phone's) has it, in place: `brightness.apply`. */
+ * (-1 the deeper dark tones … 0 the chart's … 1 the phone's) has it, in place:
+ * `brightness.apply`. */
 int frame_scan_bright_pixels(unsigned char* pixels, int rows, int columns, double bright, char* error,
                              int error_size);
 

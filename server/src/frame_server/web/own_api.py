@@ -52,8 +52,9 @@ class PhotoCut(BaseModel):
     #: The white balance he set (-1 cooler … 1 warmer; 0, as taken).
     balance: float = Field(default=0.0, ge=-1, le=1)
     #: How light he chose the work shown where the phone set its colours
-    #: by a chart (0 the chart's light … 1 the phone's; None: the middle).
-    bright: float | None = Field(default=None, ge=0, le=1)
+    #: by a chart (-1 the deeper dark tones … 0 the chart's light … 1 the
+    #: phone's; None: where it starts).
+    bright: float | None = Field(default=None, ge=-1, le=1)
 
 
 class NewOwnWork(PhotoCut):
