@@ -86,8 +86,10 @@ uv run mypy src
   `OwnEven`, its fixture and number held by `tests/test_scan_core.py`;
   Mateusz 2026-12-05 17:21 UTC): found once he has set the corners (in
   the scan of the three where there is one: reflections on a mount hide
-  its light), his
-  to turn off on the scan's page, taken out after the three are made one
+  its light), always
+  where it was found (his to turn off on the scan's page until Mateusz
+  2026-12-07 21:52 UTC: "przełącznik „światło jak było/wyrownanie” - nie
+  pokazuj go, zawsze wyrównane"), taken out after the three are made one
   (a work under glass loses its reflections first) and before the
   balance and the brightness. Where the work has a plain light border
   within its corners (a passe-partout: `evenness._by_border`, looked
@@ -224,6 +226,13 @@ uv run mypy src
   2026-12-07 19:40 UTC: "Usuń instrukcję / animacje robienia skanu.
   Rezygnujemy z niej."); the parts every guide has stay for Galeria's
   (`Design/GestureGuide.swift`).
+  A side photograph that did not come out (no file, a file that cannot
+  be read, one that cannot be laid over the first) is left out and the
+  scan is made of the first and the other (Mateusz 2026-12-07 21:52 UTC:
+  "jeżeli jedno ze zdjęć bocznych nie wyjdzie, to składaj obraz z 2
+  pozostałych"; `PhoneScan.read`'s `unread`, `reflections.merge`'s
+  `used`): the scan's page and "Kadr" say "z dwóch zdjęć" then
+  (`OwnScanResult.said`), and its note `given` and `unread`.
   The sparks a canvas's weave throws back at the camera stay in a scan:
   taking them out was built and taken out again (Mateusz 2026-12-07
   13:02 UTC: "To niepotrzebna funkcja", on his Girl with a Pearl the
