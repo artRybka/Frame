@@ -137,7 +137,8 @@ private struct TipIcon: View {
 
     var body: some View {
         ZStack {
-            Circle().fill(Theme.ink)
+            // The light page's ink, dark whatever the phone's look.
+            Circle().fill(Theme.ink).environment(\.colorScheme, .light)
             guide
             Circle()
                 .fill(.white)
@@ -151,7 +152,6 @@ private struct TipIcon: View {
             }
         }
         .frame(width: Self.size, height: Self.size)
-        .environment(\.colorScheme, .dark)
     }
 
     /// Where the gesture starts from: the line of a screen's edge.
