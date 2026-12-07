@@ -11,6 +11,20 @@ the chart's greys to the phone's (09:05 UTC: "Chyba podbicie jasności w F
 jest za duże"), he chose to choose: ``bright`` 0 is the chart's light, 1
 the phone's, :data:`DEFAULT` where he has not moved it.
 
+Below the chart's light the slider goes on to deeper dark tones (Mateusz
+2026-12-07 21:03 UTC, of a dark portrait at 0: "wyszedł zdecydowanie zbyt
+blady"): every step of his scan was as it should be, and the chart's
+dark greys were shown as they are, 121, 84 and 50 of 255, where each of
+his phone's photographs of the same work had them at 102, 58 and 16; a
+work whose every tone lies between 3 and 20 % of the light is then a
+grey one on a screen. Its reflections were not it: every photograph of
+that scan put on its own chart's scale has the hat at 6 % of the light,
+but the two from the right, under a blue sheen, at 9. ``bright`` −1 is
+:data:`DEEP_GREYS`: the dark greys where the phone has them, the light
+ones and the colours where the chart put them (shown the black alone
+made deeper, he asked for the other dark tones too: 21:19 UTC, "powinno
+chyba też dotknąć innych, ciemnych tonów").
+
 Only how light each colour is moves (its light along its own line, as a
 grey of it would), never its hue or how much of it there is: lightening
 each channel by itself took a quarter of the saturation out of the scans
@@ -34,12 +48,18 @@ from .rawchart import LUMA, within
 CHART_GREYS = (241.1, 201.9, 162.7, 120.8, 83.8, 49.7)
 #: …and as his phone writes them (the middle of four scans, 2026-12-05).
 PHONE_GREYS = (247.0, 228.0, 198.0, 155.0, 107.0, 48.0)
-#: Where he has not moved it: the chart's own light. Half way until
-#: 2026-12-06 (H on his plate of 2026-12-05, recommended once three
-#: quarters was too light): "Zwykle takie ustawienie powoduje że dzieło
-#: wychodzi za blade, za jasne" (11:47 UTC); asked, he chose the chart's
-#: light over a quarter of the way (12:12 UTC).
-DEFAULT = 0.0
+#: …and with its dark half as his phone's photographs have it (its three
+#: darkest greys in the photographs of his man in a hat, 2026-12-07: 102
+#: and 106, 58 and 55, 16 and 8), the light half where the chart has it.
+DEEP_GREYS = (241.1, 201.9, 157.0, 104.0, 57.0, 15.0)
+#: Where he has not moved it: a third of the way to the deeper dark tones
+#: (Mateusz 2026-12-07 21:29 UTC, of the whole way beside his man in a
+#: hat: "E to za mocno. 1/3 z tego wzmocnienia."). It was the chart's own
+#: light from 2026-12-06 ("Zwykle takie ustawienie powoduje że dzieło
+#: wychodzi za blade, za jasne", 11:47 UTC, of half way to the phone's, H
+#: on his plate of 2026-12-05; asked, he chose the chart's light over a
+#: quarter of the way, 12:12 UTC).
+DEFAULT = -0.33
 #: Rows of a photograph put right at a time.
 STRIP = 256
 
@@ -57,12 +77,13 @@ def _code(light: NDArray[Any]) -> NDArray[np.float64]:
 def curve(bright: float) -> NDArray[np.float32]:
     """How light each of 4096 lights (0–1, linear, evenly) is made at
     ``bright``: through each grey from where the chart has it towards
-    where the phone does, straight between them in sRGB, nothing at
+    where the phone does (above 0) or towards the deeper dark tones'
+    (below, :data:`DEEP_GREYS`), straight between them in sRGB, nothing at
     nothing and white at white."""
-    at = max(0.0, min(1.0, bright))
+    at = max(-1.0, min(1.0, bright))
     true_ = np.array(CHART_GREYS[::-1])
-    phone = np.array(PHONE_GREYS[::-1])
-    there = true_ + (phone - true_) * at
+    towards = np.array((PHONE_GREYS if at >= 0 else DEEP_GREYS)[::-1])
+    there = true_ + (towards - true_) * abs(at)
     code = _code(np.linspace(0.0, 1.0, 4096))
     out = np.interp(
         code, np.concatenate([[0.0], true_, [255.0]]), np.concatenate([[0.0], there, [255.0]])
@@ -133,4 +154,4 @@ def _lit_pixels(
                 out[y, x, c] = np.uint8(np.rint(255 * code))
 
 
-__all__ = ["CHART_GREYS", "DEFAULT", "PHONE_GREYS", "apply", "curve", "lit"]
+__all__ = ["CHART_GREYS", "DEEP_GREYS", "DEFAULT", "PHONE_GREYS", "apply", "curve", "lit"]

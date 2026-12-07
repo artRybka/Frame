@@ -73,6 +73,38 @@ def test_brightness_moves_greys_from_the_charts_to_the_phones() -> None:
     assert np.abs(half - between).max() <= 2
 
 
+def test_below_the_charts_light_the_dark_tones_are_deeper_and_the_light_stay() -> None:
+    """Mateusz 2026-12-07 21:03 UTC, of a dark portrait at the chart's own
+    light: "wyszedł zdecydowanie zbyt blady"; 21:19, shown the black alone
+    made deeper: "powinno chyba też dotknąć innych, ciemnych tonów". Below
+    0 the greys go towards where his phone's photographs have them: the
+    dark half deeper, the light half where it was, nothing cut off."""
+    greys = np.array(brightness.CHART_GREYS)
+    deep_ = np.array(brightness.DEEP_GREYS)
+    assert (deep_[:2] == greys[:2]).all() and (deep_[2:] < greys[2:]).all()
+    # Deeper the darker: the black most, the middle grey least.
+    assert (np.diff(greys[2:] - deep_[2:]) > 0).all() and (np.diff(deep_) < 0).all()
+    img = Image.fromarray(np.repeat(greys[None, :, None], 3, axis=2).astype(np.uint8))
+    deep = np.asarray(brightness.apply(img, -1.0))[0, :, 1].astype(float)
+    assert np.abs(deep - deep_).max() <= 1.5 and deep[-1] < 20
+    half = np.asarray(brightness.apply(img, -0.5))[0, :, 1].astype(float)
+    assert np.abs(half - (greys + deep_) / 2).max() <= 2
+    assert (
+        np.asarray(brightness.apply(img, -3.0)).tolist()
+        == np.asarray(brightness.apply(img, -1.0)).tolist()
+    )
+    # Darker than the chart's black is still told apart: a toe, not a cut.
+    ramp = np.arange(0, 256, dtype=np.uint8)
+    shown = np.asarray(
+        brightness.apply(Image.fromarray(np.repeat(ramp[None, :, None], 3, axis=2)), -1.0)
+    )[0, :, 1]
+    assert (np.diff(shown.astype(int)) >= 0).all() and shown[0] == 0 and shown[255] == 255
+    assert shown[40] > shown[10] > 0 and (shown.astype(int) <= ramp.astype(int) + 1).all()
+    assert (shown[205:].astype(int) - ramp[205:]).min() >= -1  # the light tones stay
+    # Where it starts: a third of that way (21:29 UTC: "E to za mocno. 1/3 z tego wzmocnienia.").
+    assert brightness.DEFAULT == -0.33
+
+
 def test_brightness_keeps_hue_and_saturation() -> None:
     colours = np.array([[150, 90, 40], [60, 90, 120], [120, 40, 50]], np.uint8)[None]
     lit = np.asarray(brightness.apply(Image.fromarray(colours), 0.75)).astype(float)

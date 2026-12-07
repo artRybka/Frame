@@ -1012,6 +1012,8 @@ final class PhoneScanTests: XCTestCase {
     /// `tests/test_scan_core.py`.
     static let rawMatrix: [Double] = [9.5, -2.1, 0.3, -0.02, -1.2, 8.8, -1.4, -0.015, 0.4, -2.6, 10.1, -0.01]
     static let rawBright = 0.3
+    /// The same below the chart's light: its dark tones as deep as they go.
+    static let rawDeepAt = -1.0
 
     static let rawLight = """
         CtejPI/C9TzNzEw9zczMPI/C9TzNzEw9j8L1PI/C9TzNzEw9KVwPPY/C9TzNzEw9CtcjPY/C9TzNzEw97FE4PY/C9TzNzEw9
@@ -1068,6 +1070,17 @@ final class PhoneScanTests: XCTestCase {
         v6XBx6PDz6HF1p/I3p3K5ZvM7JnO8pjPSrmqYretdrWwhLSzkrK2n7G4qa+7s62+vKvAxarDzqjF1aXI3KTK46LN6qDP8Z7R
         Rb+nX72qcruvgrqykLi1nLe4p7S7sbO+urHBxLDEzK3G06zJ2qrM4qjO6afR76TTP8SlW8Opb8Gsf8Cwjb6zmry3pbq6r7m9
         ubfAwbbDybPG0rLJ2bDM4K7P563S7arVAAAAV8ima8eqfMWui8Ozl8G2o8C6rb69tr3BwLrEyLnH0LfL17bO37TR5rLU7LDX
+        """
+
+    static let rawDeep = """
+        UlyTYFuVbVqWeViWg1eYjVaZllSbn1Kcp1Gdr0+ftk2fvUugxEiiykai0USj/KOYUWeVYWaWbmWYemSahGKbjmGcmGCdoF+f
+        qV2hsFyhuFmjv1ikxlelzFSm1FKo2lCpUHGXYHGZbnCaem+chW2djmyemGugoWmhqWijsWakuWWmwWSnyGKpzmGq1V6s3Fyt
+        TnyYYHqZbnqbe3mdhXefkHagmnaio3Slq3Oms3Gnu3Cpwm6qyW2tz2uu12qw3WexTYWYX4SbbYOceoKfhoCgkICjmn+ko32m
+        rHuotHuqu3msw3iuynaw0HWy2HOz3nK1So2YXY2bbYudeoughoqikIijm4imo4aoq4SqtIOtvIKuxIGxy3+z0X202Hy333q5
+        SJWYXJWbbJSeepOghZKjkJGlmpCno46qrI2stIyuvIqxw4izzIi20oa42YS634O8RZ6YWpybapyeeJqhhZqjj5inmpipo5as
+        rZWvtZSxvZKzxJG2y4+40o662Yy934u/QaWYWKWbaaOed6KihKGlkKCnmp6qo56tq5yvtZuzvJm1w5i4y5e60pW92ZO/35HB
+        PayXVqyaZ6qedqmig6ilj6eomKWroqSuq6KxtKK0vKC2w5+6yp290Zu/2ZvC35nEObOWUrKaZbGddbChga6kja2pmKysoquv
+        q6mys6i1u6a4w6a7yqS+0aLB2KHF3p/IAAAAULiZYredcrWhgLWljLOol7KsobCvqrCzs663u626w6u+yqrB0ajE2KjH3qbK
         """
 
     static let rawPicture = """
@@ -1210,6 +1223,12 @@ final class PhoneScanTests: XCTestCase {
         try ScanCore.bright(&lit, rows: 12, columns: 16, bright: Self.rawBright)
         try Self.near(lit, [UInt8](Self.held(Self.rawLit)), "bright")
         XCTAssertNotEqual(lit, trued)
+        // Below the chart's light: deeper dark tones, nothing lighter.
+        var deep = trued
+        try ScanCore.bright(&deep, rows: 12, columns: 16, bright: Self.rawDeepAt)
+        try Self.near(deep, [UInt8](Self.held(Self.rawDeep)), "deep")
+        XCTAssertTrue(zip(deep, trued).allSatisfy { Int($0) <= Int($1) + 1 })
+        XCTAssertNotEqual(deep, trued)
 
         let picture = try [UInt8](Self.held(Self.rawPicture)), truth = try [UInt8](Self.held(Self.rawTruth))
         let table = try ScanCore.rawLearn(picture: picture, truth: truth, rows: 24, columns: 32)

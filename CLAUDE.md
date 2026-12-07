@@ -151,9 +151,20 @@ uv run mypy src
   that camera makes every picture its own way). Reflections are not
   taken off by the pair: tried on his cows, it came out worse than the
   scan of the three (the pair is from the side, and the lamp's light is
-  of another colour than the room's). The brightness starts at the chart's own light
-  (`brightness.DEFAULT`, `OwnBright.middle`; Mateusz 2026-12-06 11:47
-  UTC: half "wychodzi za blade, za jasne"; 12:12: his choice of 0). The side
+  of another colour than the room's). The brightness goes from dark tones as deep as
+  the phone's own photographs have them (−1, `brightness.DEEP_GREYS`)
+  through the chart's own light (0) to the phone's light (1), and
+  starts a third of the way to the deepest (`brightness.DEFAULT`,
+  `OwnBright.middle`, `OwnBrightSlider`; Mateusz 2026-12-07 21:03 UTC,
+  of a dark portrait at 0: "wyszedł zdecydowanie zbyt blady"; 21:19:
+  "powinno chyba też dotknąć innych, ciemnych tonów"; 21:29, of the
+  whole way: "E to za mocno. 1/3 z tego wzmocnienia."; no step of that
+  scan was wrong and
+  its reflections were not it: on each photograph's own chart's scale
+  the hat is at 6 % of the light from the front and from the left, 9
+  from the right). It started at the chart's light from 2026-12-06
+  (11:47 UTC: half "wychodzi za blade, za jasne"; 12:12: his choice of
+  0). The side
   photographs are the room tracking's frames, another camera's way with
   colour than the first's sensor light: the tracking's picture from the
   first's own place (`OwnArSession.same`, `merge`'s `same`) teaches the
@@ -198,11 +209,14 @@ uv run mypy src
   `near`). Before the first photograph the found work has four corners
   drawn a little way off it, white with a dark edge and of one colour
   throughout, and steadied (`OwnOutlineShown`: only what is drawn, what
-  the camera asks of him goes by what it found), and a found colour
-  chart has a large tick in its middle (`OwnChartMark`; Mateusz
-  2026-12-07 19:03 UTC, of the whole green line: "Teraz bardzo skacze
-  i nie wygląda bardzo czytelnie"; 19:25: "może mogą być odrobinę dalej
-  od dzieła? Innego koloru niż zielony?"). His lens is wide open
+  the camera asks of him goes by what it found; Mateusz 2026-12-07
+  19:03 UTC, of the whole green line: "Teraz bardzo skacze i nie
+  wygląda bardzo czytelnie"; 19:25: "może mogą być odrobinę dalej od
+  dzieła? Innego koloru niż zielony?"), and a found colour chart has a
+  green line round its patches with a small tick on the line's corner,
+  steadied the same way (`OwnChartMark`; 21:03, of a large tick on the
+  chart: "mało czytelne. Trzeba jednak zaznaczyć samą kartę"). His lens
+  is wide open
   at f/1.48 in every photograph: stopping it down (iOS 27's
   `lensAperture`) needs Xcode 27 on CI.
   The scan is not explained to him before his first one: an animated

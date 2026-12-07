@@ -502,6 +502,12 @@ def test_the_phone_reads_a_chart_in_the_sensors_light_as_the_server_does() -> No
     at = float(bright.group(1))
     mine = np.asarray(brightness.apply(Image.fromarray(trued), at)).astype(int)
     assert np.abs(mine - lit).max() <= 1 and (lit.astype(int) > trued).mean() > 0.5
+    # Below the chart's light (Mateusz 2026-12-07: "zdecydowanie zbyt blady").
+    below = re.search(r"static let rawDeepAt = (-[\d.]+)", text)
+    assert below is not None and float(below.group(1)) == -1.0
+    deep = held("rawDeep", np.uint8, (12, 16, 3))
+    mine = np.asarray(brightness.apply(Image.fromarray(trued), float(below.group(1)))).astype(int)
+    assert np.abs(mine - deep).max() <= 1 and (deep.astype(int) < trued).mean() > 0.5
 
     picture = held("rawPicture", np.uint8, (24, 32, 3))
     truth = held("rawTruth", np.uint8, (24, 32, 3))
@@ -518,8 +524,12 @@ def test_the_phone_reads_a_chart_in_the_sensors_light_as_the_server_does() -> No
     for name, value in numbers.items():
         found = re.search(rf"static let {name} = (\d+)", app)
         assert found is not None and int(found.group(1)) == value, name
-    middle = re.search(r"static let middle = ([\d.]+)", app)
+    middle = re.search(r"static let middle = (-?[\d.]+)", app)
     assert middle is not None and float(middle.group(1)) == brightness.DEFAULT
+    slider = (IOS / "Frame" / "Views" / "Playlists" / "OwnScanResult.swift").read_text()
+    ends = re.search(r"static let ends = \(deep: (-?[\d.]+), light: (-?[\d.]+)\)", slider)
+    assert ends is not None and (float(ends.group(1)), float(ends.group(2))) == (-1.0, 1.0)
+    assert brightness.curve(-2.0).tolist() == brightness.curve(-1.0).tolist()
 
 
 def test_the_phone_takes_the_rooms_light_out_as_the_server_does() -> None:

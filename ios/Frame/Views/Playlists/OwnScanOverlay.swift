@@ -552,10 +552,12 @@ struct OwnStepSign: View {
     }
 }
 
-/// The colour chart beside the work, found: a large tick on it (Mateusz
-/// 2026-12-07 19:03 UTC: "Potwierdzenie wykrycia karty koloru - bez
-/// ramki, duże kółko z „ptaszkiem” na karcie koloru"; an outline of its
-/// patches with the word "Karta koloru" by it went before, 2026-12-06).
+/// The colour chart beside the work, found: a green line round its
+/// patches and a small tick on the line's corner (Mateusz 2026-12-07
+/// 21:03 UTC, of the large tick that stood on the chart from 19:03:
+/// "Karta koloru - mało czytelne. Trzeba jednak zaznaczyć samą kartę";
+/// K of the four he was shown). The line stands a little off the patches
+/// and is steadied as the work's corners are (`OwnOutlineShown`).
 struct OwnChartMark: View {
     /// The corners of the chart's patches (0–1 on the picture).
     let corners: [CGPoint]
@@ -564,31 +566,52 @@ struct OwnChartMark: View {
     let quarter: Int
     let size: CGSize
 
-    /// How large the mark is at most and at least (points across).
-    static let large: CGFloat = 48
-    static let small: CGFloat = 30
+    /// How far off the patches the line is drawn, how wide it is, and
+    /// how large the tick's disc is (points).
+    static let gap: CGFloat = 4
+    static let line: CGFloat = 3
+    static let tick: CGFloat = 24
 
-    /// Where the mark stands (points) and how large it is: in the
-    /// chart's middle, most of the chart's shorter side across.
-    static func place(_ corners: [CGPoint], in size: CGSize) -> (at: CGPoint, across: CGFloat) {
-        let xs = corners.map { $0.x * size.width }, ys = corners.map { $0.y * size.height }
-        let left = xs.min() ?? 0, right = xs.max() ?? 0, top = ys.min() ?? 0, bottom = ys.max() ?? 0
-        let across = min(large, max(small, 0.7 * min(right - left, bottom - top)))
-        return (CGPoint(x: (left + right) / 2, y: (top + bottom) / 2), across)
+    /// `corners` each `gap` further from the chart's middle.
+    static func apart(_ corners: [CGPoint], in size: CGSize) -> [CGPoint] {
+        guard corners.count == 4, size.width > 0, size.height > 0 else { return corners }
+        let x = corners.map(\.x).reduce(0, +) / 4, y = corners.map(\.y).reduce(0, +) / 4
+        return corners.map {
+            CGPoint(x: $0.x + ($0.x > x ? gap : -gap) / size.width, y: $0.y + ($0.y > y ? gap : -gap) / size.height)
+        }
+    }
+
+    /// Where the tick stands (points): on the line's corner furthest to
+    /// the right and down the screen, whole within the picture.
+    static func place(_ corners: [CGPoint], in size: CGSize) -> CGPoint {
+        let line = apart(corners, in: size).map { CGPoint(x: $0.x * size.width, y: $0.y * size.height) }
+        let corner = line.max { $0.x + $0.y < $1.x + $1.y } ?? .zero
+        let room = tick / 2 + 4
+        return CGPoint(
+            x: min(max(corner.x, room), max(room, size.width - room)),
+            y: min(max(corner.y, room), max(room, size.height - room))
+        )
     }
 
     var body: some View {
-        let place = Self.place(corners, in: size)
-        Image(systemName: "checkmark")
-            .font(.system(size: place.across * 0.48, weight: .bold))
-            .foregroundStyle(.black.opacity(0.85))
-            .rotationEffect(.degrees(Double(quarter) * 90))
-            .frame(width: place.across, height: place.across)
-            .background(OwnScanLook.good, in: Circle())
-            .shadow(color: .black.opacity(0.45), radius: 5, y: 2)
-            .position(place.at)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Karta koloru rozpoznana")
+        let apart = Self.apart(corners, in: size)
+        ZStack {
+            OutlineShape(corners: apart)
+                .stroke(.black.opacity(0.75), style: StrokeStyle(lineWidth: Self.line + 2.5, lineJoin: .round))
+            OutlineShape(corners: apart)
+                .stroke(OwnScanLook.good, style: StrokeStyle(lineWidth: Self.line, lineJoin: .round))
+            Image(systemName: "checkmark")
+                .font(.system(size: Self.tick * 0.5, weight: .bold))
+                .foregroundStyle(.black.opacity(0.85))
+                .rotationEffect(.degrees(Double(quarter) * 90))
+                .frame(width: Self.tick, height: Self.tick)
+                .background(OwnScanLook.good, in: Circle())
+                .overlay(Circle().strokeBorder(.black.opacity(0.75), lineWidth: 1.25))
+                .position(Self.place(corners, in: size))
+        }
+        .shadow(color: .black.opacity(0.3), radius: 3)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Karta koloru rozpoznana")
     }
 }
 

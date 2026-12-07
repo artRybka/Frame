@@ -146,6 +146,8 @@ struct OwnCamera: View {
     @State private var outline: [CGPoint]?
     /// That outline as it is drawn before the first photograph: steadied.
     @State private var shown = OwnOutlineShown()
+    /// The chart's patches as their line is drawn: steadied the same way.
+    @State private var charted = OwnOutlineShown()
     /// Since when no outline has been seen.
     @State private var lostSince: Date? = .now
     /// The outline at the first photograph, as the world stands.
@@ -234,7 +236,7 @@ struct OwnCamera: View {
         guard scan != nil else {
             look.several = several
             look.live = outline == nil ? nil : shown.corners ?? outline
-            look.chart = chart
+            look.chart = chart == nil ? nil : charted.corners ?? chart
             look.down = OwnScanView.down(guide.lean)
             look.advice = OwnScanView.first(upright, aspect: aspect, lean: guide.lean, metres: metres, least: least)
             return look
@@ -423,6 +425,7 @@ struct OwnCamera: View {
                 let now = scan == nil ? found : nil
                 guard now != chart else { return }
                 chart = now
+                charted.see(now, held: holdSince != nil)
                 if scan == nil, !shooting { refresh() }
             }
             camera.step = { taking?.next() }
