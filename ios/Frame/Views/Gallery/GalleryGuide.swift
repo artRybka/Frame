@@ -52,7 +52,13 @@ struct GalleryGuide: View {
 
     /// A still of one moment of the step (`-galleryGuideAt 0.45`), for
     /// the screenshots.
-    private let still: Double? = UserDefaults.standard.object(forKey: "galleryGuideAt") as? Double
+    /// A launch argument comes as a string, a value written by `defaults` as
+    /// a number: both are read.
+    private let still: Double? = {
+        let defaults = UserDefaults.standard
+        guard defaults.object(forKey: "galleryGuideAt") != nil else { return nil }
+        return defaults.string(forKey: "galleryGuideAt").flatMap(Double.init) ?? defaults.double(forKey: "galleryGuideAt")
+    }()
 
     var body: some View {
         ZStack {
@@ -256,7 +262,7 @@ struct GalleryGuide: View {
                 .offset(y: -up * size.height * 0.5)
                 .opacity(whole)
             card(size)
-                .offset(y: lerp(size.height, size.height * 0.42, up))
+                .offset(y: lerp(size.height, size.height * 0.36, up))
             if t < 0.9 {
                 GuideFinger(press: 1, trail: trail)
                     .position(x: size.width * 0.5, y: y)
@@ -375,7 +381,7 @@ struct GalleryGuide: View {
                         Color(white: 0.2).aspectRatio(0.75, contentMode: .fit)
                     }
                 }
-                .frame(maxWidth: size.width * 0.84, maxHeight: size.height * 0.48)
+                .frame(maxWidth: size.width * 0.84, maxHeight: size.height * 0.40)
                 .clipShape(RoundedRectangle(cornerRadius: 4))
                 .shadow(color: .black.opacity(0.35), radius: 16, y: 8)
                 .frame(maxWidth: .infinity)
@@ -398,29 +404,17 @@ struct GalleryGuide: View {
             }
             .foregroundStyle(.white)
             .padding(.horizontal, Theme.gutter + 2)
-            .padding(.top, size.height * 0.14)
+            .padding(.top, size.height * 0.10)
         }
         .frame(width: size.width, height: size.height)
     }
 
+    /// The card's paper rising under the whole work's caption.
     private func card(_ size: CGSize) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(bound: title)
-                .font(.serif(26, weight: .semibold))
-                .lineLimit(2)
-                .foregroundStyle(Theme.ink)
-            if !artist.isEmpty {
-                Text(bound: artist)
-                    .font(.serif(19))
-                    .foregroundStyle(Theme.inkSoft)
-            }
-            Spacer(minLength: 0)
-        }
-        .padding(.horizontal, Theme.gutter + 2)
-        .padding(.top, 28)
-        .frame(width: size.width, height: size.height, alignment: .topLeading)
-        .background(Theme.paper, in: UnevenRoundedRectangle(topLeadingRadius: 28, topTrailingRadius: 28))
-        .environment(\.colorScheme, .light)
+        Theme.paper
+            .frame(width: size.width, height: size.height)
+            .clipShape(UnevenRoundedRectangle(topLeadingRadius: 28, topTrailingRadius: 28))
+            .environment(\.colorScheme, .light)
     }
 
     // MARK: Time
