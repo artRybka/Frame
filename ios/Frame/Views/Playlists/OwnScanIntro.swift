@@ -365,15 +365,15 @@ struct OwnScanIntroAbove: View {
 
     var body: some View {
         Canvas { context, size in
-            let unit = size.width / 104
-            let middle = size.width / 2, wall = 24 * unit, half = 19 * unit, reach = 46 * unit
+            let width = Double(size.width), unit = width / 104
+            let middle = width / 2, wall = 24 * unit, half = 19 * unit, reach = 46 * unit
             let span = OwnScanIntro.side * .pi / 180
             func place(_ angle: Double, _ distance: Double) -> CGPoint {
                 CGPoint(x: middle + distance * sin(angle), y: wall + distance * cos(angle))
             }
             var line = Path()
             line.move(to: CGPoint(x: 10 * unit, y: wall))
-            line.addLine(to: CGPoint(x: size.width - 10 * unit, y: wall))
+            line.addLine(to: CGPoint(x: width - 10 * unit, y: wall))
             context.stroke(line, with: .color(.white.opacity(0.5)), lineWidth: 1.5 * unit)
             let work = CGRect(x: middle - half, y: wall - 2.5 * unit, width: half * 2, height: 5 * unit)
             context.fill(Path(roundedRect: work, cornerRadius: 1.5 * unit), with: .color(Color(red: 0.84, green: 0.67, blue: 0.33)))
