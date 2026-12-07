@@ -600,6 +600,26 @@ final class OwnWorksTests: XCTestCase {
         XCTAssertFalse(OwnAhead.spares(OwnAhead.Light()))
         XCTAssertFalse(OwnAhead.spares(nil))
         XCTAssertTrue(OwnPair.spared)
+
+        // His two scans of 1.145.563: the model found no work in the
+        // first photograph, or one that leant as the camera's outline did
+        // not, and no light was read. It is read by the outline then.
+        let outline: [[Double]] = [[0.2, 0.3], [0.8, 0.3], [0.8, 0.9], [0.2, 0.9]]
+        let alone = OwnAhead.reads(nil, outline: outline, aspect: 0.75)
+        XCTAssertEqual(alone?.by, "outline")
+        XCTAssertEqual(alone?.work, outline)
+        XCTAssertNil(alone?.surround)
+        XCTAssertNil(OwnAhead.reads(nil, outline: nil, aspect: 0.75))
+        // The model's corners, borne out by the outline, are the ones gone by.
+        let model = OwnLocalCut.Found(work: [[0.21, 0.31], [0.79, 0.31], [0.79, 0.89], [0.21, 0.89]], surround: nil)
+        let borne = OwnAhead.reads(model, outline: outline, aspect: 0.75)
+        XCTAssertNil(borne?.by)
+        XCTAssertEqual(borne?.work, model.work)
+        XCTAssertEqual(OwnAhead.reads(model, outline: nil, aspect: 0.75)?.work, model.work)
+        // …and ones that lean as it did not give way to it.
+        let leaning = OwnLocalCut.Found(work: [[0.2, 0.2], [0.8, 0.35], [0.8, 0.75], [0.2, 0.9]], surround: nil)
+        XCTAssertEqual(OwnAhead.reads(leaning, outline: outline, aspect: 0.75)?.by, "outline")
+        XCTAssertEqual(OwnAhead.Light(field: told, sure: true, by: "outline").told["by"] as? String, "outline")
     }
 
     /// What the helper says (Mateusz 2026-11-16 09:52 UTC: "Czy pomocnik
