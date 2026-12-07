@@ -331,7 +331,7 @@ struct OwnScanIntroStage: View {
     private func corners(_ out: Double) -> some View {
         GeometryReader { geo in
             let work = DemoOwn.work.enumerated().map { at, corner in
-                CGPoint(x: corner[0] + (at == 1 ? 0.07 * out : 0), y: corner[1] - (at == 1 ? 0.06 * out : 0))
+                CGPoint(x: corner[0] + (at == 1 ? 0.045 * out : 0), y: corner[1] - (at == 1 ? 0.06 * out : 0))
             }
             ZStack {
                 Color.black.opacity(0.25)
