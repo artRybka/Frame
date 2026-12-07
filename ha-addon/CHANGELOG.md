@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.145.566
+
+- Skan własnego dzieła częściej kończy się bez dwóch zdjęć z błyskiem:
+  światło ściany z pierwszego zdjęcia jest czytane według obrysu, który
+  pokazał aparat, gdy model kadru nie znalazł dzieła (na przykład przy
+  karcie koloru nad płótnem). Notatka skanu mówi, czym czytano
+  (`first_light.by`).
+
 ## 1.145.565
 
 - Skan: ruch telefonu podczas pierwszego zdjęcia (ok. 4 s) przerywa je;

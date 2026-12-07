@@ -18,7 +18,8 @@ struct OwnAhead {
     let cut: Task<OwnLocalCut.Found?, Never>
 
     /// The room's light as this photograph tells it (`OwnEven.twice`, by
-    /// the corners the model found), and whether the wall tells it
+    /// the corners the model found or the camera's outline, `reads`), and
+    /// whether the wall tells it
     /// surely; none where nothing tells it. In the phone's own picture
     /// and not in the chart's colours: read beside the room's tracking
     /// the chart takes 8.7 to 9 s (2.5 s once the camera is closed), his
@@ -49,6 +50,9 @@ struct OwnAhead {
         /// corners lean as the camera's outline did not (`outline`), the
         /// photograph was let go of (`dropped`), no wall tells (`wall`).
         var why: String?
+        /// "outline" where it was read by what the camera followed and
+        /// not by the model's corners (`reads`).
+        var by: String?
 
         /// What the scan notes of it (`first_light`).
         var told: [String: Any] {
@@ -60,6 +64,7 @@ struct OwnAhead {
                 said["border"] = field.border
             }
             if let why { said["why"] = why }
+            if let by { said["by"] = by }
             return said
         }
     }
@@ -83,17 +88,38 @@ struct OwnAhead {
         let aspect = Double(picture.size.width / max(picture.size.height, 1))
         let began = ProcessInfo.processInfo.systemUptime
         light = Task.detached(priority: .utility) { () -> Light in
-            func said(_ field: ScanCore.Even?, sure: Bool = false, why: String? = nil) -> Light {
-                Light(field: field, sure: sure, seconds: ProcessInfo.processInfo.systemUptime - began, why: why)
+            func said(_ field: ScanCore.Even?, sure: Bool = false, why: String? = nil, by: String? = nil) -> Light {
+                Light(field: field, sure: sure, seconds: ProcessInfo.processInfo.systemUptime - began, why: why, by: by)
             }
-            guard let found = await cut.value else { return said(nil, why: "cut") }
-            guard OwnLocalCut.borneOut(found.work, by: outline, aspect: aspect) else { return said(nil, why: "outline") }
+            let found = await cut.value
+            guard let reads = Self.reads(found, outline: outline, aspect: aspect) else {
+                return said(nil, why: found == nil ? "cut" : "outline")
+            }
             guard !Task.isCancelled else { return said(nil, why: "dropped") }
-            let told = OwnEven.twice(
-                in: picture, work: found.work, surround: OwnEven.held(found.surround, about: found.work), chart: seen
-            )
-            return said(told.field, sure: told.sure, why: told.field == nil ? "wall" : nil)
+            let told = OwnEven.twice(in: picture, work: reads.work, surround: reads.surround, chart: seen)
+            return said(told.field, sure: told.sure, why: told.field == nil ? "wall" : nil, by: reads.by)
         }
+    }
+
+    /// The corners the first photograph's light is read by: the model's
+    /// where it found the work and the camera's outline bears them out,
+    /// else what the camera followed itself (`by` "outline"). In his two
+    /// scans of 1.145.563 the model found no work in one (a canvas with a
+    /// colour chart above it) and took the chart for a part of the other,
+    /// so neither had its light and both took their pairs, though the
+    /// wall of the first was sure by his corners. The outline is what the
+    /// first photograph was taken by: in his scans of 2026-12-05 to 07 a
+    /// wall that was sure by it told the light within 1.5 % of the same
+    /// wall by his own corners (0d26, 81d2, b709, 70ea, 30bd). This light
+    /// only says whether the pair is taken; what the scan is evened by is
+    /// read by his corners.
+    static func reads(_ found: OwnLocalCut.Found?, outline: [[Double]]?, aspect: Double)
+        -> (work: [[Double]], surround: [[Double]]?, by: String?)? {
+        if let found, OwnLocalCut.borneOut(found.work, by: outline, aspect: aspect) {
+            return (found.work, OwnEven.held(found.surround, about: found.work), nil)
+        }
+        guard let seen = PhoneScan.valid(outline) else { return nil }
+        return (seen, nil, "outline")
     }
 
     /// Whether `light` spares the scan its pair: the wall told it, the

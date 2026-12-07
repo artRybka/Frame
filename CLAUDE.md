@@ -117,7 +117,11 @@ uv run mypy src
   phone's own picture and with the chart kept out by where the camera
   saw it (`OwnShots.chart`), never after the chart's colours (read
   beside the room's tracking the chart takes some 9 s, and no scan of
-  1.145.562 had its light before its last side): it only says whether
+  1.145.562 had its light before its last side), by the model's corners
+  or, where it found no work or one the camera's outline does not bear
+  out, by that outline itself (`OwnAhead.reads`: in both his scans of
+  1.145.563 the model gave nothing to read by, a colour chart above the
+  canvas): it only says whether
   the pair is taken, and where no pair was and the scan made of the
   three tells nothing, or its wall not surely, the first photograph's
   wall is read anew by his corners (`lightFound`). The pair is spared
@@ -194,6 +198,11 @@ uv run mypy src
   `near`). His lens is wide open
   at f/1.48 in every photograph: stopping it down (iOS 27's
   `lensAperture`) needs Xcode 27 on CI.
+  The sparks a canvas's weave throws back at the camera stay in a scan:
+  taking them out was built and taken out again (Mateusz 2026-12-07
+  13:02 UTC: "To niepotrzebna funkcja", on his Girl with a Pearl the
+  canvas does show through; and it greyed small white lettering on a
+  print behind glass).
   The ways below are what older apps and his scans kept before it use.
   The merge of a scan (`imaging/reflections.py`) is written a second time
   in C++ for the phone (`core/scan`), and the phone makes his scans with
