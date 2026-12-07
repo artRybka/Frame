@@ -196,21 +196,26 @@ struct OwnScanOverlay: View {
     @ViewBuilder
     private func drawn(_ size: CGSize) -> some View {
         if look.number == 1, let live = look.live {
-            // The work found: the rest of the picture a little darker and
-            // its four corners marked, as they are at the sides (Mateusz
-            // 2026-12-07 19:03 UTC, of the whole line round it: "Teraz
-            // bardzo skacze i nie wygląda bardzo czytelnie").
-            OwnWorkDim(corners: live)
-                .fill(.black.opacity(OwnWorkDim.dark), style: FillStyle(eoFill: true))
-                .animation(.linear(duration: OwnOutlineShown.glide), value: live)
-                .transition(.opacity)
-            OutlineShape(corners: live, marks: 0.2)
-                .stroke(look.matched ? OwnScanLook.good : OwnScanLook.wait,
-                        style: StrokeStyle(lineWidth: look.matched ? 5 : 4, lineCap: .round, lineJoin: .round))
-                .shadow(color: .black.opacity(0.45), radius: 3)
+            // The work found: four corners a little way off it, white with
+            // a dark edge on any wall (Mateusz 2026-12-07 19:03 UTC, of
+            // the whole line round it: "Teraz bardzo skacze i nie wygląda
+            // bardzo czytelnie"; 19:25, of corners on the work: "może
+            // mogą być odrobinę dalej od dzieła? Innego koloru niż
+            // zielony? Teraz bywa że ramka nie trafia idealnie w dzieło").
+            // One colour throughout: the ring and the word say when all
+            // is as the photograph needs it.
+            let apart = OwnOutlineShown.apart(live, in: size)
+            ZStack {
                 // From one look of the camera to the next, not in jumps.
-                .animation(.linear(duration: OwnOutlineShown.glide), value: live)
-                .transition(.opacity)
+                OutlineShape(corners: apart, marks: OwnOutlineShown.arm)
+                    .stroke(.black.opacity(0.75), style: StrokeStyle(lineWidth: 7, lineCap: .round, lineJoin: .round))
+                    .animation(.linear(duration: OwnOutlineShown.glide), value: apart)
+                OutlineShape(corners: apart, marks: OwnOutlineShown.arm)
+                    .stroke(.white, style: StrokeStyle(lineWidth: 4.5, lineCap: .round, lineJoin: .round))
+                    .animation(.linear(duration: OwnOutlineShown.glide), value: apart)
+            }
+            .shadow(color: .black.opacity(0.3), radius: 3)
+            .transition(.opacity)
         } else if look.number > 1 {
             if let live = look.live {
                 // The four corners the photograph must hold.
@@ -223,7 +228,7 @@ struct OwnScanOverlay: View {
                     .transition(.opacity)
             }
         }
-        // Over the darker picture: the colour chart's mark.
+        // The colour chart's mark.
         if look.number == 1, let chart = look.chart, chart.count == 4 {
             OwnChartMark(corners: chart, quarter: look.quarter, size: size)
                 .animation(.linear(duration: 0.3), value: chart)
@@ -794,6 +799,21 @@ struct OwnOutlineShown: Equatable {
     static let follows = 0.4
     /// How long the drawing takes from one place to the next (seconds).
     static let glide = 0.2
+    /// How far off the work its corners are drawn (points), and how much
+    /// of a side each has.
+    static let gap: CGFloat = 12
+    static let arm = 0.15
+
+    /// `corners` (0–1 on a picture of `size` points) each `gap` further
+    /// from the work's middle, across and down: the marks stand off the
+    /// work, and one a little out of place no longer shows as that.
+    static func apart(_ corners: [CGPoint], in size: CGSize) -> [CGPoint] {
+        guard corners.count == 4, size.width > 0, size.height > 0 else { return corners }
+        let x = corners.map(\.x).reduce(0, +) / 4, y = corners.map(\.y).reduce(0, +) / 4
+        return corners.map {
+            CGPoint(x: $0.x + ($0.x > x ? gap : -gap) / size.width, y: $0.y + ($0.y > y ? gap : -gap) / size.height)
+        }
+    }
 
     /// The camera looked: `found` is the work's outline, or none; `held`:
     /// the phone is held as the photograph needs.
@@ -813,30 +833,6 @@ struct OwnOutlineShown: Equatable {
             let part = CGFloat(Self.follows)
             corners = zip(old, found).map { CGPoint(x: $0.x + ($1.x - $0.x) * part, y: $0.y + ($1.y - $0.y) * part) }
         }
-    }
-}
-
-/// All of the picture but the work (filled by the even-odd rule): what
-/// is darker while the work is found before the first photograph.
-struct OwnWorkDim: Shape {
-    var corners: [CGPoint]
-
-    /// How dark the rest of the picture is.
-    static let dark = 0.4
-
-    var animatableData: OutlineCorners {
-        get { OutlineCorners(corners) }
-        set { if corners.count == 4 { corners = newValue.corners } }
-    }
-
-    func path(in rect: CGRect) -> Path {
-        var path = Path(rect)
-        guard let first = corners.first else { return path }
-        func point(_ p: CGPoint) -> CGPoint { CGPoint(x: rect.minX + p.x * rect.width, y: rect.minY + p.y * rect.height) }
-        path.move(to: point(first))
-        for corner in corners.dropFirst() { path.addLine(to: point(corner)) }
-        path.closeSubpath()
-        return path
     }
 }
 

@@ -1736,9 +1736,15 @@ final class OwnWorksTests: XCTestCase {
         XCTAssertEqual(shown.corners, moved(0.3))
         shown.see(nil, held: false)
         XCTAssertNil(shown.corners)
+        // Drawn a little way off the work, each corner out from its middle.
+        let size = CGSize(width: 400, height: 533)
+        let apart = OwnOutlineShown.apart(work, in: size)
+        XCTAssertEqual(Double(apart[0].x), 0.2 - Double(OwnOutlineShown.gap) / 400, accuracy: 1e-9)
+        XCTAssertEqual(Double(apart[0].y), 0.3 - Double(OwnOutlineShown.gap) / 533, accuracy: 1e-9)
+        XCTAssertEqual(Double(apart[2].x), 0.8 + Double(OwnOutlineShown.gap) / 400, accuracy: 1e-9)
+        XCTAssertEqual(Double(apart[2].y), 0.7 + Double(OwnOutlineShown.gap) / 533, accuracy: 1e-9)
 
         // The chart's tick: in its middle, large, smaller on a small chart.
-        let size = CGSize(width: 400, height: 533)
         let chart = [CGPoint(x: 0.6, y: 0.1), CGPoint(x: 0.9, y: 0.1), CGPoint(x: 0.9, y: 0.25), CGPoint(x: 0.6, y: 0.25)]
         let place = OwnChartMark.place(chart, in: size)
         XCTAssertEqual(Double(place.at.x), 300, accuracy: 1e-6)
