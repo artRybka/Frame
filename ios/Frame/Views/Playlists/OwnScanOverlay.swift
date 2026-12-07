@@ -195,18 +195,21 @@ struct OwnScanOverlay: View {
     /// The outlines, where they are on the screen.
     @ViewBuilder
     private func drawn(_ size: CGSize) -> some View {
-        if look.number == 1, let chart = look.chart, chart.count == 4 {
-            OwnChartMark(corners: chart, quarter: look.quarter, size: size)
-                .animation(.linear(duration: 0.3), value: chart)
-                .transition(.opacity)
-        }
         if look.number == 1, let live = look.live {
-            OutlineShape(corners: live)
+            // The work found: the rest of the picture a little darker and
+            // its four corners marked, as they are at the sides (Mateusz
+            // 2026-12-07 19:03 UTC, of the whole line round it: "Teraz
+            // bardzo skacze i nie wygląda bardzo czytelnie").
+            OwnWorkDim(corners: live)
+                .fill(.black.opacity(OwnWorkDim.dark), style: FillStyle(eoFill: true))
+                .animation(.linear(duration: OwnOutlineShown.glide), value: live)
+                .transition(.opacity)
+            OutlineShape(corners: live, marks: 0.2)
                 .stroke(look.matched ? OwnScanLook.good : OwnScanLook.wait,
-                        style: StrokeStyle(lineWidth: look.matched ? 4 : 2.5, lineJoin: .round))
+                        style: StrokeStyle(lineWidth: look.matched ? 5 : 4, lineCap: .round, lineJoin: .round))
                 .shadow(color: .black.opacity(0.45), radius: 3)
                 // From one look of the camera to the next, not in jumps.
-                .animation(.linear(duration: 0.14), value: live)
+                .animation(.linear(duration: OwnOutlineShown.glide), value: live)
                 .transition(.opacity)
         } else if look.number > 1 {
             if let live = look.live {
@@ -219,6 +222,12 @@ struct OwnScanOverlay: View {
                     .animation(.linear(duration: 0.14), value: live)
                     .transition(.opacity)
             }
+        }
+        // Over the darker picture: the colour chart's mark.
+        if look.number == 1, let chart = look.chart, chart.count == 4 {
+            OwnChartMark(corners: chart, quarter: look.quarter, size: size)
+                .animation(.linear(duration: 0.3), value: chart)
+                .transition(.opacity)
         }
         // Over the outline: the way to step, as the world stands.
         if let live = look.live, let nearer = look.grows, taking == nil,
@@ -538,55 +547,43 @@ struct OwnStepSign: View {
     }
 }
 
-/// The colour chart beside the work, found: its outline and a word by it
-/// (Mateusz 2026-12-06 18:35 UTC: "Czy możemy jakoś zaznaczyć przy 1
-/// zdjęciu ze wykryto kartę koloru?").
+/// The colour chart beside the work, found: a large tick on it (Mateusz
+/// 2026-12-07 19:03 UTC: "Potwierdzenie wykrycia karty koloru - bez
+/// ramki, duże kółko z „ptaszkiem” na karcie koloru"; an outline of its
+/// patches with the word "Karta koloru" by it went before, 2026-12-06).
 struct OwnChartMark: View {
     /// The corners of the chart's patches (0–1 on the picture).
     let corners: [CGPoint]
-    /// How the phone is held (`OwnScanLook.quarter`): the word is turned
+    /// How the phone is held (`OwnScanLook.quarter`): the tick is turned
     /// to be read.
     let quarter: Int
     let size: CGSize
 
-    /// Where the word stands (points): over the chart, or under it where
-    /// the picture's top is too near. `turned` (the phone held on its
-    /// side, the word standing on its end): beside the chart, on its
-    /// right, or on its left where the picture's side is too near.
-    static func tag(_ corners: [CGPoint], turned: Bool = false, in size: CGSize) -> CGPoint {
+    /// How large the mark is at most and at least (points across).
+    static let large: CGFloat = 48
+    static let small: CGFloat = 30
+
+    /// Where the mark stands (points) and how large it is: in the
+    /// chart's middle, most of the chart's shorter side across.
+    static func place(_ corners: [CGPoint], in size: CGSize) -> (at: CGPoint, across: CGFloat) {
         let xs = corners.map { $0.x * size.width }, ys = corners.map { $0.y * size.height }
-        let top = ys.min() ?? 0, bottom = ys.max() ?? 0
-        if turned {
-            let left = xs.min() ?? 0, right = xs.max() ?? 0
-            let y = min(max((top + bottom) / 2, 70), max(70, size.height - 70))
-            return CGPoint(x: size.width - right > 40 ? right + 20 : left - 20, y: y)
-        }
-        let middle = ((xs.min() ?? 0) + (xs.max() ?? 0)) / 2
-        let x = min(max(middle, 70), max(70, size.width - 70))
-        return CGPoint(x: x, y: top > 40 ? top - 20 : bottom + 20)
+        let left = xs.min() ?? 0, right = xs.max() ?? 0, top = ys.min() ?? 0, bottom = ys.max() ?? 0
+        let across = min(large, max(small, 0.7 * min(right - left, bottom - top)))
+        return (CGPoint(x: (left + right) / 2, y: (top + bottom) / 2), across)
     }
 
     var body: some View {
-        ZStack {
-            OutlineShape(corners: corners)
-                .stroke(OwnScanLook.good, style: StrokeStyle(lineWidth: 2.5, lineJoin: .round))
-                .shadow(color: .black.opacity(0.45), radius: 3)
-            Label {
-                Text(bound: "Karta koloru")
-            } icon: {
-                Image(systemName: "checkmark.circle.fill")
-            }
-            .font(.caption.weight(.semibold))
-            .foregroundStyle(.black)
-            .padding(.horizontal, 9)
-            .padding(.vertical, 4)
-            .background(OwnScanLook.good, in: Capsule())
-            .fixedSize()
+        let place = Self.place(corners, in: size)
+        Image(systemName: "checkmark")
+            .font(.system(size: place.across * 0.48, weight: .bold))
+            .foregroundStyle(.black.opacity(0.85))
             .rotationEffect(.degrees(Double(quarter) * 90))
-            .position(Self.tag(corners, turned: quarter % 2 != 0, in: size))
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Karta koloru rozpoznana")
+            .frame(width: place.across, height: place.across)
+            .background(OwnScanLook.good, in: Circle())
+            .shadow(color: .black.opacity(0.45), radius: 5, y: 2)
+            .position(place.at)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Karta koloru rozpoznana")
     }
 }
 
@@ -775,6 +772,71 @@ struct OwnAimRing: View {
             .scaleEffect(gone ? 0.7 : 1.15)
             .opacity(gone ? 0 : 1)
             .onAppear { withAnimation(.easeOut(duration: 0.8)) { gone = true } }
+    }
+}
+
+/// The work's outline as it is drawn before the first photograph. What
+/// the camera finds trembles from look to look and now and then jumps to
+/// a shade or an inner edge and back (Mateusz 2026-12-07 19:03 UTC:
+/// "Teraz bardzo skacze"): the drawn one leaves a tremble out, goes after
+/// a real move part of the way at every look, and stands still while the
+/// phone is held for the photograph. Only what is drawn: what the camera
+/// asks of him goes by what it found.
+struct OwnOutlineShown: Equatable {
+    private(set) var corners: [CGPoint]?
+
+    /// A corner moved less than this is trembling (of the picture's side).
+    static let still = 0.012
+    /// Past this the camera has gone to another work, or the phone to
+    /// another place: the outline is there at once.
+    static let leap = 0.15
+    /// How much of the way to what the camera found it goes at a look.
+    static let follows = 0.4
+    /// How long the drawing takes from one place to the next (seconds).
+    static let glide = 0.2
+
+    /// The camera looked: `found` is the work's outline, or none; `held`:
+    /// the phone is held as the photograph needs.
+    mutating func see(_ found: [CGPoint]?, held: Bool) {
+        guard let found, found.count == 4 else {
+            corners = nil
+            return
+        }
+        guard let old = corners, old.count == 4 else {
+            corners = found
+            return
+        }
+        let moved = zip(old, found).map { Double(hypot($0.x - $1.x, $0.y - $1.y)) }.max() ?? 0
+        if moved > Self.leap {
+            corners = found
+        } else if !held, moved >= Self.still {
+            let part = CGFloat(Self.follows)
+            corners = zip(old, found).map { CGPoint(x: $0.x + ($1.x - $0.x) * part, y: $0.y + ($1.y - $0.y) * part) }
+        }
+    }
+}
+
+/// All of the picture but the work (filled by the even-odd rule): what
+/// is darker while the work is found before the first photograph.
+struct OwnWorkDim: Shape {
+    var corners: [CGPoint]
+
+    /// How dark the rest of the picture is.
+    static let dark = 0.4
+
+    var animatableData: OutlineCorners {
+        get { OutlineCorners(corners) }
+        set { if corners.count == 4 { corners = newValue.corners } }
+    }
+
+    func path(in rect: CGRect) -> Path {
+        var path = Path(rect)
+        guard let first = corners.first else { return path }
+        func point(_ p: CGPoint) -> CGPoint { CGPoint(x: rect.minX + p.x * rect.width, y: rect.minY + p.y * rect.height) }
+        path.move(to: point(first))
+        for corner in corners.dropFirst() { path.addLine(to: point(corner)) }
+        path.closeSubpath()
+        return path
     }
 }
 

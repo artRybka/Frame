@@ -1713,4 +1713,38 @@ final class OwnWorksTests: XCTestCase {
         GuideSeen.forget(name)
         XCTAssertFalse(GuideSeen.seen(name))
     }
+
+    /// Before the first photograph (Mateusz 2026-12-07 19:03 UTC): the
+    /// work's outline is drawn steadied, and a found colour chart has a
+    /// large tick in its middle.
+    func testTheWorksOutlineIsDrawnSteadyAndTheChartHasItsTick() {
+        let work = [CGPoint(x: 0.2, y: 0.3), CGPoint(x: 0.8, y: 0.3), CGPoint(x: 0.8, y: 0.7), CGPoint(x: 0.2, y: 0.7)]
+        func moved(_ by: Double) -> [CGPoint] { work.map { CGPoint(x: $0.x + by, y: $0.y) } }
+        var shown = OwnOutlineShown()
+        shown.see(work, held: false)
+        XCTAssertEqual(shown.corners, work)
+        // A tremble is left out.
+        shown.see(moved(OwnOutlineShown.still / 2), held: false)
+        XCTAssertEqual(shown.corners, work)
+        // A move is followed part of the way, and not while the phone is held.
+        shown.see(moved(0.05), held: true)
+        XCTAssertEqual(shown.corners, work)
+        shown.see(moved(0.05), held: false)
+        XCTAssertEqual(Double(shown.corners?[0].x ?? 0), 0.2 + 0.05 * OwnOutlineShown.follows, accuracy: 1e-9)
+        // Another work: there at once, held or not.
+        shown.see(moved(0.3), held: true)
+        XCTAssertEqual(shown.corners, moved(0.3))
+        shown.see(nil, held: false)
+        XCTAssertNil(shown.corners)
+
+        // The chart's tick: in its middle, large, smaller on a small chart.
+        let size = CGSize(width: 400, height: 533)
+        let chart = [CGPoint(x: 0.6, y: 0.1), CGPoint(x: 0.9, y: 0.1), CGPoint(x: 0.9, y: 0.25), CGPoint(x: 0.6, y: 0.25)]
+        let place = OwnChartMark.place(chart, in: size)
+        XCTAssertEqual(Double(place.at.x), 300, accuracy: 1e-6)
+        XCTAssertEqual(Double(place.at.y), 0.175 * 533, accuracy: 1e-6)
+        XCTAssertEqual(place.across, OwnChartMark.large)
+        let far = chart.map { CGPoint(x: 0.6 + ($0.x - 0.6) / 10, y: 0.1 + ($0.y - 0.1) / 10) }
+        XCTAssertEqual(OwnChartMark.place(far, in: size).across, OwnChartMark.small)
+    }
 }

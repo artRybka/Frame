@@ -147,6 +147,8 @@ struct OwnCamera: View {
     /// The work's outline as the camera sees it now (0–1 on the screen's
     /// picture).
     @State private var outline: [CGPoint]?
+    /// That outline as it is drawn before the first photograph: steadied.
+    @State private var shown = OwnOutlineShown()
     /// Since when no outline has been seen.
     @State private var lostSince: Date? = .now
     /// The outline at the first photograph, as the world stands.
@@ -234,7 +236,7 @@ struct OwnCamera: View {
         look.quarter = quarter
         guard scan != nil else {
             look.several = several
-            look.live = outline
+            look.live = outline == nil ? nil : shown.corners ?? outline
             look.chart = chart
             look.down = OwnScanView.down(guide.lean)
             look.advice = OwnScanView.first(upright, aspect: aspect, lean: guide.lean, metres: metres, least: least)
@@ -633,6 +635,7 @@ struct OwnCamera: View {
                 withAnimation(.easeInOut(duration: 0.25)) { manual = true }
             }
         }
+        shown.see(outline, held: holdSince != nil)
         refresh(fresh: found != nil)
     }
 
