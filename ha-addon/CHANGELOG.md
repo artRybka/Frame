@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.145.571
+
+- Skan: to, co usuwanie odblasków zdejmuje z ciemnej farby, ma teraz
+  kształt i barwę pierwszego zdjęcia. Ciemne zdjęcie z boku mówi tylko,
+  ile światła zdjąć (skan „Trzech krzyży”: czarna ściana wychodziła
+  brunatna i w plamach).
+- Skan: połysk na fakturze farby schodzi do ciemni bruzd, a nie do
+  najciemniejszego wgłębienia w pobliżu (każde wgłębienie zostawiało
+  okrągłą ciemną plamkę).
+- Skan: zdjęcia z boków są zapisywane z pełną barwą (jakość 1,0 zamiast
+  0,92; koniec bloków barwy 16×16 pikseli w ciemnych partiach).
+- Zmienia się łączenie skanu: serwer zaktualizować razem z aplikacją.
+
 ## 1.145.570
 
 - Skan własnego dzieła: gdy jedno ze zdjęć z boku nie wyjdzie (brak
