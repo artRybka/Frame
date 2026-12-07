@@ -1,5 +1,40 @@
 # Changelog
 
+## 1.145.569
+
+- Skan własnego dzieła z kartą koloru: ciemne tony są domyślnie głębsze
+  (jedna trzecia drogi do tego, jak pokazują je zdjęcia telefonu; skan
+  ciemnego portretu wychodził zbyt blady). Suwak jasności działa teraz
+  w obie strony: głębsze ciemne tony, pomiar z karty, jasność telefonu,
+  i sam zatrzymuje się na ustawieniu startowym oraz na pomiarze z karty.
+- Aparat skanu: znaleziona karta koloru jest zaznaczona zieloną ramką
+  wokół pól z małym znakiem na rogu (zamiast dużego kółka na karcie),
+  ramka stoi spokojnie.
+- Serwer przyjmuje jasność skanu od −1 do 1 (zaktualizować serwer razem
+  z aplikacją).
+
+## 1.145.568
+
+- Skan, pierwsze zdjęcie: znalezione dzieło oznaczają cztery białe
+  narożniki z ciemną krawędzią, odsunięte trochę od dzieła. Nie skaczą:
+  drobne drgania są pomijane, ruch jest płynny, a podczas odliczania
+  stoją w miejscu.
+- Skan: rozpoznana karta koloru dostaje duże zielone kółko z „ptaszkiem”
+  na środku zamiast ramki i napisu.
+- Instrukcja skanowania z 1.145.567 i znak „?” w aparacie usunięte.
+  `Design/GestureGuide.swift` zostaje dla instrukcji Galerii.
+
+## 1.145.567
+
+- Skan własnego dzieła: przed pierwszym skanem aplikacja pokazuje
+  animowaną instrukcję w sześciu krokach (przygotuj dzieło, stań na
+  wprost, nie ruszaj telefonu, obejdź dzieło łukiem, poczekaj na błysk,
+  sprawdź kadr i jasność). Gra ją scena aparatu z małym „widokiem
+  z góry”; kroki przechodzą same albo po „Dalej”, „Pomiń” od razu
+  otwiera aparat.
+- Instrukcję można obejrzeć ponownie znakiem „?” w prawym górnym rogu
+  aparatu, przed pierwszym zdjęciem.
+
 ## 1.145.566
 
 - Skan własnego dzieła częściej kończy się bez dwóch zdjęć z błyskiem:

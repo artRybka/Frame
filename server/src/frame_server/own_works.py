@@ -1959,7 +1959,7 @@ class OwnWorks:
 
         if self._raw_charted(token) is None:
             return None
-        return brightness.DEFAULT if bright is None else max(0.0, min(1.0, bright))
+        return brightness.DEFAULT if bright is None else max(-1.0, min(1.0, bright))
 
     @staticmethod
     def _finished(
