@@ -153,6 +153,8 @@ struct GuideFinger: View {
             Circle()
                 .fill(.white.opacity(0.28 + 0.22 * press))
                 .overlay(Circle().strokeBorder(.white.opacity(0.92), lineWidth: 3))
+                // Seen on a light page too.
+                .overlay(Circle().strokeBorder(.black.opacity(0.22), lineWidth: 1).padding(-1))
                 .frame(width: Self.size, height: Self.size)
                 .scaleEffect(1 - 0.16 * press)
                 .shadow(color: .black.opacity(0.35), radius: 10, y: 4)
