@@ -195,7 +195,14 @@ uv run mypy src
   point at the one he means (`choose`, `pointed`; the same message:
   "Teraz ramka skacze między dziełami"); the room's tracking looks for
   the work where the first photograph had it (`OwnArSession.start`'s
-  `near`). His lens is wide open
+  `near`). Before the first photograph the found work has four corners
+  drawn a little way off it, white with a dark edge and of one colour
+  throughout, and steadied (`OwnOutlineShown`: only what is drawn, what
+  the camera asks of him goes by what it found), and a found colour
+  chart has a large tick in its middle (`OwnChartMark`; Mateusz
+  2026-12-07 19:03 UTC, of the whole green line: "Teraz bardzo skacze
+  i nie wygląda bardzo czytelnie"; 19:25: "może mogą być odrobinę dalej
+  od dzieła? Innego koloru niż zielony?"). His lens is wide open
   at f/1.48 in every photograph: stopping it down (iOS 27's
   `lensAperture`) needs Xcode 27 on CI.
   Before his first scan the scan is shown to him step by step
