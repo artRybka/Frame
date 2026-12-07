@@ -414,6 +414,73 @@ struct OwnScanSteady: Equatable {
         }
         return said
     }
+
+    /// `advice` is said from now, at once (the photograph being taken
+    /// was given up: `OwnShotStill`).
+    mutating func say(_ advice: OwnScanAdvice, at now: Date = .now) {
+        said = advice
+        saidAt = now
+        next = nil
+    }
+}
+
+/// Whether the phone has moved since a photograph that takes a while was
+/// asked for: the first, which is the LiDAR's and then the sensor's own
+/// light, some four seconds (Mateusz 2026-12-07 08:34 UTC: "gdy przy
+/// pierwszym zdjęciu w trakcie licznika ruszę telefonem, to przerwij
+/// proces robienia skanu"). By the phone's own sense of motion, sample
+/// by sample: turned away from where it looked then, turning fast, or
+/// pushed along (a step, the hand let down), none of which a hand that
+/// holds it still does.
+struct OwnShotStill: Equatable {
+    /// Turned further than this from where it looked when the photograph
+    /// was asked for (degrees, about any line): the work has moved in
+    /// the picture by a twentieth of it or more.
+    static let turn = 3.0
+    /// Turning faster than this (radians a second): a jolt, whichever
+    /// way it ends.
+    static let fast = 0.6
+    /// Pushed harder than this (in g, evened over `evens` seconds): at a
+    /// tenth of a metre in half a second it is 0.16; a hand holding the
+    /// phone still stays under 0.03.
+    static let push = 0.12
+    static let evens: TimeInterval = 0.15
+    /// So long after the photograph is asked for nothing is said yet: he
+    /// may have pressed the shutter for it.
+    static let grace: TimeInterval = 0.3
+
+    private var began: TimeInterval?
+    private var last: TimeInterval?
+    private var x = 0.0
+    private var y = 0.0
+    private var z = 0.0
+    /// How far it has turned since (degrees) and how hard it is pushed
+    /// now (g, evened), by the samples so far.
+    private(set) var turned = 0.0
+    private(set) var pushed = 0.0
+
+    /// One more sample of the phone's motion: how fast it turns about
+    /// its own lines (`rate`, radians a second), how it is pushed
+    /// (`push`, g, gravity taken out) and when (the samples' clock).
+    /// Whether the phone has moved.
+    mutating func moved(
+        rate: (x: Double, y: Double, z: Double), push: (x: Double, y: Double, z: Double), at now: TimeInterval
+    ) -> Bool {
+        let began = self.began ?? now
+        self.began = began
+        // (A sample that comes late counts for no more than a fifth of a second.)
+        let step = last.map { min(max(now - $0, 0), 0.2) } ?? 0
+        last = now
+        x += rate.x * step
+        y += rate.y * step
+        z += rate.z * step
+        turned = (x * x + y * y + z * z).squareRoot() * 180 / .pi
+        let force = (push.x * push.x + push.y * push.y + push.z * push.z).squareRoot()
+        pushed += (force - pushed) * min(1, step / Self.evens)
+        guard now - began >= Self.grace else { return false }
+        let speed = (rate.x * rate.x + rate.y * rate.y + rate.z * rate.z).squareRoot()
+        return turned > Self.turn || speed > Self.fast || pushed > Self.push
+    }
 }
 
 extension OwnScanAdvice {
@@ -421,7 +488,7 @@ extension OwnScanAdvice {
     /// word over the picture says what (`OwnScanLook.pill`).
     var asks: Bool {
         switch self {
-        case .nearer, .farther, .close, .straight, .level, .aim, .turned, .rolled, .corners: true
+        case .nearer, .farther, .close, .straight, .level, .aim, .turned, .rolled, .corners, .moved: true
         default: false
         }
     }
@@ -456,6 +523,9 @@ enum OwnScanAdvice: Equatable {
     case either
     /// As it should be: keep still, the photograph is being taken.
     case hold
+    /// The phone moved while the first photograph was being taken
+    /// (`OwnShotStill`): it is given up and taken anew.
+    case moved
 }
 
 /// The side photographs of a scan, taken as the phone goes round the work

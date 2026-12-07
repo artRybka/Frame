@@ -31,6 +31,9 @@ struct OwnScanLook: Equatable {
     var dim = false
     /// The room's light falls on the work unevenly (`OwnEven.said`).
     var uneven = false
+    /// More works than one are in the picture and he has pointed at none
+    /// (`OwnCameraSession.crowded`).
+    var several = false
     /// The phone looks down at a work lying before it (`OwnScanView.down`):
     /// held right, it is level there, not upright.
     var down = false
@@ -87,6 +90,7 @@ struct OwnScanLook: Equatable {
         case .turned: ("Nie obracaj telefonu", "iphone", Self.wait)
         case .rolled: ("Nie obracaj telefonu", "iphone", Self.wait)
         case .corners: ("Pokaż całe dzieło", "viewfinder", Self.wait)
+        case .moved: ("Telefon się poruszył", "arrow.counterclockwise", Self.wait)
         case .lost where manual: ("Nie widzę krawędzi dzieła", "viewfinder", .white)
         case .go where number > 1 && beyond: ("Wróć trochę", "arrow.uturn.backward", Self.wait)
         default: nil
@@ -117,11 +121,13 @@ struct OwnScanLook: Equatable {
         case .last: return "Ostatnie zdjęcia, lampa błyśnie"
         case nil: break
         }
+        if advice == .moved { return "Zdjęcie przerwane. Zrobię je od nowa." }
         if manual {
             return number == 1 ? "Zrób zdjęcie przyciskiem" : "Zrób zdjęcie przyciskiem, gdy widać całe dzieło"
         }
         if dim { return "Mało światła. Doświetl dzieło, jeśli możesz." }
         if number == 1 {
+            if several { return "Kilka dzieł w kadrze. Stuknij to, które skanujesz." }
             return uneven
                 ? "Światło pada na dzieło nierówno. Wyrównam je w skanie."
                 : "Stań na wprost dzieła. Zdjęcie zrobi się samo."
@@ -747,6 +753,28 @@ struct OwnScanCaption: View {
         // said over the picture, turned.
         .opacity(look.quarter == 0 ? 1 : 0)
         .animation(.easeInOut(duration: 0.3), value: look.quarter)
+    }
+}
+
+/// Where he pointed at a work in the camera's picture (0–1 across and
+/// down it); each pointing is its own.
+struct OwnAim: Equatable {
+    var at: CGPoint
+    var id = UUID()
+}
+
+/// The mark of a pointing: a ring that closes on the point and goes.
+struct OwnAimRing: View {
+    @State private var gone = false
+
+    var body: some View {
+        Circle()
+            .stroke(.white, lineWidth: 2)
+            .shadow(color: .black.opacity(0.5), radius: 2)
+            .frame(width: 64, height: 64)
+            .scaleEffect(gone ? 0.7 : 1.15)
+            .opacity(gone ? 0 : 1)
+            .onAppear { withAnimation(.easeOut(duration: 0.8)) { gone = true } }
     }
 }
 

@@ -60,6 +60,13 @@ final class OwnArSession: NSObject, ARSessionDelegate, @unchecked Sendable {
     /// session's camera has been given it.
     private var white: [Float]?
     private var tinted = false
+    /// On the looking queue: where the work's outline was in the first
+    /// photograph (`start`'s `near`), for the session's first moments
+    /// (`seeded`): of several works in the picture that one is the work,
+    /// and nothing that lies elsewhere (Mateusz 2026-12-07 08:34 UTC:
+    /// "Teraz ramka skacze między dziełami").
+    private var seed: [CGPoint]?
+    private static let seeded: TimeInterval = 2
     /// And whether the picture from the first's place has been taken.
     private var sameTaken = false
     /// And the room's light being measured with the lamp (`lamp`).
@@ -87,11 +94,15 @@ final class OwnArSession: NSObject, ARSessionDelegate, @unchecked Sendable {
     private static let sameAfter: TimeInterval = 0.3
 
     /// `quarter`: how the phone was held at the first photograph;
-    /// `white`: the white balance its camera had then.
-    func start(quarter: Int, white: [Float]? = nil) {
+    /// `white`: the white balance its camera had then; `near`: where the
+    /// work's outline was in the camera's picture then (0–1 across and
+    /// down the screen's picture), for the same work to be looked for
+    /// where the picture has several.
+    func start(quarter: Int, white: [Float]? = nil, near: [CGPoint]? = nil) {
         looking.async { [self] in
             work = nil
             last = nil
+            seed = near
             settled = 0
             missed = 0
             first = nil
@@ -173,7 +184,11 @@ final class OwnArSession: NSObject, ARSessionDelegate, @unchecked Sendable {
         // has moved a little, and until then nothing can be pinned.
         let chart = charts.look(at: frame.capturedImage, now: now)
         let (found, paper) = OwnCameraSession.looked(at: frame.capturedImage)
-        let fresh = OwnCameraSession.work(among: found, paper: paper, last: last, chart: chart)
+        // (For its first moments the session looks for the work where the
+        // first photograph had it: he has hardly moved.)
+        if seed != nil, let first, now.timeIntervalSince(first) > Self.seeded { seed = nil }
+        var fresh = OwnCameraSession.work(among: found, paper: paper, last: last ?? seed, chart: chart)
+        if let seed, let other = fresh, OwnCameraSession.apart(other, seed) { fresh = nil }
         if let fresh, let last, OwnScanView.off(fresh, frame: last) < 0.04 { settled += 1 } else { settled = 0 }
         let (outline, slipped) = OwnCameraSession.kept(fresh, was: last, missed: missed)
         last = outline

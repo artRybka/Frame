@@ -180,7 +180,18 @@ uv run mypy src
   the LiDAR's running depth says how far it is, the camera the least
   distance it focuses at, and near that the helper asks him back and no
   longer nearer, however small the work is in the picture; the first
-  photograph waits for its camera's focus to rest. His lens is wide open
+  photograph waits for its camera's focus to rest. The first photograph
+  takes some four seconds, and the phone moving meanwhile gives it up
+  (`OwnShotStill`, by the phone's own sense of motion; Mateusz
+  2026-12-07 08:34 UTC: "gdy przy pierwszym zdjęciu w trakcie licznika
+  ruszę telefonem, to przerwij proces robienia skanu"): he is told and
+  it is taken anew. Of several works in the picture the one about its
+  middle is the work, the outline does not go to another at once when
+  that one slips a look (`OwnCameraSession.kept`, `apart`), and he can
+  point at the one he means (`choose`, `pointed`; the same message:
+  "Teraz ramka skacze między dziełami"); the room's tracking looks for
+  the work where the first photograph had it (`OwnArSession.start`'s
+  `near`). His lens is wide open
   at f/1.48 in every photograph: stopping it down (iOS 27's
   `lensAperture`) needs Xcode 27 on CI.
   The ways below are what older apps and his scans kept before it use.
