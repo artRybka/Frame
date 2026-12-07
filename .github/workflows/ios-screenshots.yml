@@ -330,6 +330,7 @@ jobs:
             # A work that is no flat one: the photograph from the front
             # chosen at first, the scan there to choose all the same.
             capture own-scan 12 "own-scan-doubt-$appearance" -scanLook result -scanDoubt YES
+            capture own-scan 12 "own-scan-sparks-$appearance" -scanLook result -scanSparks YES
             capture own-balance 18 "own-balance-$appearance" -scanBalance cool
             capture own-balance 18 "own-balance-none-$appearance"
             # A colour chart the phone read itself: how light, his choice
