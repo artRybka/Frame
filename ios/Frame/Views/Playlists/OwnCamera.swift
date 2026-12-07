@@ -129,6 +129,15 @@ struct OwnCamera: View {
     @State private var quiet = false
     /// The photograph being taken, in its parts: the ring fills by them.
     @State private var taking: OwnShotTaking?
+    /// The phone moved while the first photograph was being taken: it is
+    /// given up once the camera is done with it (`slip`), and how many
+    /// times that has been since the scan was begun.
+    @State private var slipped = false
+    @State private var slips = 0
+    /// More works than one are in the picture and he has pointed at none.
+    @State private var several = false
+    /// Where he last pointed at a work (0–1 on the screen's picture).
+    @State private var pointed: OwnAim?
     /// A colour chart beside the work, as the camera sees it now.
     @State private var chart: [CGPoint]?
     @State private var guide = OwnScanGuide()
@@ -221,6 +230,7 @@ struct OwnCamera: View {
         look.uneven = uneven
         look.quarter = quarter
         guard scan != nil else {
+            look.several = several
             look.live = outline
             look.chart = chart
             look.down = OwnScanView.down(guide.lean)
@@ -388,6 +398,9 @@ struct OwnCamera: View {
             guide.quarter = now
             refresh()
         }
+        .onChange(of: guide.slipped) { _, now in
+            if now { slip() }
+        }
         .sensoryFeedback(.impact(weight: .medium), trigger: look.matched) { _, now in now }
         .task {
             // Screenshots of the later steps take the demo's photograph at once.
@@ -411,6 +424,11 @@ struct OwnCamera: View {
                 if scan == nil, !shooting { refresh() }
             }
             camera.step = { taking?.next() }
+            camera.crowded = { many in
+                guard many != several else { return }
+                several = many
+                if scan == nil, !shooting { refresh() }
+            }
             camera.away = { far, limit in
                 // To the centimetre: the LiDAR's numbers tremble.
                 let now = far.map { ($0 * 100).rounded() / 100 }
@@ -438,6 +456,7 @@ struct OwnCamera: View {
             camera.lit = nil
             camera.charted = nil
             camera.step = nil
+            camera.crowded = nil
             camera.away = nil
             ar.began = nil
             ar.seen = nil
@@ -528,6 +547,24 @@ struct OwnCamera: View {
                     .frame(maxHeight: .infinity, alignment: .bottom)
                     .padding(.bottom, 18)
             }
+            if finding == nil, access == .ready, scan == nil {
+                // Which of the works in the picture is meant: he points at it.
+                GeometryReader { geo in
+                    ZStack {
+                        Color.clear
+                            .contentShape(Rectangle())
+                            .onTapGesture { at in
+                                choose(CGPoint(x: at.x / max(geo.size.width, 1), y: at.y / max(geo.size.height, 1)))
+                            }
+                        if let pointed {
+                            OwnAimRing()
+                                .id(pointed.id)
+                                .position(x: pointed.at.x * geo.size.width, y: pointed.at.y * geo.size.height)
+                                .allowsHitTesting(false)
+                        }
+                    }
+                }
+            }
             if finding != nil {
                 ProgressView().tint(.white).controlSize(.large)
             }
@@ -586,6 +623,34 @@ struct OwnCamera: View {
         refresh(fresh: found != nil)
     }
 
+    /// He points at a work in the picture (Mateusz 2026-12-07 08:34 UTC:
+    /// "Gdy w kadrze jest kilka dzieł - to czy możemy jakoś wybrać to
+    /// które chcemy skanować?"): the camera follows the one about that
+    /// point from its next look on.
+    private func choose(_ point: CGPoint) {
+        guard !shooting, scan == nil else { return }
+        pointed = OwnAim(at: point)
+        camera.choose(point)
+        // (The ring's time starts anew with the work he means.)
+        if holdSince != nil { withAnimation(.easeOut(duration: 0.2)) { holdSince = nil } }
+    }
+
+    /// The phone moved while the first photograph was being taken
+    /// (`OwnShotStill`; Mateusz 2026-12-07 08:34 UTC: "gdy przy pierwszym
+    /// zdjęciu w trakcie licznika ruszę telefonem, to przerwij proces
+    /// robienia skanu"): the ring goes and he is told at once; what the
+    /// camera still makes of that photograph is let go of when it comes
+    /// (`shoot`), and the first photograph is taken anew.
+    private func slip() {
+        guard shooting, scan == nil, !slipped else { return }
+        slipped = true
+        slips += 1
+        withAnimation(.easeOut(duration: 0.2)) { taking = nil }
+        steady.say(.moved)
+        look.advice = .moved
+        haptics.failed()
+    }
+
     /// All as the next photograph needs it: the ring fills (`OwnShotRing`),
     /// and once it is full and the phone still, the photograph is taken.
     /// A side one is taken as soon as the phone is still where it is
@@ -634,6 +699,7 @@ struct OwnCamera: View {
         haptics.rest()
         began = nil
         trace = [:]
+        slips = 0
         plain = false
         withAnimation(.easeInOut(duration: 0.25)) { scan = nil }
         early?(nil)
@@ -697,6 +763,9 @@ struct OwnCamera: View {
             scan?.same = file
         }
         withAnimation(.easeInOut(duration: 0.2)) { pinning = true }
+        // Where the work was in the picture at the first photograph: of
+        // several works the session looks for that one.
+        let near = outline
         // The side photographs in the first one's white balance: the
         // session's camera is given what the camera has now.
         camera.leave { white in
@@ -707,7 +776,7 @@ struct OwnCamera: View {
                 trace["white_red"] = Double((white[0] / white[1] * 1000).rounded() / 1000)
                 trace["white_blue"] = Double((white[2] / white[1] * 1000).rounded() / 1000)
             }
-            ar.start(quarter: held, white: white)
+            ar.start(quarter: held, white: white, near: near)
         }
     }
 
@@ -900,9 +969,22 @@ struct OwnCamera: View {
         stands = OwnScanAngle()
         heldAs = quarter
         let asked = Date.now
+        slipped = false
+        guide.watch()
         camera.shootFirst { image, file, depth, raw in
             shooting = false
             taking = nil
+            guide.rested()
+            if slipped {
+                // The phone moved meanwhile: this photograph is not the
+                // scan's first, and the next one is taken as the first was.
+                slipped = false
+                holdSince = nil
+                stuck = OwnScanStuck()
+                camera.afresh()
+                refresh()
+                return
+            }
             guard let image else {
                 model.notices.warn("Nie udało się zrobić zdjęcia")
                 return
@@ -916,6 +998,16 @@ struct OwnCamera: View {
             trace = camera.focused
             // And how long the first photograph took (the ring's time).
             trace["first_took"] = (Date.now.timeIntervalSince(asked) * 100).rounded() / 100
+            // And how often it was given up for the phone's moving, with
+            // what the phone said the last time (`OwnShotStill`).
+            if slips > 0 {
+                trace["first_slipped"] = Double(slips)
+                if let slip = guide.slip {
+                    trace["slip_turned"] = (slip.turned * 10).rounded() / 10
+                    trace["slip_pushed"] = (slip.pushed * 1000).rounded() / 1000
+                }
+                slips = 0
+            }
             plain = !OwnScanArc.extras(server: model.serverUpdate?.version)
             let shots = OwnShots(
                 first: image, depth: depth, files: file.map { [$0] } ?? [],
@@ -959,6 +1051,14 @@ final class OwnScanGuide {
     var turned = 0.0
     /// Not turning just now (the photograph will not blur).
     var steady = false
+    /// The phone has moved since it was last asked to say (`watch`,
+    /// `OwnShotStill`).
+    var slipped = false
+    /// Watched since the first photograph was asked for; nil when not.
+    @ObservationIgnored private var still: OwnShotStill?
+    /// How far it had turned (degrees) and how hard it was pushed (g)
+    /// when it last moved while watched.
+    @ObservationIgnored private(set) var slip: (turned: Double, pushed: Double)?
     /// How the phone is held: 0 upright, 1 its top to the left, -1 to the right.
     @ObservationIgnored var quarter = 0
     /// How fast the phone turns now, about any line (radians a second).
@@ -1030,6 +1130,16 @@ final class OwnScanGuide {
             guard let self, let data else { return }
             let g = data.gravity, r = data.rotationRate
             lean = Self.leaning(gravity: (g.x, g.y, g.z))
+            if var watched = still {
+                let a = data.userAcceleration
+                if watched.moved(rate: (r.x, r.y, r.z), push: (a.x, a.y, a.z), at: data.timestamp) {
+                    still = nil
+                    slip = (watched.turned, watched.pushed)
+                    slipped = true
+                } else {
+                    still = watched
+                }
+            }
             guard let about = Self.turning(rate: (r.x, r.y, r.z), gravity: (g.x, g.y, g.z), quarter: quarter) else { return }
             if let last { turned += about * (data.timestamp - last) }
             last = data.timestamp
@@ -1045,6 +1155,18 @@ final class OwnScanGuide {
     /// From here: the first photograph is taken.
     func zero() {
         turned = 0
+    }
+
+    /// The first photograph is being taken: from now the phone says once
+    /// (`slipped`) when it has moved.
+    func watch() {
+        slipped = false
+        still = OwnShotStill()
+    }
+
+    /// That photograph is taken, or given up.
+    func rested() {
+        still = nil
     }
 
     func stop() {
@@ -1082,6 +1204,9 @@ final class OwnCameraSession: NSObject, AVCapturePhotoCaptureDelegate, AVCapture
     /// looked at (the corners of its patches, as `seen`'s outline), or
     /// none (on the main thread).
     var charted: (([CGPoint]?) -> Void)?
+    /// More works than one are in the camera's picture and he has pointed
+    /// at none (`several`), when that changes (on the main thread).
+    var crowded: ((Bool) -> Void)?
     /// A part of the photograph being taken is taken (`OwnShotTaking`:
     /// the first's two photographs and its focus between them, a pair's
     /// start and each of its two), on the main thread.
@@ -1118,6 +1243,15 @@ final class OwnCameraSession: NSObject, AVCapturePhotoCaptureDelegate, AVCapture
     /// outline found in it.
     private var looked = Date.distantPast
     private var last: [CGPoint]?
+    /// On the looking queue: where he has pointed at a work, until a
+    /// look has found the work there or `pointing` looks have not; that
+    /// the one followed is the one he pointed at; and when more works
+    /// than one were last seen, and whether that is said now.
+    private var picked: CGPoint?
+    private var pickedLooks = 0
+    private var chosen = false
+    private var crowdSeen = Date.distantPast
+    private var crowd = false
     /// Looks in a row in which the work was not found and a part of it was.
     private var missed = 0
     /// On the looking queue: a colour chart beside the work, not to be
@@ -1259,6 +1393,25 @@ final class OwnCameraSession: NSObject, AVCapturePhotoCaptureDelegate, AVCapture
         return held
     }
 
+    /// He points at a work in the camera's picture (0–1 across and down
+    /// the screen's picture): the work about that point is the one
+    /// followed, whatever else is in the picture.
+    func choose(_ point: CGPoint) {
+        looking.async { [self] in
+            picked = point
+            pickedLooks = 0
+        }
+    }
+
+    /// The first photograph is to be taken anew (it was given up): the
+    /// camera it begins with is in the session again, where the sharper
+    /// one had taken its place.
+    func afresh() {
+        queue.async { [self] in
+            if let lidar, current != lidar { use(lidar, depth: true) }
+        }
+    }
+
     /// The side photographs in the first one's light and colour (so that
     /// only the reflections differ between them), or the camera's own
     /// again.
@@ -1330,11 +1483,37 @@ final class OwnCameraSession: NSObject, AVCapturePhotoCaptureDelegate, AVCapture
         looked = .now
         let chart = charts.look(at: picture)
         let (found, paper) = Self.looked(at: picture)
+        var follow = last
+        if let point = picked {
+            // He has pointed at a work: the one about that point is the
+            // work from here on.
+            let (among, sheet) = Self.pointed(found, paper: paper, at: point)
+            if let pick = Self.work(among: among, paper: sheet, last: nil, chart: chart) {
+                follow = pick
+                missed = 0
+                chosen = true
+                picked = nil
+            } else {
+                pickedLooks += 1
+                if pickedLooks >= Self.pointing { picked = nil }
+            }
+        }
         let (outline, slipped) = Self.kept(
-            Self.work(among: found, paper: paper, last: last, chart: chart), was: last, missed: missed
+            Self.work(among: found, paper: paper, last: follow, chart: chart, held: chosen),
+            was: follow, missed: missed, chosen: chosen
         )
+        // (The one he pointed at is gone, and another is the work.)
+        if chosen, let follow, outline.map({ Self.apart($0, follow) }) ?? true { chosen = false }
         last = outline
         missed = slipped
+        // More works than one, and none pointed at: he is told he can.
+        let now = Date.now
+        if Self.several(OwnChartSeen.without(found, patches: chart)) { crowdSeen = now }
+        let many = !chosen && picked == nil && now.timeIntervalSince(crowdSeen) < Self.crowdStays
+        if many != crowd {
+            crowd = many
+            DispatchQueue.main.async { [weak self] in self?.crowded?(many) }
+        }
         // A long exposure or a high gain: the photograph will be blurred or grainy.
         let device = (connection.inputPorts.first?.input as? AVCaptureDeviceInput)?.device
         let dark = device.map { Self.dim(seconds: $0.exposureDuration.seconds, iso: Double($0.iso)) } ?? false
@@ -1390,16 +1569,63 @@ final class OwnCameraSession: NSObject, AVCapturePhotoCaptureDelegate, AVCapture
     /// rectangle painted in the middle of the work), or it runs out of the
     /// picture while another does not (it was the wall about the work with
     /// its shadow).
-    static func work(among found: [[CGPoint]], last: [CGPoint]?) -> [CGPoint]? {
+    ///
+    /// With more works than one in the picture (Mateusz 2026-12-07 08:34
+    /// UTC: "Gdy w kadrze jest kilka dzieł - to czy możemy jakoś wybrać
+    /// to które chcemy skanować? Teraz ramka skacze między dziełami"):
+    /// of the whole ones, one about the picture's middle comes before a
+    /// larger one beside it (he aims at the work); and one he has
+    /// pointed at (`held`) gives way to no other that lies elsewhere
+    /// (`apart`), whole or not.
+    static func work(among found: [[CGPoint]], last: [CGPoint]?, held: Bool = false) -> [CGPoint]? {
         let seen = found.filter(whole)
-        let largest = (seen.isEmpty ? found : seen).max { area($0) < area($1) }
+        let aimed = seen.filter { holds($0, CGPoint(x: 0.5, y: 0.5)) }
+        let largest = (aimed.isEmpty ? (seen.isEmpty ? found : seen) : aimed).max { area($0) < area($1) }
         guard let last, let same = found.min(by: { OwnScanView.off($0, frame: last) < OwnScanView.off($1, frame: last) }),
               OwnScanView.off(same, frame: last) < 0.12
         else { return largest }
         guard let largest, whole(largest) else { return same }
+        if held, apart(same, largest) { return same }
         if !whole(same) || part(same, of: largest) { return largest }
         return same
     }
+
+    /// `point` lies within the outline `q` (its corners in order round it).
+    static func holds(_ q: [CGPoint], _ point: CGPoint) -> Bool {
+        guard q.count == 4 else { return false }
+        let turns = q.indices.map { index -> CGFloat in
+            let a = q[index], b = q[(index + 1) % q.count]
+            return (b.x - a.x) * (point.y - a.y) - (b.y - a.y) * (point.x - a.x)
+        }
+        return turns.allSatisfy { $0 >= 0 } || turns.allSatisfy { $0 <= 0 }
+    }
+
+    /// Two outlines lie in different places: neither holds the other's
+    /// middle. (A work and its frame, a work and a part of it do not.)
+    static func apart(_ a: [CGPoint], _ b: [CGPoint]) -> Bool {
+        !holds(a, OwnScanView.middle(b)) && !holds(b, OwnScanView.middle(a))
+    }
+
+    /// More works than one are among the rectangles: two whole ones that
+    /// lie apart.
+    static func several(_ found: [[CGPoint]]) -> Bool {
+        let seen = found.filter(whole)
+        return seen.indices.contains { one in
+            seen.indices.contains { other in other > one && apart(seen[one], seen[other]) }
+        }
+    }
+
+    /// What of the rectangles and the sheet he pointed at: those about
+    /// `point` (0–1 across and down the screen's picture).
+    static func pointed(_ found: [[CGPoint]], paper: [CGPoint]?, at point: CGPoint) -> (found: [[CGPoint]], paper: [CGPoint]?) {
+        (found.filter { holds($0, point) }, paper.flatMap { holds($0, point) ? $0 : nil })
+    }
+
+    /// For so many looks a point he pointed at is looked for a work about.
+    static let pointing = 10
+    /// So long after two works were last seen in one picture the camera
+    /// still says there are several (a rectangle slips a look now and then).
+    static let crowdStays: TimeInterval = 2
 
     /// The work among the rectangles and what Vision takes for a sheet
     /// lying before the camera (`paper`). The rectangles come first, as
@@ -1411,8 +1637,8 @@ final class OwnCameraSession: NSObject, AVCapturePhotoCaptureDelegate, AVCapture
     /// (the upper half of a relief, down to the glasses on it). Of his 27
     /// kept scans' photographs, looked at in four sizes, it changed 23
     /// looks of 324, each for the better.
-    static func work(among found: [[CGPoint]], paper: [CGPoint]?, last: [CGPoint]?) -> [CGPoint]? {
-        let seen = work(among: found, last: last)
+    static func work(among found: [[CGPoint]], paper: [CGPoint]?, last: [CGPoint]?, held: Bool = false) -> [CGPoint]? {
+        let seen = work(among: found, last: last, held: held)
         guard let paper, paper.count == 4, whole(paper), large(paper) else { return seen }
         guard let seen else { return paper }
         return part(seen, of: paper) ? paper : seen
@@ -1422,12 +1648,14 @@ final class OwnCameraSession: NSObject, AVCapturePhotoCaptureDelegate, AVCapture
     /// (`OwnChartSeen`): the chart is no work, as a rectangle, as the
     /// sheet, or as the one followed a moment ago. With nothing else
     /// found there is no outline, and he takes the photograph himself.
-    static func work(among found: [[CGPoint]], paper: [CGPoint]?, last: [CGPoint]?, chart: [CGPoint]?) -> [CGPoint]? {
-        guard let chart else { return work(among: found, paper: paper, last: last) }
+    static func work(
+        among found: [[CGPoint]], paper: [CGPoint]?, last: [CGPoint]?, chart: [CGPoint]?, held: Bool = false
+    ) -> [CGPoint]? {
+        guard let chart else { return work(among: found, paper: paper, last: last, held: held) }
         func kept(_ outline: [CGPoint]?) -> [CGPoint]? {
             outline.flatMap { OwnChartSeen.isChart($0, patches: chart) ? nil : $0 }
         }
-        return work(among: OwnChartSeen.without(found, patches: chart), paper: kept(paper), last: kept(last))
+        return work(among: OwnChartSeen.without(found, patches: chart), paper: kept(paper), last: kept(last), held: held)
     }
 
     /// As large as a rectangle is looked for (`minimumSize`): across and down.
@@ -1469,13 +1697,27 @@ final class OwnCameraSession: NSObject, AVCapturePhotoCaptureDelegate, AVCapture
     /// shown before it: the work itself slips a look now and then (seen
     /// from below, its corners are far from square) while a part of it is
     /// still found, and for `patience` looks the work stays.
-    static func kept(_ now: [CGPoint]?, was: [CGPoint]?, missed: Int) -> (outline: [CGPoint]?, missed: Int) {
-        guard let now, let was, missed < patience, part(now, of: was) else { return (now, 0) }
-        return (was, missed + 1)
+    ///
+    /// Nor does the outline go to another work at once when the one
+    /// followed slips a look (it jumped between two works on one wall):
+    /// for `away` looks the work stays where something found lies
+    /// elsewhere altogether (`apart`), and one he pointed at (`chosen`)
+    /// for `stays` looks, also with nothing found.
+    static func kept(
+        _ now: [CGPoint]?, was: [CGPoint]?, missed: Int, chosen: Bool = false
+    ) -> (outline: [CGPoint]?, missed: Int) {
+        guard let was else { return (now, 0) }
+        if let now, missed < patience, part(now, of: was) { return (was, missed + 1) }
+        if missed < (chosen ? stays : away), now.map({ apart($0, was) }) ?? chosen { return (was, missed + 1) }
+        return (now, 0)
     }
 
     /// Looks (of `pace`) the work is kept for when only a part of it is found.
     static let patience = 4
+    /// Looks the work is kept for when what is found is another work.
+    static let away = 6
+    /// Looks the work he pointed at is kept for when it is not found.
+    static let stays = 12
 
     /// The area within an outline (the shoelace's).
     static func area(_ q: [CGPoint]) -> Double {
@@ -2047,6 +2289,12 @@ final class OwnScanHaptics {
     /// A side has its photograph.
     func done() {
         finished.notificationOccurred(.success)
+        tick.prepare()
+    }
+
+    /// The photograph being taken is given up: the phone moved.
+    func failed() {
+        finished.notificationOccurred(.warning)
         tick.prepare()
     }
 

@@ -963,6 +963,106 @@ final class OwnWorksTests: XCTestCase {
         XCTAssertNil(OwnCameraSession.kept(nil, was: door, missed: 0).outline)
     }
 
+    /// Mateusz 2026-12-07 08:34 UTC: "Gdy w kadrze jest kilka dzieł - to
+    /// czy możemy jakoś wybrać to które chcemy skanować? Teraz ramka
+    /// skacze między dziełami."
+    func testAmongSeveralWorksTheOneAimedAtOrPointedAtIsTheWork() {
+        func box(_ left: Double, _ top: Double, _ right: Double, _ bottom: Double) -> [CGPoint] {
+            [CGPoint(x: left, y: top), CGPoint(x: right, y: top), CGPoint(x: right, y: bottom), CGPoint(x: left, y: bottom)]
+        }
+        // The one he aims at, and a larger one beside it.
+        let aimed = box(0.2, 0.3, 0.62, 0.7), beside = box(0.66, 0.1, 0.97, 0.9)
+        XCTAssertGreaterThan(OwnCameraSession.area(beside), OwnCameraSession.area(aimed))
+        XCTAssertTrue(OwnCameraSession.holds(aimed, CGPoint(x: 0.5, y: 0.5)))
+        XCTAssertFalse(OwnCameraSession.holds(beside, CGPoint(x: 0.5, y: 0.5)))
+        XCTAssertEqual(OwnCameraSession.work(among: [beside, aimed], last: nil), aimed)
+        // Two works lie apart; a work and its frame do not.
+        let frame = box(0.17, 0.27, 0.65, 0.73)
+        XCTAssertTrue(OwnCameraSession.apart(aimed, beside))
+        XCTAssertFalse(OwnCameraSession.apart(aimed, frame))
+        XCTAssertTrue(OwnCameraSession.several([aimed, beside]))
+        XCTAssertFalse(OwnCameraSession.several([aimed, frame]))
+        XCTAssertFalse(OwnCameraSession.several([aimed]))
+        // The one followed slips a look: the outline does not go to the
+        // other at once, and does when it stays away.
+        var shown: [CGPoint]? = aimed
+        var missed = 0
+        for _ in 0 ..< OwnCameraSession.away {
+            (shown, missed) = OwnCameraSession.kept(OwnCameraSession.work(among: [beside], last: shown), was: shown, missed: missed)
+            XCTAssertEqual(shown, aimed)
+        }
+        (shown, missed) = OwnCameraSession.kept(OwnCameraSession.work(among: [beside], last: shown), was: shown, missed: missed)
+        XCTAssertEqual(shown, beside)
+        XCTAssertEqual(missed, 0)
+        // He points at the one beside: only what lies about the point counts.
+        let point = CGPoint(x: 0.8, y: 0.5)
+        XCTAssertEqual(OwnCameraSession.pointed([aimed, beside], paper: aimed, at: point).found, [beside])
+        XCTAssertNil(OwnCameraSession.pointed([aimed, beside], paper: aimed, at: point).paper)
+        XCTAssertEqual(OwnCameraSession.pointed([aimed, beside], paper: aimed, at: CGPoint(x: 0.4, y: 0.5)).paper, aimed)
+        // One he pointed at stays the work where it runs out of the
+        // picture beside a whole one, and for a while when it is not found.
+        let cut = box(0.7, 0.1, 1.0, 0.9)
+        XCTAssertFalse(OwnCameraSession.whole(cut))
+        XCTAssertEqual(OwnCameraSession.work(among: [aimed, cut], last: cut), aimed)
+        XCTAssertEqual(OwnCameraSession.work(among: [aimed, cut], last: cut, held: true), cut)
+        XCTAssertEqual(OwnCameraSession.kept(nil, was: beside, missed: 0, chosen: true).outline, beside)
+        XCTAssertNil(OwnCameraSession.kept(nil, was: beside, missed: OwnCameraSession.stays, chosen: true).outline)
+        XCTAssertNil(OwnCameraSession.kept(nil, was: beside, missed: 0).outline)
+        // And he is told he can point, under the picture.
+        var look = OwnScanLook()
+        look.several = true
+        XCTAssertEqual(look.said(), "Kilka dzieł w kadrze. Stuknij to, które skanujesz.")
+    }
+
+    /// Mateusz 2026-12-07 08:34 UTC: "gdy przy pierwszym zdjęciu w trakcie
+    /// licznika ruszę telefonem, to przerwij proces robienia skanu."
+    func testThePhoneMovingWhileTheFirstPhotographIsTakenGivesItUp() {
+        let none = (x: 0.0, y: 0.0, z: 0.0)
+        // A hand that holds it still: it trembles, and is not moved.
+        var held = OwnShotStill()
+        for n in 0 ..< 120 {
+            let way = n % 2 == 0 ? 1.0 : -1.0
+            XCTAssertFalse(held.moved(rate: (0.03 * way, -0.02 * way, 0.01 * way), push: (0.01, 0.02 * way, 0), at: Double(n) / 30))
+        }
+        // Turned slowly away: given up once it looks elsewhere.
+        var turning = OwnShotStill()
+        var when: Double?
+        for n in 0 ..< 90 where when == nil {
+            if turning.moved(rate: (0, 0.03, 0), push: none, at: Double(n) / 30) { when = Double(n) / 30 }
+        }
+        XCTAssertEqual(when ?? 0, OwnShotStill.turn * .pi / 180 / 0.03, accuracy: 0.1)
+        XCTAssertGreaterThan(turning.turned, OwnShotStill.turn)
+        // A jolt: at once, but for the moment the shutter is pressed in.
+        var jolted = OwnShotStill()
+        XCTAssertFalse(jolted.moved(rate: (0.7, 0, 0), push: none, at: 0))
+        XCTAssertTrue(jolted.moved(rate: (0.7, 0, 0), push: none, at: OwnShotStill.grace + 0.01))
+        // A step to the side: the phone is pushed along.
+        var stepped = OwnShotStill()
+        var pushed = false
+        for n in 0 ..< 12 { pushed = stepped.moved(rate: none, push: (0.3, 0, 0), at: Double(n) / 30) }
+        XCTAssertTrue(pushed)
+        // The press of the shutter alone is none.
+        var pressed = OwnShotStill()
+        for n in 0 ..< 30 {
+            XCTAssertFalse(pressed.moved(rate: none, push: (n < 4 ? 0.3 : 0, 0, 0), at: Double(n) / 30))
+        }
+        // He is told, and the word stays to be read before another asks
+        // something; held still again, the photograph is taken anew at once.
+        let start = Date(timeIntervalSince1970: 1_000)
+        var steady = OwnScanSteady()
+        steady.say(.moved, at: start)
+        XCTAssertEqual(steady.take(.nearer, at: start + 0.1), .moved)
+        XCTAssertEqual(steady.take(.nearer, at: start + 0.5), .moved)
+        XCTAssertEqual(steady.take(.nearer, at: start + 1.3), .nearer)
+        steady.say(.moved, at: start)
+        XCTAssertEqual(steady.take(.hold, at: start + 0.1), .moved)
+        XCTAssertEqual(steady.take(.hold, at: start + 0.4), .hold)
+        var look = OwnScanLook()
+        look.advice = .moved
+        XCTAssertEqual(look.pill?.text, "Telefon się poruszył")
+        XCTAssertEqual(look.said(), "Zdjęcie przerwane. Zrobię je od nowa.")
+    }
+
     /// His scans of 2026-12-06: the model's corners of a mount under glass
     /// and of a canvas with a chart on its edge leant as the photograph
     /// did not, and he set them again each time. The outline the camera
