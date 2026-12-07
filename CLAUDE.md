@@ -155,7 +155,18 @@ uv run mypy src
   first's own place (`OwnArSession.same`, `merge`'s `same`) teaches the
   way from their colours to the first's (`reflections._coloured`, the
   core's `coloured`); never a side photograph itself, whose reflections
-  are not the first's (tried: a veil went in as the sky's colour). The chart's patches in the
+  are not the first's (tried: a veil went in as the sky's colour). A side
+  photograph goes through that way in that picture's white balance,
+  brought to it first by the steps of the two (`reflections._gains`, as
+  `_even` does; `COLOURED_BALANCE`): the tracking's photographs are not
+  always in the white balance its running picture has (his Girl with a
+  Pearl of 2026-12-07: "zmieniło kolorystykę i temperaturę barwową", a
+  third of the face's blue taken off as a reflection). And the camera
+  finds its white balance anew at every scan (`OwnCameraSession.freed`:
+  every camera put in the session, the pair's start and end): the room
+  tracking holds the first photograph's on the very camera the next
+  first photograph is taken with, and from 1.145.558 to 563 it stayed
+  held from scan to scan (`white_locked` in a scan's note). The chart's patches in the
   sensor's light are their maker's for charts made since November 2014
   (`rawchart.REFERENCE_LAB`; his is a Calibrite Passport Photo 2; a
   chart counts while its patches come back within `rawchart.LEFT_MOST`,

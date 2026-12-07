@@ -116,70 +116,86 @@ void hide(std::vector<View>& views) {
     }
 }
 
-void even(std::vector<View>& views) {
-    int h = std::max(8, pyround(static_cast<double>(views[0].light.rows) * EVEN_WIDTH / views[0].light.cols));
+namespace {
+
+using Edges = std::array<std::vector<float>, 3>;
+
+/// `_edges`: a view's steps across and down, each colour's by itself: across first.
+Edges edges(const Mat& light) {
+    int h = std::max(8, pyround(static_cast<double>(light.rows) * EVEN_WIDTH / light.cols));
     int w = EVEN_WIDTH;
-
-    // The steps across and down, each colour's by itself: across first.
-    auto steps = [&](const Mat& light) {
-        Mat soft = blur(coarse(light, h, w), 1.5);
-        std::array<std::vector<float>, 3> out;
-        for (int c = 0; c < 3; c++) {
-            out[c].reserve(static_cast<size_t>(h) * (w - 1) + static_cast<size_t>(h - 1) * w);
-            for (int y = 0; y < h; y++) {
-                const float* p = soft.ptr<float>(y);
-                for (int x = 0; x + 1 < w; x++) out[c].push_back(p[(x + 1) * 3 + c] - p[x * 3 + c]);
-            }
-            for (int y = 0; y + 1 < h; y++) {
-                const float* p = soft.ptr<float>(y);
-                const float* q = soft.ptr<float>(y + 1);
-                for (int x = 0; x < w; x++) out[c].push_back(q[x * 3 + c] - p[x * 3 + c]);
-            }
+    Mat soft = blur(coarse(light, h, w), 1.5);
+    Edges out;
+    for (int c = 0; c < 3; c++) {
+        out[c].reserve(static_cast<size_t>(h) * (w - 1) + static_cast<size_t>(h - 1) * w);
+        for (int y = 0; y < h; y++) {
+            const float* p = soft.ptr<float>(y);
+            for (int x = 0; x + 1 < w; x++) out[c].push_back(p[(x + 1) * 3 + c] - p[x * 3 + c]);
         }
-        return out;
-    };
+        for (int y = 0; y + 1 < h; y++) {
+            const float* p = soft.ptr<float>(y);
+            const float* q = soft.ptr<float>(y + 1);
+            for (int x = 0; x < w; x++) out[c].push_back(q[x * 3 + c] - p[x * 3 + c]);
+        }
+    }
+    return out;
+}
 
-    auto first = steps(views[0].light);
+/// `_gains`: what a view's light is to be divided by to be even with another's (`first`), by the steps of
+/// the two; no channel further than `balance` from the three's middle one.
+std::array<double, 3> gains_of(const Edges& first, const Edges& side, double balance) {
+    std::array<double, 3> gains{};
+    for (int c = 0; c < 3; c++) {
+        const std::vector<float>& a = first[c];
+        const std::vector<float>& b = side[c];
+        std::vector<float> abs_a(a.size()), abs_b(b.size());
+        for (size_t i = 0; i < a.size(); i++) {
+            abs_a[i] = std::abs(a[i]);
+            abs_b[i] = std::abs(b[i]);
+        }
+        std::vector<float> order = abs_a;
+        float strong_a = quantile(order, 1 - EVEN_STRONG);
+        order = abs_b;
+        float strong_b = quantile(order, 1 - EVEN_STRONG);
+        std::vector<float> ratios;
+        for (size_t i = 0; i < a.size(); i++)
+            if (abs_a[i] >= strong_a && abs_b[i] >= strong_b && a[i] * b[i] > 0) ratios.push_back(b[i] / a[i]);
+        if (static_cast<int>(ratios.size()) < EVEN_FEW) {
+            order = abs_a;
+            float strongest = quantile(order, 0.9);
+            ratios.clear();
+            for (size_t i = 0; i < a.size(); i++)
+                if (abs_a[i] >= strongest) ratios.push_back(b[i] / a[i]);
+        }
+        gains[c] = static_cast<double>(clipf(median(ratios), 0.5f, 2.0f));
+    }
+    // The exposure is one for the three channels; the white balance
+    // moves between two photographs of one wall only so far.
+    std::array<double, 3> sorted = gains;
+    std::sort(sorted.begin(), sorted.end());
+    double middle = sorted[1];
+    for (double& g : gains) g = std::min(std::max(g, middle * (1 - balance)), middle * (1 + balance));
+    return gains;
+}
+
+/// A view's light divided by `gains`, a channel by each.
+void divided(View& view, const std::array<double, 3>& gains) {
+    float by[3] = {static_cast<float>(gains[0]), static_cast<float>(gains[1]), static_cast<float>(gains[2])};
+    rows(view.light.rows, [&](int y) {
+        float* p = view.light.ptr<float>(y);
+        for (int x = 0; x < view.light.cols; x++)
+            for (int c = 0; c < 3; c++) p[x * 3 + c] /= by[c];
+    });
+}
+
+}  // namespace
+
+void even(std::vector<View>& views) {
+    Edges first = edges(views[0].light);
     for (size_t n = 1; n < views.size(); n++) {
         View& view = views[n];
-        auto side = steps(view.light);
-        std::array<double, 3> gains{};
-        for (int c = 0; c < 3; c++) {
-            const std::vector<float>& a = first[c];
-            const std::vector<float>& b = side[c];
-            std::vector<float> abs_a(a.size()), abs_b(b.size());
-            for (size_t i = 0; i < a.size(); i++) {
-                abs_a[i] = std::abs(a[i]);
-                abs_b[i] = std::abs(b[i]);
-            }
-            std::vector<float> order = abs_a;
-            float strong_a = quantile(order, 1 - EVEN_STRONG);
-            order = abs_b;
-            float strong_b = quantile(order, 1 - EVEN_STRONG);
-            std::vector<float> ratios;
-            for (size_t i = 0; i < a.size(); i++)
-                if (abs_a[i] >= strong_a && abs_b[i] >= strong_b && a[i] * b[i] > 0) ratios.push_back(b[i] / a[i]);
-            if (static_cast<int>(ratios.size()) < EVEN_FEW) {
-                order = abs_a;
-                float strongest = quantile(order, 0.9);
-                ratios.clear();
-                for (size_t i = 0; i < a.size(); i++)
-                    if (abs_a[i] >= strongest) ratios.push_back(b[i] / a[i]);
-            }
-            gains[c] = static_cast<double>(clipf(median(ratios), 0.5f, 2.0f));
-        }
-        // The exposure is one for the three channels; the white balance
-        // moves between two photographs of one wall only so far.
-        std::array<double, 3> sorted = gains;
-        std::sort(sorted.begin(), sorted.end());
-        double middle = sorted[1];
-        for (double& g : gains) g = std::min(std::max(g, middle * (1 - BALANCE)), middle * (1 + BALANCE));
-        float by[3] = {static_cast<float>(gains[0]), static_cast<float>(gains[1]), static_cast<float>(gains[2])};
-        rows(view.light.rows, [&](int y) {
-            float* p = view.light.ptr<float>(y);
-            for (int x = 0; x < view.light.cols; x++)
-                for (int c = 0; c < 3; c++) p[x * 3 + c] /= by[c];
-        });
+        std::array<double, 3> gains = gains_of(first, edges(view.light), BALANCE);
+        divided(view, gains);
         view.gains = gains;
     }
 }
@@ -219,7 +235,12 @@ bool coloured(std::vector<View>& views, const View& same) {
             if (apart[static_cast<size_t>(y) * inner.width + x] > odd) h[x] = t[x];
     }
     table = learn(part, held);
+    // The table is for that picture's white balance: each side view goes through it in that.
+    Edges there = edges(same.light);
     for (size_t n = 1; n < views.size(); n++) {
+        std::array<double, 3> gains = gains_of(there, edges(views[n].light), COLOURED_BALANCE);
+        divided(views[n], gains);
+        for (int c = 0; c < 3; c++) views[n].gains[c] *= gains[c];
         Mat seen = srgb(views[n].light);
         through(seen, table);
         views[n].light = linear(seen);

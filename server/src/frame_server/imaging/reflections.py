@@ -181,6 +181,11 @@ COLOURED_LEAST = 0.02
 #: With the middle place further off than this the two pictures are not
 #: one view of the work: nothing is learnt.
 COLOURED_APART = 0.03
+#: A side view's white balance may be this far from that picture's (a
+#: channel's gain from the three's middle one) and is brought to it: the
+#: room tracking's photographs are not always in the white balance its
+#: running picture has.
+COLOURED_BALANCE = 0.35
 
 #: The long side the photographs are laid over each other at.
 MATCH_SIDE = 2400
@@ -1144,6 +1149,44 @@ def _hide(views: list[_View]) -> None:
         view.shows = min(view.hidden, max(HIDDEN_SHOWN, (unlike + 1.5) * 0.01, last / wd))
 
 
+def _edges(light: Floats) -> tuple[Floats, Floats]:
+    """A view's steps across and down, at the width its exposure is told
+    at (:data:`EVEN_WIDTH`)."""
+    shape = (max(8, round(light.shape[0] * EVEN_WIDTH / light.shape[1])), EVEN_WIDTH)
+    soft = cv2.GaussianBlur(_coarse(light, shape), (0, 0), 1.5)
+    return soft[:, 1:] - soft[:, :-1], soft[1:] - soft[:-1]
+
+
+def _gains(
+    first: tuple[Floats, Floats], side: tuple[Floats, Floats], balance: float
+) -> list[float]:
+    """What a view's light is to be divided by to be even with another's,
+    per channel, by the steps of the two (:func:`_edges`, the other's
+    ``first``): what the view's steps are of the other's, of the steps
+    that are strong in both; no channel further than ``balance`` from the
+    three's middle one."""
+    fx, fy = first
+    sx, sy = side
+    gains = []
+    for c in range(3):
+        a = np.concatenate([fx[..., c].ravel(), fy[..., c].ravel()])
+        b = np.concatenate([sx[..., c].ravel(), sy[..., c].ravel()])
+        strong = (
+            (np.abs(a) >= np.quantile(np.abs(a), 1 - EVEN_STRONG))
+            & (np.abs(b) >= np.quantile(np.abs(b), 1 - EVEN_STRONG))
+            & (a * b > 0)
+        )
+        if int(strong.sum()) < EVEN_FEW:
+            strong = np.abs(a) >= np.quantile(np.abs(a), 0.9)
+        gains.append(float(np.clip(np.median(b[strong] / a[strong]), 0.5, 2.0)))
+    # The exposure is one for the three channels; the white balance
+    # moves between two photographs of one wall only so far. More is
+    # the work's own shine (gold letters, which are yellow from the
+    # front and white from the side), not the camera's.
+    middle = sorted(gains)[1]
+    return [float(np.clip(g, middle * (1 - balance), middle * (1 + balance))) for g in gains]
+
+
 def _even(views: list[_View]) -> None:
     """The side views brought to the first's exposure and white balance.
     The work's own edges are in every view, so per channel the gain is
@@ -1161,36 +1204,9 @@ def _even(views: list[_View]) -> None:
     green lines in it. (The side photographs are the room tracking's
     since 1.145.240, in another white balance than the first, which the
     gains are there to even out.)"""
-    shape = (
-        max(8, round(views[0].light.shape[0] * EVEN_WIDTH / views[0].light.shape[1])),
-        EVEN_WIDTH,
-    )
-
-    def steps(light: Floats) -> tuple[Floats, Floats]:
-        soft = cv2.GaussianBlur(_coarse(light, shape), (0, 0), 1.5)
-        return soft[:, 1:] - soft[:, :-1], soft[1:] - soft[:-1]
-
-    fx, fy = steps(views[0].light)
+    first = _edges(views[0].light)
     for view in views[1:]:
-        sx, sy = steps(view.light)
-        gains = []
-        for c in range(3):
-            a = np.concatenate([fx[..., c].ravel(), fy[..., c].ravel()])
-            b = np.concatenate([sx[..., c].ravel(), sy[..., c].ravel()])
-            strong = (
-                (np.abs(a) >= np.quantile(np.abs(a), 1 - EVEN_STRONG))
-                & (np.abs(b) >= np.quantile(np.abs(b), 1 - EVEN_STRONG))
-                & (a * b > 0)
-            )
-            if int(strong.sum()) < EVEN_FEW:
-                strong = np.abs(a) >= np.quantile(np.abs(a), 0.9)
-            gains.append(float(np.clip(np.median(b[strong] / a[strong]), 0.5, 2.0)))
-        # The exposure is one for the three channels; the white balance
-        # moves between two photographs of one wall only so far. More is
-        # the work's own shine (gold letters, which are yellow from the
-        # front and white from the side), not the camera's.
-        middle = sorted(gains)[1]
-        gains = [float(np.clip(g, middle * (1 - BALANCE), middle * (1 + BALANCE))) for g in gains]
+        gains = _gains(first, _edges(view.light), BALANCE)
         for c in range(3):
             view.light[..., c] /= gains[c]
         view.gains = (gains[0], gains[1], gains[2])
@@ -1225,7 +1241,24 @@ def _coloured(views: list[_View], same: _View) -> bool:
     merge left pale patches all over it). Learnt twice: the places far
     off the first table (the hand moved between the two, and a
     reflection with it) are left out of the second. Where the two are
-    not one view even so (:data:`COLOURED_APART`), nothing is learnt."""
+    not one view even so (:data:`COLOURED_APART`), nothing is learnt.
+
+    The table is for that picture's white balance, and a side view goes
+    through it in that: brought to the picture's by the steps of the two
+    (:func:`_gains`, as the views are made even, a channel as far as
+    :data:`COLOURED_BALANCE` from the middle one). His Girl with a Pearl
+    in oil of 2026-12-07 07:35 UTC ("usuwanie odblasków… zmieniło
+    kolorystykę i temperaturę barwową"): the camera had kept the white
+    balance of the night before into the morning (the chart's greys were
+    0.56 of the green in red and 2.0 in blue in the phone's own picture),
+    the room tracking's running picture was in it (0.55, 1.76) and its
+    photographs from the sides were not (0.72–0.79, 1.30–1.35). Through
+    the table they came out orange, a third short of the first's blue;
+    that was taken for a reflection in the first, and the face lost 35 %
+    of its blue (the lit places 0.99, 0.95, 0.62 of what they were;
+    0.97, 0.97, 0.95 with each side view in the picture's white balance
+    first). With the camera's own white balance the two are 1–4 % apart
+    (his eight scans of 2026-12-06), and nothing changes."""
     first = views[0].light
     ht, wd = first.shape[:2]
     down, across = round(ht * COLOURED_IN), round(wd * COLOURED_IN)
@@ -1242,7 +1275,12 @@ def _coloured(views: list[_View], same: _View) -> bool:
     held = wanted.copy()
     held[odd] = told[odd]
     table = rawchart.learn(part, held)
+    there = _edges(same.light)
     for view in views[1:]:
+        gains = _gains(there, _edges(view.light), COLOURED_BALANCE)
+        for c in range(3):
+            view.light[..., c] /= gains[c]
+        view.gains = (view.gains[0] * gains[0], view.gains[1] * gains[1], view.gains[2] * gains[2])
         seen = np.ascontiguousarray(_srgb(view.light.copy()))
         view.light = _linear(rawchart.through(seen, table))
     return True

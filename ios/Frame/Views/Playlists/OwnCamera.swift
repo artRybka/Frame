@@ -1104,6 +1104,9 @@ final class OwnCameraSession: NSObject, AVCapturePhotoCaptureDelegate, AVCapture
     /// scan's note: set on the camera's queue before the photograph is
     /// told of.
     private(set) var focused: [String: Double] = [:]
+    /// Whether a camera of this scan was found holding a white balance
+    /// (`freed`), on the camera's queue.
+    private var whiteHeld = false
     /// On the looking queue: when the light was last looked at.
     private var lightLooked = Date.distantPast
     private static let lightPace: TimeInterval = 0.7
@@ -1162,6 +1165,7 @@ final class OwnCameraSession: NSObject, AVCapturePhotoCaptureDelegate, AVCapture
         await MainActor.run { follow(first) }
         return await withCheckedContinuation { (done: CheckedContinuation<Access, Never>) in
             queue.async { [self] in
+                whiteHeld = false
                 if current == nil {
                     self.lidar = lidar
                     use(first, depth: lidar != nil)
@@ -1170,6 +1174,12 @@ final class OwnCameraSession: NSObject, AVCapturePhotoCaptureDelegate, AVCapture
                         sharper = wide
                     }
                     least = OwnReach.least(millimetres: (sharper ?? first).minimumFocusDistance)
+                }
+                // Every scan in the white balance the camera finds for
+                // it: the camera in the session, and the wide one the
+                // room's tracking held (the LiDAR's own lens).
+                for device in [current, wide] {
+                    if let device, freed(device) { whiteHeld = true }
                 }
                 if !session.isRunning { session.startRunning() }
                 done.resume(returning: session.isRunning ? .ready : .none)
@@ -1186,6 +1196,8 @@ final class OwnCameraSession: NSObject, AVCapturePhotoCaptureDelegate, AVCapture
         session.sessionPreset = .photo
         guard session.canAddInput(input) else { return }
         session.addInput(input)
+        // Every scan in the white balance the camera finds for it.
+        if freed(device) { whiteHeld = true }
         if session.outputs.isEmpty, session.canAddOutput(output) { session.addOutput(output) }
         if !session.outputs.contains(frames), session.canAddOutput(frames) {
             // Small pictures, the newest only: the outline is all they are for.
@@ -1223,6 +1235,28 @@ final class OwnCameraSession: NSObject, AVCapturePhotoCaptureDelegate, AVCapture
         // Across the sensor's long side, which stands upright on the screen.
         let view = Double(device.activeFormat.videoFieldOfView)
         if view > 20, view < 150 { focal = 4.0 / 3 / tan(view * .pi / 360) }
+    }
+
+    /// On the camera's queue: `device` follows the room's white balance by
+    /// itself again, and whether it was found holding one. The room
+    /// tracking's camera is given the first photograph's white balance and
+    /// holds it (`OwnArSession.tint`), and it is the camera the first
+    /// photograph is taken with: from 1.145.558 on (the pair with the
+    /// flash starts this camera again as the tracking stops) it was still
+    /// holding it at the next scan. His scans of 2026-12-06 and 07 had the
+    /// same white balance to the fourth digit four and five times in a
+    /// row, the night's into the morning (1.671 and 2.916 of the green),
+    /// and his Girl with a Pearl of 07:35 UTC came out in other colours
+    /// than she has ("zmieniło kolorystykę i temperaturę barwową").
+    @discardableResult
+    private func freed(_ device: AVCaptureDevice) -> Bool {
+        let held = device.whiteBalanceMode == .locked
+        guard device.isWhiteBalanceModeSupported(.continuousAutoWhiteBalance),
+              (try? device.lockForConfiguration()) != nil
+        else { return held }
+        device.whiteBalanceMode = .continuousAutoWhiteBalance
+        device.unlockForConfiguration()
+        return held
     }
 
     /// The side photographs in the first one's light and colour (so that
@@ -1537,6 +1571,9 @@ final class OwnCameraSession: NSObject, AVCapturePhotoCaptureDelegate, AVCapture
                 }
                 stepped()
                 if let sharper { use(sharper, depth: false) }
+                // (What the scan notes: whether this camera was found
+                // holding the white balance of a scan before.)
+                focused["white_locked"] = whiteHeld ? 1 : 0
                 // The sensor's light as well, for a colour chart beside the
                 // work to be read in (`PhoneChart`): a photograph of its own.
                 let raw = output.isAppleProRAWEnabled
@@ -1547,11 +1584,13 @@ final class OwnCameraSession: NSObject, AVCapturePhotoCaptureDelegate, AVCapture
                     return
                 }
                 // Another camera needs a moment for its focus and light:
-                // until its focus rests, which near a small work is longer.
+                // until its focus rests, which near a small work is longer,
+                // and its white balance.
                 rested(sharper) { [self] waited in
                     if let device = current {
                         focused["focus"] = (waited * 100).rounded() / 100
                         focused["focus_moving"] = device.isAdjustingFocus ? 1 : 0
+                        focused["white_moving"] = device.isAdjustingWhiteBalance ? 1 : 0
                         focused["focus_lens"] = Double((device.lensPosition * 1000).rounded() / 1000)
                     }
                     stepped()
@@ -1566,8 +1605,9 @@ final class OwnCameraSession: NSObject, AVCapturePhotoCaptureDelegate, AVCapture
         DispatchQueue.main.async { [weak self] in self?.step?() }
     }
 
-    /// On the camera's queue: `then` once the focus of a camera just put
-    /// in the session (`fresh`; none: the camera that was there) rests:
+    /// On the camera's queue: `then` once the focus and the white balance
+    /// of a camera just put in the session (`fresh`; none: the camera that
+    /// was there) rest:
     /// after `OwnReach.settles` at the least, and at the most. `then` is
     /// told how long it waited.
     private func rested(_ fresh: AVCaptureDevice?, since began: Date = .now, _ then: @escaping (TimeInterval) -> Void) {
@@ -1576,7 +1616,8 @@ final class OwnCameraSession: NSObject, AVCapturePhotoCaptureDelegate, AVCapture
             return
         }
         let waited = Date.now.timeIntervalSince(began)
-        if waited >= OwnReach.settles.upperBound || (waited >= OwnReach.settles.lowerBound && !fresh.isAdjustingFocus) {
+        let moving = fresh.isAdjustingFocus || fresh.isAdjustingWhiteBalance
+        if waited >= OwnReach.settles.upperBound || (waited >= OwnReach.settles.lowerBound && !moving) {
             then(waited)
             return
         }
@@ -1677,6 +1718,8 @@ final class OwnCameraSession: NSObject, AVCapturePhotoCaptureDelegate, AVCapture
                 pairEnded(nil, nil)
                 return
             }
+            // (The room's tracking held this camera's white balance.)
+            freed(device)
             // Whatever the camera does, the scan goes on.
             queue.asyncAfter(deadline: .now() + OwnPair.patience) { [self] in
                 if pairs == mine { pairEnded(device, nil) }
@@ -1695,8 +1738,8 @@ final class OwnCameraSession: NSObject, AVCapturePhotoCaptureDelegate, AVCapture
     }
 
     /// On the camera's queue: a pair ends, once, with what it has: the
-    /// lamp is out, the camera's light and focus are its own again and
-    /// it rests.
+    /// lamp is out, the camera's light, focus and white balance are its
+    /// own again and it rests.
     private func pairEnded(_ device: AVCaptureDevice?, _ shot: OwnPairShot?) {
         guard let done = pairDone else { return }
         pairDone = nil
@@ -1709,6 +1752,7 @@ final class OwnCameraSession: NSObject, AVCapturePhotoCaptureDelegate, AVCapture
                 if device.isFocusModeSupported(.continuousAutoFocus) { device.focusMode = .continuousAutoFocus }
                 device.unlockForConfiguration()
             }
+            freed(device)
         }
         if session.isRunning { session.stopRunning() }
         DispatchQueue.main.async { done(shot) }

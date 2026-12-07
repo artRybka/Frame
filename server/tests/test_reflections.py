@@ -1103,6 +1103,38 @@ def test_side_photographs_of_another_camera_are_brought_to_the_firsts_colours() 
     assert not untold.coloured and np.array_equal(untold.image, plain.image)
 
 
+def test_side_photographs_in_another_white_balance_than_the_teacher_keep_the_firsts_colours() -> (
+    None
+):
+    """His Girl with a Pearl of 2026-12-07 07:35 UTC ("usuwanie odblasków…
+    zmieniło kolorystykę i temperaturę barwową"): the camera had the night's
+    white balance in the morning, the tracking's running picture was in
+    it and its photographs from the sides were not (a quarter more red, a
+    quarter less blue). Through the table learnt of that picture they
+    came out orange, and what the first had of blue over them went as a
+    reflection."""
+    scene = _scene()
+    glass = _glass(0.14, None, (520, 600))
+    first = _coded(scene + glass)
+    stale = np.float32([0.8, 1.0, 1.3])
+    left = _coded(_paler(_from_side(scene + _glass(0.03, (560, 300, 860, 620), None), -1)) * 0.9)
+    right = _coded(_paler(_from_side(scene + _glass(0.04, None, (300, 950)), 1)) * 1.1)
+    moved = cv2.warpAffine(scene + glass, np.float32([[1, 0, 3], [0, 1, -2]]), (W, H))
+    same = _coded(_paler(moved) * 1.05 * stale)
+    below = (slice(Y0 + 620, Y1 - 40), slice(X0 + 40, X1 - 40))
+
+    def off(picture: np.ndarray) -> np.ndarray:
+        return (picture[below].astype(int) - first[below]).reshape(-1, 3).mean(0)
+
+    made = merge(first, [left, right], CORNERS, anyway=True, same=same)
+    assert made.coloured and made.used == 2 and not made.doubt
+    # No colour of the work goes where the first has only its even veil.
+    assert np.abs(off(made.image)).max() < 3, off(made.image)
+    # And with the teacher in the side photographs' own white balance it is the same scan, nearly.
+    fresh = merge(first, [left, right], CORNERS, anyway=True, same=_coded(_paler(moved) * 1.05))
+    assert np.abs(made.image[below].astype(int) - fresh.image[below]).mean() < 2
+
+
 def test_a_picture_that_is_not_the_firsts_view_teaches_no_colours() -> None:
     """Tried on his townscape under glass of November with a side
     photograph for the teacher: the first's veil over the sky went into
