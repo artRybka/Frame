@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.145.567
+
+- Skan własnego dzieła: przed pierwszym skanem aplikacja pokazuje
+  animowaną instrukcję w sześciu krokach (przygotuj dzieło, stań na
+  wprost, nie ruszaj telefonu, obejdź dzieło łukiem, poczekaj na błysk,
+  sprawdź kadr i jasność). Gra ją scena aparatu z małym „widokiem
+  z góry”; kroki przechodzą same albo po „Dalej”, „Pomiń” od razu
+  otwiera aparat.
+- Instrukcję można obejrzeć ponownie znakiem „?” w prawym górnym rogu
+  aparatu, przed pierwszym zdjęciem.
+
 ## 1.145.566
 
 - Skan własnego dzieła częściej kończy się bez dwóch zdjęć z błyskiem:
