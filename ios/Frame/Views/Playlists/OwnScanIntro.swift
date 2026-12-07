@@ -28,7 +28,7 @@ struct OwnScanIntro: View {
     ]
 
     /// How long each step plays before the next comes by itself (seconds).
-    static let lasts: [Double] = [4.0, 6.6, 4.6, 8.6, 5.8, 6.4]
+    static let lasts: [Double] = [4.0, 6.2, 5.0, 8.6, 5.8, 6.4]
 
     /// `-guideStep 3 -guideAt 2.5`: that step held at that second of it,
     /// for a screenshot.
@@ -142,6 +142,18 @@ struct OwnScanIntro: View {
     static let passing = 12.6
     static let side = 29.4
 
+    /// The first photograph's step: from when the phone is held as the
+    /// photograph needs, and from when the photograph is taken (the ring
+    /// counts the two as one, from four).
+    static let held = 0.4
+    static let first = held + OwnShotRing.time
+    /// How far into the flash's photograph the lamp flashes (seconds).
+    static let lit = 0.5
+
+    /// Where the colour chart hangs on the demo's wall (fractions of the
+    /// photograph, as the camera's outline of it goes).
+    static let chart: [[Double]] = [[0.62, 0.10], [0.86, 0.10], [0.86, 0.195], [0.62, 0.195]]
+
     /// What the scene is `t` seconds into `step`.
     static func moment(_ step: Int, at t: Double) -> OwnScanMoment {
         var moment = OwnScanMoment()
@@ -152,15 +164,15 @@ struct OwnScanIntro: View {
         case 1:
             // Too far, then too near, then where the work fills the picture.
             moment.zoom = 0.5 + 1.3 * ease((t - 1.6) / 1.0) - 0.8 * ease((t - 4.0) / 1.0)
+            // The ring waits for the next step, which is about it.
             moment.advice = moment.zoom < 0.85 ? .nearer : moment.zoom > 1.12 ? .farther : t > 4 ? .hold : .nearer
-            if moment.advice == .hold { moment.held = 5 }
         case 2:
             // The first photograph, then round the work.
             let photograph = OwnShotTaking.Kind.front
-            if t < 0.2 + photograph.time {
+            if t < first + photograph.time {
                 moment.advice = .hold
-                moment.held = -OwnShotRing.time
-                moment.taking = taking(photograph, from: 0.2, at: t)
+                if t >= held { moment.held = held }
+                moment.taking = taking(photograph, from: first, at: t)
             } else {
                 moment.walking = true
             }
@@ -195,11 +207,18 @@ struct OwnScanIntro: View {
                 moment.advice = .hold
                 moment.taking = taking(photograph, from: 0.9, at: t)
                 if t >= 0.9 + (photograph.parts.first ?? 0) { moment.shots.append(side) }
+                // Its last part is the flash's photograph.
+                let flash = 0.9 + photograph.parts.dropLast().reduce(0, +) + lit
+                if t >= flash {
+                    let gone = max(0, 1 - (t - flash) / 0.5)
+                    moment.flash = gone * gone
+                }
             }
         default:
-            // The work's corners, one of them set right; then the scan and how light it is.
+            // The work's corners, one of them out of place and set right; then
+            // the scan and how light it is.
             if t < 2.8 {
-                moment.corner = ease((t - 0.6) / 0.8) - ease((t - 1.6) / 0.8)
+                moment.corner = 1 - ease((t - 0.9) / 1.0)
             } else {
                 moment.scan = 0.5 + 0.3 * (ease((t - 3.6) / 0.8) - ease((t - 4.9) / 0.8))
             }
@@ -232,6 +251,8 @@ struct OwnScanMoment: Equatable {
     /// At what second of the step the phone began to be held as the photograph needs.
     var held: Double?
     var taking: Taking?
+    /// How bright the lamp's flash is over the picture (0–1).
+    var flash = 0.0
     /// "Kadr": how far one corner is out of place (0–1), a finger setting it right.
     var corner: Double?
     /// "Skan gotowy": the scan, and where its brightness stands (0–1).
@@ -266,8 +287,7 @@ struct OwnScanIntroStage: View {
             look.angle = moment.stands
         } else {
             // A colour chart on the wall over the work, found.
-            look.chart = [[0.62, 0.10], [0.86, 0.10], [0.86, 0.195], [0.62, 0.195]]
-                .map { zoomed(CGPoint(x: $0[0], y: $0[1])) }
+            look.chart = OwnScanIntro.chart.map { zoomed(CGPoint(x: $0[0], y: $0[1])) }
         }
         return look
     }
@@ -298,6 +318,9 @@ struct OwnScanIntroStage: View {
                     .frame(width: 104, height: 104)
                     .padding(10)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    if moment.flash > 0 {
+                        Color.white.opacity(0.85 * moment.flash)
+                    }
                 }
             }
         }
@@ -315,7 +338,8 @@ struct OwnScanIntroStage: View {
                 OutlineShape(corners: work, marks: 0.2)
                     .stroke(.white, style: StrokeStyle(lineWidth: 4, lineCap: .round, lineJoin: .round))
                     .shadow(color: .black.opacity(0.45), radius: 3)
-                GuideFinger(press: out > 0.02 ? 1 : 0)
+                // Rests on the corner, drags it to its place, lets go.
+                GuideFinger(press: out > 0.001 && out < 0.999 ? 1 : 0)
                     .position(x: work[1].x * geo.size.width + 14, y: work[1].y * geo.size.height + 18)
             }
         }
@@ -425,17 +449,66 @@ struct OwnScanIntroAbove: View {
 
 /// The demo's wall as it shows from the side, for the angles just shown
 /// (the photograph is made once: `DemoOwn.photo` draws it anew at every
-/// call), and the work cut out of it as the scan gives it.
+/// call), a colour chart on it beside the work, and the work cut out of
+/// it as the scan gives it.
 @MainActor
 final class OwnScanIntroWall {
     static let shared = OwnScanIntroWall()
 
-    private lazy var photo = DemoOwn.photo()
+    private lazy var photo = DemoOwn.photo().map { OwnScanIntroWall.charted($0) }
     private var kept: [Int: UIImage] = [:]
     private var order: [Int] = []
 
     /// The work alone, without its glare.
     private(set) lazy var scan: UIImage? = DemoOwn.photo(glare: 0).map { OwnPicture.cut($0, corners: DemoOwn.work) }
+
+    /// A colour chart's twenty-four patches, about as they look.
+    private static let patches: [[Double]] = [
+        [115, 82, 68], [194, 150, 130], [98, 122, 157], [87, 108, 67], [133, 128, 177], [103, 189, 170],
+        [214, 126, 44], [80, 91, 166], [193, 90, 99], [94, 60, 108], [157, 188, 64], [224, 163, 46],
+        [56, 61, 150], [70, 148, 73], [175, 54, 60], [231, 199, 31], [187, 86, 149], [8, 133, 161],
+        [243, 243, 242], [200, 200, 200], [160, 160, 160], [122, 122, 121], [85, 85, 85], [52, 52, 52],
+    ]
+
+    /// `photo`, the demo's wall, with a colour chart hung where the
+    /// camera's outline of one goes (`OwnScanIntro.chart`).
+    static func charted(_ photo: UIImage) -> UIImage {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = photo.scale
+        return UIGraphicsImageRenderer(size: photo.size, format: format).image { context in
+            photo.draw(at: .zero)
+            let w = Double(photo.size.width), h = Double(photo.size.height)
+            let corners = OwnScanIntro.chart
+            let card = CGRect(
+                x: corners[0][0] * w, y: corners[0][1] * h,
+                width: (corners[1][0] - corners[0][0]) * w, height: (corners[2][1] - corners[0][1]) * h
+            ).insetBy(dx: 0.004 * w, dy: 0.004 * w)
+            let cg = context.cgContext
+            cg.saveGState()
+            cg.setShadow(
+                offset: CGSize(width: 0.004 * w, height: 0.007 * w), blur: 0.01 * w,
+                color: UIColor.black.withAlphaComponent(0.3).cgColor
+            )
+            UIColor(white: 0.13, alpha: 1).setFill()
+            UIBezierPath(roundedRect: card, cornerRadius: 0.005 * w).fill()
+            cg.restoreGState()
+            let columns = 6, rows = 4
+            let gap = 0.004 * w
+            let wide = (Double(card.width) - gap * Double(columns + 1)) / Double(columns)
+            let tall = (Double(card.height) - gap * Double(rows + 1)) / Double(rows)
+            for (at, patch) in patches.enumerated() {
+                let column = at % columns, row = at / columns
+                UIColor(red: patch[0] / 255, green: patch[1] / 255, blue: patch[2] / 255, alpha: 1).setFill()
+                UIBezierPath(
+                    roundedRect: CGRect(
+                        x: Double(card.minX) + gap + Double(column) * (wide + gap),
+                        y: Double(card.minY) + gap + Double(row) * (tall + gap), width: wide, height: tall
+                    ),
+                    cornerRadius: 0.0015 * w
+                ).fill()
+            }
+        }
+    }
 
     /// The wall from `degrees` to the side, to half a degree.
     func wall(from degrees: Double) -> UIImage? {

@@ -1644,7 +1644,8 @@ final class OwnWorksTests: XCTestCase {
         let held = OwnScanIntro.moment(1, at: 6)
         XCTAssertEqual(held.advice, .hold)
         XCTAssertEqual(held.zoom, 1, accuracy: 1e-9)
-        XCTAssertNotNil(held.held)
+        // The ring is the next step's.
+        XCTAssertNil(held.held)
         XCTAssertNil(held.taking)
 
         // The first photograph in its parts, then round the work either way.
@@ -1653,11 +1654,22 @@ final class OwnWorksTests: XCTestCase {
         XCTAssertEqual(OwnScanIntro.taking(front, from: 0.2, at: 0.3)?.part, 0)
         XCTAssertEqual(OwnScanIntro.taking(front, from: 0.2, at: 0.2 + front.parts[0] + 0.1)?.part, 1)
         XCTAssertNil(OwnScanIntro.taking(front, from: 0.2, at: 0.25 + front.time))
-        XCTAssertEqual(OwnScanIntro.moment(2, at: 1).taking?.kind, .front)
-        let taken = OwnScanIntro.moment(2, at: 0.3 + front.time)
+        // Held first, the ring counting both from four, as the camera's does.
+        let waits = OwnScanIntro.moment(2, at: OwnScanIntro.held + 0.1)
+        XCTAssertEqual(waits.advice, .hold)
+        XCTAssertEqual(waits.held, OwnScanIntro.held)
+        XCTAssertNil(waits.taking)
+        XCTAssertEqual(
+            OwnShotRing.left(
+                since: Date(timeIntervalSinceReferenceDate: 0), taking: nil, coming: .front,
+                now: Date(timeIntervalSinceReferenceDate: 0.1)
+            ), 4
+        )
+        XCTAssertEqual(OwnScanIntro.moment(2, at: OwnScanIntro.first + 0.5).taking?.kind, .front)
+        let taken = OwnScanIntro.moment(2, at: OwnScanIntro.first + front.time + 0.1)
         XCTAssertTrue(taken.walking)
         XCTAssertEqual(taken.advice, .either)
-        XCTAssertLessThan(0.2 + front.time, OwnScanIntro.lasts[2])
+        XCTAssertLessThan(OwnScanIntro.first + front.time, OwnScanIntro.lasts[2])
 
         // To the left first: one photograph in passing, one at the end.
         let left = OwnScanIntro.moment(3, at: 2)
@@ -1679,9 +1691,16 @@ final class OwnWorksTests: XCTestCase {
         XCTAssertEqual(last.stands, OwnScanIntro.side, accuracy: 1e-9)
         XCTAssertEqual(last.shots.count, 4)
         XCTAssertLessThan(0.9 + OwnShotTaking.Kind.last.time, OwnScanIntro.lasts[4])
+        // The lamp flashes in its last part, and not before.
+        XCTAssertEqual(last.flash, 0)
+        let flash = 0.9 + OwnShotTaking.Kind.last.parts.dropLast().reduce(0, +) + OwnScanIntro.lit
+        XCTAssertGreaterThan(OwnScanIntro.moment(4, at: flash + 0.02).flash, 0.8)
+        XCTAssertEqual(OwnScanIntro.moment(4, at: flash + 0.6).flash, 0)
 
         // "Kadr", then "Skan gotowy".
-        XCTAssertEqual(OwnScanIntro.moment(5, at: 1.5).corner ?? 0, 1, accuracy: 0.05)
+        // A corner out of place, set right.
+        XCTAssertEqual(OwnScanIntro.moment(5, at: 0.5).corner ?? 0, 1, accuracy: 1e-9)
+        XCTAssertEqual(OwnScanIntro.moment(5, at: 2.5).corner ?? 1, 0, accuracy: 1e-9)
         XCTAssertNil(OwnScanIntro.moment(5, at: 1.5).scan)
         XCTAssertGreaterThan(OwnScanIntro.moment(5, at: 4.6).scan ?? 0, 0.7)
         XCTAssertNil(OwnScanIntro.moment(5, at: 4.6).corner)
