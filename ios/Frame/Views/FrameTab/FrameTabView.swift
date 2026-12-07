@@ -1833,8 +1833,37 @@ struct ViewerSection: View {
                             .foregroundStyle(Theme.inkSoft)
                     }
                 }
+                Divider()
+                GalleryGuideAgain()
             }
         }
+    }
+}
+
+/// Konfiguracja → Wyświetlanie dzieł: Galeria's first-run guide once more
+/// (`GalleryGuide`), at the next time Galeria is up.
+struct GalleryGuideAgain: View {
+    @State private var asked = false
+
+    var body: some View {
+        Button {
+            GuideSeen.forget(GalleryGuide.name)
+            asked = true
+        } label: {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(bound: "Pokaż instrukcję Galerii")
+                Text(bound: asked
+                    ? "Pokaże się przy następnym wejściu do Galerii."
+                    : "Krótka animacja gestów: przewijanie, siatka, serce i karta dzieła.")
+                    .font(.caption)
+                    .foregroundStyle(Theme.inkSoft)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(Theme.ink)
+        .disabled(asked)
     }
 }
 

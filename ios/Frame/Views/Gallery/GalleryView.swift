@@ -111,6 +111,8 @@ struct GalleryView: View {
     @State private var cutHere: Set<String> = []
     /// Scrolled to the work it starts with (`begin`): shown from then on.
     @State private var begun = false
+    /// The first-run guide is up over Galeria (`GalleryGuide`).
+    @State private var guiding = false
     /// The owner's joke: a film that comes as the next work (`JokeTurn`).
     @State private var joke = JokeTurn()
     @State private var onScreen = false
@@ -151,6 +153,12 @@ struct GalleryView: View {
     private var shown: RemoteItem? {
         if position == Self.endID { return nil }
         return works.first { $0.id == position } ?? works.first
+    }
+
+    /// The works from the one shown on, for the guide's scenes.
+    private var guideWorks: [RemoteItem] {
+        let from = shownIndex ?? 0
+        return Array(works[from...].prefix(9)) + (works.count - from < 2 ? Array(works.prefix(2)) : [])
     }
 
     private var shownIndex: Int? {
@@ -284,6 +292,15 @@ struct GalleryView: View {
                         .transition(.opacity)
                 }
             }
+            .overlay {
+                // The first-run guide (Mateusz 2026-12-07), over all of it.
+                if guiding {
+                    GalleryGuide(works: guideWorks, backend: model.backend) {
+                        withAnimation(.easeOut(duration: 0.3)) { guiding = false }
+                    }
+                    .transition(.opacity)
+                }
+            }
             .animation(.easeInOut(duration: 0.2), value: shown?.id)
             .sensoryFeedback(.impact(weight: .medium), trigger: ticks)
             .toolbarVisibility(.hidden, for: .navigationBar)
@@ -357,6 +374,14 @@ struct GalleryView: View {
             if !joke.joke.on { joke.drop() }
         }
         .task(id: joke.playing) { await joke.play() }
+        // The guide, the first time Galeria is up with a work on the
+        // whole screen (and again once asked for in Konfiguracja).
+        .task(id: "\(begun) \(onScreen)") {
+            guard begun, onScreen, !guiding, works.count >= 2, GalleryGuide.due else { return }
+            try? await Task.sleep(for: .seconds(0.8))
+            guard !Task.isCancelled, !gridOpen, peek == nil, path.isEmpty, !joke.shown else { return }
+            withAnimation(.easeOut(duration: 0.35)) { guiding = true }
+        }
         // The work Galeria begins with is looked at too.
         .onChange(of: begun) { _, _ in lookedAtShown() }
         // Its work on the screen: the card it comes in on may rise.
@@ -527,23 +552,23 @@ struct GalleryView: View {
         .contentShape(Rectangle())
         // One tap does nothing; two give a heart (Mateusz 2026-11-24
         // 19:12: "pojedyncze kliknięcie na pełnym ekranie nie robi nic").
-        .onTapGesture(count: 2) { if !joke.shown { heart(work) } }
+        .onTapGesture(count: 2) { if !joke.shown && !guiding { heart(work) } }
         // UIKit's gestures, beside the scroll, never holding it back
         // (14:06: "nie łapie machnięcia palca").
         .gesture(DownSwipe(
-            on: !gridOpen && !joke.shown,
+            on: !gridOpen && !joke.shown && !guiding,
             began: { drawBack(.swipe) },
             changed: { dragged($0) },
             ended: { move, speed in dropped(move, speed) }
         ))
         .gesture(GalleryPinch(
-            on: !gridOpen && !joke.shown,
+            on: !gridOpen && !joke.shown && !guiding,
             began: { _ in drawBack(.pinch) },
             changed: { pinched($0) },
             ended: { scale, speed in unpinched(scale, speed) }
         ))
         .gesture(HoldPull(
-            on: !grid && !joke.shown, offEdge: SideSwipe.Coordinator.edge, ready: { canHold },
+            on: !grid && !joke.shown && !guiding, offEdge: SideSwipe.Coordinator.edge, ready: { canHold },
             pressing: { pressed = $0 ? work.id : nil },
             began: { hold() }, moved: { held($0) }, ended: { letGo() }
         ))
@@ -553,7 +578,7 @@ struct GalleryView: View {
         // i przechodził do „Odkrywaj”?"). Not with a work held.
         // Only from the screen's right edge (Mateusz 2026-11-27 23:02: "tak
         // żeby działał tylko od krawędzi a nie jak teraz np. od środka").
-        .gesture(SideSwipe(fromEdge: true, leftward: true, on: !gridOpen && peek == nil && pressed == nil && !joke.shown) {
+        .gesture(SideSwipe(fromEdge: true, leftward: true, on: !gridOpen && peek == nil && pressed == nil && !joke.shown && !guiding) {
             leaveForDiscover()
         })
         // From the left edge rightward, the grid: there is no button for it
@@ -564,7 +589,7 @@ struct GalleryView: View {
             // Not off while the page is pressed: a slow start from the
             // edge is a press first, and turned off in the middle of the
             // touch the swipe never began (run 33).
-            fromEdge: true, holds: true, on: !gridOpen && peek == nil && !joke.shown,
+            fromEdge: true, holds: true, on: !gridOpen && peek == nil && !joke.shown && !guiding,
             led: SideSwipe.Led(
                 began: { edgeBegan() }, changed: { edgeDragged($0) }, ended: { move, speed in edgeDropped(move, speed) }
             )
@@ -1756,7 +1781,7 @@ struct GalleryView: View {
 /// przesunięcie"; a focus pull "wygląda źle, zróbmy jednak delikatne
 /// przejście"). It starts a little closer and draws back, drifting a
 /// little sideways. Held, the whole of it on its own colours.
-private struct GalleryPage: View {
+struct GalleryPage: View {
     @Environment(AppModel.self) private var model
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var scheme
