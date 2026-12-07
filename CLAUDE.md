@@ -198,6 +198,14 @@ uv run mypy src
   `near`). His lens is wide open
   at f/1.48 in every photograph: stopping it down (iOS 27's
   `lensAperture`) needs Xcode 27 on CI.
+  Before his first scan the scan is shown to him step by step
+  (`OwnScanIntro`; Mateusz 2026-12-07 15:03 UTC: "Przygotuj animację z
+  krótką instrukcją jak wykonać skanowanie dzieła. Krok po kroku."): the
+  camera's own overlay played on the demo's wall (`OwnScanIntro.moment`,
+  what each step shows at each second of it), over the parts every guide
+  has (`Design/GestureGuide.swift`, Galeria's guide's too); seen once
+  (`GuideSeen`) and again by the camera's "?". A change of what the
+  camera asks or how a scan goes is a change of its steps.
   The sparks a canvas's weave throws back at the camera stay in a scan:
   taking them out was built and taken out again (Mateusz 2026-12-07
   13:02 UTC: "To niepotrzebna funkcja", on his Girl with a Pearl the

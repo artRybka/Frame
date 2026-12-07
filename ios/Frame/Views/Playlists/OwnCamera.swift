@@ -100,6 +100,9 @@ struct OwnCamera: View {
     /// The server is looking at the photograph: it stays, frozen, under a word.
     var finding: UIImage? = nil
     var findingText = "Szukam dzieła na zdjęciu…"
+    /// Shows the scan's guide again (`OwnScanIntro`): the "?" at the top
+    /// right, before the first photograph.
+    var help: (() -> Void)? = nil
 
     @Environment(AppModel.self) private var model
     @State private var camera = OwnCameraSession()
@@ -489,6 +492,16 @@ struct OwnCamera: View {
                     Button("Pomiń") { finish() }
                         .buttonStyle(.glass)
                         .disabled(shooting)
+                } else if let help {
+                    Button(action: help) {
+                        Image(systemName: "questionmark")
+                            .font(.body.weight(.semibold))
+                            .frame(width: 44, height: 44)
+                    }
+                    .buttonStyle(.glass)
+                    .buttonBorderShape(.circle)
+                    .disabled(shooting)
+                    .accessibilityLabel("Jak skanować")
                 } else {
                     Color.clear.frame(width: 44, height: 44)
                 }

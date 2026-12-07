@@ -1624,4 +1624,74 @@ final class OwnWorksTests: XCTestCase {
         XCTAssertEqual(tableOnItsSide!, 1, accuracy: 1e-9)
         XCTAssertNil(OwnScanGuide.turning(rate: (0, 1, 0), gravity: (0, 0, 0), quarter: 0))
     }
+
+    /// The scan's guide plays the camera's helper as the camera has it: a
+    /// step back and forth, the first photograph, the walk to the left and
+    /// to the right with its photographs, the last one's flash, the corners
+    /// and the scan.
+    func testTheScansGuidePlaysTheScanStepByStep() {
+        XCTAssertEqual(OwnScanIntro.steps.count, OwnScanIntro.lasts.count)
+        XCTAssertEqual(Set(OwnScanIntro.steps.map(\.id)).count, OwnScanIntro.steps.count)
+        for (step, lasts) in OwnScanIntro.lasts.enumerated() {
+            // Nothing is asked of a step past its end that it has not.
+            XCTAssertEqual(OwnScanIntro.moment(step, at: lasts).walking, [2, 3, 4].contains(step), "step \(step)")
+        }
+
+        // Before the first photograph: too far, too near, then held.
+        XCTAssertEqual(OwnScanIntro.moment(0, at: 2).advice, .either)
+        XCTAssertEqual(OwnScanIntro.moment(1, at: 0.5).advice, .nearer)
+        XCTAssertEqual(OwnScanIntro.moment(1, at: 3.2).advice, .farther)
+        let held = OwnScanIntro.moment(1, at: 6)
+        XCTAssertEqual(held.advice, .hold)
+        XCTAssertEqual(held.zoom, 1, accuracy: 1e-9)
+        XCTAssertNotNil(held.held)
+        XCTAssertNil(held.taking)
+
+        // The first photograph in its parts, then round the work either way.
+        let front = OwnShotTaking.Kind.front
+        XCTAssertNil(OwnScanIntro.taking(front, from: 0.2, at: 0.1))
+        XCTAssertEqual(OwnScanIntro.taking(front, from: 0.2, at: 0.3)?.part, 0)
+        XCTAssertEqual(OwnScanIntro.taking(front, from: 0.2, at: 0.2 + front.parts[0] + 0.1)?.part, 1)
+        XCTAssertNil(OwnScanIntro.taking(front, from: 0.2, at: 0.25 + front.time))
+        XCTAssertEqual(OwnScanIntro.moment(2, at: 1).taking?.kind, .front)
+        let taken = OwnScanIntro.moment(2, at: 0.3 + front.time)
+        XCTAssertTrue(taken.walking)
+        XCTAssertEqual(taken.advice, .either)
+        XCTAssertLessThan(0.2 + front.time, OwnScanIntro.lasts[2])
+
+        // To the left first: one photograph in passing, one at the end.
+        let left = OwnScanIntro.moment(3, at: 2)
+        XCTAssertEqual(left.advice, .go(left: true))
+        XCTAssertLessThan(left.stands, 0)
+        XCTAssertEqual(OwnScanIntro.moment(3, at: 3.3).shots, [-OwnScanIntro.passing])
+        XCTAssertEqual(OwnScanIntro.moment(3, at: 3.5).taking?.kind, .side)
+        XCTAssertEqual(OwnScanIntro.moment(3, at: 3.9).shots, [-OwnScanIntro.passing, -OwnScanIntro.side])
+        let right = OwnScanIntro.moment(3, at: OwnScanIntro.lasts[3])
+        XCTAssertEqual(right.advice, .go(left: false))
+        XCTAssertEqual(right.shots.last, OwnScanIntro.passing)
+        // The next step begins where this one ends.
+        XCTAssertEqual(right.stands, OwnScanIntro.moment(4, at: 0).stands, accuracy: 1e-9)
+
+        // The last side's photograph with the flash's after it.
+        let last = OwnScanIntro.moment(4, at: 3)
+        XCTAssertEqual(last.advice, .hold)
+        XCTAssertEqual(last.taking?.kind, .last)
+        XCTAssertEqual(last.stands, OwnScanIntro.side, accuracy: 1e-9)
+        XCTAssertEqual(last.shots.count, 4)
+        XCTAssertLessThan(0.9 + OwnShotTaking.Kind.last.time, OwnScanIntro.lasts[4])
+
+        // "Kadr", then "Skan gotowy".
+        XCTAssertEqual(OwnScanIntro.moment(5, at: 1.5).corner ?? 0, 1, accuracy: 0.05)
+        XCTAssertNil(OwnScanIntro.moment(5, at: 1.5).scan)
+        XCTAssertGreaterThan(OwnScanIntro.moment(5, at: 4.6).scan ?? 0, 0.7)
+        XCTAssertNil(OwnScanIntro.moment(5, at: 4.6).corner)
+
+        // Seen once, and again when asked for.
+        let name = "test-\(UUID().uuidString)"
+        XCTAssertFalse(GuideSeen.seen(name))
+        GuideSeen.mark(name)
+        XCTAssertTrue(GuideSeen.seen(name))
+        GuideSeen.forget(name)
+        XCTAssertFalse(GuideSeen.seen(name))
+    }
 }
