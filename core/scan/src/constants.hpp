@@ -33,6 +33,7 @@ inline constexpr double BALANCE = 0.12;
 inline constexpr double BLOWN = 0.85;
 inline constexpr int CELL = 4;
 inline constexpr double COLOURED_APART = 0.03;
+inline constexpr double COLOURED_BALANCE = 0.35;
 inline constexpr double COLOURED_IN = 0.08;
 inline constexpr double COLOURED_LEAST = 0.02;
 inline constexpr double COLOURED_ODD = 3.0;

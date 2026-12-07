@@ -242,8 +242,14 @@ static std::map<std::string, Step> steps() {
         auto views = c.views("in.0");
         bool told = coloured(views, c.view("in.1"));
         held("told", told ? 1.0 : 0.0, c.num("out.0"));
-        for (size_t n = 1; n < views.size(); n++)
-            held("light " + std::to_string(n), views[n].light, c.mat("out.1." + std::to_string(n) + ".light"));
+        for (size_t n = 1; n < views.size(); n++) {
+            // By the photograph's levels: the table learnt here is a float's last bit off the Python's in
+            // some cells, and a few values of millions come out a level apart.
+            levels("light " + std::to_string(n), srgb(views[n].light),
+                   srgb(c.mat("out.1." + std::to_string(n) + ".light")));
+            Mat g = c.mat("out.1." + std::to_string(n) + ".gains");
+            for (int k = 0; k < 3; k++) held("gain", views[n].gains[k], g.at<double>(k));
+        }
     };
     s["_reflection"] = [](const Call& c) {
         auto [layer, held_] = reflection(c.views("in.0"));
