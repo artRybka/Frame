@@ -1104,8 +1104,8 @@ final class OwnCameraSession: NSObject, AVCapturePhotoCaptureDelegate, AVCapture
     /// scan's note: set on the camera's queue before the photograph is
     /// told of.
     private(set) var focused: [String: Double] = [:]
-    /// Whether the camera last put in the session was found holding a
-    /// white balance (`freed`).
+    /// Whether a camera of this scan was found holding a white balance
+    /// (`freed`), on the camera's queue.
     private var whiteHeld = false
     /// On the looking queue: when the light was last looked at.
     private var lightLooked = Date.distantPast
@@ -1165,6 +1165,7 @@ final class OwnCameraSession: NSObject, AVCapturePhotoCaptureDelegate, AVCapture
         await MainActor.run { follow(first) }
         return await withCheckedContinuation { (done: CheckedContinuation<Access, Never>) in
             queue.async { [self] in
+                whiteHeld = false
                 if current == nil {
                     self.lidar = lidar
                     use(first, depth: lidar != nil)
@@ -1173,8 +1174,12 @@ final class OwnCameraSession: NSObject, AVCapturePhotoCaptureDelegate, AVCapture
                         sharper = wide
                     }
                     least = OwnReach.least(millimetres: (sharper ?? first).minimumFocusDistance)
-                } else if let current {
-                    freed(current)
+                }
+                // Every scan in the white balance the camera finds for
+                // it: the camera in the session, and the wide one the
+                // room's tracking held (the LiDAR's own lens).
+                for device in [current, wide] {
+                    if let device, freed(device) { whiteHeld = true }
                 }
                 if !session.isRunning { session.startRunning() }
                 done.resume(returning: session.isRunning ? .ready : .none)
@@ -1192,7 +1197,7 @@ final class OwnCameraSession: NSObject, AVCapturePhotoCaptureDelegate, AVCapture
         guard session.canAddInput(input) else { return }
         session.addInput(input)
         // Every scan in the white balance the camera finds for it.
-        whiteHeld = freed(device)
+        if freed(device) { whiteHeld = true }
         if session.outputs.isEmpty, session.canAddOutput(output) { session.addOutput(output) }
         if !session.outputs.contains(frames), session.canAddOutput(frames) {
             // Small pictures, the newest only: the outline is all they are for.
