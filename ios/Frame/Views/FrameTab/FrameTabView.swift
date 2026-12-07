@@ -1894,6 +1894,57 @@ struct FunSection: View {
     }
 }
 
+/// Konfiguracja → Wyświetlanie: Galeria's gesture hints, the owner's switch
+/// for everyone (`GalleryTips`; Mateusz 2026-12-07 22:27 UTC: "włączenie
+/// przez ustawienia właściciela"). Saved as soon as switched; not shown
+/// while the server has none to tell of (an older one).
+struct GalleryHintsSection: View {
+    @Environment(AppModel.self) private var model
+    @State private var hints: GalleryHints?
+    @State private var failed = false
+
+    private func save(_ on: Bool) {
+        guard let before = hints, before.on != on else { return }
+        hints = GalleryHints(on: on)
+        Task {
+            do {
+                hints = try await model.backend.saveGalleryHints(GalleryHints(on: on))
+                failed = false
+            } catch {
+                hints = before
+                failed = true
+            }
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            if let hints {
+                SectionHeader(title: "Podpowiedzi w Galerii", subtitle: "U wszystkich domowników i gości, u Ciebie też")
+                Card {
+                    VStack(alignment: .leading, spacing: 14) {
+                        Toggle(isOn: Binding(get: { hints.on }, set: { save($0) })) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(bound: "Podpowiedzi gestów")
+                                Text(bound: "Mały dymek nad podpisem dzieła pokazuje gest, którego ktoś jeszcze nie użył, a dzieło lekko wykonuje jego ruch. Najwyżej jeden na wejście do Galerii.")
+                                    .font(.caption)
+                                    .foregroundStyle(Theme.inkSoft)
+                            }
+                        }
+                        .tint(Theme.ink)
+                        if failed {
+                            Text(bound: "Nie udało się zapisać. Spróbuj jeszcze raz.")
+                                .font(.caption)
+                                .foregroundStyle(Theme.inkSoft)
+                        }
+                    }
+                }
+            }
+        }
+        .task { hints = try? await model.backend.galleryHints() }
+    }
+}
+
 /// Konfiguracja → Wyświetlanie: the owner's joke in Galeria, for everyone and the
 /// owner too (`GalleryJoke`). Saved as soon as changed; not shown while the
 /// server has none to tell of (an older one).

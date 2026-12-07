@@ -100,6 +100,8 @@ NICE = 10
 
 #: The owner's joke in Galeria, kept for the whole household.
 JOKE_KEY = "gallery_joke"
+#: Galeria's gesture hints, on or off for the whole household.
+HINTS_KEY = "gallery_hints"
 #: ``gallery_good:<user id>``: the good works last worked out for them.
 GOOD_KEY = "gallery_good"
 
@@ -202,6 +204,28 @@ def joke(library: Library) -> Joke:
 
 def set_joke(library: Library, new: Joke) -> Joke:
     library.set_state(JOKE_KEY, new.model_dump())
+    return new
+
+
+class Hints(BaseModel):
+    """Galeria's gesture hints (Mateusz 2026-12-07 22:27 UTC: "Wdrażajmy.
+    Ale włączenie przez ustawienia właściciela"): a small bubble, one at a
+    time, for a gesture not used yet on that phone. The owner turns them on
+    for everyone; off until he does."""
+
+    on: bool = False
+
+
+def hints(library: Library) -> Hints:
+    kept = library.get_state(HINTS_KEY, None)
+    try:
+        return Hints.model_validate(kept) if isinstance(kept, dict) else Hints()
+    except ValueError:
+        return Hints()
+
+
+def set_hints(library: Library, new: Hints) -> Hints:
+    library.set_state(HINTS_KEY, new.model_dump())
     return new
 
 

@@ -111,6 +111,14 @@ struct GalleryView: View {
     @State private var cutHere: Set<String> = []
     /// Scrolled to the work it starts with (`begin`): shown from then on.
     @State private var begun = false
+    /// The gesture hints, if the owner turned them on (`GalleryTips`): the
+    /// one up now, its beat, and whether one came on the whole screen
+    /// since Galeria came.
+    @State private var hintsOn = false
+    @State private var tip: GalleryTip?
+    @State private var tipBeat: CGFloat = 0
+    @State private var tipShown = false
+    @State private var gridTipShown = false
     /// The owner's joke: a film that comes as the next work (`JokeTurn`).
     @State private var joke = JokeTurn()
     @State private var onScreen = false
@@ -151,6 +159,57 @@ struct GalleryView: View {
     private var shown: RemoteItem? {
         if position == Self.endID { return nil }
         return works.first { $0.id == position } ?? works.first
+    }
+
+    /// The pages' corners while a hint draws them back or presses them in.
+    private var tipCorner: CGFloat {
+        guard TipNudge.cornered(tip) else { return 0 }
+        return ScreenCorner.radius(of: area.size) * min(1, tipBeat * 4)
+    }
+
+    /// A gesture made: its hint never comes again, and goes if it is up.
+    private func used(_ gesture: GalleryTip) {
+        gesture.use()
+        if tip == gesture { hideTip() }
+    }
+
+    private func hideTip() {
+        withAnimation(.easeOut(duration: 0.25)) {
+            tip = nil
+            tipBeat = 0
+        }
+    }
+
+    /// One hint, if one is due: after the work or the grid has lain still
+    /// (3 s, 1.5 s in the grid), the bubble rises, the gesture is made
+    /// twice, a little, by the pages and the bubble's finger together, and
+    /// the bubble goes. Moved meanwhile (the task asked anew), it goes.
+    private func hint() async {
+        guard hintsOn, onScreen, begun, tip == nil, peek == nil, path.isEmpty, !joke.shown,
+              hand == .idle, !works.isEmpty
+        else { return }
+        let gesture: GalleryTip?
+        if gridOpen {
+            gesture = gridTipShown || GalleryTip.back.used ? nil : .back
+        } else {
+            gesture = tipShown ? nil : GalleryTip.onPages.first { !$0.used }
+        }
+        guard let gesture else { return }
+        do {
+            try await Task.sleep(for: .seconds(gridOpen ? 1.5 : 3))
+            guard peek == nil, path.isEmpty, hand == .idle, !joke.shown else { return }
+            if gridOpen { gridTipShown = true } else { tipShown = true }
+            withAnimation(.spring(duration: 0.4, bounce: 0.2)) { tip = gesture }
+            try await Task.sleep(for: .seconds(0.6))
+            for _ in 0 ..< 2 {
+                withAnimation(.easeInOut(duration: 0.5)) { tipBeat = 1 }
+                try await Task.sleep(for: .seconds(0.6))
+                withAnimation(.easeInOut(duration: 0.5)) { tipBeat = 0 }
+                try await Task.sleep(for: .seconds(0.8))
+            }
+            try await Task.sleep(for: .seconds(1.6))
+        } catch {}
+        if tip == gesture { hideTip() }
     }
 
     private var shownIndex: Int? {
@@ -258,7 +317,11 @@ struct GalleryView: View {
                     .overlay(alignment: .topLeading) {
                         if grid { wall }
                     }
+                // A hint's move, a little (`TipNudge`): always there, at
+                // rest when no hint is up, so the pages are never made anew.
                 pages
+                    .clipShape(RoundedRectangle(cornerRadius: tipCorner, style: .continuous))
+                    .modifier(TipNudge(tip: tip, beat: tipBeat).ignoredByLayout())
             }
             // All of it on the whole screen, set before the safe area is
             // let go of: set after it, a shape is only as large as the safe
@@ -274,6 +337,14 @@ struct GalleryView: View {
             }
             .overlay {
                 if works.isEmpty { emptyState }
+            }
+            .overlay(alignment: .bottom) {
+                if let tip {
+                    GalleryTipBubble(tip: tip, beat: tipBeat)
+                        .padding(.horizontal, Theme.gutter)
+                        .padding(.bottom, tip == .back ? 118 : 158)
+                        .transition(.opacity.combined(with: .offset(y: 14)))
+                }
             }
             .overlay {
                 // The first of the new works coming out of the glow.
@@ -357,6 +428,17 @@ struct GalleryView: View {
             if !joke.joke.on { joke.drop() }
         }
         .task(id: joke.playing) { await joke.play() }
+        // The owner's switch for the hints, asked whenever Galeria comes.
+        .task(id: onScreen) {
+            guard onScreen else { return }
+            GalleryTip.anewIfAsked()
+            tipShown = false
+            gridTipShown = false
+            if let set = try? await model.backend.galleryHints() { hintsOn = set.on }
+        }
+        // A hint, once the work (or the grid) has lain still a moment.
+        .task(id: "\(hintsOn) \(onScreen) \(begun) \(gridOpen) \(position ?? "")") { await hint() }
+        .onChange(of: gridOpen) { _, open in used(open ? .grid : .back) }
         // The work Galeria begins with is looked at too.
         .onChange(of: begun) { _, _ in lookedAtShown() }
         // Its work on the screen: the card it comes in on may rise.
@@ -385,6 +467,8 @@ struct GalleryView: View {
             guard turningTo == nil else { return }
             guard let id, let index = works.firstIndex(where: { $0.id == id }) else { return }
             if begun { remember() }
+            // Swiped to another work: the first hint is had.
+            if begun, !grid, hand == .idle { used(.next) }
             if begun, !grid {
                 if id == joke.page, hand == .idle, path.isEmpty, peek == nil {
                     pressed = nil
@@ -611,6 +695,7 @@ struct GalleryView: View {
 
     private func heart(_ work: RemoteItem) {
         guard !grid else { return }
+        used(.heart)
         // Two taps on a work with a heart take it away (23:02: "podwójne
         // stuknięcie gdy dzieło ma serduszko … usuwa z ulubionych").
         let summary = work.summary
@@ -1259,6 +1344,7 @@ struct GalleryView: View {
     /// gesture's own (`HoldPull`).
     private func hold() {
         guard hand == .idle, !grid, path.isEmpty, peek == nil, let shown else { return }
+        used(.hold)
         pulling = true
         engaged = false
         pull.up = 0
@@ -1367,6 +1453,7 @@ struct GalleryView: View {
     /// drawn off, the window's own view (Odkrywaj by then) drawn in.
     private func leaveForDiscover() {
         guard !grid, peek == nil, path.isEmpty else { return }
+        used(.away)
         GalleryLog.note("swiped left: out to Odkrywaj")
         let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
         guard !UIAccessibility.isReduceMotionEnabled,

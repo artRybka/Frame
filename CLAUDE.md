@@ -222,8 +222,10 @@ uv run mypy src
   The scan is not explained to him before his first one: an animated
   guide of its steps was built (1.145.567) and taken out again (Mateusz
   2026-12-07 19:40 UTC: "Usuń instrukcję / animacje robienia skanu.
-  Rezygnujemy z niej."); the parts every guide has stay for Galeria's
-  (`Design/GestureGuide.swift`).
+  Rezygnujemy z niej."). Galeria's guide over the whole screen went the
+  same way (22:04 UTC: "Albo zaprojektuj ją inaczej. Mniej inwazyjnie"):
+  Galeria hints at a gesture in a small bubble instead (`GalleryTips`),
+  only when the owner has turned the hints on.
   The sparks a canvas's weave throws back at the camera stay in a scan:
   taking them out was built and taken out again (Mateusz 2026-12-07
   13:02 UTC: "To niepotrzebna funkcja", on his Girl with a Pearl the

@@ -835,6 +835,18 @@ def put_gallery_joke(new: gallery.Joke, svc: Svc) -> gallery.Joke:
     return gallery.set_joke(svc.library, new)
 
 
+@router.get("/gallery/hints", response_model=gallery.Hints)
+def gallery_hints(svc: Svc) -> gallery.Hints:
+    """Whether Galeria shows its gesture hints, on everyone's phone."""
+    return gallery.hints(svc.library)
+
+
+@router.put("/gallery/hints", response_model=gallery.Hints, dependencies=[Depends(require_owner)])
+def put_gallery_hints(new: gallery.Hints, svc: Svc) -> gallery.Hints:
+    """Konfiguracja → Wyświetlanie: the hints on or off for the household."""
+    return gallery.set_hints(svc.library, new)
+
+
 @router.post("/suggestions/play", status_code=202, dependencies=[Depends(require_frame)])
 async def play_suggestions(svc: Svc) -> dict[str, bool]:
     """Puts Propozycje dnia on the frame: the rotation without a playlist,
