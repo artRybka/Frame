@@ -52,11 +52,18 @@ enum PhoneScan {
     /// nothing away (measured on his Mac: 27 MB of a 48 MP scan, where
     /// 0.95 made 10 MB).
     static let finished = 1.0
+    /// And of a side photograph, the room tracking's frame: as whole as
+    /// the finished scan (Mateusz 2026-12-07 22:51 UTC: "może skrajne
+    /// boczne zdjęcia może warto robić w lepszej jakości?"). At 0.92 the
+    /// black paint of his three crosses was one colour for every sixteen
+    /// pixels each way, brown and violet squares that the merge took for
+    /// the work's.
+    static let sides = 1.0
     /// `own_works.MERGING`: how this app's core merges. Said with every
     /// scan: the app is updated apart from the server, and a scan merged
     /// as the server no longer merges is made again there of its kept
     /// photographs.
-    static let merging = 6
+    static let merging = 7
     /// The most the merge holds, and a third more: 1.25 GB whatever the
     /// first photograph (the working size's pictures, the finding of the
     /// side photographs' places) and little more for each of its pixels

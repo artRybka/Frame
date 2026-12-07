@@ -399,6 +399,9 @@ GRAIN_ABOUT = 0.006
 #: on wholly the sheen.
 GRAIN_FROM = 0.15
 GRAIN_SURE = 0.4
+#: The dark of a grain's furrows: so many times its spread about a place
+#: under what the place about has (:func:`_grain`).
+GRAIN_UNDER = 1.25
 #: Where the first view has light of its own that is this much of what
 #: the work has there (from, and wholly at), the work's picture is mended
 #: from the side views: so far about such a place (of the work's width),
@@ -497,6 +500,22 @@ LEAST = 0.01
 #: More than this is no reflection: the photographs do not show one work
 #: in one light, and nothing is touched: in doubt as well.
 MOST = 0.7
+#: A side view darker than this (linear light, from and wholly) does not
+#: tell the layer's colour nor its finer shape (:func:`_borne`): the room
+#: tracking's photographs keep neither in the dark (blocks of brown and
+#: violet a hundredth of the work wide where the paint is black).
+BORNE_DIM = (0.04, 0.1)
+#: Unless the layer there is this many times the light the side view has
+#: (from, and wholly): a reflection that much over a dark print is told
+#: well enough by any camera.
+BORNE_STRONG = (1.0, 2.0)
+#: So far about a place (of the layer's width) what is taken off goes by
+#: the first view's own light, and light that differs by less than this
+#: (its square) tells no shape.
+BORNE_ABOUT = 0.025
+BORNE_PLAIN = 1e-4
+#: And never more of a place's light than this.
+BORNE_MOST = 0.9
 #: Rows worked on at once at full size.
 ROWS = 512
 #: And so many such bands at a time, where the machine has this much
@@ -646,6 +665,7 @@ def merge(
     layer, held = _reflection(views)
     # What most of the work has is not taken off.
     layer = (layer - _kept(layer, held)).astype(np.float32)
+    layer, borne = _borne(layer, views)
     soft = np.clip(cv2.resize(layer, (wd, ht), interpolation=cv2.INTER_CUBIC), 0, None)
     removed = (own + float(soft.mean())) / max(whole, 1e-6)
     doubt = doubt or removed > MOST
@@ -659,7 +679,7 @@ def merge(
         @ _larger(wd / soft.shape[1], ht / soft.shape[0])
     )
     lamp = None if swap is None else swap[1]
-    veil, low, share = _grain(less, alone, soft, views[1:], lamp)
+    veil, low, share = _grain(less, alone, soft, views[1:], lamp, borne)
     mark("layer")
     # The first view as it comes out of that, and what is still to mend.
     now = front - veil - np.clip(front - low, 0, None) * share
@@ -1327,6 +1347,70 @@ def _reflection(views: list[_View]) -> tuple[Floats, Floats]:
     held = np.clip((near - KEPT_HELD[0]) / (KEPT_HELD[1] - KEPT_HELD[0]), 0, 1)
     layer = np.clip(lights[0] - (low - common), 0, None).astype(np.float32)
     return layer, held.astype(np.float32)
+
+
+def _borne(layer: Floats, views: list[_View]) -> tuple[Floats, Floats | None]:
+    """The ``layer`` as the first view bears it out, where the side views
+    are too dark to tell more than how much light it is.
+
+    His three crosses seen from a dark room, in oil (2026-12-07 22:34
+    UTC, "Usuwanie odblasków. Jakieś niepokojące plamki i przebarwienie.
+    Sprawdź proszę i popraw zasadę działania."): the black wall has a
+    sheen from the front, more of one from the right, and none from the
+    left, so the left view alone told the layer there. It is the room
+    tracking's photograph, and in black paint (0.03 of light) it is
+    blocks of brown and violet a hundredth of the work wide, redder
+    throughout than the first (red 1.15 of its green where the first has
+    1.07, blue 1.10 for 1.20). The layer took a third of the wall's light
+    off, bluer than the wall, in the blocks' shapes: the wall came out
+    brown with dark blots and rings.
+
+    What is taken off the first photograph is in the first photograph. So
+    where a side view is dark (:data:`BORNE_DIM`) and the layer no
+    stronger than it (:data:`BORNE_STRONG`), the side views say only how
+    much light the layer is: its shape there is what goes with the first
+    view's own light about the place (the amount fitted to that light
+    over :data:`BORNE_ABOUT`, as a guided filter does: a sheen on the
+    paint's ridges stays one, a block of the side view's is none), and
+    its colour is the first view's there, so that the place is darker and
+    of no other colour. Elsewhere the layer is as it was told: a lamp's or
+    a room's colour over a print behind glass is the side views' to tell.
+
+    With the layer, how much of each place the side views told (0–1, the
+    layer's size), or None where they told all of it: the sheen on the
+    grain goes by it too (:func:`_grain`)."""
+    h, w = layer.shape[:2]
+    weights = np.array([0.2126, 0.7152, 0.0722], np.float32)
+    first = cv2.GaussianBlur(_coarse(views[0].light, (h, w)), (0, 0), 1.0)
+    counts = _counts(views, h, w)
+    shade = np.full((h, w), np.inf, np.float32)
+    for n, view in enumerate(views[1:], 1):
+        seen = _coarse(view.light, (h, w)) @ weights
+        shade = np.minimum(shade, np.where(counts[n] > 0, seen, np.inf))
+    light = first @ weights
+    amount = layer @ weights
+    shade = np.where(np.isfinite(shade), np.clip(shade, 0, None), light)
+    bright = np.clip((shade - BORNE_DIM[0]) / (BORNE_DIM[1] - BORNE_DIM[0]), 0, 1)
+    times = amount / np.maximum(shade, 1e-4)
+    strong = np.clip((times - BORNE_STRONG[0]) / (BORNE_STRONG[1] - BORNE_STRONG[0]), 0, 1)
+    about = max(2, round(w * BORNE_ABOUT))
+    told = np.maximum(bright, strong).astype(np.float32)
+    told = cv2.GaussianBlur(told, (0, 0), about / 2)
+    if float(told.min()) >= 1 - 1e-3:
+        return layer, None
+    size = (2 * about + 1, 2 * about + 1)
+
+    def mean(of: Floats) -> Floats:
+        return cv2.blur(of, size, borderType=cv2.BORDER_REFLECT)
+
+    light_mean, amount_mean = mean(light), mean(amount)
+    slope = (mean(light * amount) - light_mean * amount_mean) / (
+        mean(light * light) - light_mean * light_mean + BORNE_PLAIN
+    )
+    calm = mean(slope) * light + mean(amount_mean - slope * light_mean)
+    calm = np.clip(calm, 0, light * BORNE_MOST)
+    plain = first * (calm / np.maximum(light, 1e-6))[..., None]
+    return (layer * told[..., None] + plain * (1 - told[..., None])).astype(np.float32), told
 
 
 def _lit(glare: Floats, burnt: Floats) -> Floats:
@@ -2476,7 +2560,12 @@ def _steps(
 
 
 def _grain(
-    less: Floats, alone: Floats, soft: Floats, sides: list[_View], lamp: Floats | None
+    less: Floats,
+    alone: Floats,
+    soft: Floats,
+    sides: list[_View],
+    lamp: Floats | None,
+    borne: Floats | None = None,
 ) -> tuple[Floats, Floats, Floats]:
     """The reflection on the first view (``alone``, its own and drawn
     sharp, and the ``soft`` layer over the rest, ``less``) as it lies on
@@ -2499,7 +2588,10 @@ def _grain(
     the first view's own goes as it is drawn, and only the soft layer is
     held to the darkest about, of the view without it. And where a lamp
     was taken out the edge of the patch is a step and no grain: about it
-    nothing is a sheen (the lamp left a dark ring)."""
+    nothing is a sheen (the lamp left a dark ring).
+
+    ``borne`` is how much of each place the side views told of the layer
+    (:func:`_borne`), or None."""
     ht, wd = less.shape[:2]
     near = max(3, round(wd * GRAIN_ABOUT)) | 1
     about = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * near + 1, 2 * near + 1))
@@ -2520,6 +2612,15 @@ def _grain(
         rougher = np.clip(1 - theirs / np.maximum(mine, 1e-4), 0, 1)
     sure = np.clip((rougher - GRAIN_FROM) / (GRAIN_SURE - GRAIN_FROM), 0, 1)
     rougher = rougher * sure * sure * (3 - 2 * sure)
+    if borne is not None:
+        # Where the side views are too dark to tell (:func:`_borne`) their
+        # grain is their camera's and not the paint's: how much rougher
+        # the first is, is said there of the place about and of no colour.
+        h, w = borne.shape
+        told = cv2.resize(borne, (wd, ht), interpolation=cv2.INTER_LINEAR)[..., None]
+        calm = cv2.GaussianBlur(_coarse(rougher.mean(-1), (h, w)), (0, 0), w * BORNE_ABOUT)
+        calm = cv2.resize(calm, (wd, ht), interpolation=cv2.INTER_LINEAR)[..., None]
+        rougher = rougher * told + calm * (1 - told)
     if lamp is not None:
         # A lamp is one piece and wider than the grain; the glints on the
         # ridges of paint are taken out the same way and are the grain.
@@ -2535,14 +2636,24 @@ def _grain(
     soft = soft + alone * grain
     less = less + alone * grain
     alone = alone * (1 - grain)
-    low = rough(less)[0]
-    low = np.minimum(low, cv2.GaussianBlur(low, (0, 0), near / 2))
+    least = rough(less)[0]
+    least = np.minimum(least, cv2.GaussianBlur(least, (0, 0), near / 2))
+    # What the grain has without its sheen is the dark of its furrows, and
+    # not the one darkest pit about: by that each pit in the paint was a
+    # round blot as wide as "about" (his three crosses, 2026-12-07, where
+    # nearly all the black wall has over its darkest was sheen). So it is
+    # what most of the place about is no darker than, and never under the
+    # darkest there.
+    calm = cv2.GaussianBlur(less, (0, 0), 1.0)
+    mean = cv2.GaussianBlur(calm, (0, 0), near)
+    spread = np.sqrt(np.clip(cv2.GaussianBlur(calm * calm, (0, 0), near) - mean * mean, 0, None))
+    low = np.maximum(mean - GRAIN_UNDER * spread, least)
     over = cv2.GaussianBlur(np.clip(less - low, 0, None), (0, 0), near)
     sheen = np.minimum(soft, rougher * over)
     # The rest is a veil, and no more of one than the darkest about has:
     # more is the layer's mistake (laid on the lighter places about by
     # their light, a white of his cows came out blue-green).
-    veil = alone + np.minimum(soft - sheen, np.clip(low, 0, None))
+    veil = alone + np.minimum(soft - sheen, np.clip(least, 0, None))
     share = np.clip(sheen / np.maximum(over, 1e-4), 0, 1)
     low = low + alone
     return veil.astype(np.float32), low.astype(np.float32), share.astype(np.float32)

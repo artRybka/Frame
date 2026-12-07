@@ -390,7 +390,7 @@ std::pair<Mat, Mat> mend(const Mat& now, const Mat& front, const Mat& alone, con
 }
 
 Grain grain(const Mat& less_, const Mat& alone_, const Mat& soft_, const std::vector<View>& sides,
-            const Mat* lamp) {
+            const Mat* lamp, const Mat* borne) {
     int ht = less_.rows, wd = less_.cols;
     int near = odd(3, wd * GRAIN_ABOUT);
     Mat about_ = ellipse(2 * near + 1);
@@ -418,6 +418,15 @@ Grain grain(const Mat& less_, const Mat& alone_, const Mat& soft_, const std::ve
             return r * sure * sure * (3 - 2 * sure);
         },
         theirs, mine);
+    if (borne) {
+        // Where the side views are too dark to tell (`borne`) their grain
+        // is their camera's and not the paint's: how much rougher the
+        // first is, is said there of the place about and of no colour.
+        Mat told = resize(*borne, wd, ht, cv::INTER_LINEAR);
+        Mat calm = blur(coarse(mean3(rougher), borne->rows, borne->cols), borne->cols * BORNE_ABOUT);
+        calm = resize(calm, wd, ht, cv::INTER_LINEAR);
+        rougher = ew([](float r, float t, float c) { return r * t + c * (1 - t); }, rougher, told, calm);
+    }
     if (lamp) {
         // A lamp is one piece and wider than the grain; the glints on the
         // ridges of paint are taken out the same way and are the grain.
@@ -433,14 +442,29 @@ Grain grain(const Mat& less_, const Mat& alone_, const Mat& soft_, const std::ve
     Mat soft = ew(with, soft_, alone_, grain_);
     Mat less = ew(with, less_, alone_, grain_);
     Mat alone = ew([](float a, float g) { return a * (1 - g); }, alone_, grain_);
-    Mat low = darkest(blur(less, 1.0));
-    low = ew([](float a, float b) { return std::min(a, b); }, low, blur(low, near / 2.0));
+    Mat calm = blur(less, 1.0);
+    Mat least = darkest(calm);
+    least = ew([](float a, float b) { return std::min(a, b); }, least, blur(least, near / 2.0));
+    // What the grain has without its sheen is the dark of its furrows,
+    // and not the one darkest pit about (a round blot for each): what
+    // most of the place about is no darker than, never under the darkest.
+    Mat low;
+    {
+        Mat mean = blur(calm, near);
+        Mat squares = blur(ew(mul, calm, calm), near);
+        low = ew(
+            [](float m, float q, float l) {
+                return std::max(m - static_cast<float>(GRAIN_UNDER) * std::sqrt(std::max(q - m * m, 0.f)), l);
+            },
+            mean, squares, least);
+    }
+    calm.release();
     Mat over = blur(ew([](float l, float lo) { return std::max(l - lo, 0.f); }, less, low), near);
     Mat sheen = ew([](float s, float r, float o) { return std::min(s, r * o); }, soft, rougher, over);
     // The rest is a veil, and no more of one than the darkest about has.
     Grain out;
     out.veil = ew([](float a, float s, float sh, float lo) { return a + std::min(s - sh, std::max(lo, 0.f)); }, alone,
-                  soft, sheen, low);
+                  soft, sheen, least);
     out.share = ew([](float sh, float o) { return clipf(sh / std::max(o, 1e-4f), 0.f, 1.f); }, sheen, over);
     out.low = ew(add, low, alone);
     return out;
