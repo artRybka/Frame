@@ -814,6 +814,40 @@ final class PhoneScanTests: XCTestCase {
         XCTAssertThrowsError(try ScanCore.moved([[0.1]], columns: 6048, rows: 8064, by: bends[0]))
     }
 
+    /// Mateusz 2026-12-07 21:52 UTC: "jeżeli jedno ze zdjęć bocznych nie
+    /// wyjdzie, to składaj obraz z 2 pozostałych". A side photograph whose
+    /// file cannot be read is left out and the others are read; with none
+    /// left there is no scan. The scan's note says how many it was given.
+    func testASidePhotographThatCannotBeReadIsLeftOut() throws {
+        let wall = try XCTUnwrap(PhoneScan.jpeg(of: Self.picture(rows: 320, columns: 240) { _, _, _ in 128 }))
+        let broken = Data("no photograph".utf8)
+        let read = try PhoneScan.read(
+            first: wall, sides: [broken, wall], into: folder().appendingPathComponent("one")
+        )
+        XCTAssertEqual(read.sides.count, 1)
+        XCTAssertEqual(read.unread, 1)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: read.sides[0].path))
+        let whole = try PhoneScan.read(first: wall, sides: [wall, wall], into: folder().appendingPathComponent("two"))
+        XCTAssertEqual(whole.sides.count, 2)
+        XCTAssertEqual(whole.unread, 0)
+        XCTAssertThrowsError(try PhoneScan.read(
+            first: wall, sides: [broken, broken], into: folder().appendingPathComponent("none")
+        ))
+        // The first photograph is the scan's own: without it there is none.
+        XCTAssertThrowsError(try PhoneScan.read(
+            first: broken, sides: [wall, wall], into: folder().appendingPathComponent("first")
+        ))
+        let corners = [[0.2, 0.2], [0.8, 0.2], [0.8, 0.8], [0.2, 0.8]]
+        let made = try PhoneScan.make(read, corners: corners)
+        XCTAssertEqual(made.given, 1)
+        XCTAssertEqual(made.unread, 1)
+        let told = try XCTUnwrap(JSONSerialization.jsonObject(
+            with: PhoneScan.told(made, trace: [:], heat: (.nominal, .nominal))
+        ) as? [String: Any])
+        XCTAssertEqual(told["given"] as? Int, 1)
+        XCTAssertEqual(told["unread"] as? Int, 1)
+    }
+
     /// The scan the phone made is sent without its lens's bend, with what
     /// it was taken out by: the server then keeps the work as it came.
     /// Where nothing was taken off no picture goes, and no word of it.

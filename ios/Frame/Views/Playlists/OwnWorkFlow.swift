@@ -94,13 +94,14 @@ struct OwnWorkFlow: View {
     /// The room's light across the photograph shown, told by the wall
     /// about the work as he cut it (`OwnEven`; none where no wall tells or
     /// the light is even), the photograph and the scan in even light, the
-    /// two of the scan's page cut from those, and whether he has it taken
-    /// out (Mateusz 2026-12-05 17:21 UTC, of the trial on his forest:
-    /// "Próba którą pokazałeś wygląda super").
+    /// two of the scan's page cut from those (Mateusz 2026-12-05 17:21
+    /// UTC, of the trial on his forest: "Próba którą pokazałeś wygląda
+    /// super"). It is always taken out where it was found: his to turn
+    /// off on the scan's page until 2026-12-07 21:52 UTC ("przełącznik
+    /// „światło jak było/wyrownanie” - nie pokazuj go, zawsze wyrównane").
     @State private var evenField: ScanCore.Even?
     @State private var evened: (photo: UIImage, clean: UIImage?)?
     @State private var comparedEven: (before: UIImage, after: UIImage)?
-    @State private var even = true
     /// A scan's photographs on their way to the server from the moment
     /// each is taken.
     @State private var sending = OwnSending()
@@ -163,15 +164,15 @@ struct OwnWorkFlow: View {
                     }
                 case .cut:
                     if let compared {
-                        let shown = even ? comparedEven ?? compared : compared
+                        let shown = comparedEven ?? compared
                         OwnScanResult(
                             before: shown.before, after: shown.after,
                             scanned: merged != nil,
                             doubt: merged?.doubt ?? false,
                             nothing: (merged?.replaced ?? 0) == 0,
+                            sides: merged?.used ?? 2,
                             balance: incoming?.chart == nil && !lightable ? $balance : nil,
                             bright: lightable ? $bright : nil,
-                            even: comparedEven != nil ? $even : nil,
                             again: again,
                             next: { single in
                                 Task {
@@ -308,7 +309,6 @@ struct OwnWorkFlow: View {
         evenField = nil
         evened = nil
         comparedEven = nil
-        even = true
         merging?.cancel()
         merging = nil
         mergeLater = nil
@@ -591,7 +591,7 @@ struct OwnWorkFlow: View {
         let balance = lightable ? 0 : self.balance
         let bright = lightable ? self.bright : nil
         let first = made.first, mergedStraight = made.made?.straight
-        let light = even ? evenField : nil
+        let light = evenField
         // Pixel for pixel where the phone kept them so: the chart's
         // colours' picture (only where that is the first), the merge's.
         let firstWhole = phoneChart.flatMap { $0.file == first ? $0.whole : nil }
@@ -817,7 +817,8 @@ struct OwnWorkFlow: View {
         let alone = here != nil && merged == nil && merging != nil && mergeEnded
         let stays = "Nie udało się połączyć zdjęć z boków, więc odblaski zostają. Możesz zrobić zdjęcia jeszcze raz. "
         let later = "Nie znalazłem dzieła na zdjęciu. Ustaw narożniki, a połączę trzy zdjęcia i usunę odblaski. "
-        let glare = chart + (cleaned ? "Odblaski usunięte z trzech zdjęć. "
+        // (Of two where one side photograph did not come out.)
+        let glare = chart + (cleaned ? "Odblaski usunięte z \(merged?.used == 1 ? "dwóch" : "trzech") zdjęć. "
             : merged == nil && merging != nil && !mergeEnded ? "W tle łączę trzy zdjęcia i usuwam odblaski. "
             : merged == nil && mergeLater != nil ? later
             : alone ? stays : "")
@@ -927,7 +928,7 @@ struct OwnWorkFlow: View {
     /// The room's light looked for by the wall about the work as he cut
     /// it (`OwnEven`), where the scan is made whole here, and the
     /// photograph and the scan he is shown put in even light: the scan's
-    /// page offers it then, and the one photograph is made so. It is
+    /// page shows them so, and the one photograph is made so. It is
     /// looked for in the scan of the three where there is one: a mount
     /// under glass with the room's reflections on it was too far off any
     /// field to tell the light (his cows of 2026-12-06). Where no wall
@@ -1051,7 +1052,7 @@ struct OwnWorkFlow: View {
             dismiss()
             return true
         }
-        let lit = even ? evened : nil
+        let lit = evened
         if let shown = lit.map({ $0.clean ?? $0.photo }) ?? clean ?? photo {
             let cut = OwnBalance.tinted(OwnPicture.cut(shown, corners: cutShown), balance: balance)
             picture = lightable ? OwnBright.lit(cut, bright: bright) : cut

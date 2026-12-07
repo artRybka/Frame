@@ -1314,6 +1314,24 @@ final class OwnWorksTests: XCTestCase {
         XCTAssertEqual(OwnBrightSlider.said(0.5), "jaśniej, jak w telefonie")
     }
 
+    /// Mateusz 2026-12-07 21:52 UTC: "jeżeli jedno ze zdjęć bocznych nie
+    /// wyjdzie, to składaj obraz z 2 pozostałych". The scan's page says
+    /// of how many photographs the scan is.
+    func testTheScansPageSaysOfHowManyPhotographsTheScanIs() {
+        func said(_ single: Bool, _ doubt: Bool, _ nothing: Bool, _ sides: Int) -> String {
+            OwnScanResult.said(single: single, doubt: doubt, nothing: nothing, sides: sides)
+        }
+        XCTAssertEqual(said(false, false, false, 2), "Odbicia usunięte z trzech zdjęć")
+        XCTAssertEqual(said(false, false, false, 1), "Odbicia usunięte z dwóch zdjęć")
+        XCTAssertEqual(said(false, false, true, 2), "Trzy zdjęcia nie pokazały odbić")
+        XCTAssertEqual(said(false, false, true, 1), "Dwa zdjęcia nie pokazały odbić")
+        XCTAssertEqual(said(false, true, false, 1), "Z dwóch zdjęć, choć dzieło nie wygląda na płaskie")
+        XCTAssertEqual(said(false, true, false, 2), "Z trzech zdjęć, choć dzieło nie wygląda na płaskie")
+        // The photograph from the front is the one photograph, whatever the scan was of.
+        XCTAssertEqual(said(true, false, false, 1), said(true, false, false, 2))
+        XCTAssertEqual(said(true, true, false, 1), "Na wprost, bo dzieło nie wygląda na płaskie")
+    }
+
     func testTheWhiteBalanceIsDrawnAsTheServerMakesItAndGoesWithTheCut() throws {
         // The server's numbers.
         let cool = OwnBalance.gains(-1), warm = OwnBalance.gains(0.5)

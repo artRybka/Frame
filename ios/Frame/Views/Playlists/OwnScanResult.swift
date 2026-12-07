@@ -39,6 +39,12 @@ import SwiftUI
 /// UTC: "Ustawienie jasności - daj wybór przy każdym skanie";
 /// `OwnBrightSlider`), from dark tones deeper than the chart's through
 /// the chart's own light to the phone's.
+///
+/// Where the wall about the work told that the room's light falls on it
+/// unevenly (`OwnEven`), the two pictures given are in even light, and
+/// there is nothing to choose: a switch "Światło jak było / Wyrównane"
+/// stood here until Mateusz 2026-12-07 21:52 UTC ("nie pokazuj go,
+/// zawsze wyrównane").
 struct OwnScanResult: View {
     /// The first photograph as the camera took it.
     let before: UIImage
@@ -52,17 +58,18 @@ struct OwnScanResult: View {
     var doubt = false
     /// The side photographs took nothing off: the two are the same.
     var nothing = false
+    /// How many side photographs the scan is made of: one where the other
+    /// did not come out, and the scan is of the two that did (Mateusz
+    /// 2026-12-07 21:52 UTC: "jeżeli jedno ze zdjęć bocznych nie wyjdzie,
+    /// to składaj obraz z 2 pozostałych").
+    var sides = 2
     /// The white balance he sets (-1 cooler … 1 warmer; 0, as taken);
     /// nil where a colour chart set the colours, and there is no slider.
     var balance: Binding<Double>?
-    /// How light the work is shown (0 the chart's light … 1 the phone's);
+    /// How light the work is shown (-1 deeper dark tones … 0 the chart's
+    /// light … 1 the phone's);
     /// nil where no chart the phone read set its colours.
     var bright: Binding<Double>?
-    /// Whether the room's light is taken out of the work, where the wall
-    /// about it told that it falls unevenly (`OwnEven`; Mateusz 2026-12-05
-    /// 17:21 UTC): the two pictures given are then in even light, or as
-    /// taken. nil where there is nothing to take out, and nothing to choose.
-    var even: Binding<Bool>?
     /// Back to the camera, for the three anew.
     let again: () -> Void
     /// On, with the scan or (`true`) with the one photograph from the
@@ -88,10 +95,16 @@ struct OwnScanResult: View {
     private var single: Bool { picked ?? doubt }
 
     /// What the picture shown is, under it.
-    private var said: String {
+    private var said: String { Self.said(single: single, doubt: doubt, nothing: nothing, sides: sides) }
+
+    /// What is said under the picture: which of the two it is, and of how
+    /// many photographs the scan (the first and `sides` from the sides).
+    static func said(single: Bool, doubt: Bool, nothing: Bool, sides: Int) -> String {
         if single { return doubt ? "Na wprost, bo dzieło nie wygląda na płaskie" : "Zdjęcie na wprost, bez zmian" }
-        if doubt { return "Z trzech zdjęć, choć dzieło nie wygląda na płaskie" }
-        return nothing ? "Trzy zdjęcia nie pokazały odbić" : "Odbicia usunięte z trzech zdjęć"
+        let three = sides != 1
+        if doubt { return "Z \(three ? "trzech" : "dwóch") zdjęć, choć dzieło nie wygląda na płaskie" }
+        if nothing { return three ? "Trzy zdjęcia nie pokazały odbić" : "Dwa zdjęcia nie pokazały odbić" }
+        return "Odbicia usunięte z \(three ? "trzech" : "dwóch") zdjęć"
     }
 
     var body: some View {
@@ -122,7 +135,7 @@ struct OwnScanResult: View {
                 Spacer(minLength: 12)
                 OwnScanPicture(
                     before: tinted?.before ?? before, after: tinted?.after ?? after,
-                    single: scanned && single
+                    single: scanned && single, sides: sides
                 )
                 .padding(.horizontal, 12)
                 if scanned {
@@ -157,20 +170,6 @@ struct OwnScanResult: View {
                         .padding(.top, scanned ? 10 : 8)
                         .disabled(busy)
                 }
-                if let even {
-                    // (A switch's track was too dim on this dark page to
-                    // tell on from off: the same control as the one above.)
-                    Picker("Światło", selection: even.animation(.easeInOut(duration: OwnScanPicture.turn))) {
-                        Text("Światło jak było").tag(false)
-                        Text("Wyrównane").tag(true)
-                    }
-                    .pickerStyle(.segmented)
-                    .frame(maxWidth: 300)
-                    .padding(.horizontal, Theme.gutter)
-                    .padding(.top, 10)
-                    .disabled(busy)
-                    .accessibilityLabel("Światło na dziele")
-                }
                 Spacer(minLength: 12)
                 HStack(spacing: 12) {
                     Button("Powtórz", action: again)
@@ -201,7 +200,7 @@ struct OwnScanResult: View {
         }
         .onChange(of: chosen) { tint() }
         .onChange(of: lit) { tint() }
-        .onChange(of: even?.wrappedValue) {
+        .onChange(of: [before, after]) {
             // Other pictures: the small ones are made of them anew.
             guard small != nil else { return }
             small = (OwnBalance.small(before), scanned ? OwnBalance.small(after) : OwnBalance.small(before))
@@ -485,6 +484,8 @@ struct OwnScanPicture: View {
     let after: UIImage
     /// The photograph from the front is the one shown.
     let single: Bool
+    /// How many side photographs the scan is made of (`OwnScanResult.sides`).
+    var sides = 2
 
     /// How long the one takes to come up through the other (seconds).
     static let turn = 0.35
@@ -498,6 +499,6 @@ struct OwnScanPicture: View {
             .aspectRatio(shape, contentMode: .fit)
             .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(single ? "Zdjęcie na wprost" : "Skan z trzech zdjęć")
+            .accessibilityLabel(single ? "Zdjęcie na wprost" : sides == 1 ? "Skan z dwóch zdjęć" : "Skan z trzech zdjęć")
     }
 }
