@@ -105,33 +105,38 @@ enum TipMotion {
         var corner: CGFloat = 0
     }
 
-    /// The pages: lifted with the finger, drawn back from an edge, bumped
-    /// twice, pressed in while the ring fills and sprung out at its end.
+    /// The pages' own share, for the way out alone: the whole screen goes
+    /// left as it does when Galeria is left (`leaveForDiscover`), a little.
+    /// The other gestures move the pages by their own real ways
+    /// (`GalleryView.act`; Mateusz 2026-12-08 12:29: "Muszą wykonywać
+    /// faktyczny ruch kart, a nie udawany … podpowiedzi będą
+    /// prowokować/uruchamiać prawdziwą animację jak przy geście palcem").
     static func card(_ tip: GalleryTip?, _ clock: Double) -> Card {
-        guard let tip else { return Card() }
-        let t = clock
-        switch tip {
-        case .next:
-            let p = out(part(t, 0.12, 0.62)) - smooth(part(t, 0.75, 1.25))
-            return Card(move: CGSize(width: 0, height: -60 * p))
-        case .grid, .away:
-            let side: Double = tip == .grid ? 1 : -1
-            let p = out(part(t, 0.15, 0.6)) - smooth(part(t, 0.9, 1.4))
-            return Card(move: CGSize(width: 36 * side * p, height: 0), scale: 1 - 0.07 * p, corner: min(1, p * 4))
-        case .heart:
-            let bump = taps.map { sin(.pi * part(t, $0, $0 + 0.18)) }.reduce(0, +)
-            return Card(scale: 1 - 0.02 * bump)
-        case .hold:
-            if t < 0.95 {
-                let p = smooth(part(t, 0.12, 0.95))
-                return Card(scale: 1 - 0.07 * p, corner: min(1, p * 4))
-            }
-            let r = part(t, 0.95, 1.35)
-            return Card(scale: r < 1 ? 1 - 0.07 * (1 - pop(r)) : 1, corner: 1 - r)
-        case .back:
-            return Card()
-        }
+        guard tip == .away else { return Card() }
+        let p = out(part(clock, 0.15, 0.6)) - smooth(part(clock, 0.9, 1.4))
+        return Card(move: CGSize(width: -54 * p, height: 0))
     }
+
+    /// How far the pages are scrolled on, past the work (points), as a
+    /// finger would draw them: up with the icon's finger and back.
+    static func lift(_ clock: Double) -> CGFloat {
+        CGFloat(out(part(clock, 0.12, 0.62)) - smooth(part(clock, 0.75, 1.25))) * 120
+    }
+
+    /// How far the work is drawn back into its tile (the camera's `z`), as
+    /// a finger from the left edge would.
+    static func drawn(_ clock: Double) -> CGFloat {
+        CGFloat(out(part(clock, 0.15, 0.6)) - smooth(part(clock, 0.9, 1.4))) * 0.4
+    }
+
+    /// The hold's times: the finger down (the page pressed), the whole
+    /// work (`hold`'s own 0.47 s or so after), and the finger lifted.
+    static let pressedAt = 0.12
+    static let wholeAt = 0.6
+    static let liftedAt = 1.45
+
+    /// When the heart is given, in the icon and in the corner.
+    static let heartAt = 0.68
 }
 
 /// The pages' share of a hint, at `clock`: clipped to the screen's corners
@@ -221,6 +226,18 @@ struct TipIcon: View, Animatable {
         }
         .frame(width: Self.size, height: Self.size)
         .background(Circle().fill(Theme.ink).environment(\.colorScheme, .light))
+        .overlay {
+            // The heart is the corner's own: its glass, red under it
+            // (Mateusz 2026-12-08 12:29: "Serduszko zamień na takie jak w
+            // rogu").
+            if tip == .heart {
+                let given = TipMotion.pop(TipMotion.part(clock, TipMotion.heartAt, TipMotion.heartAt + 0.27))
+                    * (1 - TipMotion.part(clock, 1.4, 1.6))
+                HeartMark(on: true, size: 20)
+                    .scaleEffect(given)
+                    .opacity(given > 0.01 ? 1 : 0)
+            }
+        }
     }
 }
 
@@ -278,20 +295,6 @@ private struct TipPen {
         guard side > 0, a > 0 else { return }
         let box = CGRect(x: middle.x + x - side / 2, y: middle.y + y - side / 2, width: side, height: side)
         context.fill(Path(roundedRect: box, cornerRadius: round), with: .color(white(a)))
-    }
-
-    private func heart(_ scale: Double) {
-        guard scale > 0 else { return }
-        var path = Path()
-        for i in 0 ... 60 {
-            let th = 2 * Double.pi * Double(i) / 60
-            let x = 16 * pow(sin(th), 3)
-            let y = -(13 * cos(th) - 5 * cos(2 * th) - 2 * cos(3 * th) - cos(4 * th))
-            let p = at(x * 0.62 * scale, (y * 0.62 + 1) * scale)
-            if i == 0 { path.move(to: p) } else { path.addLine(to: p) }
-        }
-        path.closeSubpath()
-        context.fill(path, with: .color(Theme.heart))
     }
 
     func draw(_ tip: GalleryTip, at t: Double) {
@@ -381,12 +384,12 @@ private struct TipPen {
                 finger(0, 0, M.part(t, from, from + 0.06) - M.part(t, from + 0.14, from + 0.2))
                 ripple(M.part(t, from, from + 0.3))
             }
-            heart(M.pop(M.part(t, 0.68, 0.95)) * (1 - M.part(t, 1.4, 1.6)))
+            // The heart itself is the corner's (`TipIcon`'s overlay).
         case .hold:
-            if t < 1 {
-                let down = M.part(t, 0.05, 0.12) - M.part(t, 1.0, 1.1)
+            if t < M.wholeAt + 0.15 {
+                let down = M.part(t, 0.05, M.pressedAt) - M.part(t, M.wholeAt + 0.05, M.wholeAt + 0.15)
                 finger(0, 0, down)
-                let p = M.smooth(M.part(t, 0.12, 0.95))
+                let p = M.smooth(M.part(t, M.pressedAt, M.wholeAt))
                 if down > 0, p > 0 {
                     context.stroke(circle(0, 0, 11), with: .color(white(0.24)), lineWidth: 1)
                     var ring = Path()
@@ -396,7 +399,7 @@ private struct TipPen {
                 }
             }
             // The whole work's corners, sprung out.
-            let e = M.part(t, 0.95, 1.25), a = 1 - M.part(t, 1.6, 1.85)
+            let e = M.part(t, M.wholeAt, M.wholeAt + 0.3), a = 1 - M.part(t, M.liftedAt, M.liftedAt + 0.25)
             guard e > 0, a > 0 else { return }
             let o = 4 + 5 * M.pop(e), arm = 5.0
             for sx in [-1.0, 1.0] {
@@ -408,6 +411,45 @@ private struct TipPen {
                     context.stroke(corner, with: .color(white(a)),
                                    style: StrokeStyle(lineWidth: 2.2, lineCap: .round, lineJoin: .round))
                 }
+            }
+        }
+    }
+}
+
+/// The pages' UIKit scroll view, held weakly.
+@MainActor final class PageScroll {
+    weak var view: UIScrollView?
+}
+
+/// Finds the UIKit scroll view a SwiftUI one is drawn by: laid in its
+/// content, the first scroll view above it.
+struct ScrollHook: UIViewRepresentable {
+    let found: (UIScrollView) -> Void
+
+    func makeUIView(context: Context) -> Hook { Hook(found: found) }
+    func updateUIView(_ view: Hook, context: Context) {}
+
+    final class Hook: UIView {
+        let found: (UIScrollView) -> Void
+
+        init(found: @escaping (UIScrollView) -> Void) {
+            self.found = found
+            super.init(frame: .zero)
+            isUserInteractionEnabled = false
+        }
+
+        @available(*, unavailable)
+        required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            var view = superview
+            while let here = view {
+                if let scroll = here as? UIScrollView {
+                    found(scroll)
+                    return
+                }
+                view = here.superview
             }
         }
     }

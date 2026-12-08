@@ -121,6 +121,14 @@ struct GalleryView: View {
     @State private var gridTipShown = false
     @State private var tested: Set<GalleryTip> = []
     @State private var tapHint: Task<Void, Never>?
+    /// A hint's real move (`act`): its frames, its steps, the pages' own
+    /// scroll view, the pages scrolled by it and the corner's heart lit by
+    /// it.
+    @State private var tipCoast = Coast()
+    @State private var tipSteps: Task<Void, Never>?
+    @State private var pageScroll = PageScroll()
+    @State private var tipScrolling = false
+    @State private var tipHeart = false
     /// The owner's joke: a film that comes as the next work (`JokeTurn`).
     @State private var joke = JokeTurn()
     @State private var onScreen = false
@@ -170,6 +178,7 @@ struct GalleryView: View {
     }
 
     private func hideTip() {
+        stopAct()
         withAnimation(.easeOut(duration: 0.25)) {
             tip = nil
             tipClock = 0
@@ -235,10 +244,104 @@ struct GalleryView: View {
         for _ in 0 ..< rounds {
             guard tip == gesture else { return }
             withAnimation(.linear(duration: gesture.round)) { tipClock = gesture.round }
+            act(gesture)
             try await Task.sleep(for: .seconds(gesture.round + 0.25))
             withTransaction(still) { tipClock = 0 }
         }
         try await Task.sleep(for: .seconds(0.6))
+    }
+
+    /// A round of the hint's gesture made by the pages' own ways, as a
+    /// finger would make it (Mateusz 2026-12-08 12:29: "Muszą wykonywać
+    /// faktyczny ruch kart, a nie udawany (np. podnosi też kartę pod
+    /// spodem)"): the pages scrolled on and back, the work drawn back
+    /// towards its tile, the page pressed and the whole work shown, the
+    /// corner's heart lit. Nothing is given or kept: no heart, no look,
+    /// no grid. The way out moves the whole screen (`TipPages`).
+    private func act(_ gesture: GalleryTip) {
+        stopAct()
+        switch gesture {
+        case .next:
+            guard let scroll = pageScroll.view, hand == .idle, !grid, peek == nil else { return }
+            let base = scroll.contentOffset.y
+            tipScrolling = true
+            tipCoast.run { now in
+                guard now < 1.3 else {
+                    scroll.contentOffset.y = base
+                    tipScrolling = false
+                    return false
+                }
+                scroll.contentOffset.y = base + TipMotion.lift(now)
+                return true
+            }
+        case .grid:
+            guard hand == .idle, !grid, peek == nil, lies(at: shown?.id) else { return }
+            drawBack(.edge)
+            guard hand == .edge else { return }
+            tipCoast.run { now in
+                guard hand == .edge else { return false }
+                guard now < 1.45 else {
+                    settle(toGrid: false, seconds: 0.05, curve: { $0 })
+                    return false
+                }
+                camera.pose(TipMotion.drawn(now))
+                return true
+            }
+        case .hold:
+            guard canHold, let work = shown else { return }
+            tipSteps = Task {
+                do {
+                    try await Task.sleep(for: .seconds(TipMotion.pressedAt))
+                    guard canHold else { return }
+                    pressed = work.id
+                    try await Task.sleep(for: .seconds(TipMotion.wholeAt - TipMotion.pressedAt))
+                    pressed = nil
+                    guard canHold else { return }
+                    whole(work)
+                    try await Task.sleep(for: .seconds(TipMotion.liftedAt - TipMotion.wholeAt))
+                } catch {}
+                if pressed == work.id { pressed = nil }
+                letGo()
+            }
+        case .heart:
+            guard let work = shown else { return }
+            tipSteps = Task {
+                do {
+                    try await Task.sleep(for: .seconds(TipMotion.heartAt))
+                    if model.liked(work.summary) { flashes += 1 } else { tipHeart = true }
+                    try await Task.sleep(for: .seconds(0.75))
+                } catch {}
+                tipHeart = false
+            }
+        case .back, .away:
+            break
+        }
+    }
+
+    /// A hint's move cut short (it went): everything as it was.
+    private func stopAct() {
+        tipSteps?.cancel()
+        tipSteps = nil
+        guard tipCoast.running else { return }
+        tipCoast.stop()
+        if tipScrolling {
+            tipScrolling = false
+            if let scroll = pageScroll.view, area.height > 0 {
+                scroll.contentOffset.y = (scroll.contentOffset.y / area.height).rounded(.down) * area.height
+            }
+        }
+        if hand == .edge { settle(toGrid: false, seconds: 0.3, curve: { GalleryCamera.ease($0) }) }
+    }
+
+    /// The whole work for a hint, as a hold shows it, and nothing kept of
+    /// it (`hold` without `used` and the look's weight).
+    private func whole(_ work: RemoteItem) {
+        pulling = true
+        engaged = false
+        pull.up = 0
+        pull.signless = false
+        pull.most = GalleryPage.turned(area.size) ? max(Self.insets.top, 20) + 8 : .infinity
+        withAnimation(GalleryPage.toWhole) { peek = work.id }
     }
 
     /// One tap on a work does nothing else: it brings the hold's hint, while
@@ -549,6 +652,9 @@ struct GalleryView: View {
                 }
             }
             .scrollTargetLayout()
+            // The pages' own UIKit scroll view, for a hint to scroll them
+            // as a finger does (`act`).
+            .background(ScrollHook { pageScroll.view = $0 })
         }
         .scrollTargetBehavior(.paging)
         .scrollPosition(id: $position)
@@ -722,9 +828,11 @@ struct GalleryView: View {
     /// "Szklane serduszko - jak w narożnikach miniatur"), lighting up on a
     /// double tap (16:41: "rozbłysk, wypełnienie czerwienią").
     private func heartButton(_ work: RemoteItem) -> some View {
-        let on = model.liked(work.summary)
+        // A hint's heart lights it for a moment and gives nothing (`act`).
+        let liked = model.liked(work.summary)
+        let on = liked || tipHeart
         return Button {
-            Task { await model.like(work.summary, !on) }
+            Task { await model.like(work.summary, !liked) }
         } label: {
             GalleryHeart(on: on, flashes: flashes)
                 // Seen on the light paper too.
@@ -733,8 +841,8 @@ struct GalleryView: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .sensoryFeedback(.impact(weight: .light), trigger: on)
-        .accessibilityLabel(on ? "Usuń z ulubionych" : "Dodaj do ulubionych")
+        .sensoryFeedback(.impact(weight: .light), trigger: liked)
+        .accessibilityLabel(liked ? "Usuń z ulubionych" : "Dodaj do ulubionych")
         .padding(.trailing, Theme.gutter - 10)
         .padding(.top, 2)
     }
@@ -992,7 +1100,7 @@ struct GalleryView: View {
         // The phone turning moves the pages, no finger: no swipe.
         guard turningTo == nil else { return }
         if returning != nil { showWindow() }
-        guard !grid, hand == .idle, peek == nil, path.isEmpty, !joke.shown else { return }
+        guard !grid, hand == .idle, peek == nil, path.isEmpty, !joke.shown, !tipScrolling else { return }
         guard let index = run.scrolled(to: y, height: area.height), works.indices.contains(index) else { return }
         sweep(to: index)
     }

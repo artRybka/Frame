@@ -231,7 +231,11 @@ uv run mypy src
   brings the hold's; the owner's "Test podpowiedzi" plays them all). Its
   icon and the work under it move by one clock (`TipMotion`), and each
   icon ends in what its gesture gives (2026-12-08: a double tap and a hold
-  were "zbyt podobne").
+  were "zbyt podobne"). While a hint plays, the pages make its gesture by
+  their own ways, never a move laid over them (`GalleryView.act`: scrolled
+  on through the pages' UIKit scroll view, drawn back by the camera,
+  pressed and shown whole, the corner's heart lit without a heart given;
+  12:29: "Muszą wykonywać faktyczny ruch kart, a nie udawany").
   A side photograph that did not come out (no file, a file that cannot
   be read, one that cannot be laid over the first) is left out and the
   scan is made of the first and the other (Mateusz 2026-12-07 21:52 UTC:
