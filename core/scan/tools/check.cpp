@@ -262,6 +262,15 @@ static std::map<std::string, Step> steps() {
         held("shared", got, c.mat("out"));
     };
     s["_kept"] = [](const Call& c) { held("kept", kept(c.mat("in.0"), c.mat("in.1")), c.mat("out")); };
+    s["_borne"] = [](const Call& c) {
+        auto [layer, told_] = borne(c.mat("in.0"), c.views("in.1"));
+        held("layer", layer, c.mat("out.0"), 1e-4);
+        if (c.none("out.1")) {
+            if (!told_.empty()) std::printf("  told: something, where the side views told all\n");
+        } else {
+            held("told", told_, c.mat("out.1"), 1e-3);
+        }
+    };
     s["_told"] = [](const Call& c) {
         Mat reach;
         if (c.has("in.4") && !c.none("in.4")) reach = c.mat("in.4");
@@ -325,7 +334,10 @@ static std::map<std::string, Step> steps() {
     s["_grain"] = [](const Call& c) {
         Mat lamp;
         if (!c.none("in.4")) lamp = c.mat("in.4");
-        Grain g = grain(c.mat("in.0"), c.mat("in.1"), c.mat("in.2"), c.views("in.3"), lamp.empty() ? nullptr : &lamp);
+        Mat borne_;
+        if (c.has("in.5") && !c.none("in.5")) borne_ = c.mat("in.5");
+        Grain g = grain(c.mat("in.0"), c.mat("in.1"), c.mat("in.2"), c.views("in.3"), lamp.empty() ? nullptr : &lamp,
+                        borne_.empty() ? nullptr : &borne_);
         held("veil", g.veil, c.mat("out.0"), 1e-4);
         held("low", g.low, c.mat("out.1"), 1e-4);
         held("share", g.share, c.mat("out.2"), 1e-3);

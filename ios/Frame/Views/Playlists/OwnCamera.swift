@@ -878,7 +878,9 @@ struct OwnCamera: View {
             let taken: (UIImage?, Data?) -> Void = { image, file in
                 shooting = false
                 taking = nil
-                guard let image else {
+                // (A photograph with no file is none: the scan is made of
+                // the files, and one short would leave it unmerged.)
+                guard let image, file != nil || shots.files.isEmpty else {
                     if passing { plain = true } else { model.notices.warn("Nie udało się zrobić zdjęcia") }
                     return
                 }

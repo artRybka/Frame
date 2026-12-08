@@ -516,13 +516,14 @@ final class OwnArSession: NSObject, ARSessionDelegate, @unchecked Sendable {
     }
 
     /// The sensor's picture as a JPEG standing as the world does: the
-    /// sensor lies on its side when the phone is upright.
+    /// sensor lies on its side when the phone is upright. Its colour
+    /// whole (`PhoneScan.sides`).
     static func file(_ picture: CVPixelBuffer, quarter: Int) -> Data? {
         let image = CIImage(cvPixelBuffer: picture).oriented(turn(quarter))
         guard let space = CGColorSpace(name: CGColorSpace.displayP3) ?? CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
         return context.jpegRepresentation(
             of: image, colorSpace: space,
-            options: [kCGImageDestinationLossyCompressionQuality as CIImageRepresentationOption: 0.92]
+            options: [kCGImageDestinationLossyCompressionQuality as CIImageRepresentationOption: PhoneScan.sides]
         )
     }
 

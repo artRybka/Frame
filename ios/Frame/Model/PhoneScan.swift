@@ -52,11 +52,18 @@ enum PhoneScan {
     /// nothing away (measured on his Mac: 27 MB of a 48 MP scan, where
     /// 0.95 made 10 MB).
     static let finished = 1.0
+    /// And of a side photograph, the room tracking's frame: as whole as
+    /// the finished scan (Mateusz 2026-12-07 22:51 UTC: "może skrajne
+    /// boczne zdjęcia może warto robić w lepszej jakości?"). At 0.92 the
+    /// black paint of his three crosses was one colour for every sixteen
+    /// pixels each way, brown and violet squares that the merge took for
+    /// the work's.
+    static let sides = 1.0
     /// `own_works.MERGING`: how this app's core merges. Said with every
     /// scan: the app is updated apart from the server, and a scan merged
     /// as the server no longer merges is made again there of its kept
     /// photographs.
-    static let merging = 6
+    static let merging = 7
     /// The most the merge holds, and a third more: 1.25 GB whatever the
     /// first photograph (the working size's pictures, the finding of the
     /// side photographs' places) and little more for each of its pixels
@@ -91,6 +98,8 @@ enum PhoneScan {
         var seconds: Double
         /// They were put in the colours of a chart beside the work.
         var trued = false
+        /// Side photographs that could not be read and were left out.
+        var unread = 0
     }
 
     /// What the phone made of a scan.
@@ -113,6 +122,12 @@ enum PhoneScan {
         /// `picture` pixel for pixel, as the merge left it: what the
         /// finished scan is made of (`OwnScanFile`).
         var whole: OwnScanFile? = nil
+        /// The side photographs the merge was given, and those of the
+        /// scan's that could not be read (`Read.unread`): `note.used` of
+        /// `given` could be laid over the first, and the scan is made of
+        /// those.
+        var given = 0
+        var unread = 0
     }
 
     // MARK: Which photographs
@@ -336,14 +351,25 @@ enum PhoneScan {
         let shape = try whole.flatMap { tables == nil ? OwnScanFile.copied($0, to: firstAt) : nil }
             ?? autoreleasepool { try write(first, into: firstAt) }
         if let tables { try ScanCore.chart(firstAt, by: tables) }
+        // A side photograph that cannot be read is left out, and the scan
+        // is made of the others (Mateusz 2026-12-07 21:52 UTC: "jeżeli
+        // jedno ze zdjęć bocznych nie wyjdzie, to składaj obraz z 2
+        // pozostałych"): only with none left is there no scan.
         var sidesAt: [URL] = []
+        var last: Error?
         for (n, side) in sides.enumerated() {
             let at = folder.appendingPathComponent("side\(n + 1).npy")
-            try autoreleasepool { _ = try write(side, into: at, least: matchSide) }
-            if let tables { try ScanCore.chart(at, by: tables) }
-            if let table, tables == nil { try ScanCore.rawThrough(at, by: table) }
-            sidesAt.append(at)
+            do {
+                try autoreleasepool { _ = try write(side, into: at, least: matchSide) }
+                if let tables { try ScanCore.chart(at, by: tables) }
+                if let table, tables == nil { try ScanCore.rawThrough(at, by: table) }
+                sidesAt.append(at)
+            } catch {
+                try? FileManager.default.removeItem(at: at)
+                last = error
+            }
         }
+        if sidesAt.isEmpty, let last { throw last }
         var sameAt: URL?
         if let same {
             let at = folder.appendingPathComponent("same.npy")
@@ -358,7 +384,8 @@ enum PhoneScan {
         }
         return Read(
             folder: folder, first: firstAt, sides: sidesAt, same: sameAt, rows: shape.rows, columns: shape.columns,
-            seconds: ProcessInfo.processInfo.systemUptime - began, trued: tables != nil || table != nil
+            seconds: ProcessInfo.processInfo.systemUptime - began, trued: tables != nil || table != nil,
+            unread: sides.count - sidesAt.count
         )
     }
 
@@ -402,7 +429,8 @@ enum PhoneScan {
         }
         return Made(
             corners: corners, note: note, picture: picture, read: read.seconds, written: written,
-            trued: read.trued, straight: by, straightened: straightened, whole: whole
+            trued: read.trued, straight: by, straightened: straightened, whole: whole,
+            given: read.sides.count, unread: read.unread
         )
     }
 
@@ -499,6 +527,12 @@ enum PhoneScan {
             "merging": merging,
             "phone": phone,
         ]
+        // A side photograph that did not come out is left out and the scan
+        // is made of the others: said, so that his scans show how often.
+        if made.note.used < made.given + made.unread {
+            note["given"] = made.given
+            if made.unread > 0 { note["unread"] = made.unread }
+        }
         // In the colours of the chart the server read: it takes no scan
         // of a photograph with a chart that is not.
         if made.trued { note["trued"] = true }

@@ -17,9 +17,10 @@ import UIKit
 /// It is found once he has set the corners, in the photograph shown, and
 /// taken out of the pictures he sees and of the one photograph made of
 /// the scan (`OwnFinish`), after the three are made one: what the side
-/// photographs take off a work under glass is taken off before. His to
-/// turn off on the scan's page (`OwnScanResult`), and not there at all
-/// where no wall tells or the light is even.
+/// photographs take off a work under glass is taken off before. Always
+/// where it was found (his to turn off on the scan's page until Mateusz
+/// 2026-12-07 21:52 UTC: "nie pokazuj go, zawsze wyrównane"), and not
+/// there at all where no wall tells or the light is even.
 enum OwnEven {
     /// Light that differs less than this across the work is even
     /// (`evenness.SPREAD_LEAST`).
