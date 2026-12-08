@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.145.575
+
+- Skan własnego dzieła, ekran „Kadr”: gdy model nie znajdzie dzieła,
+  narożniki zaczynają od prostokąta śledzonego przez aparat,
+  dociągniętego do krawędzi dzieła na zrobionym zdjęciu (zamiast samego
+  prostokąta sprzed pierwszego zdjęcia); bok bez wyraźnej krawędzi
+  zostaje, gdzie był.
+
 ## 1.145.574
 
 - Galeria: żywsze ikonki podpowiedzi (serce po dwóch stuknięciach,
