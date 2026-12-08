@@ -47,8 +47,11 @@ def test_paris_musees_is_read_a_few_nights_and_then_answers_at_home(
         asked.append(query)
         assert request.headers["auth-token"] == "t"
         after = int(query.split('operator: GREATER_THAN, value: "')[1].split('"')[0])
-        page = [w for w in works if int(w["entityId"]) > after][: paris_index.PAGE]
-        return httpx.Response(200, json={"data": {"nodeQuery": {"count": 5, "entities": page}}})
+        left = [w for w in works if int(w["entityId"]) > after]
+        page = left[: paris_index.PAGE]
+        return httpx.Response(
+            200, json={"data": {"nodeQuery": {"count": len(left), "entities": page}}}
+        )
 
     def http() -> httpx.Client:
         return httpx.Client(transport=httpx.MockTransport(answer))
@@ -204,7 +207,9 @@ def test_a_short_rest_is_waited_out_within_the_nights_time(
         query = json.loads(request.content)["query"]
         after = int(query.split('operator: GREATER_THAN, value: "')[1].split('"')[0])
         page = [w for w in works if int(w["entityId"]) > after]
-        return httpx.Response(200, json={"data": {"nodeQuery": {"count": 2, "entities": page}}})
+        return httpx.Response(
+            200, json={"data": {"nodeQuery": {"count": len(page), "entities": page}}}
+        )
 
     monkeypatch.setattr(hosts.guard, "resting", lambda host: rest[0])
     waited: list[float] = []
@@ -216,7 +221,7 @@ def test_a_short_rest_is_waited_out_within_the_nights_time(
 
     paris_index._token_value[0] = "t"
     http = httpx.Client(transport=httpx.MockTransport(answer))
-    assert paris_index.INDEX.read(tmp_path, lambda: True, pause, seconds=600, http=http) == 2
+    assert paris_index.INDEX.read(tmp_path, lambda: True, pause, seconds=600, http=http) == 1
     assert waited[0] == pytest.approx(61.0)
     assert paris_index.local_index(tmp_path) is not None
     # A rest longer than the night's time is not waited for.
@@ -247,7 +252,9 @@ def test_a_failed_page_is_asked_again_within_the_nights_time(
         query = json.loads(request.content)["query"]
         after = int(query.split('operator: GREATER_THAN, value: "')[1].split('"')[0])
         page = [w for w in works if int(w["entityId"]) > after]
-        return httpx.Response(200, json={"data": {"nodeQuery": {"count": 2, "entities": page}}})
+        return httpx.Response(
+            200, json={"data": {"nodeQuery": {"count": len(page), "entities": page}}}
+        )
 
     waited: list[float] = []
     paris_index._token_value[0] = "t"
@@ -255,5 +262,49 @@ def test_a_failed_page_is_asked_again_within_the_nights_time(
     read = paris_index.INDEX.read(
         tmp_path, lambda: True, lambda s: waited.append(s) or True, seconds=600, http=http
     )
-    assert read == 2 and waited[0] == paged_index.FAILED_WAIT + 1.0
+    assert read == 1 and waited[0] == paged_index.FAILED_WAIT + 1.0
     assert paris_index.local_index(tmp_path) is not None
+
+
+def test_a_short_page_is_no_end_and_an_index_ended_by_one_is_taken_up(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Paris Musées 2026-12-08: a page of 99 ended the reading at 4699 works.
+    from frame_server.library.paged_index import Store
+
+    monkeypatch.setattr(paris_index, "PAGE", 3)
+    works = [_paris_work(n) for n in (3, 5, 7, 9, 11, 13)]
+    short = {5}  # the API leaves one out of the page after 5
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        query = json.loads(request.content)["query"]
+        after = int(query.split('operator: GREATER_THAN, value: "')[1].split('"')[0])
+        page = [w for w in works if int(w["entityId"]) > after][: paris_index.PAGE]
+        if after in short:
+            page = page[:-1]
+        left = len([w for w in works if int(w["entityId"]) > after])
+        return httpx.Response(200, json={"data": {"nodeQuery": {"count": left, "entities": page}}})
+
+    paris_index._token_value[0] = "t"
+    http = httpx.Client(transport=httpx.MockTransport(answer))
+    paris_index.INDEX.read(tmp_path, lambda: True, lambda s: True, seconds=600, http=http)
+    index = paris_index.local_index(tmp_path)
+    assert index is not None
+    live = paris_index.INDEX.index_path(tmp_path)
+    store = Store(live)
+    assert store.count() == 6
+    # An index of before: ended at work 5, its last page saying 40 more.
+    for n in (7, 9, 11, 13):
+        store.remove(str(n))
+    store.set(size="40")
+    store.commit()
+    store.close()
+    paris_index._take_up(tmp_path)
+    assert not live.is_file() and paris_index.INDEX.due(tmp_path)
+    http = httpx.Client(transport=httpx.MockTransport(answer))
+    paris_index.INDEX.read(tmp_path, lambda: True, lambda s: True, seconds=600, http=http)
+    store = Store(live)
+    assert store.count() == 6 and store.get("taken_up") == "1"
+    store.close()
+    paris_index._take_up(tmp_path)
+    assert live.is_file()
