@@ -41,6 +41,9 @@ FAILED_REST = 3600.0
 #: A source that rests a short while (less than what is left of the
 #: night's reading) is waited for, at most this many times a night.
 RESTS_WAITED = 3
+#: The wait after a page that failed (a timeout, a 5xx) while the source
+#: does not rest yet (s).
+FAILED_WAIT = 120.0
 
 
 @dataclass
@@ -307,9 +310,18 @@ class PagedIndex:
                             if time.monotonic() >= until or not pause(self.pause) or not go():
                                 break
                         break
-                    except Resting as err:  # its quota spent, or it rests
+                    except (Resting, httpx.TimeoutException, httpx.HTTPStatusError) as err:
+                        # Its quota spent, it rests, or it failed for a while
+                        # (Paris Musées' 502 of 2026-12-08 ended a night's
+                        # reading at its first request).
+                        if isinstance(err, httpx.HTTPStatusError) and (
+                            err.response.status_code < 500
+                        ):
+                            raise
                         log.info("%s: %s", self.key, err)
                         left = _rest_left(err)
+                        if left == 0 and not isinstance(err, Resting):
+                            left = FAILED_WAIT
                         rests += 1
                         if (
                             left is None
@@ -400,6 +412,7 @@ def _rest_left(err: Exception) -> float | None:
 
     if isinstance(err, OverBudget):
         return None
+
     try:
         url = err.request.url  # type: ignore[attr-defined]
     except (AttributeError, RuntimeError):
