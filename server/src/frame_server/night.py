@@ -71,7 +71,10 @@ TIDYING = "duplicates"
 #: is worked out from the catalogue has its own time kept (:data:`KEPT_FOR`).
 #: Two hours and forty minutes since 2026-12-01 21:22 UTC (his choice, "Tak,
 #: 2 h 40 min od razu"): the forty minutes the night's cut had, which is gone.
-CATALOGUE_FOR = 160 * 60.0
+#: Three hours and forty minutes since 2026-12-08 22:08 UTC ("tak.", to the
+#: museums' indexes read by day alone and their night given to new works);
+#: the night (1:30 to 6:00) without them took some three hours.
+CATALOGUE_FOR = 220 * 60.0
 #: The classics' share of the night (classics.py), at most.
 CLASSICS_FOR = 20 * 60.0
 #: Sharper copies are looked for, at night, for this many next pictures.
@@ -362,6 +365,9 @@ class NightTask:
     #: (:data:`IDLE_AFTER`): asks nobody who is paid, and stops between two
     #: works (``night.quiet()``).
     idle: bool = False
+    #: Runs in the night's own run; False: by day in the background alone,
+    #: or when the owner asks (the museums' indexes since 2026-12-08).
+    night: bool = True
 
 
 #: The tasks' packages in Konfiguracja → Zadania nocne, each started at once
@@ -522,7 +528,7 @@ class NightQueue:
         the owner asked for is waited for first."""
         deadline = time.monotonic() + seconds  # not moved by a run waited for
         with self._running:
-            tasks = self.in_turn()
+            tasks = [t for t in self.in_turn() if t.night]
             run = Run([t.name for t in tasks], asked=False, started_at=_utc_now())
             night = self._go(run, tasks, deadline)
             if not self._stop.is_set():
@@ -1147,7 +1153,8 @@ def tasks(service: FrameService) -> list[NightTask]:
         # measured: before anything is brought in; listed with the picture.
         NightTask("tidy", tidy, "Porządki w plikach", group=cat, stage=BEFORE, shown=PICTURE),
         # 1. The classics first (classics.py, Mateusz 2026-11-29), then the
-        # draws, 2 h 40 min at most; nothing is drawn by day (2026-11-30).
+        # draws, 3 h 40 min at most (2026-12-08); nothing is drawn by day
+        # (2026-11-30).
         NightTask(
             "classics",
             classics,
@@ -1349,10 +1356,19 @@ def tasks(service: FrameService) -> list[NightTask]:
             group=cat,
             shown=PICTURE,
         ),
-        # Both read by day too while unfinished (Mateusz 2026-12-08: „Może
-        # faktycznie spróbujmy jakoś to przyspieszyć?”): Paris Musées' 180
-        # thousand works at its 1000 requests a day.
-        NightTask("paris index", paris, "Spis Paris Musées", group=idx, shown=INTAKE, idle=True),
+        # Both read by day alone, while nobody uses the app (Mateusz
+        # 2026-12-08: „Może faktycznie spróbujmy jakoś to przyspieszyć?”,
+        # then „noc zostawmy na dociąganie nowych dzieł? a spis w dzień?”):
+        # Paris Musées' 180 thousand works at its 1000 requests a day.
+        NightTask(
+            "paris index",
+            paris,
+            "Spis Paris Musées",
+            group=idx,
+            shown=INTAKE,
+            idle=True,
+            night=False,
+        ),
         NightTask(
             "ycba index",
             ycba,
@@ -1360,6 +1376,7 @@ def tasks(service: FrameService) -> list[NightTask]:
             group=idx,
             shown=INTAKE,
             idle=True,
+            night=False,
         ),
         NightTask("rijks", rijks, "Spis Rijksmuseum", group=idx, shown=INTAKE),
     ]

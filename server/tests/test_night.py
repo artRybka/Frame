@@ -436,7 +436,7 @@ def test_the_draws_say_how_many_works_they_brought(service, monkeypatch) -> None
 
 def test_the_catalogue_takes_new_works_in_for_its_part_of_the_night(service) -> None:
     by_name = {t.name: t for t in night.tasks(service)}
-    assert by_name["catalogue"].budget == CATALOGUE_FOR == 160 * 60
+    assert by_name["catalogue"].budget == CATALOGUE_FOR == 220 * 60
     # The batch under way is finished, no other begun: the night it is given
     # is over when its budget is.
     over = Night(threading.Event(), time.monotonic() + 3600).within(0.0)
@@ -953,3 +953,11 @@ def test_a_run_asked_for_takes_the_backgrounds_place(service, monkeypatch) -> No
     assert done == ["b"]
     assert queue.view()["tasks"][1]["last"]["asked"] is True
     assert queue.view()["tasks"][1]["last"]["idle"] is False
+
+
+def test_the_museums_indexes_are_read_by_day_alone(service) -> None:
+    # Mateusz 2026-12-08: „noc zostawmy na dociąganie nowych dzieł? a spis
+    # w dzień?”
+    by_name = {t.name: t for t in night.tasks(service)}
+    for name in ("paris index", "ycba index"):
+        assert by_name[name].idle and not by_name[name].night
