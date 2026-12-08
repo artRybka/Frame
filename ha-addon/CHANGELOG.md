@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.145.577
+
+- Spis Paris Musées nie kończy się na stronie z mniejszą liczbą dzieł
+  (API pomija czasem dzieło na stronie): 8.12 uznał się za cały przy
+  4699 dziełach z około 184 tys. Taki spis wraca do czytania od swojego
+  ostatniego dzieła i do końca nie odpowiada na wyszukiwania.
+
 ## 1.145.576
 
 - Galeria: podpowiedzi pokazują prawdziwy ruch dzieła (przewinięcie,
