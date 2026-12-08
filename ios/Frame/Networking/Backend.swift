@@ -171,6 +171,12 @@ protocol FrameBackend: Sendable {
     func playSuggestions() async throws
     /// "Kolekcja prywatna" on the frame (the owner's own works).
     func playOwnWorks() async throws
+    /// A page of "Kolekcja prywatna" in the order chosen for it, the
+    /// frame's too (Mateusz 2026-12-08: "dodaj … sortowania").
+    func ownWorksPage(offset: Int, limit: Int) async throws -> ItemPage
+    /// The order of "Kolekcja prywatna" ("Sortuj" in its "…").
+    func ownWorksSort() async throws -> PlaylistSort
+    func sortOwnWorks(_ sort: PlaylistSort) async throws -> PlaylistSort
     /// Propozycje dnia of the asking person (made once a day).
     func daySuggestions() async throws -> DayPicks
     /// The next works of the asking person's Galeria (`GET /api/gallery`):

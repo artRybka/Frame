@@ -127,9 +127,13 @@ final class AppModel {
     /// "Sprawdź kadry": what the phone's model cut and what it left to him
     /// (the owner's; nil until asked).
     var cropReview: CropReview?
-    /// The owner's own works ("Kolekcja prywatna" in Playlisty), the last
-    /// added first: the card shows only once there is one.
+    /// The owner's own works ("Kolekcja prywatna" in Playlisty), in the
+    /// order chosen for them (`ownWorksSort`): the card shows only once
+    /// there is one.
     var ownWorks: [ItemSummary] = []
+    /// "Sortuj" in the "…" of "Kolekcja prywatna" (Mateusz 2026-12-08); nil
+    /// from a server that does not sort it (its works the last added first).
+    var ownWorksSort: PlaylistSort?
     /// Where "Kolekcja prywatna" stands among the playlists' cards: how many
     /// come before it; nil, after them all (until it is moved, Mateusz
     /// 2026-11-22: it could not be).
@@ -912,8 +916,44 @@ final class AppModel {
         if let value = try? await backend.cropReview(), value != cropReview { cropReview = value }
     }
 
-    /// "Kolekcja prywatna": the works the owner added from his photographs.
+    /// "Kolekcja prywatna": the works the owner added from his photographs,
+    /// in the order chosen for them, the frame's too.
     func refreshOwnWorks() async {
+        guard isOwner, !isGuest else { return await refreshOwnWorksUnsorted() }
+        var found: [ItemSummary] = []
+        while true {
+            let page: ItemPage
+            do {
+                page = try await backend.ownWorksPage(offset: found.count, limit: 400)
+            } catch BackendError.http(status: 404, _) {
+                return await refreshOwnWorksUnsorted()  // a server from before 1.145.5xx
+            } catch {
+                return
+            }
+            found += page.items
+            if page.items.isEmpty || found.count >= page.total { break }
+        }
+        found = found.filter(\.isOwnWork)
+        if found != ownWorks { ownWorks = found }
+        if let sort = try? await backend.ownWorksSort(), sort != ownWorksSort { ownWorksSort = sort }
+    }
+
+    /// "Sortuj" → a key or a way round: the works in that order at once.
+    func sortOwnWorks(_ sort: PlaylistSort) async {
+        let before = ownWorksSort
+        ownWorksSort = sort
+        do {
+            ownWorksSort = try await backend.sortOwnWorks(sort)
+        } catch {
+            ownWorksSort = before
+            show(error)
+            return
+        }
+        await refreshOwnWorks()
+    }
+
+    /// The last added first, as before the server sorted them.
+    private func refreshOwnWorksUnsorted() async {
         // Pages of 200, the most the server gives at once: a limit of 500
         // was refused (422), and the list stayed empty (2026-11-16).
         var query = LibraryQuery()
@@ -979,6 +1019,27 @@ final class AppModel {
         ownWorks.removeAll { $0.id == id }
         libraryChanged()
         return true
+    }
+
+    /// Several works of his own deleted at once ("Zaznacz" in "Kolekcja
+    /// prywatna", Mateusz 2026-12-08: "możliwość masowego usuwania"), one
+    /// after another; those the server refused stay. Returns how many went.
+    func deleteOwnWorks(_ ids: [String]) async -> Int {
+        var gone: Set<String> = []
+        var failed: Error?
+        for id in ids {
+            do {
+                try await backend.deleteItem(id: id)
+                gone.insert(id)
+            } catch {
+                failed = error
+            }
+        }
+        if let failed { show(failed) }
+        guard !gone.isEmpty else { return 0 }
+        ownWorks.removeAll { gone.contains($0.id) }
+        libraryChanged()
+        return gone.count
     }
 
     /// Propozycje dnia as the server has them (made once a day; the first

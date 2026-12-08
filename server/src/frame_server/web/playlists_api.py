@@ -366,6 +366,39 @@ async def play_own_works(svc: Svc, user: CurrentUser) -> dict[str, Any]:
     return await play(playlist.id, svc, user)
 
 
+@router.get("/own/items", response_model=ItemPage, dependencies=[Depends(require_owner)])
+def own_works_page(
+    svc: Svc,
+    offset: Annotated[int, Query(ge=0)] = 0,
+    limit: Annotated[int, Query(ge=1, le=PAGE_LIMIT)] = PAGE_LIMIT,
+) -> ItemPage:
+    """ "Kolekcja prywatna" a page at a time, in the order chosen for it:
+    the app's and the frame's (Mateusz 2026-12-08: "dla albumu kolekcji
+    prywatnej dodaj … sortowania"). ``total``: all his works."""
+    items = svc.library.playlist_items(svc.library.own_works())
+    return ItemPage(
+        total=len(items), items=[ItemSummary.of(i) for i in items[offset : offset + limit]]
+    )
+
+
+@router.get("/own/sort", response_model=PlaylistSort, dependencies=[Depends(require_owner)])
+def own_works_sort(svc: Svc) -> PlaylistSort:
+    """The order of "Kolekcja prywatna" (its default: in the order added)."""
+    playlist = svc.library.own_works()
+    return svc.library.order_of(playlist)
+
+
+@router.put("/own/sort", response_model=PlaylistSort, dependencies=[Depends(require_owner)])
+def sort_own_works(svc: Svc, sort: Annotated[PlaylistSort | None, Body()] = None) -> PlaylistSort:
+    """ "Sortuj" in the "…" of "Kolekcja prywatna"; as a playlist's, it
+    sets the frame's order too when it does not shuffle. null: the default."""
+    existing = svc.library.own_works()
+    saved = svc.library.save_playlist(existing.model_copy(update={"sort": sort}))
+    if saved.id is not None and svc.library.order_of(saved) != svc.library.order_of(existing):
+        svc.player.playlist_changed(saved.id)
+    return svc.library.order_of(saved)
+
+
 @router.post(
     "/playlists/{playlist_id}/play", status_code=202, dependencies=[Depends(require_frame)]
 )
