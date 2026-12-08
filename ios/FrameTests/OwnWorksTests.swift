@@ -1314,6 +1314,50 @@ final class OwnWorksTests: XCTestCase {
         XCTAssertEqual(OwnBrightSlider.said(0.5), "jaśniej, jak w telefonie")
     }
 
+    /// Mateusz 2026-12-08 17:01 UTC, of two scans of his Girl with a
+    /// Pearl four minutes apart: "Sprawdź dlaczego efekt różni się
+    /// kolorystycznie, który jest prawidłowy i co możemy z tym zrobić."
+    /// The second was lit from the left, 3.1 times by its wall: the camera
+    /// promised to even it, the pair was spared, and the scan made found
+    /// no field and stayed as it was lit, with no word of it.
+    func testLightTooUnevenIsHisToMendAndSaidWhereItStayed() {
+        // At the camera: asked for an even light, not promised one.
+        XCTAssertFalse(OwnEven.much(2.4, was: false))
+        XCTAssertTrue(OwnEven.much(2.5, was: false))
+        XCTAssertTrue(OwnEven.much(2.3, was: true))
+        XCTAssertFalse(OwnEven.much(2.1, was: true))
+        XCTAssertFalse(OwnEven.much(nil, was: true))
+        var look = OwnScanLook(number: 1)
+        look.uneven = true
+        XCTAssertEqual(look.said(), "Światło pada na dzieło nierówno. Wyrównam je w skanie.")
+        look.harsh = true
+        XCTAssertEqual(look.said(), "Światło pada bardzo nierówno. Ustaw dzieło w równym świetle, jeśli możesz.")
+        // (Little light is said before it, as before.)
+        look.dim = true
+        XCTAssertEqual(look.said(), "Mało światła. Doświetl dzieło, jeśli możesz.")
+
+        // So uneven a wall spares the scan no pair, however sure.
+        var told = ScanCore.Even(
+            light: [0, -0.9, 0.2, 0, 0, 0], red: [0, 0, 0], blue: [0, 0, 0], at: [0.5, 0.5],
+            left: 0.06, sides: 4, spread: 2.4
+        )
+        XCTAssertTrue(OwnAhead.spares(OwnAhead.Light(field: told, sure: true)))
+        told.spread = 3.123
+        XCTAssertFalse(OwnAhead.spares(OwnAhead.Light(field: told, sure: true)))
+
+        // The scan's page: the first photograph said the light differs
+        // and nothing told the scan made how.
+        XCTAssertTrue(OwnEven.left(first: 3.123, told: false))
+        XCTAssertTrue(OwnEven.left(first: 1.6, told: false))
+        XCTAssertFalse(OwnEven.left(first: 3.123, told: true))
+        XCTAssertFalse(OwnEven.left(first: 1.5, told: false))
+        XCTAssertFalse(OwnEven.left(first: nil, told: false))
+        XCTAssertEqual(
+            OwnScanResult.unevenSaid,
+            "Światło padało nierówno i nie dało się go wyrównać. Najlepiej powtórz skan w równym świetle."
+        )
+    }
+
     /// Mateusz 2026-12-07 21:52 UTC: "jeżeli jedno ze zdjęć bocznych nie
     /// wyjdzie, to składaj obraz z 2 pozostałych". The scan's page says
     /// of how many photographs the scan is.

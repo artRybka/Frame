@@ -36,6 +36,26 @@ enum OwnEven {
     /// no more (so that the word does not flicker).
     static let saidFrom = 1.6
     static let saidUntil = 1.4
+    /// From how many times more light on one side of the work than on
+    /// another he is asked for an even light instead (and under what no
+    /// more), and a wall's word in the first photograph spares the scan
+    /// its pair no longer (`OwnAhead.spares`). His two scans of the Girl
+    /// with a Pearl of 2026-12-08, four minutes apart ("Sprawdź dlaczego
+    /// efekt różni się kolorystycznie, który jest prawidłowy i co możemy
+    /// z tym zrobić"): in the first the table about the canvas was lit
+    /// evenly (1.7 times by its wall, evened), in the second a light from
+    /// the left lay 2.2 times stronger on the table left of the canvas
+    /// than by the colour chart and 0.8 right of it. The camera said 3.1
+    /// times and "Wyrównam je w skanie", the wall was sure and the pair
+    /// spared; the scan then found no field in the same wall (a third of
+    /// it past the chart's white, and its shadows no smooth light), so
+    /// the work stayed 1.4 to 1.7 times too light where the light fell.
+    /// Nothing made of those photographs put it right: the wall's field
+    /// forced, the wall's light carried into the work, the lamp (on dark
+    /// oil paint it tells nothing sure). Light so uneven is his to mend
+    /// before the photograph.
+    static let muchFrom = 2.5
+    static let muchUntil = 2.2
     /// The long side the camera's running picture is looked at in.
     static let liveSide = 384
 
@@ -44,6 +64,22 @@ enum OwnEven {
     static func said(_ spread: Double?, was: Bool) -> Bool {
         guard let spread else { return false }
         return spread >= (was ? saidUntil : saidFrom)
+    }
+
+    /// Whether he is asked at the camera for an even light: the light
+    /// differs by more than a scan has been evened of surely (`muchFrom`).
+    static func much(_ spread: Double?, was: Bool) -> Bool {
+        guard let spread else { return false }
+        return spread >= (was ? muchUntil : muchFrom)
+    }
+
+    /// Whether the scan's page says that the light fell unevenly and was
+    /// left so: the first photograph's wall said it differs (`first`, by
+    /// as much as the camera speaks of) and nothing told the scan made
+    /// how (`told`: a field was found, whatever it said).
+    static func left(first: Double?, told: Bool) -> Bool {
+        guard !told, let first else { return false }
+        return first >= saidFrom
     }
 
     /// How many times the room's light differs across the work in one of

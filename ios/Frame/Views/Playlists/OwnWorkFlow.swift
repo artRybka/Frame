@@ -102,6 +102,9 @@ struct OwnWorkFlow: View {
     @State private var evenField: ScanCore.Even?
     @State private var evened: (photo: UIImage, clean: UIImage?)?
     @State private var comparedEven: (before: UIImage, after: UIImage)?
+    /// The light fell on the work unevenly and nothing told the scan how
+    /// (`OwnEven.left`): the scan's page says so.
+    @State private var unevened = false
     /// A scan's photographs on their way to the server from the moment
     /// each is taken.
     @State private var sending = OwnSending()
@@ -171,6 +174,7 @@ struct OwnWorkFlow: View {
                             doubt: merged?.doubt ?? false,
                             nothing: (merged?.replaced ?? 0) == 0,
                             sides: merged?.used ?? 2,
+                            unevened: unevened,
                             balance: incoming?.chart == nil && !lightable ? $balance : nil,
                             bright: lightable ? $bright : nil,
                             again: again,
@@ -309,6 +313,7 @@ struct OwnWorkFlow: View {
         evenField = nil
         evened = nil
         comparedEven = nil
+        unevened = false
         merging?.cancel()
         merging = nil
         mergeLater = nil
@@ -632,6 +637,7 @@ struct OwnWorkFlow: View {
             note["light"] = evenField.told
             note["evened"] = finished.evened
         }
+        if unevened { note["unevened"] = true }
         // The corners the light was looked for by (his, on the photograph
         // shown) and the frame's: what the scan's making is tested on.
         if let cutShown {
@@ -949,6 +955,7 @@ struct OwnWorkFlow: View {
         evenField = nil
         evened = nil
         comparedEven = nil
+        unevened = false
         let staged = LaunchRoute.screen == "own-bright" && UserDefaults.standard.bool(forKey: "scanEven")
         guard here != nil || staged, let photo, let work = cutShown, let waiting = incoming else { return }
         let surround = OwnEven.held(frameFound, about: work), chart = Self.shown(waiting.chart, of: waiting)
@@ -958,7 +965,7 @@ struct OwnWorkFlow: View {
         typealias Found = (ScanCore.Even, UIImage, UIImage?)
         // (What the pair and the wall said goes as JSON: it crosses from
         // the task.)
-        let (made, lamp, wall) = await Task.detached(priority: .userInitiated) { () -> (Found?, Data?, Data?) in
+        let (made, lamp, wall, found) = await Task.detached(priority: .userInitiated) { () -> (Found?, Data?, Data?, Bool) in
             // The wall is read twice, the second time from a little
             // further out: a canvas's shadow lies nearest it.
             let told = OwnEven.twice(in: clean ?? photo, work: work, surround: surround, chart: chart)
@@ -995,6 +1002,8 @@ struct OwnWorkFlow: View {
                 }
             }
             let wall = try? JSONSerialization.data(withJSONObject: noted)
+            // (Whether anything told the scan's light at all.)
+            let found = field != nil
             // (`-scanEven YES`: a light made up, for the screenshots.)
             if staged, !OwnEven.uneven(field) {
                 field = ScanCore.Even(
@@ -1003,13 +1012,17 @@ struct OwnWorkFlow: View {
                 )
             }
             guard let field, OwnEven.uneven(field), let lit = OwnEven.applied(photo, by: field) else {
-                return (nil, lamp, wall)
+                return (nil, lamp, wall, found)
             }
-            guard let clean else { return ((field, lit, nil), lamp, wall) }
-            guard let scan = OwnEven.applied(clean, by: field) else { return (nil, lamp, wall) }
-            return ((field, lit, scan), lamp, wall)
+            guard let clean else { return ((field, lit, nil), lamp, wall, found) }
+            guard let scan = OwnEven.applied(clean, by: field) else { return (nil, lamp, wall, found) }
+            return ((field, lit, scan), lamp, wall, found)
         }.value
         guard incoming?.token == waiting.token else { return }
+        // The first photograph's wall said the light differs, and nothing
+        // told the scan made how: he is told it stayed (his Girl with a
+        // Pearl of 2026-12-08).
+        unevened = OwnEven.left(first: firstLight?.field?.spread, told: found)
         if let lamp, let said = try? JSONSerialization.jsonObject(with: lamp) { here?.note["lamp"] = said }
         if let wall, let said = try? JSONSerialization.jsonObject(with: wall) { here?.note["wall"] = said }
         guard let made else { return }

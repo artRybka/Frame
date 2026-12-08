@@ -277,6 +277,22 @@ uv run mypy src
   across all along it, the four by one kind of edge, a side with no
   edge left where it was. The model's own corners are not moved by it
   (tried on his scans: 1.6 % of the side at most, nothing won).
+  Light that differs across the work by `OwnEven.muchFrom` (2.5 times)
+  or more is his to mend before the photograph: the camera asks for an
+  even light and promises none, such a wall spares the scan no pair
+  however sure (`OwnAhead.spares`), and where the first photograph's
+  wall said the light differs and nothing told the scan made how, the
+  scan's page says it stayed (`OwnEven.left`, `OwnScanResult.unevened`,
+  the note's `unevened`; Mateusz 2026-12-08 17:01 UTC, of two scans of
+  his Girl with a Pearl four minutes apart: "Sprawdź dlaczego efekt
+  różni się kolorystycznie, który jest prawidłowy i co możemy z tym
+  zrobić"). The second lay in a light from the left, the table 2.2
+  times lighter left of the canvas than by the chart: it came out 1.4
+  to 1.7 times too light there and was not evened. Nothing made of its
+  photographs put it right (the wall's field forced: its shadows lie
+  otherwise than the canvas's light; that light carried into the work;
+  the lamp, which tells nothing sure on dark oil paint): not to be
+  tried again from the wall alone.
   The sparks a canvas's weave throws back at the camera stay in a scan:
   taking them out was built and taken out again (Mateusz 2026-12-07
   13:02 UTC: "To niepotrzebna funkcja", on his Girl with a Pearl the
