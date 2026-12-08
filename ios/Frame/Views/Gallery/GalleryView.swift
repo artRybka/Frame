@@ -112,13 +112,15 @@ struct GalleryView: View {
     /// Scrolled to the work it starts with (`begin`): shown from then on.
     @State private var begun = false
     /// The gesture hints, if the owner turned them on (`GalleryTips`): the
-    /// one up now, its beat, and whether one came on the whole screen
-    /// since Galeria came.
+    /// one up now, its clock, whether one came on the whole screen since
+    /// Galeria came, the owner's test's played, and the one a tap brought.
     @State private var hintsOn = false
     @State private var tip: GalleryTip?
-    @State private var tipBeat: CGFloat = 0
+    @State private var tipClock: Double = 0
     @State private var tipShown = false
     @State private var gridTipShown = false
+    @State private var tested: Set<GalleryTip> = []
+    @State private var tapHint: Task<Void, Never>?
     /// The owner's joke: a film that comes as the next work (`JokeTurn`).
     @State private var joke = JokeTurn()
     @State private var onScreen = false
@@ -161,12 +163,6 @@ struct GalleryView: View {
         return works.first { $0.id == position } ?? works.first
     }
 
-    /// The pages' corners while a hint draws them back or presses them in.
-    private var tipCorner: CGFloat {
-        guard TipNudge.cornered(tip) else { return 0 }
-        return ScreenCorner.radius(of: area.size) * min(1, tipBeat * 4)
-    }
-
     /// A gesture made: its hint never comes again, and goes if it is up.
     private func used(_ gesture: GalleryTip) {
         gesture.use()
@@ -176,18 +172,24 @@ struct GalleryView: View {
     private func hideTip() {
         withAnimation(.easeOut(duration: 0.25)) {
             tip = nil
-            tipBeat = 0
+            tipClock = 0
         }
     }
 
     /// One hint, if one is due: after the work or the grid has lain still
     /// (3 s, 1.5 s in the grid), the bubble rises, the gesture is made
-    /// twice, a little, by the pages and the bubble's finger together, and
-    /// the bubble goes. Moved meanwhile (the task asked anew), it goes.
+    /// three times by the pages and the bubble's finger together, and the
+    /// bubble goes. Moved meanwhile (the task asked anew), it goes. With
+    /// the owner's test on, every hint instead (`test`).
     private func hint() async {
-        guard hintsOn, onScreen, begun, tip == nil, peek == nil, path.isEmpty, !joke.shown,
+        let testing = GalleryTip.testing
+        guard hintsOn || testing, onScreen, begun, tip == nil, peek == nil, path.isEmpty, !joke.shown,
               hand == .idle, !works.isEmpty
         else { return }
+        if testing {
+            await test()
+            return
+        }
         let gesture: GalleryTip?
         if gridOpen {
             gesture = gridTipShown || GalleryTip.back.used ? nil : .back
@@ -199,17 +201,59 @@ struct GalleryView: View {
             try await Task.sleep(for: .seconds(gridOpen ? 1.5 : 3))
             guard peek == nil, path.isEmpty, hand == .idle, !joke.shown else { return }
             if gridOpen { gridTipShown = true } else { tipShown = true }
-            withAnimation(.spring(duration: 0.4, bounce: 0.2)) { tip = gesture }
-            try await Task.sleep(for: .seconds(0.6))
-            for _ in 0 ..< 2 {
-                withAnimation(.easeInOut(duration: 0.5)) { tipBeat = 1 }
-                try await Task.sleep(for: .seconds(0.6))
-                withAnimation(.easeInOut(duration: 0.5)) { tipBeat = 0 }
-                try await Task.sleep(for: .seconds(0.8))
-            }
-            try await Task.sleep(for: .seconds(1.6))
+            try await play(gesture, rounds: 3)
         } catch {}
         if tip == gesture { hideTip() }
+    }
+
+    /// The owner's test (`GalleryTip.testing`): each hint of the pages (of
+    /// the grid in the grid) once each time Galeria comes, one after
+    /// another, used or not. Moved meanwhile, it goes on where it was.
+    private func test() async {
+        let order: [GalleryTip] = gridOpen ? [.back] : GalleryTip.onPages
+        do {
+            try await Task.sleep(for: .seconds(1.5))
+            for gesture in order where !tested.contains(gesture) {
+                guard peek == nil, path.isEmpty, hand == .idle, !joke.shown else { return }
+                tested.insert(gesture)
+                try await play(gesture, rounds: 2)
+                hideTip()
+                try await Task.sleep(for: .seconds(0.8))
+            }
+        } catch {}
+        if tip != nil { hideTip() }
+    }
+
+    /// The bubble up and its gesture made `rounds` times: the clock runs
+    /// through a round (`TipMotion`), at rest at both ends, and starts anew.
+    private func play(_ gesture: GalleryTip, rounds: Int) async throws {
+        var still = Transaction()
+        still.disablesAnimations = true
+        withTransaction(still) { tipClock = 0 }
+        withAnimation(.spring(duration: 0.35, bounce: 0.25)) { tip = gesture }
+        try await Task.sleep(for: .seconds(0.45))
+        for _ in 0 ..< rounds {
+            guard tip == gesture else { return }
+            withAnimation(.linear(duration: gesture.round)) { tipClock = gesture.round }
+            try await Task.sleep(for: .seconds(gesture.round + 0.25))
+            withTransaction(still) { tipClock = 0 }
+        }
+        try await Task.sleep(for: .seconds(0.6))
+    }
+
+    /// One tap on a work does nothing else: it brings the hold's hint, while
+    /// the hints are on (Mateusz 2026-12-08 08:10: "pojedyncze dotknięcie -
+    /// teraz nie robi nic. Jeżeli ktoś tak zrobi, to pokazuj podpowiedź
+    /// przytrzymania").
+    private func tapped() {
+        guard hintsOn || GalleryTip.testing, tip == nil, !grid, hand == .idle, peek == nil, path.isEmpty,
+              !joke.shown
+        else { return }
+        tapHint?.cancel()
+        tapHint = Task {
+            do { try await play(.hold, rounds: 2) } catch {}
+            if tip == .hold { hideTip() }
+        }
     }
 
     private var shownIndex: Int? {
@@ -317,11 +361,10 @@ struct GalleryView: View {
                     .overlay(alignment: .topLeading) {
                         if grid { wall }
                     }
-                // A hint's move, a little (`TipNudge`): always there, at
+                // A hint's move, a little (`TipPages`): always there, at
                 // rest when no hint is up, so the pages are never made anew.
                 pages
-                    .clipShape(RoundedRectangle(cornerRadius: tipCorner, style: .continuous))
-                    .modifier(TipNudge(tip: tip, beat: tipBeat).ignoredByLayout())
+                    .modifier(TipPages(tip: tip, clock: tipClock, corner: ScreenCorner.radius(of: area.size)))
             }
             // All of it on the whole screen, set before the safe area is
             // let go of: set after it, a shape is only as large as the safe
@@ -340,7 +383,7 @@ struct GalleryView: View {
             }
             .overlay(alignment: .bottom) {
                 if let tip {
-                    GalleryTipBubble(tip: tip, beat: tipBeat)
+                    GalleryTipBubble(tip: tip, clock: tipClock)
                         .padding(.horizontal, Theme.gutter)
                         .padding(.bottom, tip == .back ? 118 : 158)
                         .transition(.opacity.combined(with: .offset(y: 14)))
@@ -434,6 +477,7 @@ struct GalleryView: View {
             GalleryTip.anewIfAsked()
             tipShown = false
             gridTipShown = false
+            tested = []
             if let set = try? await model.backend.galleryHints() { hintsOn = set.on }
         }
         // A hint, once the work (or the grid) has lain still a moment.
@@ -609,9 +653,11 @@ struct GalleryView: View {
         ))
         .containerRelativeFrame([.horizontal, .vertical])
         .contentShape(Rectangle())
-        // One tap does nothing; two give a heart (Mateusz 2026-11-24
-        // 19:12: "pojedyncze kliknięcie na pełnym ekranie nie robi nic").
+        // Two taps give a heart; one does nothing but bring the hold's hint
+        // (Mateusz 2026-11-24 19:12: "pojedyncze kliknięcie na pełnym
+        // ekranie nie robi nic"; `tapped`).
         .onTapGesture(count: 2) { if !joke.shown { heart(work) } }
+        .onTapGesture { tapped() }
         // UIKit's gestures, beside the scroll, never holding it back
         // (14:06: "nie łapie machnięcia palca").
         .gesture(DownSwipe(
