@@ -227,7 +227,11 @@ uv run mypy src
   Rezygnujemy z niej."). Galeria's guide over the whole screen went the
   same way (22:04 UTC: "Albo zaprojektuj ją inaczej. Mniej inwazyjnie"):
   Galeria hints at a gesture in a small bubble instead (`GalleryTips`),
-  only when the owner has turned the hints on.
+  only when the owner has turned the hints on (a single tap on a work
+  brings the hold's; the owner's "Test podpowiedzi" plays them all). Its
+  icon and the work under it move by one clock (`TipMotion`), and each
+  icon ends in what its gesture gives (2026-12-08: a double tap and a hold
+  were "zbyt podobne").
   A side photograph that did not come out (no file, a file that cannot
   be read, one that cannot be laid over the first) is left out and the
   scan is made of the first and the other (Mateusz 2026-12-07 21:52 UTC:

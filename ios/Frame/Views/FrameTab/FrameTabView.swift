@@ -1902,6 +1902,8 @@ struct GalleryHintsSection: View {
     @Environment(AppModel.self) private var model
     @State private var hints: GalleryHints?
     @State private var failed = false
+    /// `GalleryTip.testing`.
+    @AppStorage("galleryTipsTest") private var testing = false
 
     private func save(_ on: Bool) {
         guard let before = hints, before.on != on else { return }
@@ -1926,7 +1928,20 @@ struct GalleryHintsSection: View {
                         Toggle(isOn: Binding(get: { hints.on }, set: { save($0) })) {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(bound: "Podpowiedzi gestów")
-                                Text(bound: "Mały dymek nad podpisem dzieła pokazuje gest, którego ktoś jeszcze nie użył, a dzieło lekko wykonuje jego ruch. Najwyżej jeden na wejście do Galerii.")
+                                Text(bound: "Mały dymek nad podpisem dzieła pokazuje gest, którego ktoś jeszcze nie użył, a dzieło lekko wykonuje jego ruch. Najwyżej jeden na wejście do Galerii. Pojedyncze stuknięcie dzieła podpowiada przytrzymanie.")
+                                    .font(.caption)
+                                    .foregroundStyle(Theme.inkSoft)
+                            }
+                        }
+                        .tint(Theme.ink)
+                        Divider()
+                        // The owner's look at every hint (Mateusz 2026-12-08:
+                        // "opcje testu żeby Instrukcje pojawiały się na
+                        // potrzeby ich obejrzenia i weryfikacji").
+                        Toggle(isOn: $testing) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(bound: "Test podpowiedzi")
+                                Text(bound: "Tylko na tym telefonie: przy każdym wejściu do Galerii pokazuje po kolei wszystkie podpowiedzi, także już użyte, nawet gdy są wyłączone dla domowników.")
                                     .font(.caption)
                                     .foregroundStyle(Theme.inkSoft)
                             }

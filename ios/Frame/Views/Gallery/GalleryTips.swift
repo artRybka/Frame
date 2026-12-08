@@ -9,10 +9,17 @@ import SwiftUI
 ///
 /// One bubble at a time, over the work's caption, only for a gesture not
 /// used yet on this phone, at most one on the whole screen each time
-/// Galeria comes. While it is up the pages make the gesture's move twice,
-/// a little, and the finger in the bubble's icon makes it with them: both
-/// are drawn from one number (`beat`). Nothing takes a touch: the gesture
-/// made, its bubble goes and never comes again.
+/// Galeria comes. While it is up the pages make the gesture's move, a
+/// little, and the finger in the bubble's icon makes it with them: both are
+/// drawn from one clock (`TipMotion`). Each icon ends in what its gesture
+/// gives, so a double tap (two rings, then a heart) is never taken for a
+/// hold (a ring filling round a finger that stays, then the corners of the
+/// whole work; Mateusz 2026-12-08 08:10: "zbyt podobne. Te animacje muszą
+/// być żywsze", "dwukliku … na koniec zamieniać się w serduszko"). Nothing
+/// takes a touch: the gesture made, its bubble goes and never comes again.
+/// A single tap on a work, which does nothing else, brings the hold's
+/// (the same message: "pojedyncze dotknięcie … pokazuj podpowiedź
+/// przytrzymania"), and the owner's test (`testing`) plays them all.
 enum GalleryTip: String, CaseIterable {
     case next, grid, back, heart, hold, away
 
@@ -29,6 +36,24 @@ enum GalleryTip: String, CaseIterable {
         case .hold: "Przytrzymaj: całe dzieło"
         case .away: "Od prawej krawędzi: Odkrywaj"
         }
+    }
+
+    /// One round of the gesture's move, in seconds: everything is at rest
+    /// again at its end (`TipMotion`).
+    var round: Double {
+        switch self {
+        case .next, .back: 1.5
+        case .grid, .away, .heart: 1.7
+        case .hold: 2.0
+        }
+    }
+
+    /// The owner's test on this phone (Konfiguracja, "Test podpowiedzi";
+    /// `-galleryTipsTest YES`): every Galeria entry plays every hint, one
+    /// after another, used or not, whether the household has them or not.
+    static var testing: Bool {
+        get { UserDefaults.standard.bool(forKey: "galleryTipsTest") }
+        set { UserDefaults.standard.set(newValue, forKey: "galleryTipsTest") }
     }
 
     private static func key(_ tip: GalleryTip) -> String { "galleryTip.\(tip.rawValue)" }
@@ -55,67 +80,119 @@ struct GalleryHints: Codable, Equatable, Sendable {
     var on = false
 }
 
-/// The pages' share of a hint: the gesture's move, a little, at `beat`
-/// (0 at rest, 1 at its furthest). Ignored by layout, as the camera's own
-/// zoom is: the pages' scroll view never sees it.
-struct TipNudge: GeometryEffect {
-    var tip: GalleryTip?
-    var beat: CGFloat
-
-    var animatableData: CGFloat {
-        get { beat }
-        set { beat = newValue }
+/// Where a hint is at `clock` seconds into its round: the pages' move and
+/// the icon's drawing are read from here, so the two go as one.
+enum TipMotion {
+    static func clamp(_ x: Double) -> Double { min(1, max(0, x)) }
+    /// 0 before `from`, 1 after `to`, in a line between.
+    static func part(_ t: Double, _ from: Double, _ to: Double) -> Double { clamp((t - from) / (to - from)) }
+    static func out(_ x: Double) -> Double { 1 - pow(1 - x, 3) }
+    static func smooth(_ x: Double) -> Double { x * x * (3 - 2 * x) }
+    /// 0 to 1 past it and back: a pop.
+    static func pop(_ x: Double) -> Double {
+        if x <= 0 { return 0 }
+        if x >= 1 { return 1 }
+        return 1 + sin(x * .pi * 1.3) * (1 - x) * 0.6 - pow(1 - x, 3)
     }
 
-    /// How far each gesture's move goes (points), and how much smaller.
-    static let lift: CGFloat = 44
-    static let aside: CGFloat = 30
-    static let drawnBack: CGFloat = 0.06
-    static let pressed: CGFloat = 0.045
-    static let beatUp: CGFloat = 0.02
+    /// The two taps of a double tap, when they begin.
+    static let taps: [Double] = [0.05, 0.38]
+
+    struct Card: Equatable {
+        var move = CGSize.zero
+        var scale: CGFloat = 1
+        /// How far the screen's corners are taken (0 to 1).
+        var corner: CGFloat = 0
+    }
+
+    /// The pages: lifted with the finger, drawn back from an edge, bumped
+    /// twice, pressed in while the ring fills and sprung out at its end.
+    static func card(_ tip: GalleryTip?, _ clock: Double) -> Card {
+        guard let tip else { return Card() }
+        let t = clock
+        switch tip {
+        case .next:
+            let p = out(part(t, 0.12, 0.62)) - smooth(part(t, 0.75, 1.25))
+            return Card(move: CGSize(width: 0, height: -60 * p))
+        case .grid, .away:
+            let side: Double = tip == .grid ? 1 : -1
+            let p = out(part(t, 0.15, 0.6)) - smooth(part(t, 0.9, 1.4))
+            return Card(move: CGSize(width: 36 * side * p, height: 0), scale: 1 - 0.07 * p, corner: min(1, p * 4))
+        case .heart:
+            let bump = taps.map { sin(.pi * part(t, $0, $0 + 0.18)) }.reduce(0, +)
+            return Card(scale: 1 - 0.02 * bump)
+        case .hold:
+            if t < 0.95 {
+                let p = smooth(part(t, 0.12, 0.95))
+                return Card(scale: 1 - 0.07 * p, corner: min(1, p * 4))
+            }
+            let r = part(t, 0.95, 1.35)
+            return Card(scale: r < 1 ? 1 - 0.07 * (1 - pop(r)) : 1, corner: 1 - r)
+        case .back:
+            return Card()
+        }
+    }
+}
+
+/// The pages' share of a hint, at `clock`: clipped to the screen's corners
+/// as far as the move takes them (always clipped, at 0 when at rest, so the
+/// pages are never made anew) and moved by an effect ignored by layout, as
+/// the camera's own zoom is: the pages' scroll view never sees it.
+struct TipPages: ViewModifier, Animatable {
+    var tip: GalleryTip?
+    var clock: Double
+    /// The screen's corner radius.
+    var corner: CGFloat
+
+    var animatableData: Double {
+        get { clock }
+        set { clock = newValue }
+    }
+
+    func body(content: Content) -> some View {
+        let card = TipMotion.card(tip, clock)
+        content
+            .clipShape(RoundedRectangle(cornerRadius: corner * card.corner, style: .continuous))
+            .modifier(TipNudge(card: card).ignoredByLayout())
+    }
+}
+
+struct TipNudge: GeometryEffect {
+    var card: TipMotion.Card
+
+    var animatableData: EmptyAnimatableData {
+        get { EmptyAnimatableData() }
+        set {}
+    }
 
     func effectValue(size: CGSize) -> ProjectionTransform {
-        var moved = CGSize.zero, scale: CGFloat = 1
-        switch tip {
-        case .next: moved.height = -Self.lift * beat
-        case .grid:
-            moved.width = Self.aside * beat
-            scale = 1 - Self.drawnBack * beat
-        case .heart: scale = 1 + Self.beatUp * beat
-        case .hold: scale = 1 - Self.pressed * beat
-        case .away: moved.width = -Self.aside * beat
-        case .back, nil: break
-        }
         let middle = CGPoint(x: size.width / 2, y: size.height / 2)
         return ProjectionTransform(
-            CGAffineTransform(translationX: middle.x + moved.width, y: middle.y + moved.height)
-                .scaledBy(x: scale, y: scale)
+            CGAffineTransform(translationX: middle.x + card.move.width, y: middle.y + card.move.height)
+                .scaledBy(x: card.scale, y: card.scale)
                 .translatedBy(x: -middle.x, y: -middle.y)
         )
     }
-
-    /// Drawn back or pressed in, the pages have the screen's corners.
-    static func cornered(_ tip: GalleryTip?) -> Bool { tip == .grid || tip == .hold }
 }
 
 /// The bubble: a light capsule with the gesture's icon and one sentence.
 struct GalleryTipBubble: View {
     let tip: GalleryTip
-    /// The same number the pages move by.
-    let beat: CGFloat
+    /// The same clock the pages move by.
+    let clock: Double
 
     var body: some View {
         HStack(spacing: 10) {
-            TipIcon(tip: tip, beat: beat)
+            TipIcon(tip: tip, clock: clock)
             Text(bound: tip.text)
                 .font(.system(size: 16, weight: .semibold))
                 .foregroundStyle(Theme.ink)
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
         }
-        .padding(.leading, 7)
+        .padding(.leading, 5)
         .padding(.trailing, 18)
-        .padding(.vertical, 7)
+        .padding(.vertical, 5)
         .background(Theme.matWhite.opacity(0.96), in: Capsule())
         .shadow(color: .black.opacity(0.28), radius: 14, y: 6)
         .environment(\.colorScheme, .light)
@@ -124,63 +201,197 @@ struct GalleryTipBubble: View {
     }
 }
 
-/// The finger in the bubble: a dot in a dark circle, making the gesture's
-/// move as the pages do.
-private struct TipIcon: View {
+/// The finger in the bubble, white on a dark circle, making the gesture as
+/// the pages do and ending in what it gives (`TipMotion`).
+struct TipIcon: View, Animatable {
     let tip: GalleryTip
-    let beat: CGFloat
+    var clock: Double
 
-    private static let size: CGFloat = 34
-    private static let dot: CGFloat = 9
-    /// How far the dot goes (points).
-    private static let reach: CGFloat = 9
+    var animatableData: Double {
+        get { clock }
+        set { clock = newValue }
+    }
+
+    static let size: CGFloat = 40
 
     var body: some View {
-        ZStack {
-            // The light page's ink, dark whatever the phone's look.
-            Circle().fill(Theme.ink).environment(\.colorScheme, .light)
-            guide
-            Circle()
-                .fill(.white)
-                .frame(width: Self.dot, height: Self.dot)
-                .scaleEffect(dotScale)
-                .offset(dotMove)
-            if tip == .heart || tip == .back || tip == .hold {
-                Circle()
-                    .stroke(.white.opacity(0.75 * Double(beat)), lineWidth: 1.5)
-                    .frame(width: Self.dot + 12 * beat, height: Self.dot + 12 * beat)
-            }
+        Canvas { context, size in
+            let pen = TipPen(context: context, middle: CGPoint(x: size.width / 2, y: size.height / 2))
+            pen.draw(tip, at: clock)
         }
         .frame(width: Self.size, height: Self.size)
+        .background(Circle().fill(Theme.ink).environment(\.colorScheme, .light))
+    }
+}
+
+/// The icon's drawing, in points about its middle.
+private struct TipPen {
+    let context: GraphicsContext
+    let middle: CGPoint
+
+    private typealias M = TipMotion
+
+    private func at(_ x: Double, _ y: Double) -> CGPoint { CGPoint(x: middle.x + x, y: middle.y + y) }
+
+    private func circle(_ x: Double, _ y: Double, _ r: Double) -> Path {
+        Path(ellipseIn: CGRect(x: middle.x + x - r, y: middle.y + y - r, width: 2 * r, height: 2 * r))
     }
 
-    /// Where the gesture starts from: the line of a screen's edge.
-    @ViewBuilder private var guide: some View {
+    private func white(_ a: Double) -> Color { .white.opacity(M.clamp(a)) }
+
+    /// The finger down: whole at `down` 1, gone at 0.
+    private func finger(_ x: Double, _ y: Double, _ down: Double) {
+        guard down > 0 else { return }
+        context.fill(circle(x, y, 5.2 - 1.2 * down), with: .color(white(down * 3)))
+    }
+
+    /// A tap's ring, spreading as `p` goes from 0 to 1.
+    private func ripple(_ p: Double) {
+        guard p > 0, p < 1 else { return }
+        context.stroke(circle(0, 0, 5 + 8 * M.out(p)), with: .color(white(0.9 * (1 - p))), lineWidth: 1.6)
+    }
+
+    /// The way the finger came, fading behind it: `place` gives where it was
+    /// at a time.
+    private func trail(_ t: Double, _ place: (Double) -> CGPoint) {
+        let steps = 8
+        for i in 0 ..< steps {
+            let a = place(t - 0.03 * Double(steps - i)), b = place(t - 0.03 * Double(steps - i - 1))
+            var line = Path()
+            line.move(to: a)
+            line.addLine(to: b)
+            let share = Double(i + 1) / Double(steps)
+            context.stroke(line, with: .color(white(0.43 * share)),
+                           style: StrokeStyle(lineWidth: 1.5 + 3 * share, lineCap: .round))
+        }
+    }
+
+    private func edge(_ x: Double, _ a: Double) {
+        guard a > 0 else { return }
+        var line = Path()
+        line.move(to: at(x, -9))
+        line.addLine(to: at(x, 9))
+        context.stroke(line, with: .color(white(0.67 * a)), style: StrokeStyle(lineWidth: 2, lineCap: .round))
+    }
+
+    private func square(_ x: Double, _ y: Double, _ side: Double, _ round: Double, _ a: Double) {
+        guard side > 0, a > 0 else { return }
+        let box = CGRect(x: middle.x + x - side / 2, y: middle.y + y - side / 2, width: side, height: side)
+        context.fill(Path(roundedRect: box, cornerRadius: round), with: .color(white(a)))
+    }
+
+    private func heart(_ scale: Double) {
+        guard scale > 0 else { return }
+        var path = Path()
+        for i in 0 ... 60 {
+            let th = 2 * Double.pi * Double(i) / 60
+            let x = 16 * pow(sin(th), 3)
+            let y = -(13 * cos(th) - 5 * cos(2 * th) - 2 * cos(3 * th) - cos(4 * th))
+            let p = at(x * 0.62 * scale, (y * 0.62 + 1) * scale)
+            if i == 0 { path.move(to: p) } else { path.addLine(to: p) }
+        }
+        path.closeSubpath()
+        context.fill(path, with: .color(Theme.heart))
+    }
+
+    func draw(_ tip: GalleryTip, at t: Double) {
         switch tip {
-        case .grid:
-            Capsule().fill(.white.opacity(0.55)).frame(width: 2, height: 16).offset(x: -11)
-        case .away:
-            Capsule().fill(.white.opacity(0.55)).frame(width: 2, height: 16).offset(x: 11)
         case .next:
-            Capsule().fill(.white.opacity(0.3)).frame(width: 2, height: 18)
-        default:
-            EmptyView()
-        }
-    }
-
-    private var dotMove: CGSize {
-        switch tip {
-        case .next: CGSize(width: 0, height: Self.reach / 2 - Self.reach * beat)
-        case .grid: CGSize(width: -6 + Self.reach * beat * 1.4, height: 0)
-        case .away: CGSize(width: 6 - Self.reach * beat * 1.4, height: 0)
-        default: .zero
-        }
-    }
-
-    private var dotScale: CGFloat {
-        switch tip {
-        case .hold, .back, .heart: 1 - 0.25 * beat
-        default: 1
+            let place = { (t: Double) in self.at(0, 7 - 15 * M.out(M.part(t, 0.12, 0.62))) }
+            if t > 0.12, t < 0.8 { trail(t, place) }
+            let p = place(t)
+            finger(p.x - middle.x, p.y - middle.y, M.part(t, 0, 0.12) - M.part(t, 0.62, 0.75))
+            let shown = M.part(t, 0.55, 0.75) - M.part(t, 1.2, 1.4)
+            if shown > 0 {
+                let y = -9 - 3 * M.out(M.part(t, 0.55, 0.75))
+                var chevron = Path()
+                chevron.move(to: at(-5, y + 4))
+                chevron.addLine(to: at(0, y - 1))
+                chevron.addLine(to: at(5, y + 4))
+                context.stroke(chevron, with: .color(white(shown)),
+                               style: StrokeStyle(lineWidth: 2.2, lineCap: .round, lineJoin: .round))
+            }
+        case .grid, .away:
+            let side: Double = tip == .grid ? 1 : -1
+            edge(-13 * side, M.part(t, 0, 0.1) - M.part(t, 0.7, 0.85))
+            let place = { (t: Double) in self.at((-9 + 16 * M.out(M.part(t, 0.15, 0.6))) * side, 0) }
+            if t > 0.15, t < 0.75 { trail(t, place) }
+            let p = place(t)
+            finger(p.x - middle.x, 0, M.part(t, 0.05, 0.15) - M.part(t, 0.6, 0.7))
+            let shown = min(1, 1.5 * (M.part(t, 0.65, 0.95) - M.part(t, 1.4, 1.6)))
+            guard shown > 0 else { return }
+            if tip == .grid {
+                // Galeria's grid, three by three, coming square by square.
+                let p = M.part(t, 0.65, 1.05)
+                for row in 0 ..< 3 {
+                    for column in 0 ..< 3 {
+                        let from = Double(row + column) * 0.08
+                        let q = M.out(M.part(p, from, from + 0.5))
+                        square(Double(column - 1) * 5.8, Double(row - 1) * 5.8, 4.2 * q, 1, shown)
+                    }
+                }
+            } else {
+                // Odkrywaj's tab, two by two.
+                let p = M.part(t, 0.65, 1.0)
+                for row in 0 ..< 2 {
+                    for column in 0 ..< 2 {
+                        let from = Double(row + column) * 0.15
+                        let q = M.out(M.part(p, from, from + 0.6))
+                        square((Double(column) - 0.5) * 8, (Double(row) - 0.5) * 8, 6 * q, 1.4, shown)
+                    }
+                }
+            }
+        case .back:
+            // A tile of the grid tapped grows to the work.
+            let grid = 1 - M.part(t, 0.55, 0.95), fade = 1 - M.part(t, 1.25, 1.45)
+            for row in 0 ..< 3 {
+                for column in 0 ..< 3 where row != 1 || column != 1 {
+                    square(Double(column - 1) * 5.8, Double(row - 1) * 5.8, 4.2, 1, 0.43 * grid * fade)
+                }
+            }
+            let grow = M.smooth(M.part(t, 0.45, 0.9))
+            let w = 4.2 + 8.8 * grow, h = 4.2 + 15.8 * grow
+            let tile = CGRect(x: middle.x - w / 2, y: middle.y - h / 2, width: w, height: h)
+            context.fill(Path(roundedRect: tile, cornerRadius: 1 + 2 * grow), with: .color(white(fade)))
+            let tap = M.part(t, 0.08, 0.18) - M.part(t, 0.3, 0.4)
+            if tap > 0 {
+                context.fill(circle(0, 0, 4.5), with: .color(white(tap)))
+                context.fill(circle(0, 0, 2.5), with: .color(Theme.ink.opacity(tap)))
+            }
+            ripple(M.part(t, 0.1, 0.45))
+        case .heart:
+            for from in M.taps {
+                finger(0, 0, M.part(t, from, from + 0.06) - M.part(t, from + 0.14, from + 0.2))
+                ripple(M.part(t, from, from + 0.3))
+            }
+            heart(M.pop(M.part(t, 0.68, 0.95)) * (1 - M.part(t, 1.4, 1.6)))
+        case .hold:
+            if t < 1 {
+                let down = M.part(t, 0.05, 0.12) - M.part(t, 1.0, 1.1)
+                finger(0, 0, down)
+                let p = M.smooth(M.part(t, 0.12, 0.95))
+                if down > 0, p > 0 {
+                    context.stroke(circle(0, 0, 11), with: .color(white(0.24)), lineWidth: 1)
+                    var ring = Path()
+                    ring.addArc(center: middle, radius: 11, startAngle: .degrees(-90),
+                                endAngle: .degrees(-90 + 360 * p), clockwise: false)
+                    context.stroke(ring, with: .color(.white), style: StrokeStyle(lineWidth: 2.6, lineCap: .round))
+                }
+            }
+            // The whole work's corners, sprung out.
+            let e = M.part(t, 0.95, 1.25), a = 1 - M.part(t, 1.6, 1.85)
+            guard e > 0, a > 0 else { return }
+            let o = 4 + 5 * M.pop(e), arm = 5.0
+            for sx in [-1.0, 1.0] {
+                for sy in [-1.0, 1.0] {
+                    var corner = Path()
+                    corner.move(to: at(sx * o, sy * o - sy * arm))
+                    corner.addLine(to: at(sx * o, sy * o))
+                    corner.addLine(to: at(sx * o - sx * arm, sy * o))
+                    context.stroke(corner, with: .color(white(a)),
+                                   style: StrokeStyle(lineWidth: 2.2, lineCap: .round, lineJoin: .round))
+                }
+            }
         }
     }
 }
