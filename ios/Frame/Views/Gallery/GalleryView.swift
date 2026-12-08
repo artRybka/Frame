@@ -118,6 +118,8 @@ struct GalleryView: View {
     @State private var tip: GalleryTip?
     @State private var tipClock: Double = 0
     @State private var tipShown = false
+    /// How far the hint is out, 0 to 1: its way in and out (`GalleryTipShown`).
+    @State private var tipOut: Double = 0
     @State private var tested: Set<GalleryTip> = []
     @State private var tapHint: Task<Void, Never>?
     /// A hint's real move (`act`): its frames, its steps, the pages' own
@@ -182,9 +184,17 @@ struct GalleryView: View {
 
     private func hideTip() {
         stopAct()
-        withAnimation(.easeOut(duration: 0.25)) {
-            tip = nil
-            tipClock = 0
+        // Drawn back in (`tipOut` to 0), then gone, unless another came.
+        withAnimation(.easeIn(duration: 0.35)) {
+            tipOut = 0
+        } completion: {
+            guard tipOut == 0 else { return }
+            var still = Transaction()
+            still.disablesAnimations = true
+            withTransaction(still) {
+                tip = nil
+                tipClock = 0
+            }
         }
     }
 
@@ -236,9 +246,14 @@ struct GalleryView: View {
     private func play(_ gesture: GalleryTip, rounds: Int) async throws {
         var still = Transaction()
         still.disablesAnimations = true
-        withTransaction(still) { tipClock = 0 }
-        withAnimation(.spring(duration: 0.35, bounce: 0.25)) { tip = gesture }
-        try await Task.sleep(for: .seconds(0.45))
+        withTransaction(still) {
+            tipClock = 0
+            tipOut = 0
+            tip = gesture
+        }
+        // Poured out (`tipOut`): slow enough to be seen flowing.
+        withAnimation(.spring(duration: 0.75, bounce: 0.18)) { tipOut = 1 }
+        try await Task.sleep(for: .seconds(0.7))
         for _ in 0 ..< rounds {
             guard tip == gesture else { return }
             withAnimation(.linear(duration: gesture.round)) { tipClock = gesture.round }
@@ -503,7 +518,7 @@ struct GalleryView: View {
                 if works.isEmpty { emptyState }
             }
             .overlay(alignment: .bottom) {
-                if let tip { GalleryTipShown(tip: tip, clock: tipClock) }
+                if let tip { GalleryTipShown(tip: tip, clock: tipClock, out: tipOut) }
             }
             .overlay {
                 // The first of the new works coming out of the glow.

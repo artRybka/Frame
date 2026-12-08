@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.145.580
+
+- Galeria: podpowiedzi od krawędzi (siatka, wyjście) wylewają się
+  z brzegu ekranu jako czarna kropla i do niego wracają; pozostałe
+  (następne dzieło, serce, całe dzieło) to czarne kółko 60 pt
+  z animowaną ikonką na środku ekranu i podpisem we własnej kapsułce
+  pod nim; każda podpowiedź pojawia się i znika z animacją.
+
 ## 1.145.579
 
 - Skan własnego dzieła: przy mocnym świetle z boku (lampa, okno) skan
