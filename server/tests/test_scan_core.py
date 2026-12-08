@@ -540,6 +540,7 @@ def test_the_phone_takes_the_rooms_light_out_as_the_server_does() -> None:
     goes by its number."""
     import re
 
+    import cv2
     import numpy as np
 
     from frame_server.imaging import evenness
@@ -614,6 +615,51 @@ def test_the_phone_takes_the_rooms_light_out_as_the_server_does() -> None:
     app = (IOS / "Frame" / "Model" / "OwnEven.swift").read_text()
     least = re.search(r"static let spreadLeast = ([\d.]+)", app)
     assert least is not None and float(least.group(1)) == evenness.SPREAD_LEAST
+
+    # And a wall lit past a picture's white, in the photograph's light as
+    # it was (``evenness.by_light``; his Girl with a Pearl of 2026-12-08).
+    rows, columns = 64, 48
+    y, x = np.mgrid[0:rows, 0:columns]
+    wall = 60 + 8 * (columns - 1 - x) + 2 * (rows - 1 - y)
+    light = np.stack([wall, wall - 2, wall - 6], axis=-1).astype(np.float32) / np.float32(256)
+    inside = (x >= 12) & (x < 36) & (y >= 16) & (y < 48)
+    work = np.stack(
+        [40 + (x * 7 + y * 3) % 120, 30 + (x * 5 + y * 11) % 90, 20 + (x * 13 + y * 7) % 70],
+        axis=-1,
+    ).astype(np.float32) / np.float32(256)
+    light[inside] = work[inside]
+    for line in (
+        "let wall = 60 + 8 * (columns - 1 - x) + 2 * (rows - 1 - y)",
+        "light[at] = Float(wall) / 256",
+        "light[at + 1] = Float(wall - 2) / 256",
+        "light[at + 2] = Float(wall - 6) / 256",
+        "light[at] = Float(40 + (x * 7 + y * 3) % 120) / 256",
+        "light[at + 1] = Float(30 + (x * 5 + y * 11) % 90) / 256",
+        "light[at + 2] = Float(20 + (x * 13 + y * 7) % 70) / 256",
+    ):
+        assert line in text, line
+    square = ((0.25, 0.25), (0.75, 0.25), (0.75, 0.75), (0.25, 0.75))
+    clipped = np.clip(light.astype(np.float64), 0, 1)
+    coded = np.where(clipped <= 0.0031308, clipped * 12.92, 1.055 * clipped ** (1 / 2.4) - 0.055)
+    assert evenness.find(np.round(coded * 255).astype(np.uint8), square) is None
+    field = evenness.by_light(light, square)
+    assert field is not None and field.sides == 4 and not field.border
+    assert field.light == held("evenLitLight")
+    assert field.red == held("evenLitRed") and field.blue == held("evenLitBlue")
+    assert [field.spread] == held("evenLitSpread")
+    assert evenness.twice_by_light(light, square) == (field, True)
+    assert evenness.by_light(light, ((0, 0), (1, 0), (1, 1), (0, 1))) is None
+    # The app's reading twice of it, and what it makes the light of.
+    assert "guard let told = read(surround) else { return (nil, false) }" in app
+    assert "settled(told, further: read(grown(surround ?? work, by: ringOut)), work: work)" in app
+    chart = (IOS / "Frame" / "Model" / "PhoneChart.swift").read_text()
+    assert "into[n * 3] = m[0] * r + m[1] * g + m[2] * b + m[3]" in chart
+    matrix = np.array([[20, -2, -1, -0.01], [0.5, 25, -1, -0.02], [0.25, 1, 36, -0.03]], np.float32)
+    sensor = np.array([[[0.05, 0.04, 0.03], [0.01, 0.02, 0.06]]], np.float32)
+    assert cv2.transform(sensor, matrix).reshape(-1).tolist() == pytest.approx(
+        [0.88, 0.975, 1.1025, 0.09, 0.425, 2.1525], abs=1e-5
+    )
+    assert "let wanted: [Float] = [0.88, 0.975, 1.1025, 0.09, 0.425, 2.1525]" in text
 
 
 def test_the_phone_puts_the_white_balance_in_as_the_server_does() -> None:

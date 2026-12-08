@@ -1314,6 +1314,42 @@ final class OwnWorksTests: XCTestCase {
         XCTAssertEqual(OwnBrightSlider.said(0.5), "jaśniej, jak w telefonie")
     }
 
+    /// Mateusz 2026-12-08 17:01 UTC, of two scans of his Girl with a
+    /// Pearl four minutes apart: "Sprawdź dlaczego efekt różni się
+    /// kolorystycznie, który jest prawidłowy i co możemy z tym zrobić."
+    /// The second was lit from the left, 3.1 times by its wall: the camera
+    /// promised to even it, the pair was spared, and the scan made found
+    /// no field and stayed as it was lit, with no word of it. 17:23:
+    /// "Spróbuj zadziałać w obydwu sytuacjach": the camera's word and the
+    /// spared pair stay, the wall is read in the photograph's light
+    /// (`PhoneScanTests`), and where even that tells nothing he is told.
+    func testLightLeftUnevenIsSaidAndASureWallSparesThePairHoweverUneven() {
+        var look = OwnScanLook(number: 1)
+        look.uneven = true
+        XCTAssertEqual(look.said(), "Światło pada na dzieło nierówno. Wyrównam je w skanie.")
+
+        var told = ScanCore.Even(
+            light: [0, -0.9, 0.2, 0, 0, 0], red: [0, 0, 0], blue: [0, 0, 0], at: [0.5, 0.5],
+            left: 0.06, sides: 4, spread: 2.4
+        )
+        XCTAssertTrue(OwnAhead.spares(OwnAhead.Light(field: told, sure: true)))
+        told.spread = 3.123
+        XCTAssertTrue(OwnAhead.spares(OwnAhead.Light(field: told, sure: true)))
+        XCTAssertFalse(OwnAhead.spares(OwnAhead.Light(field: told, sure: false)))
+
+        // The scan's page: the first photograph said the light differs
+        // and nothing told the scan made how.
+        XCTAssertTrue(OwnEven.left(first: 3.123, told: false))
+        XCTAssertTrue(OwnEven.left(first: 1.6, told: false))
+        XCTAssertFalse(OwnEven.left(first: 3.123, told: true))
+        XCTAssertFalse(OwnEven.left(first: 1.5, told: false))
+        XCTAssertFalse(OwnEven.left(first: nil, told: false))
+        XCTAssertEqual(
+            OwnScanResult.unevenSaid,
+            "Światło padało nierówno i nie dało się go wyrównać. Najlepiej powtórz skan w równym świetle."
+        )
+    }
+
     /// Mateusz 2026-12-07 21:52 UTC: "jeżeli jedno ze zdjęć bocznych nie
     /// wyjdzie, to składaj obraz z 2 pozostałych". The scan's page says
     /// of how many photographs the scan is.

@@ -45,6 +45,10 @@ enum PhoneChart {
         var chart: ScanCore.RawChart
         /// The way from the phone's picture to the chart's colours.
         var table: [Float]
+        /// The photograph's true light as it was before a picture was
+        /// made of it, small (`lit`): the wall about the work is read in
+        /// it where the picture tells nothing of the room's light.
+        var light: Lit?
         /// Seconds it all took.
         var seconds: Double
 
@@ -55,6 +59,43 @@ enum PhoneChart {
             said["seconds"] = (seconds * 100).rounded() / 100
             return (try? JSONSerialization.data(withJSONObject: said, options: [.sortedKeys])) ?? Data("{}".utf8)
         }
+    }
+
+    /// A photograph's true light (rows × columns × RGB, a float each):
+    /// what the chart's matrix makes of the sensor's, nothing cut off at
+    /// a picture's white.
+    struct Lit: Equatable, Sendable {
+        var pixels: [Float]
+        var rows: Int
+        var columns: Int
+    }
+
+    /// `light` (the sensor's: rows × columns × `channels` floats, 3 or 4)
+    /// as true light by `matrix` (3 rows of 4: `ScanCore.RawChart`), and
+    /// no colour brought within what a picture shows (`rawchart.true`
+    /// without its `within`). His Girl with a Pearl of 2026-12-08 lay on
+    /// a table a lamp lit from the left, 2.2 times lighter left of the
+    /// canvas than by the chart: the table's blue was past the picture's
+    /// white there, a third of the wall told nothing and the scan stayed
+    /// as it was lit (Mateusz 17:23 UTC: "Spróbuj zadziałać w obydwu
+    /// sytuacjach"). In the light itself the same wall tells it.
+    static func lit(_ light: [Float], rows: Int, columns: Int, channels: Int, by matrix: [Double]) -> Lit? {
+        guard rows > 0, columns > 0, channels == 3 || channels == 4, light.count == rows * columns * channels,
+              matrix.count == 12
+        else { return nil }
+        let m = matrix.map { Float($0) }
+        var out = [Float](repeating: 0, count: rows * columns * 3)
+        light.withUnsafeBufferPointer { from in
+            out.withUnsafeMutableBufferPointer { into in
+                for n in 0 ..< rows * columns {
+                    let r = from[n * channels], g = from[n * channels + 1], b = from[n * channels + 2]
+                    into[n * 3] = m[0] * r + m[1] * g + m[2] * b + m[3]
+                    into[n * 3 + 1] = m[4] * r + m[5] * g + m[6] * b + m[7]
+                    into[n * 3 + 2] = m[8] * r + m[9] * g + m[10] * b + m[11]
+                }
+            }
+        }
+        return Lit(pixels: out, rows: rows, columns: columns)
     }
 
     /// The longest side the chart is looked for in (`colorchecker.SEEN_SIDE`).
@@ -119,6 +160,11 @@ enum PhoneChart {
         }
         guard let phone = PhoneScan.pixels(of: picture, columns: learnt.columns, rows: learnt.rows) else { return nil }
         let table = try ScanCore.rawLearn(picture: phone, truth: truth, rows: learnt.rows, columns: learnt.columns)
+        // The same light with nothing cut off at white, for the wall
+        // about the work to be read in (`OwnEven.twice(light:)`).
+        let unclipped = Self.lit(
+            learnt.pixels, rows: learnt.rows, columns: learnt.columns, channels: 4, by: chart.matrix
+        )
 
         // The photograph for the screen, of the light the chart was read in.
         var small = [UInt8](repeating: 0, count: seen.rows * seen.columns * 3)
@@ -147,7 +193,7 @@ enum PhoneChart {
         }) else { return nil }
         return Made(
             file: file, whole: OwnScanFile.keeping(pixels: all.pixels, rows: all.rows, columns: all.columns),
-            shown: shownImage, chart: chart, table: table,
+            shown: shownImage, chart: chart, table: table, light: unclipped,
             seconds: ProcessInfo.processInfo.systemUptime - began
         )
     }

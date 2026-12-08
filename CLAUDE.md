@@ -282,6 +282,39 @@ uv run mypy src
   across all along it, the four by one kind of edge, a side with no
   edge left where it was. The model's own corners are not moved by it
   (tried on his scans: 1.6 % of the side at most, nothing won).
+  A wall lit past the picture's white is read in the photograph's light
+  as it was (`evenness.by_light`, `twice_by_light`, the truth; the
+  core's `frame_scan_even_light`, checked with `tools/even.py`; the
+  app's `PhoneChart.lit` and `OwnEven.twice(light:)`, its fixture and
+  numbers held by `tests/test_scan_core.py`; Mateusz 2026-12-08 17:01
+  UTC, of two scans of his Girl with a Pearl four minutes apart:
+  "Sprawdź dlaczego efekt różni się kolorystycznie, który jest
+  prawidłowy i co możemy z tym zrobić"; 17:23: "Spróbuj zadziałać w
+  obydwu sytuacjach"). The second lay under a lamp from the left, the
+  table 2.2 times lighter left of the canvas than by the chart. A
+  picture's white is the chart's, a third of that wall was past it and
+  told nothing (`TOP`), no field went through the rest, and the scan
+  stayed 1.2 to 1.4 times too light. In the true light before a picture
+  is made of it (the chart's matrix times the sensor's, nothing cut off
+  at 1, kept small with the chart: `PhoneChart.Made.light`) the same
+  wall is 0.063 off a field of 2.7 times, and the work evened by it
+  comes within a tenth of his scans in an even light (its white collar
+  a fifth). It is asked only where nothing else told the scan's light
+  (`OwnWorkFlow.lightFound`, the note's `wall.raw`), of the wall alone
+  (a mount is the scan's to read once its reflections are gone) and by
+  the corners as on the photograph taken (that light is not
+  straightened): in an even light the picture's word stays, the two
+  fits lying a hair either side of `LEFT_MOST` on such a table (0.068
+  in the picture, 0.080 in the light, of his scan four minutes
+  before). Where even that tells nothing and the first photograph's
+  wall said the light differs, the scan's page says it stayed
+  (`OwnEven.left`, `OwnScanResult.unevened`, the note's `unevened`).
+  Tried on that scan and not to be tried again: a field forced through
+  what the picture left of the wall, the wall's light carried into the
+  work (a membrane: the canvas's light is not its table's), the lamp
+  (nothing sure on dark oil paint), and asking him at the camera for
+  an even light from 2.5 times (built and taken back the same day: he
+  wants both to work).
   The sparks a canvas's weave throws back at the camera stay in a scan:
   taking them out was built and taken out again (Mateusz 2026-12-07
   13:02 UTC: "To niepotrzebna funkcja", on his Girl with a Pearl the

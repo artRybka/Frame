@@ -135,6 +135,14 @@ int frame_scan_even_find(const unsigned char* pixels, int rows, int columns, con
                          const double* surround, const double* chart, frame_scan_even_field* field, char* error,
                          int error_size);
 
+/* The same of the wall alone in the photograph's light as it was before
+ * a picture was made of it (`light`: rows × columns × 3 floats, the true
+ * light a chart set, nothing cut off at 1): `evenness.by_light`. A
+ * picture shows no light past its white, and a wall lit more than the
+ * chart tells nothing there. */
+int frame_scan_even_light(const float* light, int rows, int columns, const double* work, const double* surround,
+                          const double* chart, frame_scan_even_field* field, char* error, int error_size);
+
 /* The field in `pixels` (as above; `rows` × `columns`) by the scan's
  * pair where no wall and no border tells it: the work from one place
  * without the phone's lamp (`room`) and with it (`lit`), each

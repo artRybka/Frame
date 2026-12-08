@@ -63,6 +63,12 @@ struct OwnScanResult: View {
     /// 2026-12-07 21:52 UTC: "jeżeli jedno ze zdjęć bocznych nie wyjdzie,
     /// to składaj obraz z 2 pozostałych").
     var sides = 2
+    /// The room's light fell on the work unevenly and nothing told the
+    /// scan how, so it is as it was lit (`OwnEven.left`): said under the
+    /// picture, for him to scan it anew in an even light. His two scans
+    /// of the Girl with a Pearl of 2026-12-08 differed by that alone, and
+    /// the page showed the paler one as any other.
+    var unevened = false
     /// The white balance he sets (-1 cooler … 1 warmer; 0, as taken);
     /// nil where a colour chart set the colours, and there is no slider.
     var balance: Binding<Double>?
@@ -107,6 +113,9 @@ struct OwnScanResult: View {
         return "Odbicia usunięte z \(three ? "trzech" : "dwóch") zdjęć"
     }
 
+    /// What is said where the light stayed uneven (`unevened`).
+    static let unevenSaid = "Światło padało nierówno i nie dało się go wyrównać. Najlepiej powtórz skan w równym świetle."
+
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
@@ -146,6 +155,16 @@ struct OwnScanResult: View {
                         .multilineTextAlignment(.center)
                         .padding(.horizontal, Theme.gutter)
                         .padding(.top, 14)
+                }
+                if unevened {
+                    Text(bound: Self.unevenSaid)
+                        .font(.footnote)
+                        .foregroundStyle(.orange)
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, Theme.gutter)
+                        .padding(.top, scanned ? 6 : 14)
+                }
+                if scanned {
                     Picker("Co zachować", selection: Binding(get: { single }, set: { picked = $0 }).animation(.easeInOut(duration: OwnScanPicture.turn))) {
                         Text("Na wprost").tag(true)
                         Text("Inteligentne").tag(false)

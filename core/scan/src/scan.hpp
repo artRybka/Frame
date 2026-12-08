@@ -132,6 +132,11 @@ Even lamp_even(const cv::Mat& room, const cv::Mat& lit, double scale, const cv::
 /// frame's and `chart` a colour chart's, or null).
 Even find_even(const cv::Mat& picture, const cv::Point2d work[4], const cv::Point2d* surround,
                const cv::Point2d* chart);
+/// `evenness.by_light`: the same of the wall alone, in the photograph's
+/// light as it was before a picture was made of it (floats, the true
+/// light a chart set, nothing cut off at 1).
+Even light_even(const cv::Mat& light, const cv::Point2d work[4], const cv::Point2d* surround,
+                const cv::Point2d* chart);
 /// `evenness.apply`, in place.
 void even(cv::Mat& photo, const Even& field);
 

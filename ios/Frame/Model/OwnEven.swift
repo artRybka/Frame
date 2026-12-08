@@ -46,6 +46,18 @@ enum OwnEven {
         return spread >= (was ? saidUntil : saidFrom)
     }
 
+    /// Whether the scan's page says that the light fell unevenly and was
+    /// left so: the first photograph's wall said it differs (`first`, by
+    /// as much as the camera speaks of) and nothing told the scan made
+    /// how (`told`: a field was found, whatever it said). His Girl with
+    /// a Pearl of 2026-12-08 under a lamp from the left: the camera said
+    /// 3.1 times and "Wyrównam je w skanie", the scan found no field and
+    /// stayed 1.2 to 1.4 times too light with no word of it.
+    static func left(first: Double?, told: Bool) -> Bool {
+        guard !told, let first else { return false }
+        return first >= saidFrom
+    }
+
     /// How many times the room's light differs across the work in one of
     /// the camera's running pictures (the sensor's, lying on its side
     /// when the phone is upright), by the wall about `outline` (0–1
@@ -257,6 +269,29 @@ enum OwnEven {
         }
         let near = read(surround)
         guard let told = near, !told.border else { return (near, false) }
+        return settled(told, further: read(grown(surround ?? work, by: ringOut)), work: work)
+    }
+
+    /// The same of the wall alone in the photograph's true light as it
+    /// was before a picture was made of it (`PhoneChart.Lit`; the
+    /// server's `evenness.twice_by_light`), with the corners as they are
+    /// on the photograph taken: where a wall is lit past the picture's
+    /// white (the chart's) the picture tells nothing of it. Asked only
+    /// where nothing else told the scan's light (`OwnWorkFlow`): his
+    /// Girl with a Pearl of 2026-12-08, under a lamp from the left, was
+    /// left as it was lit, and in an even light the picture's own word
+    /// stays (on such a table the two fits lie a hair either side of
+    /// what a wall may be off, 0.068 and 0.080 at `LEFT_MOST` 0.07).
+    /// Never on the main thread.
+    static func twice(
+        light: PhoneChart.Lit, work: [[Double]], surround: [[Double]]?, chart: [[Double]]?
+    ) -> (field: ScanCore.Even?, sure: Bool) {
+        func read(_ about: [[Double]]?) -> ScanCore.Even? {
+            try? ScanCore.evenField(
+                light: light.pixels, rows: light.rows, columns: light.columns, work: work, surround: about, chart: chart
+            )
+        }
+        guard let told = read(surround) else { return (nil, false) }
         return settled(told, further: read(grown(surround ?? work, by: ringOut)), work: work)
     }
 

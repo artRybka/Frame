@@ -205,6 +205,23 @@ int frame_scan_bright_pixels(unsigned char* pixels, int rows, int columns, doubl
     }
 }
 
+namespace {
+
+// What `frame_scan_even_find` and `frame_scan_even_light` give of a field found.
+void told_field(const frame::scan::Even& found, frame_scan_even_field* field) {
+    *field = frame_scan_even_field{};
+    field->found = found.found ? 1 : 0;
+    for (int k = 0; k < 6; k++) field->light[k] = found.light[k];
+    for (int k = 0; k < 3; k++) field->red[k] = found.red[k], field->blue[k] = found.blue[k];
+    field->at[0] = found.at[0], field->at[1] = found.at[1];
+    field->left = found.left;
+    field->sides = found.sides;
+    field->spread = found.spread;
+    field->border = found.border ? 1 : 0;
+}
+
+}  // namespace
+
 int frame_scan_even_find(const unsigned char* pixels, int rows, int columns, const double* work,
                          const double* surround, const double* chart, frame_scan_even_field* field, char* error,
                          int error_size) {
@@ -215,16 +232,27 @@ int frame_scan_even_find(const unsigned char* pixels, int rows, int columns, con
         const double* given[3] = {work, surround, chart};
         for (int q = 0; q < 3; q++)
             for (int k = 0; given[q] && k < 4; k++) quads[q][k] = cv::Point2d(given[q][2 * k], given[q][2 * k + 1]);
-        auto found = frame::scan::find_even(photo, quads[0], surround ? quads[1] : nullptr, chart ? quads[2] : nullptr);
-        *field = frame_scan_even_field{};
-        field->found = found.found ? 1 : 0;
-        for (int k = 0; k < 6; k++) field->light[k] = found.light[k];
-        for (int k = 0; k < 3; k++) field->red[k] = found.red[k], field->blue[k] = found.blue[k];
-        field->at[0] = found.at[0], field->at[1] = found.at[1];
-        field->left = found.left;
-        field->sides = found.sides;
-        field->spread = found.spread;
-        field->border = found.border ? 1 : 0;
+        told_field(frame::scan::find_even(photo, quads[0], surround ? quads[1] : nullptr, chart ? quads[2] : nullptr),
+                   field);
+        return 0;
+    } catch (const std::exception& err) {
+        return failed(err.what(), error, error_size);
+    } catch (...) {
+        return failed("the light could not be looked at", error, error_size);
+    }
+}
+
+int frame_scan_even_light(const float* light, int rows, int columns, const double* work, const double* surround,
+                          const double* chart, frame_scan_even_field* field, char* error, int error_size) {
+    try {
+        if (!light || rows <= 0 || columns <= 0 || !work || !field) return failed("no light or no work", error, error_size);
+        cv::Mat photo(rows, columns, CV_32FC3, const_cast<float*>(light));
+        cv::Point2d quads[3][4];
+        const double* given[3] = {work, surround, chart};
+        for (int q = 0; q < 3; q++)
+            for (int k = 0; given[q] && k < 4; k++) quads[q][k] = cv::Point2d(given[q][2 * k], given[q][2 * k + 1]);
+        told_field(frame::scan::light_even(photo, quads[0], surround ? quads[1] : nullptr, chart ? quads[2] : nullptr),
+                   field);
         return 0;
     } catch (const std::exception& err) {
         return failed(err.what(), error, error_size);

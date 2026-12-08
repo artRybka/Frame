@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <stdexcept>
 
 namespace frame::scan {
@@ -146,21 +147,31 @@ Told told_by(const Places& places, int rows, int columns, const std::vector<int>
 
 // A place of the small picture in linear light, and whether anything can
 // be told by it (`usable` in `evenness.find`).
+// The small picture is of 8 bits (sRGB) or the light itself (floats,
+// `evenness.by_light`: nothing is past a picture's white there, `top`).
 struct Light {
     const cv::Mat& small;
+    const bool bytes;
+    const double top;
     double lin[256];
 
-    explicit Light(const cv::Mat& picture) : small(picture) {
+    explicit Light(const cv::Mat& picture)
+        : small(picture), bytes(picture.type() == CV_8UC3),
+          top(bytes ? TOP : std::numeric_limits<double>::infinity()) {
         for (int v = 0; v < 256; v++) lin[v] = linear8(v);
     }
     cv::Vec3d at(int x, int y) const {
+        if (!bytes) {
+            const cv::Vec3f& p = small.at<cv::Vec3f>(y, x);
+            return cv::Vec3d(p[0], p[1], p[2]);
+        }
         const cv::Vec3b& p = small.at<cv::Vec3b>(y, x);
         return cv::Vec3d(lin[p[0]], lin[p[1]], lin[p[2]]);
     }
     static double seen(const cv::Vec3d& c) { return c[0] * LUMA[0] + c[1] * LUMA[1] + c[2] * LUMA[2]; }
-    static bool usable(const cv::Vec3d& c) {
+    bool usable(const cv::Vec3d& c) const {
         double most = std::max(std::max(c[0], c[1]), c[2]), least = std::min(std::min(c[0], c[1]), c[2]);
-        return seen(c) > DARK && most < TOP && least > 0;
+        return seen(c) > DARK && most < top && least > 0;
     }
 };
 
@@ -186,7 +197,7 @@ Told by_wall(const Light& light, const cv::Point2d outer[4], const cv::Point2d* 
         for (int x = 0; x < columns; x++) {
             if (!f[x] || n[x] || (a && a[x])) continue;
             cv::Vec3d c = light.at(x, y);
-            if (Light::usable(c)) ring.add(x, y, c);
+            if (light.usable(c)) ring.add(x, y, c);
         }
     }
     if (int(ring.size()) < 4 * SIDE_FEW) return Told();
@@ -245,7 +256,7 @@ Told by_band(const Light& light, const cv::Point2d work[4], double deeper) {
         for (int x = 0; x < columns; x++) {
             if (!o[x] || w[x]) continue;
             cv::Vec3d c = light.at(x, y);
-            bool fine = Light::usable(c) && Light::seen(c) >= BORDER_LIGHT;
+            bool fine = light.usable(c) && Light::seen(c) >= BORDER_LIGHT;
             xs.push_back(x), ys.push_back(y), there.push_back(c), good.push_back(fine);
             if (fine) red.push_back(std::log(c[0] / c[1])), blue.push_back(std::log(c[2] / c[1]));
         }
@@ -508,9 +519,12 @@ Even lamp_even(const cv::Mat& room, const cv::Mat& lit, double scale, const cv::
     return found;
 }
 
-Even find_even(const cv::Mat& picture, const cv::Point2d work[4], const cv::Point2d* surround,
-               const cv::Point2d* chart) {
-    if (picture.type() != CV_8UC3) throw std::runtime_error("even: the photograph is not rows × columns × 3 of 8 bits");
+namespace {
+
+// `evenness._found`: the field in `picture` (8 bits, or the light itself
+// in floats), a plain border of the work's own looked for where `mount`.
+Even found_even(const cv::Mat& picture, const cv::Point2d work[4], const cv::Point2d* surround,
+                const cv::Point2d* chart, bool mount) {
     Even none;
     double scale = std::min(1.0, double(SIDE) / std::max(picture.rows, picture.cols));
     cv::Mat small = picture;
@@ -529,7 +543,8 @@ Even find_even(const cv::Mat& picture, const cv::Point2d work[4], const cv::Poin
         outer[k] = cv::Point2d(p.x * columns, p.y * rows);
         if (chart) charted[k] = cv::Point2d(chart[k].x * columns, chart[k].y * rows);
     }
-    Told told = by_border(light, own);
+    Told told;
+    if (mount) told = by_border(light, own);
     const bool border = told.found;
     if (!told.found) told = by_wall(light, outer, chart ? charted : nullptr);
     if (!told.found) return none;
@@ -563,6 +578,20 @@ Even find_even(const cv::Mat& picture, const cv::Point2d work[4], const cv::Poin
     found.spread = rounded(spread, 1e3);
     found.border = border;
     return found;
+}
+
+}  // namespace
+
+Even find_even(const cv::Mat& picture, const cv::Point2d work[4], const cv::Point2d* surround,
+               const cv::Point2d* chart) {
+    if (picture.type() != CV_8UC3) throw std::runtime_error("even: the photograph is not rows × columns × 3 of 8 bits");
+    return found_even(picture, work, surround, chart, true);
+}
+
+Even light_even(const cv::Mat& light, const cv::Point2d work[4], const cv::Point2d* surround,
+                const cv::Point2d* chart) {
+    if (light.type() != CV_32FC3) throw std::runtime_error("even: the light is not rows × columns × 3 floats");
+    return found_even(light, work, surround, chart, false);
 }
 
 void even(cv::Mat& photo, const Even& field) {
