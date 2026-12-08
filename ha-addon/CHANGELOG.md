@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.145.576
+
+- Galeria: podpowiedzi pokazują prawdziwy ruch dzieła (przewinięcie,
+  siatka, całe dzieło, serce w rogu).
+
 ## 1.145.575
 
 - Skan własnego dzieła, ekran „Kadr”: gdy model nie znajdzie dzieła,
