@@ -504,7 +504,7 @@ struct GalleryView: View {
                 if works.isEmpty { emptyState }
             }
             .overlay(alignment: .bottom) {
-                if let tip { GalleryTipShown(tip: tip, clock: tipClock) }
+                if let tip { GalleryTipShown(tip: tip, clock: tipClock).transition(TipOut.pour) }
             }
             .overlay {
                 // The first of the new works coming out of the glow.

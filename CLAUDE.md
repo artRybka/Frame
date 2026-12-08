@@ -236,11 +236,12 @@ uv run mypy src
   on through the pages' UIKit scroll view, drawn back by the camera,
   pressed and shown whole, the corner's heart lit without a heart given;
   12:29: "Muszą wykonywać faktyczny ruch kart, a nie udawany"). A hint
-  from an edge pours out of that edge as a black drop with its icon in a
-  round drop at its end (`EdgeDrop`), the others are a black circle in the
+  from an edge pours out of that edge as a black drop (`EdgeDrop`), the
+  others are a black circle in the
   middle with their words flowing out of it (`TipDrip`; 2026-12-08 18:29:
   "a-kropla, ale tylko dla bocznych"), coming and going by one number
-  (`TipOut`, `GalleryTipShown`), none is given in the grid, and
+  (`TipOut`, read under the transition that sets it: read above it, it
+  stayed 1 and nothing poured), none is given in the grid, and
   any finger on the screen takes a hint away at once (`TouchWatch`;
   17:21: "jakiekolwiek machnięcie czy stuknięcie musi zatrzymywać i
   chować podpowiedzi").

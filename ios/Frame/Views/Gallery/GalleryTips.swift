@@ -195,7 +195,11 @@ extension EnvironmentValues {
 }
 
 /// The hint's transition: `tipOut` from 0 to 1 coming, back to 0 going.
+/// Put on the hint where it is shown (`GalleryView`): the hint reads the
+/// number under it (`TipBody`).
 struct TipOut: ViewModifier, Animatable {
+    static let pour = AnyTransition.modifier(active: TipOut(out: 0), identity: TipOut(out: 1))
+
     var out: Double
 
     var animatableData: Double {
@@ -220,29 +224,37 @@ struct GalleryTipShown: View {
     let tip: GalleryTip
     let clock: Double
 
-    /// How much larger the icon is in the middle (96 pt).
-    static let large: CGFloat = 2.4
-    /// Between the circle and its words.
-    static let gap: CGFloat = 14
+    /// How much larger the icon is in the middle (80 pt).
+    static let large: CGFloat = 2
+    /// Between the circle and its words (19:00: "podpisy bliżej ikony").
+    static let gap: CGFloat = 6
+
+    var body: some View {
+        TipBody(tip: tip, clock: clock)
+            .allowsHitTesting(false)
+            .accessibilityElement(children: .combine)
+    }
+}
+
+/// The hint's drawing, by how far it is out (`tipOut`, read here, under
+/// the transition that sets it).
+private struct TipBody: View {
+    let tip: GalleryTip
+    let clock: Double
 
     @Environment(\.tipOut) private var out
 
     var body: some View {
-        Group {
-            switch tip {
-            case .grid, .away:
-                let leading = tip == .grid
-                drop(leading: leading)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: leading ? .leading : .trailing)
-                    .ignoresSafeArea(edges: .horizontal)
-            case .next, .heart, .hold:
-                drip
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
+        switch tip {
+        case .grid, .away:
+            let leading = tip == .grid
+            drop(leading: leading)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: leading ? .leading : .trailing)
+                .ignoresSafeArea(edges: .horizontal)
+        case .next, .heart, .hold:
+            drip
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .transition(.modifier(active: TipOut(out: 0), identity: TipOut(out: 1)))
-        .allowsHitTesting(false)
-        .accessibilityElement(children: .combine)
     }
 
     private var words: some View {
@@ -253,22 +265,17 @@ struct GalleryTipShown: View {
             .minimumScaleFactor(0.8)
     }
 
-    /// The words in a drop out of the screen's edge, the icon larger in a
-    /// round drop at its end (18:48: "Krople - powiększ ikonki (kółko na
-    /// ikonkę większe wylane z paska)").
+    /// The icon and the words in a drop out of the screen's edge, as in
+    /// the sketch (19:00: "Cofnij te powiększone ikony").
     private func drop(leading: Bool) -> some View {
-        let icon = TipIcon(tip: tip, clock: clock, scale: EdgeDrop.icon, ground: .black)
-            .padding(EdgeDrop.rim)
-        let text = words.opacity(TipMotion.part(out, 0.6, 0.95))
-        return HStack(spacing: 6) {
-            if leading {
-                text.padding(.leading, 18)
-                icon
-            } else {
-                icon
-                text.padding(.trailing, 18)
-            }
+        HStack(spacing: 10) {
+            TipIcon(tip: tip, clock: clock, ground: .black)
+            words
         }
+        .padding(.leading, 8)
+        .padding(.trailing, 22)
+        .padding(.vertical, 7)
+        .opacity(TipMotion.part(out, 0.65, 1))
         .background {
             EdgeDrop(leading: leading, out: out)
                 .fill(.black)
@@ -280,8 +287,8 @@ struct GalleryTipShown: View {
     private var drip: some View {
         let shown = TipMotion.part(out, 0, 0.5)
         let words = TipMotion.part(out, 0.3, 1)
-        return VStack(spacing: Self.gap) {
-            TipIcon(tip: tip, clock: clock, scale: Self.large, ground: .black)
+        return VStack(spacing: GalleryTipShown.gap) {
+            TipIcon(tip: tip, clock: clock, scale: GalleryTipShown.large, ground: .black)
                 .scaleEffect(max(0.001, shown))
             self.words
                 .padding(.horizontal, 18)
@@ -289,40 +296,31 @@ struct GalleryTipShown: View {
                 .opacity(TipMotion.part(words, 0.6, 1))
         }
         .background {
-            TipDrip(circle: TipIcon.size * Self.large, gap: Self.gap, shown: shown, words: words)
+            TipDrip(circle: TipIcon.size * GalleryTipShown.large, gap: GalleryTipShown.gap, shown: shown, words: words)
                 .fill(.black)
                 .shadow(color: .black.opacity(0.32 * TipMotion.clamp(out)), radius: 18, y: 8)
         }
     }
 }
 
-/// A drop out of the screen's edge: a bar flat on it, its neck curving
-/// into the edge (the phone's black about the screen) and widest while it
-/// pours, and at its end a round drop larger than the bar holding the
-/// icon. First a bump swells out of the edge, the bar runs out to its
-/// length, and the round drop swells at its tip.
+/// A drop out of the screen's edge: flat on it and round away from it, as
+/// wide as the hint once out, with its neck curving into the edge (the
+/// phone's black about the screen), widest while it pours. First a bump
+/// swells out of the edge, then it stretches out to its words.
 struct EdgeDrop: Shape {
     let leading: Bool
     let out: Double
 
-    /// The icon in the round drop (72 pt) and the black about it.
-    static let icon: CGFloat = 1.8
-    static let rim: CGFloat = 6
-    /// The bar's height.
-    static let bar: CGFloat = 44
-
     func path(in rect: CGRect) -> Path {
         typealias M = TipMotion
-        let swell = CGFloat(M.out(M.part(out, 0, 0.4))), run = CGFloat(max(0, (out - 0.15) / 0.6))
-        let bloom = CGFloat(max(0, (out - 0.5) / 0.5))
+        let swell = CGFloat(M.out(M.part(out, 0, 0.45))), stretch = CGFloat(max(0, (out - 0.25) / 0.75))
         guard swell > 0 else { return Path() }
-        let round = rect.height / 2, length = rect.width - round
-        let h = Self.bar * (0.55 + 0.45 * swell), top = rect.midY - h / 2, bottom = rect.midY + h / 2
-        let reach = h / 2 * swell + (length - h / 2) * run
+        let h = rect.height * (0.55 + 0.45 * swell), top = rect.midY - h / 2, bottom = rect.midY + h / 2
+        let reach = h / 2 * swell + (rect.width - h / 2) * stretch
         var shape = Path(roundedRect: CGRect(x: -h, y: top, width: h + reach, height: h),
                          cornerSize: CGSize(width: min(h / 2, reach), height: min(h / 2, reach)),
                          style: .continuous)
-        // Where the bar leaves the edge, the black curves into it.
+        // Where the drop leaves the edge, the black curves into it.
         let neck = 16 * swell * CGFloat(1 - 0.55 * M.part(out, 0.5, 1))
         if neck > 0.5 {
             var curve = Path()
@@ -333,25 +331,6 @@ struct EdgeDrop: Shape {
                 curve.closeSubpath()
             }
             shape = shape.union(curve)
-        }
-        // The round drop at the bar's tip, joined to it by soft curves.
-        let r = round * bloom
-        if r > h / 2 {
-            let x = min(reach, length), y = rect.midY
-            shape = shape.union(Path(ellipseIn: CGRect(x: x - r, y: y - r, width: 2 * r, height: 2 * r)))
-            let meet = sqrt(r * r - h * h / 4), soft = 10 * CGFloat(M.part(out, 0.5, 1))
-            if soft > 0.5 {
-                var join = Path()
-                for (edge, side) in [(top, CGFloat(-1)), (bottom, CGFloat(1))] {
-                    let lift = min(soft * 0.8, r - h / 2)
-                    let onCircle = CGPoint(x: x - sqrt(max(0, r * r - pow(h / 2 + lift, 2))), y: y + side * (h / 2 + lift))
-                    join.move(to: CGPoint(x: x - meet - soft, y: edge))
-                    join.addQuadCurve(to: onCircle, control: CGPoint(x: x - meet, y: edge))
-                    join.addLine(to: CGPoint(x: x, y: y))
-                    join.closeSubpath()
-                }
-                shape = shape.union(join)
-            }
         }
         if leading { return shape.offsetBy(dx: rect.minX, dy: 0) }
         return shape.applying(CGAffineTransform(a: -1, b: 0, c: 0, d: 1, tx: rect.maxX, ty: 0))
