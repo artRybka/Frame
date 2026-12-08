@@ -238,9 +238,11 @@ uv run mypy src
   12:29: "Muszą wykonywać faktyczny ruch kart, a nie udawany"). A hint
   from an edge pours out of that edge as a black drop (`EdgeDrop`), the
   others are a black circle in the
-  middle with their words flowing out of it, one shape whose neck is arcs
-  touching both (`TipDrip`; 2026-12-08 18:29: "a-kropla, ale tylko dla
-  bocznych"; 19:17, of a circle on a stalk: "Musi wyglądać idealnie"), coming and going by one animated
+  middle (60 pt) with their words in a capsule of its own under it
+  (`TipDrip`; 2026-12-08 18:29: "a-kropla, ale tylko dla bocznych"; the
+  words flowing out of the circle on a stalk, then the two as one liquid
+  shape, were built and refused, 19:33: "To brzydko wygląda. … Podpis
+  jednak jako osobny kształt."), coming and going by one animated
   number (`GalleryView`'s `tipOut`, `GalleryTipShown.out`; a transition
   carrying it never poured on the simulator, the hint came whole), none is given in the grid, and
   any finger on the screen takes a hint away at once (`TouchWatch`;

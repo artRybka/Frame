@@ -187,7 +187,7 @@ struct TipNudge: GeometryEffect {
 /// wypływa z kółka"). A gesture from an edge pours out of that edge as a
 /// black drop, flat on it, its neck curving into the phone's own black
 /// (`EdgeDrop`); the others are a black circle in the middle with their
-/// icon, the words flowing out of its bottom as a second drop (`TipDrip`).
+/// icon and, apart under it, a black capsule with the words (`TipDrip`).
 struct GalleryTipShown: View, Animatable {
     let tip: GalleryTip
     let clock: Double
@@ -204,13 +204,12 @@ struct GalleryTipShown: View, Animatable {
     /// How much larger the icon is in the middle (60 pt; 19:27: "Chyba są
     /// troszkę za duże").
     static let large: CGFloat = 1.5
-    /// Between the circle and its words (19:00: "podpisy bliżej ikony"):
-    /// what the neck's arcs fill (`TipDrip`), and those arcs' radius.
-    static let gap: CGFloat = 10
-    static let fillet: CGFloat = 19
-    /// The words under the circle, and the black about them.
-    static let lettering: CGFloat = 15
-    static let about = CGSize(width: 15, height: 7.5)
+    /// Between the circle and its words (19:00: "podpisy bliżej ikony").
+    static let gap: CGFloat = 8
+    /// The words under the circle, as large as the side drops' (19:33:
+    /// "Tekst duży jak przy bocznych"), and the black about them.
+    static let lettering: CGFloat = 16
+    static let about = CGSize(width: 18, height: 10)
 
     var body: some View {
         TipBody(tip: tip, clock: clock, out: out)
@@ -278,7 +277,7 @@ private struct TipBody: View {
         }
         .background {
             TipDrip(circle: TipIcon.size * GalleryTipShown.large, gap: GalleryTipShown.gap,
-                    fillet: GalleryTipShown.fillet, shown: shown, words: words)
+                    shown: shown, words: words)
                 .fill(.black)
                 .shadow(color: .black.opacity(0.32 * TipMotion.clamp(out)), radius: 18, y: 8)
         }
@@ -319,19 +318,16 @@ struct EdgeDrop: Shape {
     }
 }
 
-/// The circle in the middle and its words flowing out of its bottom, one
-/// liquid shape (Mateusz 2026-12-08 19:17, of the circle on a thin stalk:
-/// "Te na środku nie wyglądają idealnie. … Musi wyglądać idealnie."): the
-/// circle `circle` across at the top of `rect`, the words' capsule as wide
-/// as `rect` at its bottom, `gap` between them, and the two joined by a
-/// neck whose sides are arcs of radius `fillet` touching both, the circle
-/// and the capsule's top, with no corner anywhere. `shown` grows the
-/// circle, `words` (0 to 1) lets the capsule drip out of it and stretch to
-/// its width, the neck's arcs growing with it.
+/// The circle in the middle and, apart under it, its words' capsule
+/// (Mateusz 2026-12-08 19:33, of the two as one liquid shape: "To brzydko
+/// wygląda. … Podpis jednak jako osobny kształt."): the circle `circle`
+/// across at the top of `rect`, the capsule as wide as `rect` at its
+/// bottom, `gap` between them. `shown` grows the circle; `words` (0 to 1)
+/// lets the capsule swell where it lies, first a bead, then out to its
+/// width, as the side drops run out of their edge.
 struct TipDrip: Shape {
     let circle: CGFloat
     let gap: CGFloat
-    var fillet: CGFloat = 24
     let shown: Double
     let words: Double
 
@@ -341,49 +337,13 @@ struct TipDrip: Shape {
         let r = circle / 2 * shown, mid = rect.midX, centre = circle / 2
         guard r > 0.5 else { return Path() }
         var path = Path(ellipseIn: CGRect(x: mid - r, y: centre - r, width: 2 * r, height: 2 * r))
-        let fall = CGFloat(M.out(M.part(words, 0, 0.5))), stretch = max(0, (words - 0.25) / 0.75)
-        guard fall > 0 else { return path.offsetBy(dx: 0, dy: rect.minY) }
+        let swell = CGFloat(M.out(M.part(words, 0, 0.45))), stretch = max(0, (words - 0.25) / 0.75)
+        guard swell > 0 else { return path.offsetBy(dx: 0, dy: rect.minY) }
         let full = rect.height - circle - gap
-        let h = full * (0.5 + 0.5 * fall)
-        let w = h + (rect.width - h) * stretch
-        let below = centre + r
-        let top = below - 0.6 * h + (0.6 * h + gap) * fall
-        path = path.union(Path(roundedRect: CGRect(x: mid - w / 2, y: top, width: w, height: h),
-                               cornerSize: CGSize(width: h / 2, height: h / 2), style: .continuous))
-        // The neck: on each side an arc touching the circle and the
-        // capsule's top (its middle `f` above the top, `r + f` from the
-        // circle's), drawn point by point from the top up to the circle.
-        // The two are one from the first: a strip down the middle holds
-        // them together while the capsule is still too narrow for arcs.
-        let strip = min(w / 2, r * 0.3)
-        path = path.union(Path(CGRect(x: mid - strip, y: centre, width: 2 * strip, height: top + 2 - centre)))
-        // The arcs as large as the capsule's flat top has room for: how
-        // far aside one's middle lies grows with its radius, `aside`² =
-        // r² − d² + 2f(r + d) for the top `d` under the circle's middle.
-        let down = top - centre, room = w / 2 - h / 2
-        let fits = (room * room - r * r + down * down) / (2 * (r + down))
-        let f = min(fillet * fall, fits)
-        let rise = top - f - centre, reach = (r + f) * (r + f) - rise * rise
-        if f > 1, reach > 0, down > 0 {
-            let aside = sqrt(reach)
-            for side in [CGFloat(-1), CGFloat(1)] {
-                let fx = mid + side * aside, fy = top - f
-                let from = CGFloat.pi / 2
-                var to = atan2(centre - fy, mid - fx)
-                if side > 0, to < 0 { to += 2 * .pi }
-                var neck = Path()
-                let steps = 24
-                for step in 0 ... steps {
-                    let angle = from + (to - from) * CGFloat(step) / CGFloat(steps)
-                    let point = CGPoint(x: fx + f * cos(angle), y: fy + f * sin(angle))
-                    if step == 0 { neck.move(to: point) } else { neck.addLine(to: point) }
-                }
-                neck.addLine(to: CGPoint(x: mid, y: centre))
-                neck.addLine(to: CGPoint(x: mid, y: top + 2))
-                neck.closeSubpath()
-                path = path.union(neck)
-            }
-        }
+        let h = full * swell, w = h + (rect.width - h) * stretch
+        let middle = circle + gap + full / 2
+        path.addRoundedRect(in: CGRect(x: mid - w / 2, y: middle - h / 2, width: w, height: h),
+                            cornerSize: CGSize(width: h / 2, height: h / 2), style: .continuous)
         return path.offsetBy(dx: 0, dy: rect.minY)
     }
 }
