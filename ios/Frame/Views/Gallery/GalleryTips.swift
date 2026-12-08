@@ -34,7 +34,7 @@ enum GalleryTip: String, CaseIterable {
         case .back: "Stuknij kafelek: wracasz do dzieła"
         case .heart: "Stuknij dwa razy: serce"
         case .hold: "Przytrzymaj: całe dzieło"
-        case .away: "Od prawej krawędzi: Odkrywaj"
+        case .away: "Od prawej krawędzi: wyjście z Galerii"
         }
     }
 
@@ -331,14 +331,31 @@ private struct TipPen {
                     }
                 }
             } else {
-                // Odkrywaj's tab, two by two.
-                let p = M.part(t, 0.65, 1.0)
-                for row in 0 ..< 2 {
-                    for column in 0 ..< 2 {
-                        let from = Double(row + column) * 0.15
-                        let q = M.out(M.part(p, from, from + 0.6))
-                        square((Double(column) - 0.5) * 8, (Double(row) - 0.5) * 8, 6 * q, 1.4, shown)
-                    }
+                // Out of Galeria: a frame open on its left and an arrow
+                // leaving it the way the work goes (Mateusz 2026-12-08:
+                // "wyjście … związaną z zamknięciem galerii, ale nie
+                // przejściem do odkrywaj").
+                let p = M.part(t, 0.65, 1.05)
+                var frame = Path()
+                frame.move(to: at(1, -5))
+                frame.addLine(to: at(1, -8))
+                frame.addLine(to: at(9, -8))
+                frame.addLine(to: at(9, 8))
+                frame.addLine(to: at(1, 8))
+                frame.addLine(to: at(1, 5))
+                context.stroke(frame, with: .color(white(shown * M.out(M.part(p, 0, 0.4)))),
+                               style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
+                let q = M.out(M.part(p, 0.2, 1))
+                if q > 0 {
+                    let head = 5 - 15 * q
+                    var arrow = Path()
+                    arrow.move(to: at(5, 0))
+                    arrow.addLine(to: at(head, 0))
+                    arrow.move(to: at(head + 4, -4))
+                    arrow.addLine(to: at(head, 0))
+                    arrow.addLine(to: at(head + 4, 4))
+                    context.stroke(arrow, with: .color(white(shown)),
+                                   style: StrokeStyle(lineWidth: 2.2, lineCap: .round, lineJoin: .round))
                 }
             }
         case .back:
