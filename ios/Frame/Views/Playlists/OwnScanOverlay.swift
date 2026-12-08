@@ -31,8 +31,6 @@ struct OwnScanLook: Equatable {
     var dim = false
     /// The room's light falls on the work unevenly (`OwnEven.said`).
     var uneven = false
-    /// So unevenly that he is asked for an even light (`OwnEven.much`).
-    var harsh = false
     /// More works than one are in the picture and he has pointed at none
     /// (`OwnCameraSession.crowded`).
     var several = false
@@ -130,9 +128,6 @@ struct OwnScanLook: Equatable {
         if dim { return "Mało światła. Doświetl dzieło, jeśli możesz." }
         if number == 1 {
             if several { return "Kilka dzieł w kadrze. Stuknij to, które skanujesz." }
-            // (So uneven a light is not promised to be evened: his Girl
-            // with a Pearl of 2026-12-08 stayed as it was lit.)
-            if harsh { return "Światło pada bardzo nierówno. Ustaw dzieło w równym świetle, jeśli możesz." }
             return uneven
                 ? "Światło pada na dzieło nierówno. Wyrównam je w skanie."
                 : "Stań na wprost dzieła. Zdjęcie zrobi się samo."

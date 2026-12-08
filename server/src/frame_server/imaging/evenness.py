@@ -271,22 +271,57 @@ def find(
     told by the wall about ``work`` (its corners 0–1 across and down, from
     the top left round by the right; ``surround``: its frame's, where one
     was found; ``chart``: a colour chart's); None where no wall tells."""
-    h, w = picture.shape[:2]
-    scale = min(1.0, SIDE / max(h, w))
-    small: NDArray[Any] = picture
-    if scale < 1:
-        size = (max(1, round(w * scale)), max(1, round(h * scale)))
-        small = cv2.resize(picture, size, interpolation=cv2.INTER_AREA)
-    rows, columns = small.shape[:2]
-    light = _linear(small)
+    return _found(_linear(_small(picture, SIDE)), work, surround, chart, top=TOP, border=True)
+
+
+def by_light(
+    light: NDArray[np.float32],
+    work: Quad,
+    surround: Quad | None = None,
+    chart: Quad | None = None,
+) -> Field | None:
+    """:func:`find` of the wall alone in the photograph's light as it was
+    before a picture was made of it (H × W × 3, the true light a chart
+    set, ``rawchart``'s matrix times the sensor's, nothing cut off at 1).
+
+    A picture shows no light past its white, and its white is the
+    chart's: a wall lit more than the chart is past it, and such places
+    tell nothing (:data:`TOP`). His Girl with a Pearl of 2026-12-08 lay
+    on a blue table with a lamp's light from the left, 2.2 times the
+    chart's left of the canvas: the wall's blue was past the picture's
+    white there, a third of the ring told nothing, and no field went
+    through the rest; the scan stayed as it was lit, 1.2 to 1.4 times too
+    light (Mateusz 17:01 UTC, of that scan and one in an even light four
+    minutes before: "Sprawdź dlaczego efekt różni się kolorystycznie";
+    17:23: "Spróbuj zadziałać w obydwu sytuacjach"). In the light itself
+    the same wall is 0.063 off a field of 2.7 times, and the work evened
+    by it within a tenth of his scans in an even light. A mount is not
+    looked for here: under glass the room lies on it in the first
+    photograph, and it is read in the scan made of the three."""
+    small = np.asarray(_small(np.asarray(light, np.float32), SIDE), np.float64)
+    return _found(small, work, surround, chart, top=math.inf, border=False)
+
+
+def _found(
+    light: Floats,
+    work: Quad,
+    surround: Quad | None,
+    chart: Quad | None,
+    top: float,
+    border: bool,
+) -> Field | None:
+    """:func:`find` in ``light`` (linear, no longer than :data:`SIDE`):
+    what is as light as ``top`` or more tells nothing; a plain border of
+    the work's own is looked for where ``border`` says."""
+    rows, columns = light.shape[:2]
     seen = light @ np.array(LUMA)
 
     size_ = np.array([columns, rows], np.float64)
     quad = np.array(work, np.float64)
     charted = np.array(chart, np.float64) if chart is not None else None
-    usable = (seen > DARK) & (light.max(axis=2) < TOP) & (light.min(axis=2) > 0)
+    usable = (seen > DARK) & (light.max(axis=2) < top) & (light.min(axis=2) > 0)
 
-    told = _by_border(light, seen, usable, quad * size_)
+    told = _by_border(light, seen, usable, quad * size_) if border else None
     border = told is not None
     if told is None:
         outer = np.array(surround if surround is not None else work, np.float64) * size_
@@ -703,6 +738,21 @@ def twice(
         return told, False
     outer = _grown(np.array(surround if surround is not None else work, np.float64), RING_OUT)
     further = find(picture, work, [(float(x), float(y)) for x, y in outer], chart)
+    return settled(told, further, work)
+
+
+def twice_by_light(
+    light: NDArray[np.float32],
+    work: Quad,
+    surround: Quad | None = None,
+    chart: Quad | None = None,
+) -> tuple[Field | None, bool]:
+    """:func:`twice` of :func:`by_light`."""
+    told = by_light(light, work, surround, chart)
+    if told is None:
+        return None, False
+    outer = _grown(np.array(surround if surround is not None else work, np.float64), RING_OUT)
+    further = by_light(light, work, [(float(x), float(y)) for x, y in outer], chart)
     return settled(told, further, work)
 
 

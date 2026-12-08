@@ -1319,31 +1319,23 @@ final class OwnWorksTests: XCTestCase {
     /// kolorystycznie, który jest prawidłowy i co możemy z tym zrobić."
     /// The second was lit from the left, 3.1 times by its wall: the camera
     /// promised to even it, the pair was spared, and the scan made found
-    /// no field and stayed as it was lit, with no word of it.
-    func testLightTooUnevenIsHisToMendAndSaidWhereItStayed() {
-        // At the camera: asked for an even light, not promised one.
-        XCTAssertFalse(OwnEven.much(2.4, was: false))
-        XCTAssertTrue(OwnEven.much(2.5, was: false))
-        XCTAssertTrue(OwnEven.much(2.3, was: true))
-        XCTAssertFalse(OwnEven.much(2.1, was: true))
-        XCTAssertFalse(OwnEven.much(nil, was: true))
+    /// no field and stayed as it was lit, with no word of it. 17:23:
+    /// "Spróbuj zadziałać w obydwu sytuacjach": the camera's word and the
+    /// spared pair stay, the wall is read in the photograph's light
+    /// (`PhoneScanTests`), and where even that tells nothing he is told.
+    func testLightLeftUnevenIsSaidAndASureWallSparesThePairHoweverUneven() {
         var look = OwnScanLook(number: 1)
         look.uneven = true
         XCTAssertEqual(look.said(), "Światło pada na dzieło nierówno. Wyrównam je w skanie.")
-        look.harsh = true
-        XCTAssertEqual(look.said(), "Światło pada bardzo nierówno. Ustaw dzieło w równym świetle, jeśli możesz.")
-        // (Little light is said before it, as before.)
-        look.dim = true
-        XCTAssertEqual(look.said(), "Mało światła. Doświetl dzieło, jeśli możesz.")
 
-        // So uneven a wall spares the scan no pair, however sure.
         var told = ScanCore.Even(
             light: [0, -0.9, 0.2, 0, 0, 0], red: [0, 0, 0], blue: [0, 0, 0], at: [0.5, 0.5],
             left: 0.06, sides: 4, spread: 2.4
         )
         XCTAssertTrue(OwnAhead.spares(OwnAhead.Light(field: told, sure: true)))
         told.spread = 3.123
-        XCTAssertFalse(OwnAhead.spares(OwnAhead.Light(field: told, sure: true)))
+        XCTAssertTrue(OwnAhead.spares(OwnAhead.Light(field: told, sure: true)))
+        XCTAssertFalse(OwnAhead.spares(OwnAhead.Light(field: told, sure: false)))
 
         // The scan's page: the first photograph said the light differs
         // and nothing told the scan made how.

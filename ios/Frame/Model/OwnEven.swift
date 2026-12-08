@@ -36,26 +36,6 @@ enum OwnEven {
     /// no more (so that the word does not flicker).
     static let saidFrom = 1.6
     static let saidUntil = 1.4
-    /// From how many times more light on one side of the work than on
-    /// another he is asked for an even light instead (and under what no
-    /// more), and a wall's word in the first photograph spares the scan
-    /// its pair no longer (`OwnAhead.spares`). His two scans of the Girl
-    /// with a Pearl of 2026-12-08, four minutes apart ("Sprawdź dlaczego
-    /// efekt różni się kolorystycznie, który jest prawidłowy i co możemy
-    /// z tym zrobić"): in the first the table about the canvas was lit
-    /// evenly (1.7 times by its wall, evened), in the second a light from
-    /// the left lay 2.2 times stronger on the table left of the canvas
-    /// than by the colour chart and 0.8 right of it. The camera said 3.1
-    /// times and "Wyrównam je w skanie", the wall was sure and the pair
-    /// spared; the scan then found no field in the same wall (a third of
-    /// it past the chart's white, and its shadows no smooth light), so
-    /// the work stayed 1.4 to 1.7 times too light where the light fell.
-    /// Nothing made of those photographs put it right: the wall's field
-    /// forced, the wall's light carried into the work, the lamp (on dark
-    /// oil paint it tells nothing sure). Light so uneven is his to mend
-    /// before the photograph.
-    static let muchFrom = 2.5
-    static let muchUntil = 2.2
     /// The long side the camera's running picture is looked at in.
     static let liveSide = 384
 
@@ -66,17 +46,13 @@ enum OwnEven {
         return spread >= (was ? saidUntil : saidFrom)
     }
 
-    /// Whether he is asked at the camera for an even light: the light
-    /// differs by more than a scan has been evened of surely (`muchFrom`).
-    static func much(_ spread: Double?, was: Bool) -> Bool {
-        guard let spread else { return false }
-        return spread >= (was ? muchUntil : muchFrom)
-    }
-
     /// Whether the scan's page says that the light fell unevenly and was
     /// left so: the first photograph's wall said it differs (`first`, by
     /// as much as the camera speaks of) and nothing told the scan made
-    /// how (`told`: a field was found, whatever it said).
+    /// how (`told`: a field was found, whatever it said). His Girl with
+    /// a Pearl of 2026-12-08 under a lamp from the left: the camera said
+    /// 3.1 times and "Wyrównam je w skanie", the scan found no field and
+    /// stayed 1.2 to 1.4 times too light with no word of it.
     static func left(first: Double?, told: Bool) -> Bool {
         guard !told, let first else { return false }
         return first >= saidFrom
@@ -293,6 +269,29 @@ enum OwnEven {
         }
         let near = read(surround)
         guard let told = near, !told.border else { return (near, false) }
+        return settled(told, further: read(grown(surround ?? work, by: ringOut)), work: work)
+    }
+
+    /// The same of the wall alone in the photograph's true light as it
+    /// was before a picture was made of it (`PhoneChart.Lit`; the
+    /// server's `evenness.twice_by_light`), with the corners as they are
+    /// on the photograph taken: where a wall is lit past the picture's
+    /// white (the chart's) the picture tells nothing of it. Asked only
+    /// where nothing else told the scan's light (`OwnWorkFlow`): his
+    /// Girl with a Pearl of 2026-12-08, under a lamp from the left, was
+    /// left as it was lit, and in an even light the picture's own word
+    /// stays (on such a table the two fits lie a hair either side of
+    /// what a wall may be off, 0.068 and 0.080 at `LEFT_MOST` 0.07).
+    /// Never on the main thread.
+    static func twice(
+        light: PhoneChart.Lit, work: [[Double]], surround: [[Double]]?, chart: [[Double]]?
+    ) -> (field: ScanCore.Even?, sure: Bool) {
+        func read(_ about: [[Double]]?) -> ScanCore.Even? {
+            try? ScanCore.evenField(
+                light: light.pixels, rows: light.rows, columns: light.columns, work: work, surround: about, chart: chart
+            )
+        }
+        guard let told = read(surround) else { return (nil, false) }
         return settled(told, further: read(grown(surround ?? work, by: ringOut)), work: work)
     }
 

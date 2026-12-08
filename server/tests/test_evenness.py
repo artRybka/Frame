@@ -15,6 +15,7 @@ from frame_server.imaging import evenness
 from frame_server.imaging.cut import Quad
 
 Scene = tuple[NDArray[np.uint8], Quad, Quad | None, Quad | None]
+LightScene = tuple[NDArray[np.float32], Quad, Quad | None, Quad | None]
 
 ROWS, COLUMNS = 640, 480
 WALL = (0.72, 0.70, 0.66)
@@ -76,6 +77,27 @@ def scene(
     cast: float = 0.0,
     cut: float = 0.0,
 ) -> Scene:
+    """:func:`lit_scene` as a picture shows it: nothing past its white."""
+    light, work, surround, chart = lit_scene(
+        by, work, frame, chart, blotches, tint, lit, seed, mount, shade, cast, cut
+    )
+    return _code(light), work, surround, chart
+
+
+def lit_scene(
+    by: tuple[float, ...] = (-0.2, -0.5, -0.8, 0.3, -0.4, 0.2),
+    work: Quad = WORK,
+    frame: float = 0.0,
+    chart: Quad | None = None,
+    blotches: float = 0.0,
+    tint: tuple[float, float] = (0.0, 0.0),
+    lit: bool = True,
+    seed: int = 5,
+    mount: float = 0.0,
+    shade: tuple[float, ...] | None = None,
+    cast: float = 0.0,
+    cut: float = 0.0,
+) -> LightScene:
     """A work on a wall in a room's light (``lit`` false: in even light,
     as it is at the photograph's middle). ``mount``: so much of the work
     within its corners is a white mount about it; ``shade``: the light
@@ -83,7 +105,8 @@ def scene(
     shade on a dark wall); ``cast``: so much of the work within its
     corners lies in its frame's shade on the right and at the foot;
     ``cut``: the corners he set are so much further down at the top than
-    the work's (close above what the mount holds)."""
+    the work's (close above what the mount holds). The light itself, as
+    much of it as there is."""
     rng = np.random.default_rng(seed)
     light = np.empty((ROWS, COLUMNS, 3))
     light[:] = WALL
@@ -127,10 +150,11 @@ def scene(
     if cut:
         (x0, y0), (x1, y1) = np.array(work).min(axis=0), np.array(work).max(axis=0)
         work = _quad(x0, y0 + cut, x1, y1)
-    return _code(light), work, surround, chart
+    return light.astype(np.float32), work, surround, chart
 
 
 CHART = _quad(0.3, 0.04, 0.6, 0.14)
+CHART_RIGHT = _quad(0.84, 0.3, 0.97, 0.6)
 #: A wall in a deep frame's shade: its light falls off much faster than
 #: the work's.
 SHADE = (-1.6, -1.3, -1.4, 0.3, -0.4, 0.2)
@@ -162,6 +186,30 @@ SCENES: dict[str, Callable[[], Scene]] = {
     "a narrow mount": lambda: scene(mount=0.012),
     "a mount in its frame's shade": lambda: scene(mount=0.07, shade=SHADE, cast=0.02),
     "a mount cut close at the top": lambda: scene(mount=0.07, shade=SHADE, cut=0.065),
+}
+
+
+#: A lamp from the left on a table: the wall is past a picture's white
+#: (the chart's, on the right) left of the work, above it and below.
+LAMP = (0.9, -1.6, -0.3, 0.2, -0.2, 0.1)
+
+
+def _further_lit(made: LightScene) -> LightScene:
+    light, work, surround, chart = made
+    outer = evenness._grown(np.array(surround if surround is not None else work), evenness.RING_OUT)
+    return light, work, tuple((float(x), float(y)) for x, y in outer), chart
+
+
+#: The same of the light itself (``evenness.by_light``).
+LIGHT_SCENES: dict[str, Callable[[], LightScene]] = {
+    "wall all round": lambda: lit_scene(),
+    "past a picture's white": lambda: lit_scene(by=LAMP, chart=CHART_RIGHT),
+    "past white, from further out": lambda: _further_lit(lit_scene(by=LAMP, chart=CHART_RIGHT)),
+    "past white, framed": lambda: lit_scene(by=LAMP, frame=0.04),
+    "a mount is not looked for": lambda: lit_scene(mount=0.07, shade=SHADE),
+    "blotched": lambda: lit_scene(blotches=0.45),
+    "even light": lambda: lit_scene(by=(-0.2, 0.01, -0.02)),
+    "one wall": lambda: lit_scene(work=_quad(0.0, 0.3, 1.0, 1.0)),
 }
 
 
@@ -546,3 +594,44 @@ def test_a_wall_read_the_same_from_further_out_is_sure() -> None:
     assert evenness.settled(far, mount, square) == (far, False)
     assert evenness.settled(mount, same, square) == (mount, False)
     assert evenness.settled(None, same, square) == (None, False)
+
+
+def test_a_wall_lit_past_the_pictures_white_tells_the_light_in_the_light_itself() -> None:
+    """His Girl with a Pearl of 2026-12-08 on a table with a lamp from
+    the left: where the wall is lighter than the chart's white a picture
+    shows nothing of it, and the same wall tells the whole light in the
+    photograph's light as it was."""
+    light, work, surround, chart = lit_scene(by=LAMP, chart=CHART_RIGHT)
+    picture = _code(light)
+    past = evenness._linear(picture).max(axis=2) >= evenness.TOP
+    assert past[:, : COLUMNS // 6].mean() > 0.9  # the wall on the left is past white
+    assert evenness.find(picture, work, surround, chart) is None
+
+    field = evenness.by_light(light, work, surround, chart)
+    assert field is not None
+    assert not field.border
+    assert field.sides >= 3
+    assert 2.8 < field.spread < 3.4
+    assert _across(field, LAMP) < 0.02
+
+    told, sure = evenness.twice_by_light(light, work, surround, chart)
+    assert told is not None and sure
+
+
+def test_the_light_itself_tells_what_the_picture_does_where_nothing_is_past_white() -> None:
+    light, work, surround, chart = lit_scene()
+    seen = evenness.find(_code(light), work, surround, chart)
+    told = evenness.by_light(light, work, surround, chart)
+    assert seen is not None and told is not None
+    assert np.allclose(told.light, seen.light, atol=0.02)
+    assert abs(told.spread - seen.spread) < 0.03
+    # A mount is the scan's to read once its reflections are gone.
+    light, work, surround, chart = lit_scene(mount=0.07, shade=SHADE)
+    seen = evenness.find(_code(light), work, surround, chart)
+    told = evenness.by_light(light, work, surround, chart)
+    assert seen is not None and seen.border
+    assert told is None or not told.border
+    # And what tells nothing in a picture tells nothing here.
+    assert evenness.by_light(*lit_scene(work=_quad(0.0, 0.3, 1.0, 1.0))) is None
+    assert evenness.by_light(*lit_scene(blotches=0.45)) is None
+    assert evenness.twice_by_light(*lit_scene(blotches=0.45)) == (None, False)

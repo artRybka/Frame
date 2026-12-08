@@ -3,7 +3,9 @@ core's reading of the room's light by the wall about a work and its taking of it
 against the server's `imaging/evenness.py`: on made-up walls, and on a real photograph where one is given
 (rows × columns × 3 of 8 bits; his photographs stay off the repo); and the same of the light told by the
 phone's lamp (`evenness.by_lamp`), on made-up pairs and on a real one given as
-`lamp <room.npy> <lit.npy> <scale> <photo.npy> <the work's 8> <focal>`.
+`lamp <room.npy> <lit.npy> <scale> <photo.npy> <the work's 8> <focal>`; and of the wall in the photograph's
+light itself (`evenness.by_light`), on made-up walls and on a real light given as
+`light <light.npy> <24 numbers>` (rows × columns × 3 floats).
 Run from `server/`: `uv run python ../core/scan/tools/even.py <build>/even`."""
 import subprocess, sys, time
 from pathlib import Path
@@ -32,7 +34,7 @@ def numbers(field):
 
 
 scenes = {name: make() for name, make in made.SCENES.items()}
-if len(sys.argv) > 2 and sys.argv[2] != "lamp":
+if len(sys.argv) > 2 and sys.argv[2] not in ("lamp", "light"):
     given = [float(v) for v in sys.argv[3:27]]
     quads = [None if given[i] < 0 else [(given[i + 2 * k], given[i + 2 * k + 1]) for k in range(4)] for i in (0, 8, 16)]
     scenes["given"] = (np.load(sys.argv[2]), *quads)
@@ -60,6 +62,29 @@ for label, (photo, work, surround, chart) in scenes.items():
     truth = evenness.apply(photo, want).astype(int)
     print(f"{'':16s} apply: {(mine != truth).mean():.1e} differ, most {np.abs(mine - truth).max()}, {took:.2f} s")
     worst = max(worst, float(np.abs(mine - truth).max()) > 1 or float((mine != truth).mean()) > 1e-3)
+
+# The wall in the photograph's light itself (`evenness.by_light`): made-up walls lit past a picture's
+# white, and a real light where given as `light <light.npy> <24 numbers>` after the binary.
+lights = {name: make() for name, make in made.LIGHT_SCENES.items()}
+if len(sys.argv) > 2 and sys.argv[2] == "light":
+    given = [float(v) for v in sys.argv[4:28]]
+    quads = [None if given[i] < 0 else [(given[i + 2 * k], given[i + 2 * k + 1]) for k in range(4)] for i in (0, 8, 16)]
+    lights = {"given": (np.load(sys.argv[3]), *quads)}
+for label, (light, work, surround, chart) in lights.items():
+    want = evenness.by_light(light, work, surround, chart)
+    np.save(shm / "f.npy", np.ascontiguousarray(light, np.float32))
+    began = time.perf_counter()
+    said = run("light", shm / "f.npy", *flat(work), *flat(surround), *flat(chart)).split()
+    took = time.perf_counter() - began
+    got = None if said[0] == "0" else [float(v) for v in said[4:-1]]
+    if want is None or got is None:
+        print(f"{label:28s} python {'none' if want is None else 'found'}, core {'none' if got is None else 'found'}")
+        worst = max(worst, 0.0 if (want is None) == (got is None) else 1.0)
+        continue
+    apart = float(np.abs(np.array(numbers(want)) - np.array(got)).max())
+    worst = max(worst, apart, 0.0 if int(want.border) == int(said[-1]) else 1.0)
+    print(f"{label:28s} light: sides {want.sides}/{said[2]} spread {want.spread}/{said[3]} left {want.left}/{said[1]}, "
+          f"field apart {apart:.1e}, {took:.2f} s")
 
 # The phone's lamp (`evenness.by_lamp`): made-up pairs, and a real one where given as
 # `lamp <room.npy> <lit.npy> <scale> <photo.npy> <the work's 8> <focal>` after the binary.

@@ -960,6 +960,13 @@ struct OwnWorkFlow: View {
         guard here != nil || staged, let photo, let work = cutShown, let waiting = incoming else { return }
         let surround = OwnEven.held(frameFound, about: work), chart = Self.shown(waiting.chart, of: waiting)
         let clean = self.clean, pair = here?.pair
+        // The first photograph's light as it was before a picture was
+        // made of it, and the corners as they are on that photograph.
+        let raw = phoneChart?.light
+        let asTaken = (
+            work: Self.taken(work, of: waiting) ?? work, surround: Self.taken(surround, of: waiting),
+            chart: waiting.chart
+        )
         // What the wall told in the first photograph, while he walked on.
         let spared = OwnPair.spared && OwnAhead.spares(firstLight)
         typealias Found = (ScanCore.Even, UIImage, UIImage?)
@@ -999,6 +1006,24 @@ struct OwnWorkFlow: View {
                 if let one = first.field, !one.border, field == nil || first.sure {
                     field = one
                     noted["first"] = true
+                }
+            }
+            // Nothing told it: a wall lit past the picture's white (the
+            // chart's) shows nothing of its light in a picture, and the
+            // same wall is read in the photograph's light as it was
+            // (his Girl with a Pearl of 2026-12-08 under a lamp from the
+            // left; Mateusz 17:23 UTC: "Spróbuj zadziałać w obydwu
+            // sytuacjach").
+            if field == nil, let raw {
+                let lit = OwnEven.twice(
+                    light: raw, work: asTaken.work, surround: asTaken.surround, chart: asTaken.chart
+                )
+                if let one = lit.field {
+                    field = one
+                    noted["raw"] = true
+                    noted["sure"] = lit.sure
+                    noted["spread"] = one.spread
+                    noted["left"] = one.left
                 }
             }
             let wall = try? JSONSerialization.data(withJSONObject: noted)

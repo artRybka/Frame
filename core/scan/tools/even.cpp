@@ -2,6 +2,8 @@
 // bits) by the wall about the work: x and y of the work's four corners, its frame's four and a colour
 // chart's four (a quad that is all -1 is none), as a line:
 //   found left sides spread at_x at_y l0 … l5 r0 r1 r2 b0 b1 b2 border
+// even light <light.npy> <24 numbers>: the same of the wall alone in the photograph's light (rows ×
+// columns × 3 floats, nothing cut off at 1), the same line.
 // even lamp <room.npy> <lit.npy> <scale> <photo.npy> <8 numbers> <focal> -: the same by the scan's pair
 // (rows × columns of floats each), the work's corners and the pair's lens; the line without the colours'
 // planes, `lamp` at its end.
@@ -17,13 +19,19 @@
 int main(int argc, char** argv) {
     char error[512] = "";
     std::string what = argc > 1 ? argv[1] : "";
-    if (what == "find" && argc == 27) {
+    if ((what == "find" || what == "light") && argc == 27) {
         cv::Mat photo = npy::load(argv[2]).mat();
         double quads[24];
         for (int i = 0; i < 24; i++) quads[i] = std::strtod(argv[3 + i], nullptr);
         frame_scan_even_field field;
-        if (frame_scan_even_find(photo.data, photo.rows, photo.cols, quads, quads[8] < 0 ? nullptr : quads + 8,
-                                 quads[16] < 0 ? nullptr : quads + 16, &field, error, sizeof(error)) != 0) {
+        const double* surround = quads[8] < 0 ? nullptr : quads + 8;
+        const double* chart = quads[16] < 0 ? nullptr : quads + 16;
+        int status = what == "light"
+                         ? frame_scan_even_light(photo.ptr<float>(), photo.rows, photo.cols, quads, surround, chart,
+                                                 &field, error, sizeof(error))
+                         : frame_scan_even_find(photo.data, photo.rows, photo.cols, quads, surround, chart, &field,
+                                                error, sizeof(error));
+        if (status != 0) {
             std::fprintf(stderr, "%s\n", error);
             return 1;
         }

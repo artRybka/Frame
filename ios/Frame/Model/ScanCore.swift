@@ -319,6 +319,49 @@ enum ScanCore {
         )
     }
 
+    /// The same of the wall alone in the photograph's light as it was
+    /// before a picture was made of it (`light`: rows × columns × RGB, a
+    /// float each: the true light a chart set, nothing cut off at 1): the
+    /// server's `evenness.by_light`. A picture shows no light past its
+    /// white, and a wall lit more than the chart tells nothing there.
+    static func evenField(
+        light: [Float], rows: Int, columns: Int, work: [[Double]], surround: [[Double]]?, chart: [[Double]]?
+    ) throws -> Even? {
+        func flat(_ quad: [[Double]]?) -> [Double]? {
+            guard let quad, quad.count == 4, quad.allSatisfy({ $0.count == 2 }) else { return nil }
+            return quad.flatMap { $0 }
+        }
+        guard rows > 0, columns > 0, light.count == rows * columns * 3, let work = flat(work) else {
+            throw Failed(told: "the light is not rows × columns × 3, or the work has no four corners")
+        }
+        let surround = flat(surround), chart = flat(chart)
+        var field = frame_scan_even_field()
+        var error = [CChar](repeating: 0, count: 512)
+        let size = Int32(error.count)
+        let status = light.withUnsafeBufferPointer { raw -> Int32 in
+            work.withUnsafeBufferPointer { work in
+                (surround ?? []).withUnsafeBufferPointer { surround in
+                    (chart ?? []).withUnsafeBufferPointer { chart in
+                        frame_scan_even_light(
+                            raw.baseAddress, Int32(rows), Int32(columns), work.baseAddress,
+                            surround.isEmpty ? nil : surround.baseAddress, chart.isEmpty ? nil : chart.baseAddress,
+                            &field, &error, size
+                        )
+                    }
+                }
+            }
+        }
+        guard status == 0 else { throw Failed(told: told(error)) }
+        guard field.found != 0 else { return nil }
+        return Even(
+            light: withUnsafeBytes(of: field.light) { Array($0.bindMemory(to: Double.self)) },
+            red: withUnsafeBytes(of: field.red) { Array($0.bindMemory(to: Double.self)) },
+            blue: withUnsafeBytes(of: field.blue) { Array($0.bindMemory(to: Double.self)) },
+            at: withUnsafeBytes(of: field.at) { Array($0.bindMemory(to: Double.self)) },
+            left: field.left, sides: Int(field.sides), spread: field.spread, border: field.border != 0
+        )
+    }
+
     /// The room's light in `pixels` (as above) by the scan's pair, where
     /// no wall and no border tells it: the work from one place without
     /// the phone's lamp (`room`) and with it (`lit`), each `pairRows` ×

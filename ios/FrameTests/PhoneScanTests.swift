@@ -1510,6 +1510,91 @@ final class PhoneScanTests: XCTestCase {
         XCTAssertLessThanOrEqual(abs(top - foot), 3)
     }
 
+    /// What `evenness.by_light` makes of the wall drawn below, lit past a
+    /// picture's white on the left (`tests/test_scan_core.py`).
+    static let evenLitLight: [Double] = [0.185392, -1.353163, -0.463228, -0.857056, -0.57131, -0.065925]
+    static let evenLitRed: [Double] = [0.007649, 0.009805, 0.003201]
+    static let evenLitBlue: [Double] = [-0.015509, -0.020106, -0.006571]
+    static let evenLitSpread = 2.48
+
+    /// Mateusz 2026-12-08 17:23 UTC, of his Girl with a Pearl scanned
+    /// under a lamp from the left and left as it was lit: "Spróbuj
+    /// zadziałać w obydwu sytuacjach". The table left of the canvas was
+    /// lighter than the chart's white, a picture shows nothing past its
+    /// white, and so its wall told nothing; in the photograph's light as
+    /// it was the same wall tells it (`evenness.by_light`).
+    func testAWallLitPastThePicturesWhiteTellsTheLightInThePhotographsOwnLight() throws {
+        let rows = 64, columns = 48
+        var light = [Float](repeating: 0, count: rows * columns * 3)
+        var pixels = [UInt8](repeating: 0, count: rows * columns * 3)
+        for y in 0 ..< rows {
+            for x in 0 ..< columns {
+                let at = (y * columns + x) * 3
+                if (12 ..< 36).contains(x), (16 ..< 48).contains(y) {
+                    light[at] = Float(40 + (x * 7 + y * 3) % 120) / 256
+                    light[at + 1] = Float(30 + (x * 5 + y * 11) % 90) / 256
+                    light[at + 2] = Float(20 + (x * 13 + y * 7) % 70) / 256
+                } else {
+                    let wall = 60 + 8 * (columns - 1 - x) + 2 * (rows - 1 - y)
+                    light[at] = Float(wall) / 256
+                    light[at + 1] = Float(wall - 2) / 256
+                    light[at + 2] = Float(wall - 6) / 256
+                }
+                // As a picture shows it: nothing past its white.
+                for c in 0 ..< 3 {
+                    let v = Double(min(max(light[at + c], 0), 1))
+                    let coded = v <= 0.0031308 ? v * 12.92 : 1.055 * pow(v, 1 / 2.4) - 0.055
+                    pixels[at + c] = UInt8((coded * 255).rounded())
+                }
+            }
+        }
+        // (The wall at the top left is more than twice a picture's white.)
+        XCTAssertGreaterThan(light[1], 2)
+        XCTAssertEqual(pixels[1], 255)
+        let work: [[Double]] = [[0.25, 0.25], [0.75, 0.25], [0.75, 0.75], [0.25, 0.75]]
+        XCTAssertNil(try ScanCore.evenField(in: pixels, rows: rows, columns: columns, work: work, surround: nil, chart: nil))
+        let picture = UIImage(cgImage: try XCTUnwrap(PhoneChart.image(Data(pixels), rows: rows, columns: columns)))
+        XCTAssertNil(OwnEven.twice(in: picture, work: work, surround: nil, chart: nil).field)
+
+        let found = try ScanCore.evenField(
+            light: light, rows: rows, columns: columns, work: work, surround: nil, chart: nil
+        )
+        let field = try XCTUnwrap(found)
+        let mine = field.light + field.red + field.blue
+        for (one, held) in zip(mine, Self.evenLitLight + Self.evenLitRed + Self.evenLitBlue) {
+            XCTAssertEqual(one, held, accuracy: 3e-6)
+        }
+        XCTAssertEqual(field.at, [0.5, 0.5])
+        XCTAssertEqual(field.sides, 4)
+        XCTAssertFalse(field.border)
+        XCTAssertEqual(field.spread, Self.evenLitSpread, accuracy: 0.002)
+        XCTAssertTrue(OwnEven.uneven(field))
+
+        // Read twice, as a wall is (`evenness.twice_by_light`).
+        let lit = PhoneChart.Lit(pixels: light, rows: rows, columns: columns)
+        let twice = OwnEven.twice(light: lit, work: work, surround: nil, chart: nil)
+        XCTAssertEqual(twice.field, field)
+        XCTAssertTrue(twice.sure)
+        // No wall about the work tells nothing, here as in a picture.
+        let whole: [[Double]] = [[0, 0], [1, 0], [1, 1], [0, 1]]
+        XCTAssertNil(try ScanCore.evenField(light: light, rows: rows, columns: columns, work: whole, surround: nil, chart: nil))
+        XCTAssertNil(OwnEven.twice(light: lit, work: whole, surround: nil, chart: nil).field)
+        XCTAssertThrowsError(try ScanCore.evenField(light: light, rows: rows, columns: columns, work: [], surround: nil, chart: nil))
+        XCTAssertThrowsError(try ScanCore.evenField(light: [0, 0, 0], rows: rows, columns: columns, work: work, surround: nil, chart: nil))
+
+        // The light a chart's matrix makes of the sensor's is not cut
+        // off at white (`rawchart.true` without its `within`).
+        let matrix: [Double] = [20, -2, -1, -0.01, 0.5, 25, -1, -0.02, 0.25, 1, 36, -0.03]
+        let sensor: [Float] = [0.05, 0.04, 0.03, 1, 0.01, 0.02, 0.06, 1]
+        let made = try XCTUnwrap(PhoneChart.lit(sensor, rows: 1, columns: 2, channels: 4, by: matrix))
+        XCTAssertEqual(made.rows, 1)
+        XCTAssertEqual(made.columns, 2)
+        let wanted: [Float] = [0.88, 0.975, 1.1025, 0.09, 0.425, 2.1525]
+        for (one, held) in zip(made.pixels, wanted) { XCTAssertEqual(one, held, accuracy: 1e-5) }
+        XCTAssertNil(PhoneChart.lit(sensor, rows: 1, columns: 2, channels: 4, by: [1, 0, 0]))
+        XCTAssertNil(PhoneChart.lit(sensor, rows: 2, columns: 2, channels: 4, by: matrix))
+    }
+
     /// Mateusz 2026-12-05 17:21 UTC, of the trial on his forest: "Próba
     /// którą pokazałeś wygląda super". The room's light is told by the
     /// wall about the work and taken out as the server's `evenness` does:

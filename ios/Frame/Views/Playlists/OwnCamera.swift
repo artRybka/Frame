@@ -168,8 +168,6 @@ struct OwnCamera: View {
     /// The room's light falls on the work unevenly, by the wall about its
     /// outline in the running picture (`OwnEven.said`).
     @State private var uneven = false
-    /// So unevenly that a scan is not surely evened of it (`OwnEven.much`).
-    @State private var harsh = false
     /// How far the work is while he aims (metres, where the LiDAR says)
     /// and the least distance the lens focuses at (`OwnReach`).
     @State private var metres: Double?
@@ -234,7 +232,6 @@ struct OwnCamera: View {
         look.manual = manual
         look.dim = dim
         look.uneven = uneven
-        look.harsh = harsh
         look.quarter = quarter
         guard scan != nil else {
             look.several = several
@@ -422,8 +419,6 @@ struct OwnCamera: View {
             camera.lit = { spread in
                 let now = OwnEven.said(spread, was: uneven)
                 if now != uneven { uneven = now }
-                let much = OwnEven.much(spread, was: harsh)
-                if much != harsh { harsh = much }
             }
             camera.charted = { found in
                 // Before the first photograph only: it is shown found there.
@@ -748,7 +743,6 @@ struct OwnCamera: View {
         outline = nil
         dim = false
         uneven = false
-        harsh = false
         arLive = false
         let held = heldAs
         ar.began = { tinted in

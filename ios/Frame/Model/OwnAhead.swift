@@ -123,13 +123,14 @@ struct OwnAhead {
     }
 
     /// Whether `light` spares the scan its pair: the wall told it, the
-    /// same from a little further out, and no more uneven than a wall
-    /// has told surely (`OwnEven.muchFrom`: his Girl with a Pearl of
-    /// 2026-12-08, sure at 3.1 times in this photograph and no field at
-    /// all in the scan made).
+    /// same from a little further out. (However uneven: his Girl with a
+    /// Pearl of 2026-12-08 was sure at 3.1 times in this photograph and
+    /// had no field in the scan made, its wall past the picture's white;
+    /// that wall is read in the photograph's light since,
+    /// `OwnEven.twice(light:)`.)
     static func spares(_ light: Light?) -> Bool {
         guard let light, let field = light.field else { return false }
-        return light.sure && !field.border && !field.lamp && field.spread < OwnEven.muchFrom
+        return light.sure && !field.border && !field.lamp
     }
 
     /// What stays of `was` when the scan's photographs so far begin with
