@@ -7,7 +7,7 @@ import SwiftUI
 /// ikonkach musi być zgodny z tym jak rusza się karta pod spodem";
 /// "włączenie przez ustawienia właściciela").
 ///
-/// One bubble at a time, over the work's caption, only for a gesture not
+/// One hint at a time, only for a gesture not
 /// used yet on this phone, at most one on the whole screen each time
 /// Galeria comes. While it is up the pages make the gesture's move, a
 /// little, and the finger in the bubble's icon makes it with them: both are
@@ -180,114 +180,239 @@ struct TipNudge: GeometryEffect {
     }
 }
 
-/// The bubble: a light capsule with the gesture's icon and one sentence.
-struct GalleryTipBubble: View {
-    let tip: GalleryTip
-    /// The same clock the pages move by.
-    let clock: Double
+/// How far a hint is out, 0 to 1 (and a little past it as its spring
+/// overshoots): the shown hint's way in and out is this one number, given by
+/// its transition (`TipOut`), never a state or an animation of its own.
+private struct TipOutKey: EnvironmentKey {
+    static let defaultValue: Double = 1
+}
 
-    var body: some View {
-        HStack(spacing: 10) {
-            TipIcon(tip: tip, clock: clock)
-            Text(bound: tip.text)
-                .font(.system(size: 16, weight: .semibold))
-                .foregroundStyle(Theme.ink)
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
-        }
-        .padding(.leading, 5)
-        .padding(.trailing, 18)
-        .padding(.vertical, 5)
-        .background(Theme.matWhite.opacity(0.96), in: Capsule())
-        .shadow(color: .black.opacity(0.28), radius: 14, y: 6)
-        .environment(\.colorScheme, .light)
-        .allowsHitTesting(false)
-        .accessibilityElement(children: .combine)
+extension EnvironmentValues {
+    var tipOut: Double {
+        get { self[TipOutKey.self] }
+        set { self[TipOutKey.self] = newValue }
     }
 }
 
-/// Where a hint is shown (Mateusz 2026-12-08 17:21: "tak żeby te
-/// dotyczące krawędzi wychodziły z krawędzi ekranu, były przy niej.
-/// Stuknięcie i przytrzymanie - ikonka animacji na środku"): a gesture
-/// from an edge as a tab coming out of that edge, flat on it, half way
-/// down; a tap or a hold as its icon, large, in the middle of the work,
-/// a short line under it; the swipe up, made anywhere, in the bubble over
-/// the caption.
+/// The hint's transition: `tipOut` from 0 to 1 coming, back to 0 going.
+struct TipOut: ViewModifier, Animatable {
+    var out: Double
+
+    var animatableData: Double {
+        get { out }
+        set { out = newValue }
+    }
+
+    func body(content: Content) -> some View {
+        content.environment(\.tipOut, out)
+    }
+}
+
+/// Where and how a hint is shown (Mateusz 2026-12-08 17:56: "jak
+/// wylewające się z krawędzi ekranu (coś jak wciśnięcia bocznych guzików
+/// głośności w iOS)"; 18:29: "a-kropla, ale tylko dla bocznych. … animowana
+/// ikonka jako osobne kółko na środku ekranu"; 18:47, its words: "podpis
+/// wypływa z kółka"). A gesture from an edge pours out of that edge as a
+/// black drop, flat on it, its neck curving into the phone's own black
+/// (`EdgeDrop`); the others are a black circle in the middle with their
+/// icon, the words flowing out of its bottom as a second drop (`TipDrip`).
 struct GalleryTipShown: View {
     let tip: GalleryTip
     let clock: Double
 
-    /// How much larger the icon is in the middle.
+    /// How much larger the icon is in the middle (96 pt).
     static let large: CGFloat = 2.4
+    /// Between the circle and its words.
+    static let gap: CGFloat = 14
+
+    @Environment(\.tipOut) private var out
 
     var body: some View {
         Group {
             switch tip {
-            case .next:
-                GalleryTipBubble(tip: tip, clock: clock)
-                    .padding(.horizontal, Theme.gutter)
-                    .padding(.bottom, 158)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-                    .transition(.opacity.combined(with: .offset(y: 14)))
             case .grid, .away:
                 let leading = tip == .grid
-                tab(leading: leading)
+                drop(leading: leading)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: leading ? .leading : .trailing)
                     .ignoresSafeArea(edges: .horizontal)
-                    .transition(.move(edge: leading ? .leading : .trailing).combined(with: .opacity))
-            case .heart, .hold:
-                VStack(spacing: 16) {
-                    TipIcon(tip: tip, clock: clock, scale: Self.large)
-                        .shadow(color: .black.opacity(0.35), radius: 18, y: 8)
-                    Text(bound: tip.text)
-                        .font(.system(size: 16, weight: .semibold))
-                        .foregroundStyle(Theme.ink)
-                        .lineLimit(1)
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 9)
-                        .background(Theme.matWhite.opacity(0.94), in: Capsule())
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .transition(.scale(scale: 0.85).combined(with: .opacity))
+            case .next, .heart, .hold:
+                drip
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .environment(\.colorScheme, .light)
+        .transition(.modifier(active: TipOut(out: 0), identity: TipOut(out: 1)))
         .allowsHitTesting(false)
         .accessibilityElement(children: .combine)
     }
 
-    /// Flat on the edge, round towards the middle, the icon at the edge.
-    private func tab(leading: Bool) -> some View {
-        let round: CGFloat = 26
-        let shape = UnevenRoundedRectangle(
-            topLeadingRadius: leading ? 0 : round, bottomLeadingRadius: leading ? 0 : round,
-            bottomTrailingRadius: leading ? round : 0, topTrailingRadius: leading ? round : 0,
-            style: .continuous
-        )
-        return HStack(spacing: 10) {
-            if leading { TipIcon(tip: tip, clock: clock) }
-            Text(bound: tip.text)
-                .font(.system(size: 16, weight: .semibold))
-                .foregroundStyle(Theme.ink)
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
-            if !leading { TipIcon(tip: tip, clock: clock) }
+    private var words: some View {
+        Text(bound: tip.text)
+            .font(.system(size: 16, weight: .semibold))
+            .foregroundStyle(.white)
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
+    }
+
+    /// The words in a drop out of the screen's edge, the icon larger in a
+    /// round drop at its end (18:48: "Krople - powiększ ikonki (kółko na
+    /// ikonkę większe wylane z paska)").
+    private func drop(leading: Bool) -> some View {
+        let icon = TipIcon(tip: tip, clock: clock, scale: EdgeDrop.icon, ground: .black)
+            .padding(EdgeDrop.rim)
+        let text = words.opacity(TipMotion.part(out, 0.6, 0.95))
+        return HStack(spacing: 6) {
+            if leading {
+                text.padding(.leading, 18)
+                icon
+            } else {
+                icon
+                text.padding(.trailing, 18)
+            }
         }
-        .padding(.leading, leading ? 8 : 18)
-        .padding(.trailing, leading ? 18 : 8)
-        .padding(.vertical, 6)
-        .background(Theme.matWhite.opacity(0.96), in: shape)
-        .shadow(color: .black.opacity(0.28), radius: 14, y: 6)
+        .background {
+            EdgeDrop(leading: leading, out: out)
+                .fill(.black)
+                .shadow(color: .black.opacity(0.3 * TipMotion.clamp(out)), radius: 14, y: 6)
+        }
+    }
+
+    /// The circle with its icon, and its words flowing out under it.
+    private var drip: some View {
+        let shown = TipMotion.part(out, 0, 0.5)
+        let words = TipMotion.part(out, 0.3, 1)
+        return VStack(spacing: Self.gap) {
+            TipIcon(tip: tip, clock: clock, scale: Self.large, ground: .black)
+                .scaleEffect(max(0.001, shown))
+            self.words
+                .padding(.horizontal, 18)
+                .padding(.vertical, 10)
+                .opacity(TipMotion.part(words, 0.6, 1))
+        }
+        .background {
+            TipDrip(circle: TipIcon.size * Self.large, gap: Self.gap, shown: shown, words: words)
+                .fill(.black)
+                .shadow(color: .black.opacity(0.32 * TipMotion.clamp(out)), radius: 18, y: 8)
+        }
     }
 }
 
-/// The finger in the bubble, white on a dark circle, making the gesture as
+/// A drop out of the screen's edge: a bar flat on it, its neck curving
+/// into the edge (the phone's black about the screen) and widest while it
+/// pours, and at its end a round drop larger than the bar holding the
+/// icon. First a bump swells out of the edge, the bar runs out to its
+/// length, and the round drop swells at its tip.
+struct EdgeDrop: Shape {
+    let leading: Bool
+    let out: Double
+
+    /// The icon in the round drop (60 pt) and the black about it.
+    static let icon: CGFloat = 1.5
+    static let rim: CGFloat = 5
+    /// The bar's height.
+    static let bar: CGFloat = 44
+
+    func path(in rect: CGRect) -> Path {
+        typealias M = TipMotion
+        let swell = CGFloat(M.out(M.part(out, 0, 0.4))), run = CGFloat(max(0, (out - 0.15) / 0.6))
+        let bloom = CGFloat(max(0, (out - 0.5) / 0.5))
+        guard swell > 0 else { return Path() }
+        let round = rect.height / 2, length = rect.width - round
+        let h = Self.bar * (0.55 + 0.45 * swell), top = rect.midY - h / 2, bottom = rect.midY + h / 2
+        let reach = h / 2 * swell + (length - h / 2) * run
+        var shape = Path(roundedRect: CGRect(x: -h, y: top, width: h + reach, height: h),
+                         cornerSize: CGSize(width: min(h / 2, reach), height: min(h / 2, reach)),
+                         style: .continuous)
+        // Where the bar leaves the edge, the black curves into it.
+        let neck = 16 * swell * CGFloat(1 - 0.55 * M.part(out, 0.5, 1))
+        if neck > 0.5 {
+            var curve = Path()
+            for (y, side) in [(top, CGFloat(-1)), (bottom, CGFloat(1))] {
+                curve.move(to: CGPoint(x: 0, y: y + side * neck))
+                curve.addQuadCurve(to: CGPoint(x: neck, y: y), control: CGPoint(x: 0, y: y))
+                curve.addLine(to: CGPoint(x: 0, y: y - side * 2))
+                curve.closeSubpath()
+            }
+            shape = shape.union(curve)
+        }
+        // The round drop at the bar's tip, joined to it by soft curves.
+        let r = round * bloom
+        if r > h / 2 {
+            let x = min(reach, length), y = rect.midY
+            shape = shape.union(Path(ellipseIn: CGRect(x: x - r, y: y - r, width: 2 * r, height: 2 * r)))
+            let meet = sqrt(r * r - h * h / 4), soft = 10 * CGFloat(M.part(out, 0.5, 1))
+            if soft > 0.5 {
+                var join = Path()
+                for (edge, side) in [(top, CGFloat(-1)), (bottom, CGFloat(1))] {
+                    let lift = min(soft * 0.8, r - h / 2)
+                    let onCircle = CGPoint(x: x - sqrt(max(0, r * r - pow(h / 2 + lift, 2))), y: y + side * (h / 2 + lift))
+                    join.move(to: CGPoint(x: x - meet - soft, y: edge))
+                    join.addQuadCurve(to: onCircle, control: CGPoint(x: x - meet, y: edge))
+                    join.addLine(to: CGPoint(x: x, y: y))
+                    join.closeSubpath()
+                }
+                shape = shape.union(join)
+            }
+        }
+        if leading { return shape.offsetBy(dx: rect.minX, dy: 0) }
+        return shape.applying(CGAffineTransform(a: -1, b: 0, c: 0, d: 1, tx: rect.maxX, ty: 0))
+    }
+}
+
+/// The circle in the middle and its words flowing out of its bottom: the
+/// circle `circle` across at the top of `rect`, the words' capsule as wide
+/// as `rect` at its bottom, `gap` between them, joined by a neck that
+/// tightens as the words settle. `shown` grows the circle, `words` (0 to
+/// 1) lets the capsule drip out of it and stretch to its width.
+struct TipDrip: Shape {
+    let circle: CGFloat
+    let gap: CGFloat
+    let shown: Double
+    let words: Double
+
+    func path(in rect: CGRect) -> Path {
+        let shown = CGFloat(self.shown), words = CGFloat(self.words)
+        typealias M = TipMotion
+        var path = Path()
+        let r = circle / 2 * shown, mid = rect.midX, centre = circle / 2
+        guard r > 0.5 else { return path }
+        path.addEllipse(in: CGRect(x: mid - r, y: centre - r, width: 2 * r, height: 2 * r))
+        let fall = CGFloat(M.out(M.part(words, 0, 0.5))), stretch = max(0, (words - 0.25) / 0.75)
+        guard fall > 0 else { return path }
+        let full = rect.height - circle - gap
+        let h = full * (0.5 + 0.5 * fall)
+        let w = h + (rect.width - h) * stretch
+        let below = centre + r
+        let top = below - 0.6 * h + (0.6 * h + gap) * fall
+        path = path.union(Path(roundedRect: CGRect(x: mid - w / 2, y: top, width: w, height: h),
+                               cornerSize: CGSize(width: h / 2, height: h / 2), style: .continuous))
+        // The neck: wide where it meets the two, narrow between.
+        let narrow = 4.5 * CGFloat(1 - 0.6 * M.part(words, 0.5, 1)), wide = 16 * fall
+        let from = below - 4, to = top + 4
+        if to > from {
+            let half = (from + to) / 2
+            var neck = Path()
+            neck.move(to: CGPoint(x: mid - wide, y: from))
+            neck.addQuadCurve(to: CGPoint(x: mid - narrow, y: half), control: CGPoint(x: mid - narrow, y: from))
+            neck.addQuadCurve(to: CGPoint(x: mid - wide, y: to), control: CGPoint(x: mid - narrow, y: to))
+            neck.addLine(to: CGPoint(x: mid + wide, y: to))
+            neck.addQuadCurve(to: CGPoint(x: mid + narrow, y: half), control: CGPoint(x: mid + narrow, y: to))
+            neck.addQuadCurve(to: CGPoint(x: mid + wide, y: from), control: CGPoint(x: mid + narrow, y: from))
+            neck.closeSubpath()
+            path = path.union(neck)
+        }
+        return path.offsetBy(dx: 0, dy: rect.minY)
+    }
+}
+
+/// The finger in the hint, white on a dark circle, making the gesture as
 /// the pages do and ending in what it gives (`TipMotion`).
 struct TipIcon: View, Animatable {
     let tip: GalleryTip
     var clock: Double
     /// Drawn larger in the middle of the work (`GalleryTipShown`).
     var scale: CGFloat = 1
+    /// The circle under the drawing: the drops' own black.
+    var ground: Color = Theme.ink
 
     var animatableData: Double {
         get { clock }
@@ -306,7 +431,7 @@ struct TipIcon: View, Animatable {
             pen.draw(tip, at: clock)
         }
         .frame(width: Self.size * scale, height: Self.size * scale)
-        .background(Circle().fill(Theme.ink).environment(\.colorScheme, .light))
+        .background(Circle().fill(ground).environment(\.colorScheme, .light))
         .overlay {
             // The heart is the corner's own: its glass, red under it
             // (Mateusz 2026-12-08 12:29: "Serduszko zamień na takie jak w

@@ -182,7 +182,7 @@ struct GalleryView: View {
 
     private func hideTip() {
         stopAct()
-        withAnimation(.easeOut(duration: 0.25)) {
+        withAnimation(.easeIn(duration: 0.35)) {
             tip = nil
             tipClock = 0
         }
@@ -237,8 +237,9 @@ struct GalleryView: View {
         var still = Transaction()
         still.disablesAnimations = true
         withTransaction(still) { tipClock = 0 }
-        withAnimation(.spring(duration: 0.35, bounce: 0.25)) { tip = gesture }
-        try await Task.sleep(for: .seconds(0.45))
+        // Poured out (`TipOut`): slow enough to be seen flowing.
+        withAnimation(.spring(duration: 0.75, bounce: 0.18)) { tip = gesture }
+        try await Task.sleep(for: .seconds(0.7))
         for _ in 0 ..< rounds {
             guard tip == gesture else { return }
             withAnimation(.linear(duration: gesture.round)) { tipClock = gesture.round }
