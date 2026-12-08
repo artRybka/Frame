@@ -201,11 +201,16 @@ struct GalleryTipShown: View, Animatable {
         set { out = newValue }
     }
 
-    /// How much larger the icon is in the middle (76 pt).
-    static let large: CGFloat = 1.9
+    /// How much larger the icon is in the middle (60 pt; 19:27: "Chyba są
+    /// troszkę za duże").
+    static let large: CGFloat = 1.5
     /// Between the circle and its words (19:00: "podpisy bliżej ikony"):
-    /// what the neck's arcs fill (`TipDrip`).
-    static let gap: CGFloat = 12
+    /// what the neck's arcs fill (`TipDrip`), and those arcs' radius.
+    static let gap: CGFloat = 10
+    static let fillet: CGFloat = 19
+    /// The words under the circle, and the black about them.
+    static let lettering: CGFloat = 15
+    static let about = CGSize(width: 15, height: 7.5)
 
     var body: some View {
         TipBody(tip: tip, clock: clock, out: out)
@@ -233,9 +238,9 @@ private struct TipBody: View {
         }
     }
 
-    private var words: some View {
+    private func words(_ size: CGFloat = 16) -> some View {
         Text(bound: tip.text)
-            .font(.system(size: 16, weight: .semibold))
+            .font(.system(size: size, weight: .semibold))
             .foregroundStyle(.white)
             .lineLimit(1)
             .minimumScaleFactor(0.8)
@@ -246,7 +251,7 @@ private struct TipBody: View {
     private func drop(leading: Bool) -> some View {
         HStack(spacing: 10) {
             TipIcon(tip: tip, clock: clock, ground: .black)
-            words
+            words()
         }
         .padding(.leading, 8)
         .padding(.trailing, 22)
@@ -266,13 +271,14 @@ private struct TipBody: View {
         return VStack(spacing: GalleryTipShown.gap) {
             TipIcon(tip: tip, clock: clock, scale: GalleryTipShown.large, ground: .black)
                 .scaleEffect(max(0.001, shown))
-            self.words
-                .padding(.horizontal, 18)
-                .padding(.vertical, 10)
+            self.words(GalleryTipShown.lettering)
+                .padding(.horizontal, GalleryTipShown.about.width)
+                .padding(.vertical, GalleryTipShown.about.height)
                 .opacity(TipMotion.part(words, 0.6, 1))
         }
         .background {
-            TipDrip(circle: TipIcon.size * GalleryTipShown.large, gap: GalleryTipShown.gap, shown: shown, words: words)
+            TipDrip(circle: TipIcon.size * GalleryTipShown.large, gap: GalleryTipShown.gap,
+                    fillet: GalleryTipShown.fillet, shown: shown, words: words)
                 .fill(.black)
                 .shadow(color: .black.opacity(0.32 * TipMotion.clamp(out)), radius: 18, y: 8)
         }
@@ -347,9 +353,18 @@ struct TipDrip: Shape {
         // The neck: on each side an arc touching the circle and the
         // capsule's top (its middle `f` above the top, `r + f` from the
         // circle's), drawn point by point from the top up to the circle.
-        let f = fillet * fall
+        // The two are one from the first: a strip down the middle holds
+        // them together while the capsule is still too narrow for arcs.
+        let strip = min(w / 2, r * 0.3)
+        path = path.union(Path(CGRect(x: mid - strip, y: centre, width: 2 * strip, height: top + 2 - centre)))
+        // The arcs as large as the capsule's flat top has room for: how
+        // far aside one's middle lies grows with its radius, `aside`² =
+        // r² − d² + 2f(r + d) for the top `d` under the circle's middle.
+        let down = top - centre, room = w / 2 - h / 2
+        let fits = (room * room - r * r + down * down) / (2 * (r + down))
+        let f = min(fillet * fall, fits)
         let rise = top - f - centre, reach = (r + f) * (r + f) - rise * rise
-        if f > 1, reach > 0, sqrt(reach) + h / 2 <= w / 2 {
+        if f > 1, reach > 0, down > 0 {
             let aside = sqrt(reach)
             for side in [CGFloat(-1), CGFloat(1)] {
                 let fx = mid + side * aside, fy = top - f
@@ -409,6 +424,9 @@ struct TipIcon: View, Animatable {
                 let given = TipMotion.pop(TipMotion.part(clock, TipMotion.heartAt, TipMotion.heartAt + 0.27))
                     * (1 - TipMotion.part(clock, 1.4, 1.6))
                 HeartMark(on: true, size: 20 * scale)
+                    // On black the glass has no light of its own: red
+                    // under it, as the corner's has the work.
+                    .background(HeartShape().fill(Color(red: 0.89, green: 0.25, blue: 0.29)))
                     .scaleEffect(given)
                     .opacity(given > 0.01 ? 1 : 0)
             }
