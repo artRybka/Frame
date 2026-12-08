@@ -227,3 +227,33 @@ def test_a_short_rest_is_waited_out_within_the_nights_time(
     http = httpx.Client(transport=httpx.MockTransport(answer))
     assert paris_index.INDEX.read(tmp_path, lambda: True, pause, seconds=600, http=http) == 0
     assert waited == []
+
+
+def test_a_failed_page_is_asked_again_within_the_nights_time(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Paris Musées 2026-12-08: one 502 ended the night's reading.
+    from frame_server.library import hosts, paged_index
+
+    monkeypatch.setattr(paris_index, "PAGE", 2)
+    monkeypatch.setattr(hosts.guard, "resting", lambda host: 0.0)
+    works = [_paris_work(3), _paris_work(7)]
+    failed = [True]
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        if failed[0]:
+            failed[0] = False
+            return httpx.Response(502)
+        query = json.loads(request.content)["query"]
+        after = int(query.split('operator: GREATER_THAN, value: "')[1].split('"')[0])
+        page = [w for w in works if int(w["entityId"]) > after]
+        return httpx.Response(200, json={"data": {"nodeQuery": {"count": 2, "entities": page}}})
+
+    waited: list[float] = []
+    paris_index._token_value[0] = "t"
+    http = httpx.Client(transport=httpx.MockTransport(answer))
+    read = paris_index.INDEX.read(
+        tmp_path, lambda: True, lambda s: waited.append(s) or True, seconds=600, http=http
+    )
+    assert read == 2 and waited[0] == paged_index.FAILED_WAIT + 1.0
+    assert paris_index.local_index(tmp_path) is not None

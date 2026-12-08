@@ -1349,7 +1349,17 @@ def tasks(service: FrameService) -> list[NightTask]:
             group=cat,
             shown=PICTURE,
         ),
-        NightTask("paris index", paris, "Spis Paris Musées", group=idx, shown=INTAKE),
-        NightTask("ycba index", ycba, "Spis Yale Center for British Art", group=idx, shown=INTAKE),
+        # Both read by day too while unfinished (Mateusz 2026-12-08: „Może
+        # faktycznie spróbujmy jakoś to przyspieszyć?”): Paris Musées' 180
+        # thousand works at its 1000 requests a day.
+        NightTask("paris index", paris, "Spis Paris Musées", group=idx, shown=INTAKE, idle=True),
+        NightTask(
+            "ycba index",
+            ycba,
+            "Spis Yale Center for British Art",
+            group=idx,
+            shown=INTAKE,
+            idle=True,
+        ),
         NightTask("rijks", rijks, "Spis Rijksmuseum", group=idx, shown=INTAKE),
     ]

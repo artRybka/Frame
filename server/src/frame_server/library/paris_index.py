@@ -33,8 +33,9 @@ log = logging.getLogger(__name__)
 KEY = "paris_index"
 #: Works a request, the API's pages being few (a token's day).
 PAGE = 100
-#: How long one night reads at most.
-NIGHT_SECONDS = 45 * 60.0
+#: How long one night reads at most (by day it goes on in the background
+#: while unfinished, a quarter of an hour at a time).
+NIGHT_SECONDS = 90 * 60.0
 #: Between two requests.
 PAUSE = 2.0
 #: The kinds read: what the frame shows (``ParisMusees.kinds``).

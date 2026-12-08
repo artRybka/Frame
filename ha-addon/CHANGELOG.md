@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.145.573
+
+- Spisy Paris Musées i Yale czytają się także w dzień, gdy nikt nie
+  używa aplikacji, kwadrans za kwadransem, aż będą całe. Paris w nocy
+  do 90 minut (było 45).
+- Strona spisu, która nie przyszła (timeout, błąd 5xx serwera muzeum),
+  jest po 2 minutach pytana znowu, zamiast kończyć czytanie do
+  następnej nocy (Paris 8.12: jeden błąd 502).
+
 ## 1.145.572
 
 - Galeria: podpowiedzi gestów w małym dymku (włącza właściciel
