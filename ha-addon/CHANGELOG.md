@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.145.583
+
+- Kolekcja prywatna: „Zdejmij werniks” w menu „…” karty każdego
+  własnego skanu, także bez opisanej techniki.
+
 ## 1.145.582
 
 - Kolekcja prywatna: „Zaznacz” pozwala usunąć wiele dzieł naraz,

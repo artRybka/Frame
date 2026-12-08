@@ -206,7 +206,7 @@ struct OriginalViewer: View {
             // Every thumbnail and the card take the picture shown at once
             // (Mateusz 2026-11-20: "I miniatury też już tak działają?").
             let picture = now == openedCorrected ? image : (now ? corrected : plain)
-            guard let picture, item.kind == .artwork else { return }
+            guard let picture, item.kind == .artwork || item.isOwnWork else { return }
             // Not the server's yet while it is being told, or told otherwise.
             let pending = telling || now != (toldColours ?? openedCorrected)
             Task { await model.phoneShows(item, on: now, picture: picture, pending: pending) }
@@ -282,7 +282,7 @@ struct OriginalViewer: View {
         // Asked here too, not only when the card has heard: the viewer
         // opened before the card's own question was answered had no button
         // (and the card does not ask while the viewer covers it).
-        guard item.kind == .artwork, let made = ColourRecovery.made(PaintStyle.of(item)) else { return }
+        guard item.kind == .artwork || item.isOwnWork, let made = ColourRecovery.made(item) else { return }
         guard let view = try? await model.backend.colours(itemID: item.id, made: made) else { return }
         colours = view
         guard view.kind != "none",
@@ -348,7 +348,7 @@ struct OriginalViewer: View {
             do {
                 let updated = wanted
                     ? try await model.backend.clean(
-                        itemID: item.id, made: ColourRecovery.made(PaintStyle.of(item)) ?? "paper"
+                        itemID: item.id, made: ColourRecovery.made(item) ?? "paper"
                     )
                     : try await model.backend.unclean(itemID: item.id)
                 toldColours = wanted

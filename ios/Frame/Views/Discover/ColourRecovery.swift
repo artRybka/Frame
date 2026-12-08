@@ -38,6 +38,15 @@ enum ColourRecovery {
         }
     }
 
+    /// How the server is told `item` is made. A work of his own with no
+    /// technique to go by is taken as painted in oil: "Zdejmij werniks" is
+    /// on every scan's card (Mateusz 2026-12-08: "dla skanów - opcję
+    /// usuwanie werniksu", on the card only, even with no technique).
+    static func made(_ item: Item) -> String? {
+        let found = made(PaintStyle.of(item))
+        return item.isOwnWork ? found ?? "oil" : found
+    }
+
     /// "varnish" or "paper" as the server names them; nil for anything else.
     static func kind(named name: String?) -> Kind? {
         switch name ?? "" {
