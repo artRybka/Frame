@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import UIKit.UIGestureRecognizerSubclass
 
 // UIKit's gestures, beside the pages' scroll and never holding it back
 // (Mateusz 2026-11-24 14:06: "nie łapie machnięcia palca": SwiftUI's own
@@ -382,6 +383,44 @@ struct HoldPull: UIGestureRecognizerRepresentable {
 
         func gestureRecognizer(
             _ recognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer
+        ) -> Bool { true }
+    }
+}
+
+/// Told of every finger put down, and nothing else: it fails at once, so
+/// no gesture waits for it and none is held back.
+struct TouchWatch: UIGestureRecognizerRepresentable {
+    let touched: () -> Void
+
+    func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
+
+    func makeUIGestureRecognizer(context: Context) -> Watcher {
+        let watcher = Watcher()
+        watcher.delegate = context.coordinator
+        watcher.cancelsTouchesInView = false
+        watcher.delaysTouchesBegan = false
+        watcher.delaysTouchesEnded = false
+        watcher.touched = touched
+        return watcher
+    }
+
+    func updateUIGestureRecognizer(_ recognizer: Watcher, context: Context) {
+        recognizer.touched = touched
+    }
+
+    final class Watcher: UIGestureRecognizer {
+        var touched: (() -> Void)?
+
+        override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+            touched?()
+            state = .failed
+        }
+    }
+
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        func gestureRecognizer(
+            _ gestureRecognizer: UIGestureRecognizer,
+            shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer
         ) -> Bool { true }
     }
 }
