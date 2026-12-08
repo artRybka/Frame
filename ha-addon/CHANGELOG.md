@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.145.582
+
+- Kolekcja prywatna: „Zaznacz” pozwala usunąć wiele dzieł naraz,
+  a „Sortuj” w menu „…” ustala ich kolejność w aplikacji i na ramce.
+
+## 1.145.581
+
+- Spisy muzeów (Paris Musées, Yale) czytają się już tylko w dzień, gdy
+  nikt nie używa aplikacji. Ich czas w nocy dostaje dobór nowych dzieł:
+  3 h 40 min zamiast 2 h 40 min.
+
 ## 1.145.580
 
 - Galeria: podpowiedzi od krawędzi (siatka, wyjście) wylewają się
