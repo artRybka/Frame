@@ -476,6 +476,7 @@ struct SettingsPageView: View {
             ViewerSection()
             TurningSection()
             FunSection()
+            if model.isOwner { GalleryHintsSection() }
             if model.isOwner { GalleryJokeSection() }
             if let settings = model.settings {
                 SamplePhotosSection(settings: settings)

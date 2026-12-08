@@ -224,8 +224,10 @@ uv run mypy src
   The scan is not explained to him before his first one: an animated
   guide of its steps was built (1.145.567) and taken out again (Mateusz
   2026-12-07 19:40 UTC: "Usuń instrukcję / animacje robienia skanu.
-  Rezygnujemy z niej."); the parts every guide has stay for Galeria's
-  (`Design/GestureGuide.swift`).
+  Rezygnujemy z niej."). Galeria's guide over the whole screen went the
+  same way (22:04 UTC: "Albo zaprojektuj ją inaczej. Mniej inwazyjnie"):
+  Galeria hints at a gesture in a small bubble instead (`GalleryTips`),
+  only when the owner has turned the hints on.
   A side photograph that did not come out (no file, a file that cannot
   be read, one that cannot be laid over the first) is left out and the
   scan is made of the first and the other (Mateusz 2026-12-07 21:52 UTC:

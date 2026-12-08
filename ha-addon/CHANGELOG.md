@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.145.572
+
+- Galeria: podpowiedzi gestów w małym dymku (włącza właściciel
+  w Konfiguracji → Wyświetlanie → „Podpowiedzi w Galerii”, domyślnie
+  wyłączone); nowe `GET/PUT /api/gallery/hints`.
+
 ## 1.145.571
 
 - Skan: to, co usuwanie odblasków zdejmuje z ciemnej farby, ma teraz

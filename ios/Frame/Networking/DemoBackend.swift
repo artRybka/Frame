@@ -1276,6 +1276,16 @@ actor DemoBackend: FrameBackend {
         return joke
     }
 
+    /// `-galleryHints YES`: the hints on (the simulator's checks).
+    private var hints = GalleryHints(on: UserDefaults.standard.bool(forKey: "galleryHints"))
+
+    func galleryHints() async throws -> GalleryHints { hints }
+
+    func saveGalleryHints(_ hints: GalleryHints) async throws -> GalleryHints {
+        self.hints = hints
+        return hints
+    }
+
     private var galleryRound: [Item] = []
     private var galleryRounds = 0
 

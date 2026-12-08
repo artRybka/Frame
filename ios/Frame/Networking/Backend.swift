@@ -186,6 +186,10 @@ protocol FrameBackend: Sendable {
     /// `PUT /api/gallery/joke`; the owner sets it).
     func galleryJoke() async throws -> GalleryJoke
     func saveGalleryJoke(_ joke: GalleryJoke) async throws -> GalleryJoke
+    /// Galeria's gesture hints on or off for the household (`GET` and `PUT
+    /// /api/gallery/hints`; the owner sets it).
+    func galleryHints() async throws -> GalleryHints
+    func saveGalleryHints(_ hints: GalleryHints) async throws -> GalleryHints
 
     func settings() async throws -> FrameSettings
     func saveSettings(_ settings: FrameSettings) async throws -> FrameSettings

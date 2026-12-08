@@ -408,6 +408,12 @@ struct LiveBackend: FrameBackend {
         try await send("/api/gallery/joke", method: "PUT", body: joke)
     }
 
+    func galleryHints() async throws -> GalleryHints { try await get("/api/gallery/hints") }
+
+    func saveGalleryHints(_ hints: GalleryHints) async throws -> GalleryHints {
+        try await send("/api/gallery/hints", method: "PUT", body: hints)
+    }
+
     func settings() async throws -> FrameSettings { try await get("/api/settings") }
 
     func saveSettings(_ settings: FrameSettings) async throws -> FrameSettings {

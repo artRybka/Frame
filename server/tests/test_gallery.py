@@ -466,3 +466,23 @@ def test_the_owner_sees_how_each_pools_works_were_looked_at(tmp_path: Path) -> N
         summary = client.get("/api/gallery/looks/summary", headers=OWNER).json()
         by = {row["pool"]: row for row in summary}
         assert by["watched"]["held_whole"] == 1.0 and by["good"]["passed"] == 1.0
+
+
+def test_the_hints_are_the_owners_switch_and_everyone_reads_it(tmp_path: Path) -> None:
+    app = _app(tmp_path)
+    with TestClient(app) as client:
+        assert client.get("/api/gallery/hints", headers=OWNER).json() == {"on": False}
+        put = client.put("/api/gallery/hints", json={"on": True}, headers=OWNER)
+        assert put.status_code == 200, put.text
+        invite = client.post(
+            "/api/users/invites", json={"name": "Paulina", "role": "guest"}, headers=OWNER
+        )
+        joined = client.post(
+            "/api/join", json={"code": invite.json()["code"], "device": "iPhone Pauliny"}
+        )
+        member = {"Authorization": f"Bearer {joined.json()['token']}"}
+        assert client.get("/api/gallery/hints", headers=member).json() == {"on": True}
+        no = client.put("/api/gallery/hints", json={"on": False}, headers=member)
+        assert no.status_code == 403
+    with TestClient(_app(tmp_path)) as client:
+        assert client.get("/api/gallery/hints", headers=OWNER).json() == {"on": True}
