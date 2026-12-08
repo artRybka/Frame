@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.145.579
+
+- Skan własnego dzieła: przy mocnym świetle z boku (lampa, okno) skan
+  znów jest wyrównany. Gdy otoczenie dzieła jest jaśniejsze niż biel
+  karty koloru, światło jest czytane z surowego zdjęcia czujnika, a nie
+  z gotowego obrazu, w którym takie miejsca są przepalone.
+- Skan: gdy światła mimo to nie da się odczytać, a padało nierówno,
+  strona „Skan gotowy” mówi o tym i radzi powtórzyć skan w równym
+  świetle.
+
 ## 1.145.578
 
 - Galeria: podpowiedzi przy krawędziach i na środku dzieła, bez
