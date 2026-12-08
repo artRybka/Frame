@@ -213,6 +213,7 @@ struct OwnWorksView: View {
                     confirmDelete = true
                 } label: {
                     Label(count == 0 ? "Usuń" : "Usuń (\(count))", systemImage: "trash")
+                        .onFilled()
                 }
                 .buttonStyle(.borderedProminent)
                 .tint(.red)
