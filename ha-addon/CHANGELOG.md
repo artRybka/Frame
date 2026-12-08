@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.145.578
+
+- Galeria: podpowiedzi przy krawędziach i na środku dzieła, bez
+  podpowiedzi w siatce; każde dotknięcie je chowa.
+
 ## 1.145.577
 
 - Spis Paris Musées nie kończy się na stronie z mniejszą liczbą dzieł
