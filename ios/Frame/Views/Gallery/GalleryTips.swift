@@ -137,6 +137,7 @@ enum TipMotion {
 
     /// When the heart is given, in the icon and in the corner.
     static let heartAt = 0.68
+}
 
 /// The pages' share of a hint, at `clock`: clipped to the screen's corners
 /// as far as the move takes them (always clipped, at 0 when at rest, so the
