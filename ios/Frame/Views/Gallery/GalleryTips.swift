@@ -201,10 +201,11 @@ struct GalleryTipShown: View, Animatable {
         set { out = newValue }
     }
 
-    /// How much larger the icon is in the middle (80 pt).
-    static let large: CGFloat = 2
-    /// Between the circle and its words (19:00: "podpisy bliżej ikony").
-    static let gap: CGFloat = 6
+    /// How much larger the icon is in the middle (76 pt).
+    static let large: CGFloat = 1.9
+    /// Between the circle and its words (19:00: "podpisy bliżej ikony"):
+    /// what the neck's arcs fill (`TipDrip`).
+    static let gap: CGFloat = 12
 
     var body: some View {
         TipBody(tip: tip, clock: clock, out: out)
@@ -312,26 +313,30 @@ struct EdgeDrop: Shape {
     }
 }
 
-/// The circle in the middle and its words flowing out of its bottom: the
+/// The circle in the middle and its words flowing out of its bottom, one
+/// liquid shape (Mateusz 2026-12-08 19:17, of the circle on a thin stalk:
+/// "Te na środku nie wyglądają idealnie. … Musi wyglądać idealnie."): the
 /// circle `circle` across at the top of `rect`, the words' capsule as wide
-/// as `rect` at its bottom, `gap` between them, joined by a neck that
-/// tightens as the words settle. `shown` grows the circle, `words` (0 to
-/// 1) lets the capsule drip out of it and stretch to its width.
+/// as `rect` at its bottom, `gap` between them, and the two joined by a
+/// neck whose sides are arcs of radius `fillet` touching both, the circle
+/// and the capsule's top, with no corner anywhere. `shown` grows the
+/// circle, `words` (0 to 1) lets the capsule drip out of it and stretch to
+/// its width, the neck's arcs growing with it.
 struct TipDrip: Shape {
     let circle: CGFloat
     let gap: CGFloat
+    var fillet: CGFloat = 24
     let shown: Double
     let words: Double
 
     func path(in rect: CGRect) -> Path {
         let shown = CGFloat(self.shown), words = CGFloat(self.words)
         typealias M = TipMotion
-        var path = Path()
         let r = circle / 2 * shown, mid = rect.midX, centre = circle / 2
-        guard r > 0.5 else { return path }
-        path.addEllipse(in: CGRect(x: mid - r, y: centre - r, width: 2 * r, height: 2 * r))
+        guard r > 0.5 else { return Path() }
+        var path = Path(ellipseIn: CGRect(x: mid - r, y: centre - r, width: 2 * r, height: 2 * r))
         let fall = CGFloat(M.out(M.part(words, 0, 0.5))), stretch = max(0, (words - 0.25) / 0.75)
-        guard fall > 0 else { return path }
+        guard fall > 0 else { return path.offsetBy(dx: 0, dy: rect.minY) }
         let full = rect.height - circle - gap
         let h = full * (0.5 + 0.5 * fall)
         let w = h + (rect.width - h) * stretch
@@ -339,20 +344,30 @@ struct TipDrip: Shape {
         let top = below - 0.6 * h + (0.6 * h + gap) * fall
         path = path.union(Path(roundedRect: CGRect(x: mid - w / 2, y: top, width: w, height: h),
                                cornerSize: CGSize(width: h / 2, height: h / 2), style: .continuous))
-        // The neck: wide where it meets the two, narrow between.
-        let narrow = 4.5 * CGFloat(1 - 0.6 * M.part(words, 0.5, 1)), wide = 16 * fall
-        let from = below - 4, to = top + 4
-        if to > from {
-            let half = (from + to) / 2
-            var neck = Path()
-            neck.move(to: CGPoint(x: mid - wide, y: from))
-            neck.addQuadCurve(to: CGPoint(x: mid - narrow, y: half), control: CGPoint(x: mid - narrow, y: from))
-            neck.addQuadCurve(to: CGPoint(x: mid - wide, y: to), control: CGPoint(x: mid - narrow, y: to))
-            neck.addLine(to: CGPoint(x: mid + wide, y: to))
-            neck.addQuadCurve(to: CGPoint(x: mid + narrow, y: half), control: CGPoint(x: mid + narrow, y: to))
-            neck.addQuadCurve(to: CGPoint(x: mid + wide, y: from), control: CGPoint(x: mid + narrow, y: from))
-            neck.closeSubpath()
-            path = path.union(neck)
+        // The neck: on each side an arc touching the circle and the
+        // capsule's top (its middle `f` above the top, `r + f` from the
+        // circle's), drawn point by point from the top up to the circle.
+        let f = fillet * fall
+        let rise = top - f - centre, reach = (r + f) * (r + f) - rise * rise
+        if f > 1, reach > 0, sqrt(reach) + h / 2 <= w / 2 {
+            let aside = sqrt(reach)
+            for side in [CGFloat(-1), CGFloat(1)] {
+                let fx = mid + side * aside, fy = top - f
+                let from = CGFloat.pi / 2
+                var to = atan2(centre - fy, mid - fx)
+                if side > 0, to < 0 { to += 2 * .pi }
+                var neck = Path()
+                let steps = 24
+                for step in 0 ... steps {
+                    let angle = from + (to - from) * CGFloat(step) / CGFloat(steps)
+                    let point = CGPoint(x: fx + f * cos(angle), y: fy + f * sin(angle))
+                    if step == 0 { neck.move(to: point) } else { neck.addLine(to: point) }
+                }
+                neck.addLine(to: CGPoint(x: mid, y: centre))
+                neck.addLine(to: CGPoint(x: mid, y: top + 2))
+                neck.closeSubpath()
+                path = path.union(neck)
+            }
         }
         return path.offsetBy(dx: 0, dy: rect.minY)
     }
@@ -457,7 +472,23 @@ private struct TipPen {
         context.fill(Path(roundedRect: box, cornerRadius: round), with: .color(white(a)))
     }
 
+    /// The finger waiting where its gesture begins, a ring, before a round
+    /// and once the round's sign has gone: the circle is never empty.
+    private func rest(_ tip: GalleryTip, at t: Double) {
+        let (over, x, y): (Double, Double, Double) = switch tip {
+        case .next: (1.35, 0, 7)
+        case .grid: (1.55, -9, 0)
+        case .away: (1.55, 9, 0)
+        case .heart: (1.55, 0, 0)
+        case .hold: (M.liftedAt + 0.25, 0, 0)
+        }
+        let waits = (1 - M.part(t, 0, 0.08)) + M.part(t, over, over + 0.15)
+        guard waits > 0 else { return }
+        context.stroke(circle(x, y, 4.6), with: .color(white(0.55 * waits)), lineWidth: 1.6)
+    }
+
     func draw(_ tip: GalleryTip, at t: Double) {
+        rest(tip, at: t)
         switch tip {
         case .next:
             let place = { (t: Double) in self.at(0, 7 - 15 * M.out(M.part(t, 0.12, 0.62))) }
