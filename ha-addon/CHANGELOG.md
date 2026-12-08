@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.145.574
+
+- Galeria: żywsze ikonki podpowiedzi (serce po dwóch stuknięciach,
+  pierścień przytrzymania), pojedyncze stuknięcie podpowiada
+  przytrzymanie, podpowiedź od prawej krawędzi to wyjście z Galerii,
+  test podpowiedzi w Konfiguracji → Wyświetlanie.
+
 ## 1.145.573
 
 - Spisy Paris Musées i Yale czytają się także w dzień, gdy nikt nie
