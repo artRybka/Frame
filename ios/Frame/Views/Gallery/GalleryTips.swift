@@ -180,38 +180,6 @@ struct TipNudge: GeometryEffect {
     }
 }
 
-/// How far a hint is out, 0 to 1 (and a little past it as its spring
-/// overshoots): the shown hint's way in and out is this one number, given by
-/// its transition (`TipOut`), never a state or an animation of its own.
-private struct TipOutKey: EnvironmentKey {
-    static let defaultValue: Double = 1
-}
-
-extension EnvironmentValues {
-    var tipOut: Double {
-        get { self[TipOutKey.self] }
-        set { self[TipOutKey.self] = newValue }
-    }
-}
-
-/// The hint's transition: `tipOut` from 0 to 1 coming, back to 0 going.
-/// Put on the hint where it is shown (`GalleryView`): the hint reads the
-/// number under it (`TipBody`).
-struct TipOut: ViewModifier, Animatable {
-    static let pour = AnyTransition.modifier(active: TipOut(out: 0), identity: TipOut(out: 1))
-
-    var out: Double
-
-    var animatableData: Double {
-        get { out }
-        set { out = newValue }
-    }
-
-    func body(content: Content) -> some View {
-        content.environment(\.tipOut, out)
-    }
-}
-
 /// Where and how a hint is shown (Mateusz 2026-12-08 17:56: "jak
 /// wylewające się z krawędzi ekranu (coś jak wciśnięcia bocznych guzików
 /// głośności w iOS)"; 18:29: "a-kropla, ale tylko dla bocznych. … animowana
@@ -220,9 +188,18 @@ struct TipOut: ViewModifier, Animatable {
 /// black drop, flat on it, its neck curving into the phone's own black
 /// (`EdgeDrop`); the others are a black circle in the middle with their
 /// icon, the words flowing out of its bottom as a second drop (`TipDrip`).
-struct GalleryTipShown: View {
+struct GalleryTipShown: View, Animatable {
     let tip: GalleryTip
     let clock: Double
+    /// How far it is out, 0 to 1 (a little past 1 as its spring
+    /// overshoots): its way in and out is this one animated number and
+    /// nothing else (`GalleryView`'s `tipOut`).
+    var out: Double
+
+    var animatableData: Double {
+        get { out }
+        set { out = newValue }
+    }
 
     /// How much larger the icon is in the middle (80 pt).
     static let large: CGFloat = 2
@@ -230,19 +207,17 @@ struct GalleryTipShown: View {
     static let gap: CGFloat = 6
 
     var body: some View {
-        TipBody(tip: tip, clock: clock)
+        TipBody(tip: tip, clock: clock, out: out)
             .allowsHitTesting(false)
             .accessibilityElement(children: .combine)
     }
 }
 
-/// The hint's drawing, by how far it is out (`tipOut`, read here, under
-/// the transition that sets it).
+/// The hint's drawing, by how far it is out.
 private struct TipBody: View {
     let tip: GalleryTip
     let clock: Double
-
-    @Environment(\.tipOut) private var out
+    let out: Double
 
     var body: some View {
         switch tip {

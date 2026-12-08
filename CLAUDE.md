@@ -239,9 +239,9 @@ uv run mypy src
   from an edge pours out of that edge as a black drop (`EdgeDrop`), the
   others are a black circle in the
   middle with their words flowing out of it (`TipDrip`; 2026-12-08 18:29:
-  "a-kropla, ale tylko dla bocznych"), coming and going by one number
-  (`TipOut`, read under the transition that sets it: read above it, it
-  stayed 1 and nothing poured), none is given in the grid, and
+  "a-kropla, ale tylko dla bocznych"), coming and going by one animated
+  number (`GalleryView`'s `tipOut`, `GalleryTipShown.out`; a transition
+  carrying it never poured on the simulator, the hint came whole), none is given in the grid, and
   any finger on the screen takes a hint away at once (`TouchWatch`;
   17:21: "jakiekolwiek machnięcie czy stuknięcie musi zatrzymywać i
   chować podpowiedzi").
