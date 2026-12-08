@@ -262,6 +262,17 @@ uv run mypy src
   photographs from the sides (ProRAW as the first) would have the
   room's tracking stopped and begun anew at each, some five seconds a
   side and the work to be found again: not built, his to ask for.
+  Where the model finds no work "Kadr" starts with what the camera
+  followed before the first photograph, brought to the work's own edges
+  in the photograph taken (`imaging/outline.py`, the truth; the app's
+  `OwnOutlineDock`, written a second time number for number, its
+  fixture and numbers held by `tests/test_outline.py`; Mateusz
+  2026-12-08 08:00 UTC: "Czy na ekranie kadru możemy jakoś poprawić
+  kadrowanie dzieła? Teraz to chyba ogólny prostokąt złapany przed
+  pierwszym zdjęciem?"): each side to the line the light changes most
+  across all along it, the four by one kind of edge, a side with no
+  edge left where it was. The model's own corners are not moved by it
+  (tried on his scans: 1.6 % of the side at most, nothing won).
   The sparks a canvas's weave throws back at the camera stay in a scan:
   taking them out was built and taken out again (Mateusz 2026-12-07
   13:02 UTC: "To niepotrzebna funkcja", on his Girl with a Pearl the

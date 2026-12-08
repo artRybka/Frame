@@ -492,6 +492,18 @@ struct OwnWorkFlow: View {
                !OwnLocalCut.borneOut(work, by: shots.outline, aspect: Double(size.columns) / Double(size.rows)) {
                 spotted = nil
             }
+            // Where the model has no answer, what the camera followed is
+            // the start: a rectangle of its running picture, brought to
+            // the work's own edges in the photograph taken
+            // (`OwnOutlineDock`; Mateusz 2026-12-08 08:00 UTC: „Teraz to
+            // chyba ogólny prostokąt złapany przed pierwszym zdjęciem?”).
+            var seen: [[Double]]?
+            if spotted == nil, let outline = shots.outline {
+                seen = await OwnOutlineDock.start(outline, file: file, picture: Self.upright(shots.first))
+                if let seen, seen != outline {
+                    made.note["outline_docked"] = seen.map { $0.map { ($0 * 100_000).rounded() / 100_000 } }
+                }
+            }
             var sent = OwnIncoming(token: OwnHere.token(), width: size.columns, height: size.rows)
             sent.corners = spotted?.work
             sent.surround = spotted?.surround
@@ -512,13 +524,12 @@ struct OwnWorkFlow: View {
             made.note["spare"] = spare
             here = made
             incoming = sent
-            let seen = sent.corners == nil ? shots.outline : nil
             found = Self.shown(sent.corners ?? seen, of: sent)
             foundByCamera = seen != nil
             frameFound = seen == nil ? Self.shown(sent.surround, of: sent) : nil
             if !shots.sides.isEmpty {
                 let token = sent.token, table = own?.table, straight = sent.straight, whole = own?.whole
-                let within = PhoneScan.valid(sent.corners) ?? PhoneScan.valid(shots.outline)
+                let within = PhoneScan.valid(sent.corners) ?? PhoneScan.valid(seen) ?? PhoneScan.valid(shots.outline)
                 let size = (sent.width, sent.height)
                 // The scan of the three, within four corners of the work.
                 let make: ([[Double]]) async -> Void = { within in
