@@ -235,6 +235,26 @@ actor DemoBackend: FrameBackend {
         cardOrder = [1, -1]
     }
 
+    /// Screenshots ("own-works", "own-works-edit"): "Kolekcja prywatna"
+    /// with six works, added a day apart, the demo's paintings as his own.
+    private func seedOwnWorks() {
+        guard LaunchRoute.screen.hasPrefix("own-works"), !seededOwn else { return }
+        seededOwn = true
+        let picked = items.filter { $0.kind == .artwork }.prefix(6)
+        for (n, work) in picked.enumerated() {
+            guard let url = Bundle.main.url(forResource: DemoFraming.stem(work.id), withExtension: "jpg"),
+                  let image = UIImage(contentsOfFile: url.path)
+            else { continue }
+            _ = try? storeOwn(id: "upload:demo00own\(n)", image: image, corners: nil, by: "", own: nil) {
+                $0.title = work.title
+                $0.artist = work.artist
+                $0.year = work.year
+                $0.dateText = work.dateText
+                $0.addedAt = ISO8601DateFormatter().string(from: .now.addingTimeInterval(Double(n - 6) * 86_400))
+            }
+        }
+    }
+
     private static func load() -> DemoFile {
         guard
             let url = Bundle.main.url(forResource: "DemoLibrary", withExtension: "json"),
@@ -1116,6 +1136,7 @@ actor DemoBackend: FrameBackend {
 
     func playlists() async throws -> [PlaylistSummary] {
         seedOwnCard()
+        seedOwnWorks()
         let made = playlistsByID.keys.filter { $0 != Self.ownWorksID }.sorted { a, b in
             // As the server: "Ulubione" first until a card is moved.
             let (fa, fb) = (playlistsByID[a]?.isFavorites == true, playlistsByID[b]?.isFavorites == true)
@@ -1212,6 +1233,24 @@ actor DemoBackend: FrameBackend {
             rules: PlaylistRules(kinds: [.own], sources: ["upload"])
         )
         try await play(playlistID: Self.ownWorksID)
+    }
+
+    /// As the server's: in the order added until another is chosen.
+    private var ownSort = PlaylistSort(.added, reverse: true)
+
+    func ownWorksPage(offset: Int, limit: Int) async throws -> ItemPage {
+        seedOwnWorks()
+        // The oldest first: `ordered` counts "added" by the place in the list.
+        let own = items.filter { $0.kind == .own && $0.source == "upload" }.sorted { $0.addedAt < $1.addedAt }
+        let all = Self.ordered(own, by: ownSort).map(Self.tile)
+        return ItemPage(total: all.count, items: Array(all.dropFirst(offset).prefix(limit)))
+    }
+
+    func ownWorksSort() async throws -> PlaylistSort { ownSort }
+
+    func sortOwnWorks(_ sort: PlaylistSort) async throws -> PlaylistSort {
+        ownSort = sort
+        return sort
     }
 
     func playSuggestions() async throws {

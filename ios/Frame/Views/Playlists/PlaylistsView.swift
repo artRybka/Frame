@@ -424,7 +424,7 @@ struct PlaylistsView: View {
             path.append(LaunchRoute.playlist ?? first)
         }
         if LaunchRoute.screen == "suggestions", path.isEmpty { path.append(SuggestionsRoute()) }
-        if LaunchRoute.screen == "own-works", path.isEmpty { path.append(OwnWorksRoute()) }
+        if LaunchRoute.screen.hasPrefix("own-works"), path.isEmpty { path.append(OwnWorksRoute()) }
         if LaunchRoute.screen == "editor", editing == nil {
             editing = Playlist(name: "Błękitne krajobrazy", rules: PlaylistRules(colors: ["blue"]))
         }

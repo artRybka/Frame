@@ -265,3 +265,40 @@ def test_the_app_sets_the_order_and_the_frame_follows(service) -> None:
         # Back to the default.
         back = client.put(f"/api/playlists/{playlist_id}/sort", json=None).json()
         assert back["playlist"]["sort"] == {"key": "artist", "reverse": False}
+
+
+def test_kolekcja_prywatna_is_sorted_in_the_app_and_on_the_frame(service) -> None:
+    """ "Sortuj" in "Kolekcja prywatna" (Mateusz 2026-12-08: "dla albumu
+    kolekcji prywatnej dodaj … sortowania"): its pages come in the order
+    chosen, and the frame's playlist of his works keeps it."""
+    from frame_server.web import create_app
+
+    app = create_app(service.settings)
+    svc = app.state.service
+    ids = []
+    for n, year in ((1, 1930), (2, 1910), (3, 1920)):
+        added = svc.importer.add_upload(
+            jpeg_bytes((40 * n, 40, 200)), kind=ItemKind.OWN, title=f"Own {n}", artist="Ja"
+        )
+        svc.library.update(added.id, year=year)
+        ids.append(added.id)
+    first, second, third = ids
+
+    with TestClient(app) as client:
+        # As the frame plays it until he chooses: in the order added.
+        assert client.get("/api/own/sort").json() == {"key": "added", "reverse": True}
+        page = client.get("/api/own/items").json()
+        assert page["total"] == 3
+        assert [i["id"] for i in page["items"]] == [first, second, third]
+
+        told = client.put("/api/own/sort", json={"key": "year", "reverse": False}).json()
+        assert told == {"key": "year", "reverse": False}
+        assert client.get("/api/own/sort").json() == told
+        page = client.get("/api/own/items", params={"offset": 1, "limit": 1}).json()
+        assert page["total"] == 3 and [i["id"] for i in page["items"]] == [third]
+        assert svc.library.own_works().sort == PlaylistSort(key="year")
+        assert [i["id"] for i in client.get("/api/own/items").json()["items"]] == [
+            second,
+            third,
+            first,
+        ]

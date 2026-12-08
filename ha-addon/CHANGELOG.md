@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.145.582
+
+- Kolekcja prywatna: „Zaznacz” pozwala usunąć wiele dzieł naraz,
+  a „Sortuj” w menu „…” ustala ich kolejność w aplikacji i na ramce.
+
 ## 1.145.581
 
 - Spisy muzeów (Paris Musées, Yale) czytają się już tylko w dzień, gdy

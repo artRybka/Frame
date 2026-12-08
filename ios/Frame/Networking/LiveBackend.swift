@@ -387,6 +387,19 @@ struct LiveBackend: FrameBackend {
 
     func playSuggestions() async throws { try await send("/api/suggestions/play", method: "POST") }
     func playOwnWorks() async throws { try await send("/api/own/play", method: "POST") }
+
+    func ownWorksPage(offset: Int, limit: Int) async throws -> ItemPage {
+        try await get("/api/own/items", query: [
+            URLQueryItem(name: "offset", value: String(offset)),
+            URLQueryItem(name: "limit", value: String(limit)),
+        ])
+    }
+
+    func ownWorksSort() async throws -> PlaylistSort { try await get("/api/own/sort") }
+
+    func sortOwnWorks(_ sort: PlaylistSort) async throws -> PlaylistSort {
+        try await send("/api/own/sort", method: "PUT", body: sort)
+    }
     func daySuggestions() async throws -> DayPicks { try await get("/api/suggestions/day") }
     func gallery(count: Int) async throws -> [RemoteItem] {
         try await get("/api/gallery", query: [URLQueryItem(name: "count", value: String(count))])
