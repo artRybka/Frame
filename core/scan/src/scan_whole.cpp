@@ -198,6 +198,8 @@ Merged merge(const Mat& first, const std::vector<Mat>& sides, const std::array<c
     views[0].light = less;
     auto [layer, held] = reflection(views);
     layer = ew(minus, layer, kept(layer, held));
+    Mat borne_;
+    std::tie(layer, borne_) = borne(layer, views);
     Mat soft = ew([](float v) { return std::max(v, 0.f); }, resize(layer, wd, ht, cv::INTER_CUBIC));
     double removed = (own_ + mean_all(soft)) / std::max(whole, 1e-6);
     doubt = doubt || removed > MOST;
@@ -207,7 +209,7 @@ Merged merge(const Mat& first, const std::vector<Mat>& sides, const std::array<c
     M33 to_photo = larger(1 / scale, 1 / scale) * inv(to_work) *
                    larger(static_cast<double>(wd) / soft.cols, static_cast<double>(ht) / soft.rows);
     std::vector<View> others(views.begin() + 1, views.end());
-    Grain on = grain(less, alone_, soft, others, swap ? &swap->second : nullptr);
+    Grain on = grain(less, alone_, soft, others, swap ? &swap->second : nullptr, borne_.empty() ? nullptr : &borne_);
     Mat now = ew([](float f, float v, float lo, float sh) { return f - v - std::max(f - lo, 0.f) * sh; }, front,
                  on.veil, on.low, on.share);
     auto [mend_, theirs] = mend(now, front, alone_, soft, views, told_);

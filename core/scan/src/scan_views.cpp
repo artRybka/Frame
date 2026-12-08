@@ -1,5 +1,5 @@
 // The views made even and the layer they share: `_even`, `_hide`,
-// `_counts`, `_reflection`, `_shared`, `_kept` of `imaging/reflections.py`.
+// `_counts`, `_reflection`, `_shared`, `_kept`, `_borne` of `imaging/reflections.py`.
 #include "scan_detail.hpp"
 
 namespace frame::scan {
@@ -455,6 +455,51 @@ Mat kept(const Mat& layer, const Mat& held) {
             for (int c = 0; c < 3; c++) o[x * 3 + c] = std::min(l[x * 3 + c], even_[c] * v[x]);
     });
     return out;
+}
+
+// `_borne`: the layer as the first view bears it out where the side
+// views are too dark to tell more than how much light it is, and how
+// much of each place they told (empty where they told all of it).
+std::pair<Mat, Mat> borne(const Mat& layer, const std::vector<View>& views) {
+    int h = layer.rows, w = layer.cols;
+    Mat first = blur(coarse(views[0].light, h, w), 1.0);
+    std::vector<Mat> some = counts(views, h, w);
+    Mat shade(h, w, CV_32F, cv::Scalar(INF));
+    for (size_t n = 1; n < views.size(); n++)
+        shade = ew([](float s, float v, float c) { return c > 0 ? std::min(s, v) : s; }, shade,
+                   dot3(coarse(views[n].light, h, w), LUMA), some[n]);
+    Mat light = dot3(first, LUMA), amount = dot3(layer, LUMA);
+    shade = ew([](float s, float l) { return std::isfinite(s) ? std::max(s, 0.f) : l; }, shade, light);
+    int about = std::max(2, pyround(w * BORNE_ABOUT));
+    Mat told = ew(
+        [](float s, float a) {
+            float bright = ramp(s, BORNE_DIM[0], BORNE_DIM[1]);
+            float strong = ramp(a / std::max(s, 1e-4f), BORNE_STRONG[0], BORNE_STRONG[1]);
+            return std::max(bright, strong);
+        },
+        shade, amount);
+    told = blur(told, about / 2.0);
+    double least;
+    cv::minMaxLoc(told, &least);
+    if (least >= 1 - 1e-3) return {layer, Mat()};
+    auto mean = [&](const Mat& of) {
+        Mat out;
+        cv::blur(of, out, cv::Size(2 * about + 1, 2 * about + 1), cv::Point(-1, -1), cv::BORDER_REFLECT);
+        return out;
+    };
+    Mat light_mean = mean(light), amount_mean = mean(amount);
+    Mat slope = ew(
+        [](float la, float lm, float am, float ll) {
+            return (la - lm * am) / (ll - lm * lm + static_cast<float>(BORNE_PLAIN));
+        },
+        mean(ew([](float a, float b) { return a * b; }, light, amount)), light_mean, amount_mean,
+        mean(ew([](float a) { return a * a; }, light)));
+    Mat rest = mean(ew([](float am, float s, float lm) { return am - s * lm; }, amount_mean, slope, light_mean));
+    Mat calm = ew(
+        [](float s, float l, float r) { return clipf(s * l + r, 0.f, l * static_cast<float>(BORNE_MOST)); },
+        mean(slope), light, rest);
+    Mat plain = ew([](float f, float c, float l) { return f * (c / std::max(l, 1e-6f)); }, first, calm, light);
+    return {ew([](float l, float p, float t) { return l * t + p * (1 - t); }, layer, plain, told), told};
 }
 
 }  // namespace frame::scan

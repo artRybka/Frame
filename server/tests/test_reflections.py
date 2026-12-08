@@ -1151,3 +1151,68 @@ def test_a_picture_that_is_not_the_firsts_view_teaches_no_colours() -> None:
     made = merge(first, [left, right], CORNERS, anyway=True, same=same)
     assert not made.coloured
     assert np.array_equal(made.image, merge(first, [left, right], CORNERS, anyway=True).image)
+
+
+def test_a_dark_side_view_tells_how_much_sheen_and_neither_its_shape_nor_its_colour() -> None:
+    """His three crosses seen from a dark room (2026-12-07 22:34 UTC,
+    "Usuwanie odblasków. Jakieś niepokojące plamki i przebarwienie."):
+    the black wall's paint shone from the front and more from the right,
+    so the left view alone told what to take off, and it is the room
+    tracking's photograph: blocks of colour sixteen pixels wide where the
+    paint is black, and redder than the first. The wall came out brown
+    and blotched."""
+    rng = np.random.default_rng(11)
+    scene = _scene()
+    dark = np.zeros((H, W), bool)
+    dark[Y0 + 80 : Y0 + 640, X0 + 60 : X0 + 520] = True
+    # Strokes of black paint: a ridge every twelve pixels.
+    ridge = np.zeros((H, W), bool)
+    ridge[:, (np.arange(W) % 12) < 6] = True
+    paint = np.float32([0.030, 0.030, 0.034]) * (
+        1 + rng.normal(0, 0.05, (H, W, 1)).astype(np.float32)
+    )
+    scene[dark] = paint[dark]
+    scene[dark & ~ridge] *= 0.8
+    # And pits in it, far darker than its furrows.
+    pits = [
+        (Y0 + 200 + 90 * row, X0 + 150 + 80 * column) for row in range(4) for column in range(4)
+    ]
+    for y, x in pits:
+        scene[y - 1 : y + 2, x - 1 : x + 2] *= 0.15
+    sheen = np.zeros((H, W, 3), np.float32)
+    sheen[dark & ridge] = 1
+    sheen = cv2.GaussianBlur(sheen, (0, 0), 0.8)
+    first = _coded(scene + sheen * 0.04)
+    # The other camera in the dark: a colour for each block, and red.
+    blocks = rng.normal(0, 1, (H // 16 + 1, W // 16 + 1, 3)).astype(np.float32)
+    blocks = np.kron(blocks, np.ones((16, 16, 1), np.float32))[:H, :W]
+    theirs = scene.copy()
+    theirs[dark] = (scene * np.float32([1.15, 1.0, 0.92]) * (1 + 0.12 * blocks))[dark]
+    left = _coded(_from_side(theirs, -1) * 0.95)
+    right = _coded(_from_side(scene + sheen * 0.16, 1) * 1.05)
+    done = merge(first, [left, right], CORNERS)
+    assert done.used == 2 and done.removed > 0.01
+
+    inner = cv2.erode(dark.astype(np.uint8), np.ones((61, 61), np.uint8)).astype(bool)
+    was = reflections._linear(first)[inner]
+    now = reflections._linear(done.image)[inner]
+    # The sheen is taken off,
+    assert now.mean() < was.mean() * 0.85
+    # in the wall's own colour: what is left is no redder and no less blue,
+    for one, other in ((0, 1), (2, 1)):
+        ratio = now[:, one].mean() / now[:, other].mean()
+        assert ratio == pytest.approx(was[:, one].mean() / was[:, other].mean(), rel=0.03)
+
+    # and without the other camera's blocks.
+    def blotched(image: np.ndarray) -> float:
+        light = reflections._linear(image) @ np.float32([0.2126, 0.7152, 0.0722])
+        coarse = cv2.blur(light, (16, 16))
+        return float((coarse - cv2.blur(coarse, (65, 65)))[inner].std())
+
+    assert blotched(done.image) < blotched(first) * 1.5 + 2e-4
+    # Nor is a pit in the paint a round blot of its dark.
+    light = reflections._linear(done.image) @ np.float32([0.2126, 0.7152, 0.0722])
+    yy, xx = np.mgrid[-6:7, -6:7]
+    ring = (np.hypot(yy, xx) >= 3) & (np.hypot(yy, xx) <= 5)
+    about = np.mean([light[y - 6 : y + 7, x - 6 : x + 7][ring].mean() for y, x in pits])
+    assert about > float(light[inner].mean()) * 0.93

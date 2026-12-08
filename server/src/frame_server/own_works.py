@@ -105,8 +105,14 @@ SCAN_INFO = "scan.json"
 #: (2026-11-19: his MacBook's screen, its conversation scrolled a quarter
 #: of the screen between two photographs, and one of them laid by the
 #: text that had moved) is 6: a scan of a work that stood still stays as
-#: it was to the pixel.
-MERGING = 6
+#: it was to the pixel. What is taken off dark paint being the first
+#: photograph's own in shape and colour where the side photographs are
+#: too dark to tell more than how much (2026-12-07: his three crosses'
+#: black wall brown and blotched, `reflections._borne`), and a sheen on
+#: the grain going down to the dark of its furrows and not to the
+#: darkest pit about (a round blot for each) is 7: every scan of paint
+#: with a sheen changes, a little.
+MERGING = 7
 #: How a phone that does not say merged (the app before it said).
 PHONE_MERGING = 4
 #: A work's photograph is a kept scan's when the fine of the two, small

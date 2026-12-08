@@ -233,6 +233,29 @@ uv run mypy src
   pozostałych"; `PhoneScan.read`'s `unread`, `reflections.merge`'s
   `used`): the scan's page and "Kadr" say "z dwóch zdjęć" then
   (`OwnScanResult.said`), and its note `given` and `unread`.
+  What is taken off dark paint is the first photograph's own (Mateusz
+  2026-12-07 22:34 UTC, of his three crosses seen from a dark room:
+  "Usuwanie odblasków. Jakieś niepokojące plamki i przebarwienie.
+  Sprawdź proszę i popraw zasadę działania."; the black wall shone from
+  the front and the right, the left view alone told what to take off,
+  and in black paint the room tracking's photograph is blocks of brown
+  and violet and redder than the first: the wall came out brown and
+  blotched). Where a side view is dark (`BORNE_DIM`) and the layer no
+  stronger than it (`BORNE_STRONG`) the side views say only how much
+  light the layer is: its shape is what goes with the first's own light
+  about the place and its colour is the first's (`reflections._borne`,
+  the core's `borne`), and how much rougher the first is than they are
+  is said there of the place about and of no colour (`_grain`'s
+  `borne`). A lamp's or a room's colour over a print behind glass is
+  still the side views' to tell. And a sheen on the grain goes down to
+  the dark of its furrows (`GRAIN_UNDER`), not to the one darkest pit
+  about: each pit in the paint was a round blot. The side photographs
+  are written with their colour whole (`PhoneScan.sides`; 22:51 UTC:
+  "może skrajne boczne zdjęcia może warto robić w lepszej jakości?"):
+  at 0.92 a JPEG kept one colour for sixteen pixels each way. Real
+  photographs from the sides (ProRAW as the first) would have the
+  room's tracking stopped and begun anew at each, some five seconds a
+  side and the work to be found again: not built, his to ask for.
   The sparks a canvas's weave throws back at the camera stay in a scan:
   taking them out was built and taken out again (Mateusz 2026-12-07
   13:02 UTC: "To niepotrzebna funkcja", on his Girl with a Pearl the

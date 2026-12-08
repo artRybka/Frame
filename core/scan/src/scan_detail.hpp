@@ -67,6 +67,7 @@ std::pair<Mat, Mat> reflection(const std::vector<View>& views);
 Mat shared(const std::vector<Mat>& over, const std::vector<Mat>& across, const std::vector<Mat>& down,
            const Mat& most, const Mat& start, int steps);
 Mat kept(const Mat& layer, const Mat& held);
+std::pair<Mat, Mat> borne(const Mat& layer, const std::vector<View>& views);
 
 // scan_alone.cpp
 struct Alone {
@@ -103,7 +104,7 @@ struct Grain {
     Mat veil, low, share;
 };
 Grain grain(const Mat& less, const Mat& alone, const Mat& soft, const std::vector<View>& sides,
-            const Mat* lamp);
+            const Mat* lamp, const Mat* borne = nullptr);
 
 // scan_whole.cpp
 Mat around(const Mat& part);
