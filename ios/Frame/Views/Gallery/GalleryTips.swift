@@ -21,20 +21,20 @@ import SwiftUI
 /// (the same message: "pojedyncze dotknięcie … pokazuj podpowiedź
 /// przytrzymania"), and the owner's test (`testing`) plays them all.
 enum GalleryTip: String, CaseIterable {
-    case next, grid, back, heart, hold, away
+    case next, grid, heart, hold, away
 
-    /// In the order they are hinted at on the whole screen; `back` is the
-    /// grid's own.
+    /// In the order they are hinted at on the whole screen. None in the
+    /// grid (Mateusz 2026-12-08 17:21: "Rezygnujemy z podpowiedzi na
+    /// siatce").
     static let onPages: [GalleryTip] = [.next, .grid, .heart, .hold, .away]
 
     var text: String {
         switch self {
         case .next: "Przesuń w górę: następne dzieło"
-        case .grid: "Od lewej krawędzi: siatka"
-        case .back: "Stuknij kafelek: wracasz do dzieła"
+        case .grid: "Przeciągnij w prawo: siatka"
         case .heart: "Stuknij dwa razy: serce"
         case .hold: "Przytrzymaj: całe dzieło"
-        case .away: "Od prawej krawędzi: wyjście z Galerii"
+        case .away: "Przeciągnij w lewo: wyjście"
         }
     }
 
@@ -42,7 +42,7 @@ enum GalleryTip: String, CaseIterable {
     /// again at its end (`TipMotion`).
     var round: Double {
         switch self {
-        case .next, .back: 1.5
+        case .next: 1.5
         case .grid, .away, .heart: 1.7
         case .hold: 2.0
         }
@@ -206,11 +206,88 @@ struct GalleryTipBubble: View {
     }
 }
 
+/// Where a hint is shown (Mateusz 2026-12-08 17:21: "tak żeby te
+/// dotyczące krawędzi wychodziły z krawędzi ekranu, były przy niej.
+/// Stuknięcie i przytrzymanie - ikonka animacji na środku"): a gesture
+/// from an edge as a tab coming out of that edge, flat on it, half way
+/// down; a tap or a hold as its icon, large, in the middle of the work,
+/// a short line under it; the swipe up, made anywhere, in the bubble over
+/// the caption.
+struct GalleryTipShown: View {
+    let tip: GalleryTip
+    let clock: Double
+
+    /// How much larger the icon is in the middle.
+    static let large: CGFloat = 2.4
+
+    var body: some View {
+        Group {
+            switch tip {
+            case .next:
+                GalleryTipBubble(tip: tip, clock: clock)
+                    .padding(.horizontal, Theme.gutter)
+                    .padding(.bottom, 158)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                    .transition(.opacity.combined(with: .offset(y: 14)))
+            case .grid, .away:
+                let leading = tip == .grid
+                tab(leading: leading)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: leading ? .leading : .trailing)
+                    .ignoresSafeArea(edges: .horizontal)
+                    .transition(.move(edge: leading ? .leading : .trailing).combined(with: .opacity))
+            case .heart, .hold:
+                VStack(spacing: 16) {
+                    TipIcon(tip: tip, clock: clock, scale: Self.large)
+                        .shadow(color: .black.opacity(0.35), radius: 18, y: 8)
+                    Text(bound: tip.text)
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(Theme.ink)
+                        .lineLimit(1)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 9)
+                        .background(Theme.matWhite.opacity(0.94), in: Capsule())
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .transition(.scale(scale: 0.85).combined(with: .opacity))
+            }
+        }
+        .environment(\.colorScheme, .light)
+        .allowsHitTesting(false)
+        .accessibilityElement(children: .combine)
+    }
+
+    /// Flat on the edge, round towards the middle, the icon at the edge.
+    private func tab(leading: Bool) -> some View {
+        let round: CGFloat = 26
+        let shape = UnevenRoundedRectangle(
+            topLeadingRadius: leading ? 0 : round, bottomLeadingRadius: leading ? 0 : round,
+            bottomTrailingRadius: leading ? round : 0, topTrailingRadius: leading ? round : 0,
+            style: .continuous
+        )
+        return HStack(spacing: 10) {
+            if leading { TipIcon(tip: tip, clock: clock) }
+            Text(bound: tip.text)
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(Theme.ink)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+            if !leading { TipIcon(tip: tip, clock: clock) }
+        }
+        .padding(.leading, leading ? 8 : 18)
+        .padding(.trailing, leading ? 18 : 8)
+        .padding(.vertical, 6)
+        .background(Theme.matWhite.opacity(0.96), in: shape)
+        .shadow(color: .black.opacity(0.28), radius: 14, y: 6)
+    }
+}
+
 /// The finger in the bubble, white on a dark circle, making the gesture as
 /// the pages do and ending in what it gives (`TipMotion`).
 struct TipIcon: View, Animatable {
     let tip: GalleryTip
     var clock: Double
+    /// Drawn larger in the middle of the work (`GalleryTipShown`).
+    var scale: CGFloat = 1
 
     var animatableData: Double {
         get { clock }
@@ -221,10 +298,14 @@ struct TipIcon: View, Animatable {
 
     var body: some View {
         Canvas { context, size in
-            let pen = TipPen(context: context, middle: CGPoint(x: size.width / 2, y: size.height / 2))
+            var context = context
+            context.scaleBy(x: scale, y: scale)
+            let pen = TipPen(
+                context: context, middle: CGPoint(x: size.width / 2 / scale, y: size.height / 2 / scale)
+            )
             pen.draw(tip, at: clock)
         }
-        .frame(width: Self.size, height: Self.size)
+        .frame(width: Self.size * scale, height: Self.size * scale)
         .background(Circle().fill(Theme.ink).environment(\.colorScheme, .light))
         .overlay {
             // The heart is the corner's own: its glass, red under it
@@ -233,7 +314,7 @@ struct TipIcon: View, Animatable {
             if tip == .heart {
                 let given = TipMotion.pop(TipMotion.part(clock, TipMotion.heartAt, TipMotion.heartAt + 0.27))
                     * (1 - TipMotion.part(clock, 1.4, 1.6))
-                HeartMark(on: true, size: 20)
+                HeartMark(on: true, size: 20 * scale)
                     .scaleEffect(given)
                     .opacity(given > 0.01 ? 1 : 0)
             }
@@ -361,24 +442,6 @@ private struct TipPen {
                                    style: StrokeStyle(lineWidth: 2.2, lineCap: .round, lineJoin: .round))
                 }
             }
-        case .back:
-            // A tile of the grid tapped grows to the work.
-            let grid = 1 - M.part(t, 0.55, 0.95), fade = 1 - M.part(t, 1.25, 1.45)
-            for row in 0 ..< 3 {
-                for column in 0 ..< 3 where row != 1 || column != 1 {
-                    square(Double(column - 1) * 5.8, Double(row - 1) * 5.8, 4.2, 1, 0.43 * grid * fade)
-                }
-            }
-            let grow = M.smooth(M.part(t, 0.45, 0.9))
-            let w = 4.2 + 8.8 * grow, h = 4.2 + 15.8 * grow
-            let tile = CGRect(x: middle.x - w / 2, y: middle.y - h / 2, width: w, height: h)
-            context.fill(Path(roundedRect: tile, cornerRadius: 1 + 2 * grow), with: .color(white(fade)))
-            let tap = M.part(t, 0.08, 0.18) - M.part(t, 0.3, 0.4)
-            if tap > 0 {
-                context.fill(circle(0, 0, 4.5), with: .color(white(tap)))
-                context.fill(circle(0, 0, 2.5), with: .color(Theme.ink.opacity(tap)))
-            }
-            ripple(M.part(t, 0.1, 0.45))
         case .heart:
             for from in M.taps {
                 finger(0, 0, M.part(t, from, from + 0.06) - M.part(t, from + 0.14, from + 0.2))

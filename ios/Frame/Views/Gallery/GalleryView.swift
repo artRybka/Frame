@@ -118,7 +118,6 @@ struct GalleryView: View {
     @State private var tip: GalleryTip?
     @State private var tipClock: Double = 0
     @State private var tipShown = false
-    @State private var gridTipShown = false
     @State private var tested: Set<GalleryTip> = []
     @State private var tapHint: Task<Void, Never>?
     /// A hint's real move (`act`): its frames, its steps, the pages' own
@@ -129,6 +128,10 @@ struct GalleryView: View {
     @State private var pageScroll = PageScroll()
     @State private var tipScrolling = false
     @State private var tipHeart = false
+    /// Touches since Galeria came, and when one last took a hint away
+    /// (`touched`).
+    @State private var tipEpoch = 0
+    @State private var tipTakenAt: Date?
     /// The owner's joke: a film that comes as the next work (`JokeTurn`).
     @State private var joke = JokeTurn()
     @State private var onScreen = false
@@ -185,8 +188,8 @@ struct GalleryView: View {
         }
     }
 
-    /// One hint, if one is due: after the work or the grid has lain still
-    /// (3 s, 1.5 s in the grid), the bubble rises, the gesture is made
+    /// One hint, if one is due: after the work has lain still 3 s (never
+    /// in the grid), the hint comes (`GalleryTipShown`), the gesture is made
     /// three times by the pages and the bubble's finger together, and the
     /// bubble goes. Moved meanwhile (the task asked anew), it goes. With
     /// the owner's test on, every hint instead (`test`).
@@ -199,27 +202,22 @@ struct GalleryView: View {
             await test()
             return
         }
-        let gesture: GalleryTip?
-        if gridOpen {
-            gesture = gridTipShown || GalleryTip.back.used ? nil : .back
-        } else {
-            gesture = tipShown ? nil : GalleryTip.onPages.first { !$0.used }
-        }
-        guard let gesture else { return }
+        guard !gridOpen, !tipShown, let gesture = GalleryTip.onPages.first(where: { !$0.used }) else { return }
         do {
-            try await Task.sleep(for: .seconds(gridOpen ? 1.5 : 3))
-            guard peek == nil, path.isEmpty, hand == .idle, !joke.shown else { return }
-            if gridOpen { gridTipShown = true } else { tipShown = true }
+            try await Task.sleep(for: .seconds(3))
+            guard peek == nil, path.isEmpty, hand == .idle, !joke.shown, !gridOpen else { return }
+            tipShown = true
             try await play(gesture, rounds: 3)
         } catch {}
         if tip == gesture { hideTip() }
     }
 
-    /// The owner's test (`GalleryTip.testing`): each hint of the pages (of
-    /// the grid in the grid) once each time Galeria comes, one after
+    /// The owner's test (`GalleryTip.testing`): each hint of the pages once
+    /// each time Galeria comes, one after
     /// another, used or not. Moved meanwhile, it goes on where it was.
     private func test() async {
-        let order: [GalleryTip] = gridOpen ? [.back] : GalleryTip.onPages
+        guard !gridOpen else { return }
+        let order = GalleryTip.onPages
         do {
             try await Task.sleep(for: .seconds(1.5))
             for gesture in order where !tested.contains(gesture) {
@@ -313,9 +311,24 @@ struct GalleryView: View {
                 } catch {}
                 tipHeart = false
             }
-        case .back, .away:
+        case .away:
             break
         }
+    }
+
+    /// A finger on the screen, whatever it does: a hint up goes at once and
+    /// its move stops, the owner's test is over for this time, and the
+    /// next hint waits for the work to lie still again (Mateusz 2026-12-08
+    /// 17:21: "jakiekolwiek machnięcie czy stuknięcie musi zatrzymywać i
+    /// chować podpowiedzi").
+    private func touched() {
+        tipEpoch += 1
+        guard tip != nil || tipSteps != nil || tipCoast.running else { return }
+        tipTakenAt = .now
+        tested = Set(GalleryTip.onPages)
+        tapHint?.cancel()
+        tapHint = nil
+        hideTip()
     }
 
     /// A hint's move cut short (it went): everything as it was.
@@ -349,6 +362,8 @@ struct GalleryView: View {
     /// teraz nie robi nic. Jeżeli ktoś tak zrobi, to pokazuj podpowiedź
     /// przytrzymania").
     private func tapped() {
+        // The tap that took a hint away brings none.
+        if let taken = tipTakenAt, Date.now.timeIntervalSince(taken) < 0.8 { return }
         guard hintsOn || GalleryTip.testing, tip == nil, !grid, hand == .idle, peek == nil, path.isEmpty,
               !joke.shown
         else { return }
@@ -475,6 +490,9 @@ struct GalleryView: View {
             .onGeometryChange(for: CGRect.self) {
                 CGRect(origin: $0.frame(in: .global).origin, size: $0.size)
             } action: { resized(to: $0) }
+            // Any finger takes a hint away (`touched`), never holding a
+            // gesture back.
+            .gesture(TouchWatch { touched() })
             .ignoresSafeArea()
             .overlay(alignment: .topTrailing) {
                 // Its own for each work: swiped to a work given a heart
@@ -485,12 +503,7 @@ struct GalleryView: View {
                 if works.isEmpty { emptyState }
             }
             .overlay(alignment: .bottom) {
-                if let tip {
-                    GalleryTipBubble(tip: tip, clock: tipClock)
-                        .padding(.horizontal, Theme.gutter)
-                        .padding(.bottom, tip == .back ? 118 : 158)
-                        .transition(.opacity.combined(with: .offset(y: 14)))
-                }
+                if let tip { GalleryTipShown(tip: tip, clock: tipClock) }
             }
             .overlay {
                 // The first of the new works coming out of the glow.
@@ -579,13 +592,12 @@ struct GalleryView: View {
             guard onScreen else { return }
             GalleryTip.anewIfAsked()
             tipShown = false
-            gridTipShown = false
             tested = []
             if let set = try? await model.backend.galleryHints() { hintsOn = set.on }
         }
         // A hint, once the work (or the grid) has lain still a moment.
-        .task(id: "\(hintsOn) \(onScreen) \(begun) \(gridOpen) \(position ?? "")") { await hint() }
-        .onChange(of: gridOpen) { _, open in used(open ? .grid : .back) }
+        .task(id: "\(hintsOn) \(onScreen) \(begun) \(gridOpen) \(position ?? "") \(tipEpoch)") { await hint() }
+        .onChange(of: gridOpen) { _, open in if open { used(.grid) } }
         // The work Galeria begins with is looked at too.
         .onChange(of: begun) { _, _ in lookedAtShown() }
         // Its work on the screen: the card it comes in on may rise.
