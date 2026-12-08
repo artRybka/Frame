@@ -305,9 +305,9 @@ struct EdgeDrop: Shape {
     let leading: Bool
     let out: Double
 
-    /// The icon in the round drop (60 pt) and the black about it.
-    static let icon: CGFloat = 1.5
-    static let rim: CGFloat = 5
+    /// The icon in the round drop (72 pt) and the black about it.
+    static let icon: CGFloat = 1.8
+    static let rim: CGFloat = 6
     /// The bar's height.
     static let bar: CGFloat = 44
 
