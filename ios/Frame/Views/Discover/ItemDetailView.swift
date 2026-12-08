@@ -1487,7 +1487,7 @@ struct ItemDetailView: View {
         // His own works too (Mateusz 2026-12-05: "Dodaj opcje „usuwania
         // werniksu” dla własnych dzieł").
         guard let item, described == itemID, item.kind == .artwork || item.isOwnWork,
-              let made = ColourRecovery.made(PaintStyle.of(item))
+              let made = ColourRecovery.made(item)
         else { return "" }
         return "\(item.id)|\(item.pictureVersion)|\(made)"
     }
@@ -1499,7 +1499,7 @@ struct ItemDetailView: View {
     private func findRecovery() async {
         let key = recoveryKey
         guard !key.isEmpty, let item, item.cleanedShown == nil,
-              let made = ColourRecovery.made(PaintStyle.of(item))
+              let made = ColourRecovery.made(item)
         else {
             recovery = nil
             return
@@ -1523,13 +1523,13 @@ struct ItemDetailView: View {
     private func toggleCleaning() async {
         guard let item, !cleaning else { return }
         let on = item.cleanedShown != nil
-        guard let kind = recoveryKind, on || ColourRecovery.made(PaintStyle.of(item)) != nil else { return }
+        guard let kind = recoveryKind, on || ColourRecovery.made(item) != nil else { return }
         withAnimation(.easeInOut(duration: 0.3)) {
             view = .original
             cleaning = true
         }
         defer { withAnimation(.easeInOut(duration: 0.3)) { cleaning = false } }
-        let made = ColourRecovery.made(PaintStyle.of(item)) ?? "paper"
+        let made = ColourRecovery.made(item) ?? "paper"
         // The picture switched on the phone at once, as the full screen does
         // it, not when the server has made its own again (Mateusz
         // 2026-11-21: "Pomimo komunikatu odżółconym papierze, dzieło
@@ -1593,7 +1593,7 @@ struct ItemDetailView: View {
         prepared = nil
         try? await Task.sleep(for: .milliseconds(800))
         guard !Task.isCancelled else { return }
-        let made = ColourRecovery.made(PaintStyle.of(item)) ?? "paper"
+        let made = ColourRecovery.made(item) ?? "paper"
         guard let picture = await madeOnPhone(item, on: item.cleanedShown == nil, made: made),
               !Task.isCancelled, key == switchKey
         else { return }
