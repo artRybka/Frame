@@ -25,13 +25,15 @@ def _queue(service, tasks=(), now=None) -> NightQueue:
     return NightQueue(service, list(tasks), now=now)
 
 
-def test_the_night_begins_at_half_past_one_in_the_frames_time(service) -> None:
+def test_the_night_begins_at_midnight_in_the_frames_time(service) -> None:
+    # Mateusz 2026-12-09: „Zaczyna noc o północy i niech trwa do 7:00”.
     queue = _queue(service)
-    assert queue.last_night(_at(1, 0)) == date(2026, 11, 2)
-    assert queue.last_night(_at(1, 30)) == date(2026, 11, 3)
-    assert queue.until_next(_at(1, 0)) == 30 * 60
-    assert queue.until_next(_at(2, 0)) == 23.5 * 3600
-    assert queue.left(_at(2, 0)) == 4 * 3600
+    assert queue.last_night(_at(23, 0)) == date(2026, 11, 3)
+    assert queue.last_night(_at(0, 30)) == date(2026, 11, 3)
+    assert queue.until_next(_at(23, 30)) == 30 * 60
+    assert queue.until_next(_at(2, 0)) == 22 * 3600
+    assert queue.left(_at(2, 0)) == 5 * 3600
+    assert queue.left(_at(7, 0)) == 0
     assert queue.left(_at(12, 0)) == 0
 
 
@@ -40,7 +42,7 @@ def test_a_missed_night_is_made_up(service) -> None:
     assert queue.missed(_at(12, 0))  # never worked
     service.library.set_state(DONE_KEY, "2026-11-03")
     assert not queue.missed(_at(12, 0))
-    assert not queue.missed(_at(1, 0, day=4))  # tonight not begun yet
+    assert not queue.missed(_at(23, 0))  # tonight not begun yet
     assert queue.missed(_at(2, 0, day=4))
 
 
@@ -378,7 +380,7 @@ def test_the_night_api(tmp_path, monkeypatch) -> None:
         done: list[str] = []
         service.night = NightQueue(service, [NightTask("a", lambda _n: done.append("a"), "A")])
         view = client.get("/api/night").json()
-        assert view["tasks"][0]["name"] == "a" and view["night_start"] == "01:30"
+        assert view["tasks"][0]["name"] == "a" and view["night_start"] == "00:00"
         assert client.post("/api/night/run", json={"tasks": ["x"]}).status_code == 404
         assert client.post("/api/night/run", json={}).status_code == 200
         _until(lambda: service.night.current is None and done)

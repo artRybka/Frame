@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.145.588
+
+- Noc serwera trwa od północy do 7:00 (było od 1:30 do 6:00): dłuższy
+  dobór nowych dzieł zostawiał część nocnych porządków na następną noc.
+
 ## 1.145.587
 
 - Restauracja (Pro z karty i z „…” playlisty) rysowana modelem

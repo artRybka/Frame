@@ -38,9 +38,12 @@ if TYPE_CHECKING:
 log = logging.getLogger(__name__)
 
 #: The night's work starts at this time of the frame's time zone ...
-NIGHT_START = clock(1, 30)
+#: (midnight to seven since 2026-12-09, Mateusz 19:57 UTC: „Zaczyna noc o
+#: północy i niech trwa do 7:00 to da nam więcej czasu.”; it was 1:30 to
+#: 6:00, and the longer catalogue left the tidying for the next night)
+NIGHT_START = clock(0, 0)
 #: ... and what is not done by this time waits for the next night.
-NIGHT_END = clock(6, 0)
+NIGHT_END = clock(7, 0)
 #: A task waits while the app was used this recently (seconds) ...
 QUIET_FOR = 120.0
 #: ... looking again this often.
@@ -73,7 +76,7 @@ TIDYING = "duplicates"
 #: 2 h 40 min od razu"): the forty minutes the night's cut had, which is gone.
 #: Three hours and forty minutes since 2026-12-08 22:08 UTC ("tak.", to the
 #: museums' indexes read by day alone and their night given to new works);
-#: the night (1:30 to 6:00) without them took some three hours.
+#: the night (then 1:30 to 6:00) without them took some three hours.
 CATALOGUE_FOR = 220 * 60.0
 #: The classics' share of the night (classics.py), at most.
 CLASSICS_FOR = 20 * 60.0
