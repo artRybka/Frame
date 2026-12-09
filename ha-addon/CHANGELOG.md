@@ -4,6 +4,7 @@
 
 - Godziny nocy są w Konfiguracja → Zadania, pod „Ostatnią nocą”
   (wcześniej trafiły na stronę, której aplikacja już nie pokazuje).
+- Usunięte stare, niewidoczne strony zadań („Cała noc”, „Prace serwera”).
 
 ## 1.145.591
 
