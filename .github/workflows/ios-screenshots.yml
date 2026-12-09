@@ -246,7 +246,7 @@ jobs:
             capture connection 12 "tasks-running-$appearance" -settingsPage tasks -demoRun running
             capture connection 12 "tasks-length-$appearance" -settingsPage tasks -wayRun YES
             capture connection 12 "tasks-timed-$appearance" -settingsPage tasks -demoNight running
-            capture connection 12 "tasks-night-$appearance" -settingsPage tasks -scroll night
+            capture connection 12 "tasks-hours-$appearance" -settingsPage tasks -scroll hours
             capture connection 12 "tasks-rest-$appearance" -settingsPage tasks -scroll rest
             capture connection 12 "tasks-stage-discover-$appearance" -settingsPage tasks -stage discover
             capture connection 12 "tasks-stage-picture-$appearance" -settingsPage tasks -stage picture
@@ -261,7 +261,6 @@ jobs:
             capture connection 14 "review-polish-$appearance" -settingsPage ai -review YES -reviewPolish YES
             capture connection 12 "review-select-$appearance" -settingsPage ai -review YES -reviewSelect YES
             capture connection 10 "connection-library-$appearance" -settingsPage library
-            capture connection 10 "connection-night-$appearance" -settingsPage night
             capture connection 10 "connection-frame-$appearance" -settingsPage frame
             capture connection 10 "connection-server-$appearance" -settingsPage server
             capture connection 10 "connection-keys-$appearance" -settingsPage keys

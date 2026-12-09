@@ -6,7 +6,7 @@ import SwiftUI
 /// and its update, the app's restart) is not repeated here.
 enum SettingsPage: String, Hashable, CaseIterable {
     case display, notifications, household
-    case sources, tasks, ai, gemini, library, night
+    case sources, tasks, ai, gemini, library
     case frame, server, keys
     case diagnostics
 
@@ -56,7 +56,6 @@ enum SettingsPage: String, Hashable, CaseIterable {
         case .ai: "Claude"
         case .gemini: "Gemini"
         case .library: "Miejsce na serwerze"
-        case .night: "Prace serwera"
         case .frame: "Ramka"
         case .server: "Serwer"
         case .keys: "Klucze i certyfikaty"
@@ -74,7 +73,6 @@ enum SettingsPage: String, Hashable, CaseIterable {
         case .ai: "text.book.closed.fill"
         case .gemini: "paintbrush.pointed.fill"
         case .library: "internaldrive.fill"
-        case .night: "moon.stars.fill"
         case .frame: "photo.artframe"
         case .server: "server.rack"
         case .keys: "key.fill"
@@ -369,12 +367,6 @@ private struct SettingsRow: View {
             if let counts = model.catalogueCounts { return (Names.worksGrouped(counts.works), false) }
             guard let storage = model.libraryStorage else { return nil }
             return (ByteSize.bytes(storage.usage.totalBytes), false)
-        case .night:
-            guard let night = model.nightTasks else { return nil }
-            if let running = night.running {
-                return (night.label(running.current) ?? "Trwa", false)
-            }
-            return night.tasks.contains { $0.last?.failed == true } ? ("Był błąd", true) : nil
         case .frame:
             guard let app = model.panelApp else { return nil }
             if app.package == nil { return ("Brak aplikacji", true) }
@@ -454,7 +446,7 @@ struct SettingsPageView: View {
                 // Claude's; `study`, `night`, `rest`, `off` or `server` in
                 // Zadania.
                 let target = LaunchRoute.scroll
-                let onTasks = ["study", "night", "rest", "off", "server", "way", "beside"]
+                let onTasks = ["study", "night", "rest", "off", "server", "way", "beside", "hours"]
                 guard (page == .gemini && target == "restorer") || (page == .ai && target == "leftover")
                     || (page == .tasks && onTasks.contains(target ?? "")),
                     let target
@@ -519,8 +511,6 @@ struct SettingsPageView: View {
             } else {
                 waiting
             }
-        case .night:
-            NightTasksSection()
         case .frame:
             if let app = model.panelApp {
                 PanelAppSection(app: app)

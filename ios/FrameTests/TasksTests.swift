@@ -77,13 +77,8 @@ final class TasksTests: XCTestCase {
         let settings = try await DemoBackend().aiSettings()
         let uses = try XCTUnwrap(settings.leftoverState?.uses)
         XCTAssertEqual(TasksSection.discover(settings).map(\.title), ["Studium dnia", "Propozycje kuratora"])
-        XCTAssertEqual(TasksSection.groups.map(\.title), ["Katalog", "Obraz", "Opisy i fakty", "Odkrywaj"])
-        // The looks are SigLIP's on the server since 2026-11-23: no switch.
-        XCTAssertEqual(TasksSection.switches("Obraz", settings).map(\.title), [])
         // Nor are the museum photographs cut by Claude: the phone does it.
         XCTAssertNil(uses.first { $0.key == "crops" })
-        let grouped = Set(TasksSection.groups.flatMap(\.keys))
-        XCTAssertTrue(uses.allSatisfy { grouped.contains($0.key) })
         // every when a task can have: "when asked" only for what can run now
         let tidy = try XCTUnwrap(uses.first { $0.key == "tidy" })
         XCTAssertTrue(tidy.isCheck)
@@ -103,27 +98,6 @@ final class TasksTests: XCTestCase {
             TasksSection.extras("keywords", settings).map(\.title),
             ["Nowe dzieła od razu", "Twoje zdjęcia", "Błękit pod werniksem", "Tłumaczenie słów w Szukaj"]
         )
-    }
-
-    /// Mateusz 2026-11-17: "A możemy je dać do listy powyżej i tylko
-    /// iskierkami oznaczyć co robi AI a co nie?": the server's own work in
-    /// the groups by what it does, small tasks together, none left over and
-    /// none of the AI's twice.
-    func testTheServersWorkStandsAmongTheTasks() async throws {
-        let night = try await DemoBackend().nightTasks()
-        let rows = Dictionary(uniqueKeysWithValues: TasksSection.groups.map {
-            ($0.title, TasksSection.serverRows($0, night).map(\.label))
-        })
-        XCTAssertEqual(rows["Katalog"], [
-            "Nowe dzieła do katalogu", "Powtórki i detale", "Kopie razem i podpowiedzi Szukaj",
-            "Porządki w plikach", "Spisy muzeów",
-        ])
-        XCTAssertEqual(rows["Obraz"], ["Ostrzejsze kopie", "Kafle „Pod lupą”", "Oryginały Twoich dzieł"])
-        XCTAssertEqual(rows["Odkrywaj"]?.last, "Kolejka ramki i playlisty")
-        let shown = TasksSection.groups.flatMap { TasksSection.serverRows($0, night) }.flatMap(\.entries)
-        XCTAssertFalse(shown.contains(where: \.paid))
-        XCTAssertEqual(Set(shown.map(\.name)), Set(night.tasks.filter { !$0.paid }.map(\.name)))
-        XCTAssertTrue(TasksSection.otherServerRows(night).isEmpty)
     }
 
     /// Mateusz 2026-11-30: Zadania as a work's way. Every task is a step's

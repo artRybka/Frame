@@ -1,19 +1,12 @@
 import SwiftUI
 
-/// Konfiguracja → Zadania (Mateusz 2026-11-17: "przebudowania całego menu
-/// „Claude” oraz „Zadania nocne” i wprowadzenia prostego konfigurowania
-/// zadań planowanych i na żądanie. Z ustawieniem ilości, kwoty, czasu i
-/// trybu"): the month's money on top, what runs now, then every task by
-/// what it does. The AI's tasks carry a sparkle and open a page of their
-/// own (when, how many and for how much, the mode, "Uruchom teraz"); the
-/// server's own night work stands among them, each row with how it last
-/// went and a button to start it now.
+/// Konfiguracja → Zadania: a work's way (`WayTasks`), and the words and
+/// switches its rows and the tasks' pages share. The older list of tasks
+/// by what they do, for a server with no steps, is gone (Mateusz
+/// 2026-12-09: "uporządkujesz śmieci?").
 struct TasksSection: View {
     @Environment(AppModel.self) private var model
     let settings: AiSettings
-    @State private var confirmAll = false
-
-    private var uses: [LeftoverUse] { settings.leftoverState?.uses ?? [] }
     private var night: NightTasks? { model.nightTasks }
 
     var body: some View {
@@ -27,7 +20,8 @@ struct TasksSection: View {
                 // A work's way, step by step (Mateusz 2026-11-30).
                 WayTasks(settings: settings, night: night, stages: stages)
             } else {
-                byWhatTheyDo
+                ProgressView()
+                    .frame(maxWidth: .infinity)
             }
         }
         .task {
@@ -45,239 +39,7 @@ struct TasksSection: View {
         }
     }
 
-    /// The tasks by what they do, as an older server gives them (no steps).
-    @ViewBuilder private var byWhatTheyDo: some View {
-            BudgetCard(settings: settings)
-            ForEach(uses.filter { $0.run?.running == true }) { use in
-                Card {
-                    Label(
-                        use.run?.night == true ? "Teraz, nocą: \(use.label)" : "Teraz: \(use.label)",
-                        systemImage: "bolt.fill"
-                    )
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(Theme.ink)
-                    OnDemandRow(use: use, free: settings.leftoverState?.nowFreeUsd)
-                }
-            }
-            if let night, let running = night.running {
-                RunningCard(night: night, running: running)
-            }
-            // Named by what they do, each with every when and mode on its
-            // page (Mateusz 2026-11-17: "nazwy określające nie to kiedy coś
-            // się odbywa, tylko co robi… Jeżeli jakieś czynności się
-            // zazębiają lub można je połączyć bo są drobne - to uprośćmy");
-            // the server's own work stands among them, the AI's marked with
-            // a sparkle ("dać do listy powyżej i tylko iskierkami oznaczyć co
-            // robi AI a co nie").
-            ForEach(Self.groups, id: \.title) { group in
-                let shown = group.keys.compactMap { key in uses.first { $0.key == key } }
-                let daily = Self.switches(group.title, settings)
-                let server = Self.serverRows(group, night)
-                if !shown.isEmpty || !daily.isEmpty || !server.isEmpty {
-                    self.group(group.title, nil) {
-                        switches(daily)
-                        taskRows(shown, divided: !daily.isEmpty)
-                        serverRows(server, divided: !daily.isEmpty || !shown.isEmpty)
-                    }
-                }
-            }
-            let known = Set(Self.groups.flatMap(\.keys))
-            let others = uses.filter { !known.contains($0.key) }
-            let otherWork = Self.otherServerRows(night)
-            if !others.isEmpty || !otherWork.isEmpty {
-                group("Inne", nil) {
-                    taskRows(others, divided: false)
-                    serverRows(otherWork, divided: !others.isEmpty)
-                }
-            }
-            group("Resztka okresu", restSubtitle) { restSwitch }
-                .id("rest")
-            if let night {
-                group("Cała noc", "Co noc od \(night.nightStart) do \(night.nightEnd), po kolei") {
-                    NightHoursRow(night: night)
-                    Divider()
-                    allNightButton(night)
-                }
-                .id("server")
-            }
-    }
-
-    /// The tasks by what they do, in this order: Claude's and Gemini's
-    /// (`keys`, the uses), then the server's own night work.
-    static let groups: [TaskGroup] = [
-        TaskGroup(title: "Katalog", keys: ["tidy"], server: [
-            ServerWork(names: ["catalogue"]),
-            ServerWork(names: ["twins"]),
-            ServerWork(names: ["grouping"]),
-            ServerWork(names: ["tidy"]),
-            ServerWork(package: "indexes", label: "Spisy muzeów"),
-        ]),
-        TaskGroup(title: "Obraz", keys: [], server: [
-            ServerWork(names: ["sharper"]),
-            ServerWork(names: ["tile sets"]),
-            ServerWork(names: ["kept originals"]),
-        ]),
-        TaskGroup(title: "Opisy i fakty", keys: ["pl_text", "keywords"], server: [
-            ServerWork(names: ["artist people"]),
-            ServerWork(names: ["museums", "museum places"], label: "Gdzie wiszą dzieła"),
-            ServerWork(names: ["media"]),
-            ServerWork(names: ["read again"]),
-            ServerWork(names: ["places"]),
-        ]),
-        TaskGroup(title: "Odkrywaj", keys: ["studies", "refresh"], server: [
-            ServerWork(names: ["themes"]),
-            ServerWork(names: ["suggestions"]),
-            ServerWork(names: ["births"]),
-            ServerWork(names: ["frame line", "playlists"], label: "Kolejka ramki i playlisty"),
-        ]),
-    ]
-
-    /// `group`'s server rows the server has, each with its tasks.
-    static func serverRows(_ group: TaskGroup, _ night: NightTasks?) -> [ServerRow] {
-        guard let night else { return [] }
-        return group.server.compactMap { work in
-            let names: [String]
-            if let package = work.package {
-                names = night.groups?.first { $0.key == package }?.tasks ?? []
-            } else {
-                names = work.names
-            }
-            let entries = names.compactMap { name in night.tasks.first { $0.name == name } }
-            guard let first = entries.first else { return nil }
-            return ServerRow(label: work.label ?? first.label, entries: entries)
-        }
-    }
-
-    /// The server's work no group names, Claude's left out (its tasks stand
-    /// above, as uses).
-    static func otherServerRows(_ night: NightTasks?) -> [ServerRow] {
-        guard let night else { return [] }
-        var named = Set<String>()
-        for group in groups {
-            for row in serverRows(group, night) { named.formUnion(row.entries.map(\.name)) }
-        }
-        return night.tasks
-            .filter { !$0.paid && !named.contains($0.name) }
-            .map { ServerRow(label: $0.label, entries: [$0]) }
-    }
-
-    private func group(
-        _ title: String, _ subtitle: String?, @ViewBuilder content: () -> some View
-    ) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            SectionHeader(title: title, subtitle: subtitle)
-            Card { content() }
-        }
-    }
-
-    // MARK: The month's rest
-
-    private var restSubtitle: String {
-        guard settings.leftover == true else { return "Wyłączone: włączysz niżej" }
-        let days = settings.leftoverDays ?? 3
-        if let state = settings.leftoverState {
-            return "Ostatnie \(days) dni, od \(AiSection.dayMonth(state.opens)), z tego, co zostaje ponad zapas"
-        }
-        return "Ostatnie \(days) dni, z tego, co zostaje ponad zapas"
-    }
-
-    private var restSwitch: some View {
-        Toggle(isOn: Binding(
-            get: { settings.leftover ?? false },
-            set: { on in Task { await model.saveAiSettings(AiSettingsUpdate(leftover: on)) } }
-        )) {
-            Text(bound: "Wykorzystaj resztkę okresu")
-        }
-        .tint(Theme.ink)
-    }
-
-    // MARK: Rows
-
-    @ViewBuilder
-    private func switches(_ rows: [SwitchTask]) -> some View {
-        ForEach(Array(rows.enumerated()), id: \.element.title) { index, row in
-            if index > 0 { Divider() }
-            TaskSwitchRow(row: row, settings: settings)
-        }
-    }
-
-    @ViewBuilder
-    private func taskRows(_ shown: [LeftoverUse], divided: Bool) -> some View {
-        ForEach(Array(shown.enumerated()), id: \.element.key) { index, use in
-            if divided || index > 0 { Divider() }
-            TaskRow(use: use, settings: settings)
-                .contextMenu { orderMenu(use) }
-        }
-    }
-
-    @ViewBuilder
-    private func serverRows(_ rows: [ServerRow], divided: Bool) -> some View {
-        if let night {
-            ForEach(Array(rows.enumerated()), id: \.element.label) { index, row in
-                if divided || index > 0 { Divider() }
-                ServerTaskRow(row: row, running: night.running)
-            }
-        }
-    }
-
-    private func allNightButton(_ night: NightTasks) -> some View {
-        Button {
-            confirmAll = true
-        } label: {
-            Label("Uruchom całą noc teraz", systemImage: "moon.stars.fill")
-                .font(.subheadline.weight(.semibold))
-                .frame(maxWidth: .infinity)
-        }
-        .buttonStyle(.bordered)
-        .tint(Theme.ink)
-        .disabled(night.running != nil)
-        .confirmationDialog("Uruchomić całą noc?", isPresented: $confirmAll, titleVisibility: .visible) {
-            Button("Uruchom wszystko (\(night.tasks.count))") {
-                Task { await model.startNightTasks() }
-            }
-            Button("Anuluj", role: .cancel) {}
-        } message: {
-            Text(bound: "Zadania pójdą po kolei, tak jak w nocy, najwyżej przez 2 godziny. Te z iskierką pytają AI: koszt z Twojego klucza.")
-        }
-    }
-
-    /// "Wyżej", "Niżej": the order the night pays the tasks in.
-    @ViewBuilder
-    private func orderMenu(_ use: LeftoverUse) -> some View {
-        let order = uses.map(\.key)
-        if let index = order.firstIndex(of: use.key) {
-            if index > 0 {
-                Button("Wyżej", systemImage: "arrow.up") { move(index, to: index - 1, in: order) }
-            }
-            if index < order.count - 1 {
-                Button("Niżej", systemImage: "arrow.down") { move(index, to: index + 1, in: order) }
-            }
-        }
-    }
-
-    private func move(_ from: Int, to: Int, in order: [String]) {
-        var order = order
-        order.swapAt(from, to)
-        Task { await model.saveAiSettings(AiSettingsUpdate(leftoverOrder: order)) }
-    }
-
     // MARK: The switches, by when they work
-
-    /// Odkrywaj (Mateusz 2026-11-17: "sprowadźmy do 2 przełączników -
-    /// studium dnia oraz propozycji kuratora. Zadania składające się na
-    /// studium są z nim ściśle powiązane i nie da się ich wyłączyć"): facts
-    /// from the web, how it was painted and its way to the museum are the
-    /// study's own, always on (`ai.config.STUDY_PARTS` on the server).
-    /// A group's switches, above its tasks: the study of the day and the
-    /// curator's picks.
-    static func switches(_ group: String, _ s: AiSettings) -> [SwitchTask] {
-        switch group {
-        case "Odkrywaj":
-            return discover(s)
-        default:
-            return []
-        }
-    }
 
     static func discover(_ s: AiSettings) -> [SwitchTask] {
         let rows: [SwitchTask?] = [
@@ -526,23 +288,6 @@ struct TaskChip: View {
             .foregroundStyle(strong ? Theme.paper : Theme.ink)
             .background(strong ? Theme.ink : Theme.mat, in: Capsule())
     }
-}
-
-/// A group of Zadania: what it does, its AI tasks and the server's own.
-struct TaskGroup {
-    let title: String
-    /// Its uses (Claude's and Gemini's tasks).
-    let keys: [String]
-    let server: [ServerWork]
-}
-
-/// The server's own work in a group: one night task, small ones together,
-/// or a whole package (the museums' indexes).
-struct ServerWork {
-    var names: [String] = []
-    var package: String? = nil
-    /// nil: the first task's own name.
-    var label: String? = nil
 }
 
 /// A server row as shown: its name and its tasks.
