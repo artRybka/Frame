@@ -869,7 +869,7 @@ class Restorer:
         # they are read: the month's limit holds them already.
         flying = sum(len(b.get("ids", [])) for b in self._batches() if b.get("pro"))
         if self.painter.budget_left() < (flying + len(pictures)) * BATCH_USD:
-            raise AiUnavailable("this month's limit for the image model is reached")
+            raise AiUnavailable("today's limit for the image model is reached")
         asks = [Ask(i, PROMPT, [p], SIZE) for i, p in pictures.items()]
         try:
             name = self.painter.batch(KIND, asks, model=model)

@@ -37,6 +37,15 @@ struct AiSection: View {
     @State private var showReview = UserDefaults.standard.bool(forKey: "review")
 
     private static let limits: [Double] = [1, 2, 5, 10, 20, 50, 100, 150, 200]
+    /// Gemini's day's limits (Mateusz 2026-12-09).
+    static let dailyLimits: [Double] = [0.5, 1, 2, 3, 5, 10, 20]
+    /// When the server's day (UTC) turns, in the phone's own time.
+    static func dayTurns(_ now: Date = .now) -> String {
+        var utc = Calendar(identifier: .gregorian)
+        utc.timeZone = TimeZone(identifier: "UTC")!
+        let midnight = utc.startOfDay(for: now)
+        return midnight.formatted(.dateTime.hour().minute())
+    }
 
     var body: some View {
         switch part {
@@ -57,10 +66,18 @@ struct AiSection: View {
                             .foregroundStyle(Theme.warn)
                         Divider()
                     }
-                    spendingRows(
-                        limit: limit, spent: settings.geminiSpentUsd ?? 0,
-                        note: "Po przekroczeniu limitu Gemini czeka do następnego miesiąca. Claude liczy się osobno."
-                    ) { AiSettingsUpdate(geminiMonthlyLimitUsd: $0) }
+                    if let daily = settings.geminiDailyLimitUsd {
+                        spendingRows(
+                            limit: daily, spent: settings.geminiSpentTodayUsd ?? 0,
+                            note: "Po przekroczeniu limitu Gemini czeka do następnego dnia (licznik zeruje się o \(Self.dayTurns())). Claude liczy się osobno.",
+                            title: "Dzienny limit", spentTitle: "Dzisiaj", limits: Self.dailyLimits
+                        ) { AiSettingsUpdate(geminiDailyLimitUsd: $0) }
+                    } else {
+                        spendingRows(
+                            limit: limit, spent: settings.geminiSpentUsd ?? 0,
+                            note: "Po przekroczeniu limitu Gemini czeka do następnego miesiąca. Claude liczy się osobno."
+                        ) { AiSettingsUpdate(geminiMonthlyLimitUsd: $0) }
+                    }
                 } else {
                     Label("Ten serwer nie ma jeszcze modelu graficznego. Zaktualizuj serwer.", systemImage: "arrow.down.circle")
                         .font(.caption)
@@ -282,7 +299,7 @@ struct AiSection: View {
         case "key_rejected":
             return ("Google odrzucił klucz. Wpisz go ponownie w Kluczach i certyfikatach.", "exclamationmark.circle", true)
         case "limit":
-            return ("Miesięczny limit Gemini jest wyczerpany, arkusze poczekają.", "pause.circle", true)
+            return (settings.geminiDailyLimitUsd != nil ? "Dzienny limit Gemini jest wyczerpany, arkusze poczekają do jutra." : "Miesięczny limit Gemini jest wyczerpany, arkusze poczekają.", "pause.circle", true)
         default: break
         }
         let waiting = settings.drawnWaiting ?? 0, batch = settings.drawnInBatch ?? 0
@@ -386,17 +403,20 @@ struct AiSection: View {
     /// A model's month: its limit to choose, and how much of it is spent.
     @ViewBuilder
     private func spendingRows(
-        limit: Double, spent: Double, note: String, update: @escaping (Double) -> AiSettingsUpdate
+        limit: Double, spent: Double, note: String,
+        title: String = "Miesięczny limit", spentTitle: String = "W tym okresie",
+        limits: [Double] = Self.limits,
+        update: @escaping (Double) -> AiSettingsUpdate
     ) -> some View {
         let chosen = Binding(
             get: { limit },
             set: { usd in Task { await model.saveAiSettings(update(usd)) } }
         )
         HStack {
-            Text("Miesięczny limit").font(.subheadline.weight(.semibold)).foregroundStyle(Theme.ink)
+            Text(bound: title).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.ink)
             Spacer()
-            Picker("Miesięczny limit", selection: chosen) {
-                ForEach(Set(Self.limits + [limit]).sorted(), id: \.self) { usd in
+            Picker(title, selection: chosen) {
+                ForEach(Set(limits + [limit]).sorted(), id: \.self) { usd in
                     Text(Money.usd(usd)).tag(usd)
                 }
             }
@@ -405,7 +425,7 @@ struct AiSection: View {
         }
         VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Text(bound: "W tym okresie").font(.subheadline).foregroundStyle(Theme.ink)
+                Text(bound: spentTitle).font(.subheadline).foregroundStyle(Theme.ink)
                 Spacer()
                 Text(Money.usd(spent))
                     .font(.subheadline.monospacedDigit())

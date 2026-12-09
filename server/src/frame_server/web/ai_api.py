@@ -81,6 +81,10 @@ class AiView(BaseModel):
     #: The image model's own month: its limit, what its answers cost so
     #: far, by what asked for them ("sheet", "restorer").
     gemini_monthly_limit_usd: float = 5.0
+    #: The day's limit the server goes by (Mateusz 2026-12-09), and what
+    #: today (UTC) cost so far.
+    gemini_daily_limit_usd: float = 2.0
+    gemini_spent_today_usd: float = 0.0
     gemini_spent_usd: float = 0.0
     gemini_spent_by_kind: dict[str, float] = {}
     #: The sheets of the pages saved before go through Google's Batch (half
@@ -396,6 +400,8 @@ def _ai_view(
         drawn_waiting=waiting,
         drawn_in_batch=in_batch,
         gemini_monthly_limit_usd=config.gemini_monthly_limit_usd,
+        gemini_daily_limit_usd=config.gemini_daily_limit_usd,
+        gemini_spent_today_usd=round(svc.painter.spent_today(), 4),
         gemini_spent_usd=round(sum(painted.values()), 4),
         gemini_spent_by_kind={k: round(v, 4) for k, v in painted.items()},
         looks_done=looks_done,

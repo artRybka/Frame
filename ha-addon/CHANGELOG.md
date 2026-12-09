@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.145.586
+
+- Gemini: dzienny limit kosztu zamiast miesięcznego (domyślnie 2 USD);
+  Konfiguracja → Gemini pokazuje „Dzienny limit” i „Dzisiaj”.
+
 ## 1.145.585
 
 - Koszt Gemini: odpowiedź partii bez obrazu (odmowa, pusta) też wlicza

@@ -2207,6 +2207,11 @@ struct AiSettings: Codable, Hashable, Sendable {
     var geminiMonthlyLimitUsd: Double? = nil
     var geminiSpentUsd: Double? = nil
     var geminiSpentByKind: [String: Double]? = nil
+    /// The image model's day's limit the server goes by (Mateusz
+    /// 2026-12-09: "Limit w aplikacji daj dzienny") and what today cost so
+    /// far (the server's day, UTC). Nil from older servers.
+    var geminiDailyLimitUsd: Double? = nil
+    var geminiSpentTodayUsd: Double? = nil
     /// The day of the month Claude's period begins on (the credit's
     /// renewal), and the period now as ISO dates. Nil from older servers.
     var periodDay: Int? = nil
@@ -2414,6 +2419,7 @@ struct AiSettingsUpdate: Encodable, Sendable {
     var monthlyLimitUsd: Double?
     var drawn: Bool?
     var geminiMonthlyLimitUsd: Double?
+    var geminiDailyLimitUsd: Double?
     var periodDay: Int?
     var leftover: Bool?
     var leftoverDays: Int?

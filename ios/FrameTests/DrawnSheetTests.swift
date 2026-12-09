@@ -165,13 +165,18 @@ final class DrawnSheetTests: XCTestCase {
          "error": null,
          "gemini_key_set": true, "gemini_key_tail": "wxyz", "drawn": true, "drawn_usd": 0.15,
          "drawn_batch_usd": 0.075, "drawn_waiting": 8, "drawn_in_batch": 20, "gemini_error": null,
-         "gemini_monthly_limit_usd": 10, "gemini_spent_usd": 0.45, "gemini_spent_by_kind": {"sheet": 0.45}}
+         "gemini_monthly_limit_usd": 10, "gemini_spent_usd": 0.45, "gemini_spent_by_kind": {"sheet": 0.45},
+         "gemini_daily_limit_usd": 2, "gemini_spent_today_usd": 0.3}
         """#
         var settings = try LiveBackend.decoder().decode(AiSettings.self, from: Data(json.utf8))
         // Gemini's month is its own (23:20: "osobny segment … i tam ustawić osobno limit").
         XCTAssertEqual(settings.geminiMonthlyLimitUsd, 10)
         XCTAssertEqual(settings.geminiSpentUsd, 0.45)
         XCTAssertEqual(settings.geminiSpentByKind, ["sheet": 0.45])
+        // The server goes by a day's limit (Mateusz 2026-12-09).
+        XCTAssertEqual(settings.geminiDailyLimitUsd, 2)
+        XCTAssertEqual(settings.geminiSpentTodayUsd, 0.3)
+        XCTAssertTrue(AiSection.dailyLimits.contains(2))
         XCTAssertEqual(settings.monthlyLimitUsd, 5)
         XCTAssertTrue(SettingsPage.Block.art.pages.contains(.gemini))
         XCTAssertEqual(SettingsPage.gemini.title, "Gemini")
@@ -226,6 +231,10 @@ final class DrawnSheetTests: XCTestCase {
         let raised = try await demo.saveAiSettings(AiSettingsUpdate(geminiMonthlyLimitUsd: 20))
         XCTAssertEqual(raised.geminiMonthlyLimitUsd, 20)
         XCTAssertEqual(raised.monthlyLimitUsd, 100)  // Claude's, as the demo has it
+        let daily = try LiveBackend.encoder().encode(AiSettingsUpdate(geminiDailyLimitUsd: 3))
+        XCTAssertEqual(String(data: daily, encoding: .utf8), #"{"gemini_daily_limit_usd":3}"#)
+        let perDay = try await demo.saveAiSettings(AiSettingsUpdate(geminiDailyLimitUsd: 3))
+        XCTAssertEqual(perDay.geminiDailyLimitUsd, 3)
     }
 
     /// On the dark page the sheet is a strip of paper torn across the
