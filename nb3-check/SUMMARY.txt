@@ -1,0 +1,3 @@
+wmc:2428218 Van Gogh "Sosny z postacią w ogrodzie Szpitala Świętego Pawła" (1889): source 415x555 -> restored 1760x2353 by gemini-nano-banana-3 (0.033 USD, batch 19:27:09, kept 19:37:17, sharper.chosen=true, pro=true), server 1.145.587.
+Colour vs source (both at 1/8 scale, blurred): mean dE76 1.74 (median 1.65, p95 3.30); mean shift dL +0.98 da -0.41 db -0.40; chroma 21.4 -> 20.8.
+Sharper: Laplacian variance 67.6 -> 1387.6, mean gradient 12.5 -> 21.3 (vs Lanczos-upscaled source); at 100% the new detail reads as a beaded, stippled texture rather than brush strokes.
