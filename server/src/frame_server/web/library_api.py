@@ -1363,7 +1363,10 @@ async def put_cleaned(item_id: str, made: Made, svc: Svc) -> Item:
     colours and colour bar are made from the cleaned picture, and the frame
     shows it. ``made``: how the app says the work is made."""
     item = await _work(svc, item_id)
-    if item.kind != ItemKind.ARTWORK or item.look is not None:
+    # His own works too (Mateusz 2026-12-09 22:23 UTC, of his oil's
+    # "Zdejmij werniks": "Nie działa. Ani z menu ani z pełnego ekranu.").
+    mine = item.kind == ItemKind.OWN and item.source == "upload"
+    if (item.kind != ItemKind.ARTWORK and not mine) or item.look is not None:
         raise HTTPException(422, "only a work's picture is cleaned")
     stored = svc.library.get(item.id)
     if stored is None:  # a museum work only looked at: kept for a while, as for its cut
