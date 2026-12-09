@@ -1,9 +1,17 @@
 # Changelog
 
+## 1.145.589
+
+- Noc serwera trwa domyślnie od północy do 7:00 (było od 1:30 do 6:00),
+  a jej godziny ustawisz w Konfiguracja → Zadania → Cała noc. Czas zadań
+  (nowe dzieła, klasyka, raster druku, Odkrywaj) rośnie i maleje
+  proporcjonalnie do długości nocy: przy 7 godzinach nowe dzieła mają
+  3 h 40 min.
+
 ## 1.145.588
 
-- Noc serwera trwa od północy do 7:00 (było od 1:30 do 6:00): dłuższy
-  dobór nowych dzieł zostawiał część nocnych porządków na następną noc.
+- Restauracja: najpierw rysuje model 2.1, po nieudanej próbie
+  Nano Banana 3, a dopiero potem Pro.
 
 ## 1.145.587
 
