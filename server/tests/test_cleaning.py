@@ -632,3 +632,39 @@ def test_a_work_of_his_own_may_have_its_varnish_taken_off_however_young() -> Non
     assert not cleaning.by_its_data(museum, "oil")
     assert cleaning.by_its_data(mine, "oil") and cleaning.by_its_data(mine, "paper")
     assert not cleaning.by_its_data(photo, "oil")
+
+
+def test_a_work_of_his_own_has_its_varnish_taken_off(service) -> None:
+    """Mateusz 2026-12-09 22:23 UTC, of "Zdejmij werniks" on his own oil:
+    "Nie działa. Ani z menu ani z pełnego ekranu." (the server refused any
+    work but a museum's). His photograph is kept whole (``master_path``):
+    the original is made from it cleaned, and given back as it came."""
+    from frame_server.library.models import ItemKind
+
+    def small(path):  # as large as ``_painting``, its linen where it was
+        return Image.open(path).convert("RGB").resize((160, 120), Image.Resampling.BOX)
+
+    app, svc = _app(service)
+    buffer = io.BytesIO()
+    varnished = _under_varnish(_painting(), 0.8)
+    # As large as a phone's photograph: kept whole beside the original.
+    large = varnished.resize(
+        (varnished.width * 30, varnished.height * 30), Image.Resampling.BILINEAR
+    )
+    large.save(buffer, "JPEG", quality=90)
+    with TestClient(app) as client:
+        mine = svc.importer.add_upload(buffer.getvalue(), kind=ItemKind.OWN, title="Mój olej")
+        assert svc.images.master_path(mine).is_file()
+        assert _warmth(small(svc.images.image_path(mine))) > 1.6
+        told = client.get(f"/api/library/items/{mine.id}/recovery", params={"made": "oil"})
+        assert told.json()["kind"] == "varnish"
+
+        done = client.put(f"/api/library/items/{mine.id}/cleaned", params={"made": "oil"})
+        assert done.status_code == 200, done.text
+        assert done.json()["cleaned"]["kind"] == "varnish"
+        assert _warmth(small(svc.images.image_path(mine))) < 1.35
+        assert svc.images.master_path(mine).is_file()  # his photograph stays
+
+        back = client.delete(f"/api/library/items/{mine.id}/cleaned")
+        assert back.status_code == 200 and back.json()["cleaned"] is None
+        assert _warmth(small(svc.images.image_path(mine))) > 1.6
