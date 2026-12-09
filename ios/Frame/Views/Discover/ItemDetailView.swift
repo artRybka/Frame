@@ -467,7 +467,7 @@ struct ItemDetailView: View {
                 retakeOwn: ownActions(item) ? { retakingOwn = true } : nil,
                 deleteOwn: ownActions(item) ? { Task { await deleteOwn() } } : nil,
                 deletingOwn: $deletingOwn,
-                menuOpened: { open in menuHeld = open ? menuOffer(item) : nil }
+                menuOpened: { open in menuHeld = open && offerSettled ? menuOffer(item) : nil }
             )
         }
     }
@@ -516,6 +516,16 @@ struct ItemDetailView: View {
         } else {
             model.notices.info("Zdjęcie podmienione")
         }
+    }
+
+    /// Whether "…" may be held as it is: the card has heard what its entries
+    /// wait for. The menu's content appears when the toolbar is built, not
+    /// only when it opens, and goes without a word: held before the card
+    /// was described, it stayed without "Zdejmij werniks" for good (Mateusz
+    /// 2026-12-09 19:49 UTC: "Również wtedy nie widać opcji", the server had
+    /// said "varnish" in half a second).
+    private var offerSettled: Bool {
+        described == itemID && (recoveryKey.isEmpty || recovery != nil || item?.cleanedShown != nil)
     }
 
     /// What "…" offers now (`menuHeld` while it is open).

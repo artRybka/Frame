@@ -253,7 +253,7 @@ struct OriginalViewer: View {
         var found = Treatment.done(on: work).filter { $0 != .colours }
         let offered = colours.map { $0.kind != "none" }
             ?? (cleaningOffered || item.cleanedShown != nil)
-        if offered, work.kind == .artwork { found.insert(.colours, at: 0) }
+        if offered, work.kind == .artwork || work.isOwnWork { found.insert(.colours, at: 0) }
         return found
     }
 
