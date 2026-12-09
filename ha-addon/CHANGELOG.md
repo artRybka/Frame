@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.145.585
+
+- Koszt Gemini: odpowiedź partii bez obrazu (odmowa, pusta) też wlicza
+  się do miesięcznej sumy.
+
 ## 1.145.584
 
 - Restaurator Pro nie wysyła już w kółko do Google dzieł, których nie
