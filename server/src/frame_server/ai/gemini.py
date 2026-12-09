@@ -45,13 +45,13 @@ LITE = "gemini-3.1-flash-lite-image"
 #: :data:`MODEL` refuses (de Chirico trial, 2026-11-12). The restorer's
 #: second line (Mateusz 2026-11-16: "gdy pierwsze 2 zawiodą odpalajmy pro").
 PRO = "gemini-3-pro-image"
-#: Google's newest image model (Nano Banana 3, 2026-12-08), the restorer's
-#: first line at :data:`MODEL`'s price (Mateusz 2026-12-09: "Tak, tylko
-#: restauracja"): on four museum works brought down to 560 px it kept their
-#: colours and places nearer the museum's own large photographs than 2.1
-#: (a colour difference of 5-7 against 9-17), and drew the Vermeer and the
-#: Rembrandt 2.1 refused (``image_recitation``). Its studies for a sheet
-#: stay too near the painting, so the sheet keeps :data:`MODEL`.
+#: Google's newest image model (Nano Banana 3, 2026-12-08), at
+#: :data:`MODEL`'s price: the restorer's second try. On four museum works
+#: brought down to 560 px it kept their colours and places nearer the
+#: museum's own large photographs than 2.1 and drew the Vermeer and the
+#: Rembrandt 2.1 refused (``image_recitation``); on a van Gogh of 415 px its
+#: detail came out as beads where 2.1 painted strokes. Its studies for a
+#: sheet stay too near the painting, so the sheet keeps :data:`MODEL`.
 RESTORE = "gemini-nano-banana-3"
 URL = "https://generativelanguage.googleapis.com/v1beta/interactions"
 MODELS_URL = "https://generativelanguage.googleapis.com/v1beta/models"
