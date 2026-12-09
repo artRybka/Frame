@@ -106,11 +106,14 @@ class TooHeavy(ValueError):
 class NotDrawn(Exception):
     """The model gave no picture, or one that cannot be used. ``code``:
     Google's own word for why, when it gave one (``image_recitation``: it
-    will not redraw a work it takes for a protected one)."""
+    will not redraw a work it takes for a protected one). ``usd``: what
+    Google billed for the answer all the same (what went in, its thinking,
+    a picture that cannot be read), 0 when it said nothing of it."""
 
-    def __init__(self, message: str, code: str = "") -> None:
+    def __init__(self, message: str, code: str = "", usd: float = 0.0) -> None:
         super().__init__(message)
         self.code = code
+        self.usd = usd
 
 
 class Busy(NotDrawn):
@@ -236,12 +239,12 @@ def _drawn(answer: dict[str, Any], model: str = MODEL) -> tuple[Image.Image, flo
                     img = Image.open(io.BytesIO(base64.b64decode(data)))
                     img.load()
                 except (OSError, ValueError) as err:
-                    return NotDrawn(f"Google's picture cannot be read: {err}")
+                    return NotDrawn(f"Google's picture cannot be read: {err}", usd=usd)
                 return img.convert("RGB"), usd
     reasons = [str(c.get("finishReason") or "") for c in response.get("candidates") or []]
     held = (response.get("promptFeedback") or {}).get("blockReason")
     code = next((r for r in [*reasons, str(held or "")] if r and r != "STOP"), "")
-    return NotDrawn("Google's answer has no picture", code.lower())
+    return NotDrawn("Google's answer has no picture", code.lower(), usd)
 
 
 def _block(img: Image.Image) -> dict[str, Any]:
@@ -416,8 +419,9 @@ class Painter:
         for at, one in enumerate(_answers(raw)):
             name = str((one.get("metadata") or {}).get("key") or at)
             drawn = _drawn(one, model)
-            if not isinstance(drawn, NotDrawn):
-                spent += drawn[1]
+            # An answer with no picture is billed too (2026-12-09: the
+            # count stayed under Google's).
+            spent += drawn.usd if isinstance(drawn, NotDrawn) else drawn[1]
             found[name] = drawn
         self.spending.add(kind, round(spent, 4))
         return found
