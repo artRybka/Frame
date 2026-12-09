@@ -9,14 +9,15 @@ large original it kept nearest to them of all tried. One work from its card
 at once (a minute or two on the NAS, one at a time), many from a playlist's
 "…" or the owner's favourites one after another in the background.
 
-"Restaurator Pro" is Google's model (Nano Banana 3, :data:`RESTORE`, since
-2026-12-09; 2.1, :data:`MODEL`, before; Pro
-after :data:`FIRST_TRIES` that failed, :func:`model_for`) through the Batch
-API, one work at a time, ordered by anyone from its card within a daily
-limit of their own (``users.User.pro_a_day``; 2.1 chosen over Pro on the
-comparisons of 2026-11-26, 08:31 UTC: "2.1 dla Restauratora PRO"). Whoever
-ordered it is told when it is drawn ("Restauracja gotowa"). A playlist's
-"…" → "Restauracja dzieł" orders all its small works of it (Mateusz
+"Restaurator Pro" is Google's model (Nano Banana 2.1, :data:`MODEL`; after
+a try that failed Nano Banana 3, :data:`RESTORE`, which draws the famous
+works 2.1 refuses as recited; Pro after :data:`FIRST_TRIES` that failed,
+:func:`model_for`) through the Batch API, one work at a time, ordered by
+anyone from its card within a daily limit of their own
+(``users.User.pro_a_day``; 2.1 chosen over Pro on the comparisons of
+2026-11-26, 08:31 UTC: "2.1 dla Restauratora PRO"). Whoever ordered it
+is told when it is drawn ("Restauracja gotowa"). A playlist's "…" →
+"Restauracja dzieł" orders all its small works of it (Mateusz
 2026-12-01: "W tym miejscu powinna być restauracja od Google"): sent in
 batches in the background (:data:`PRO_QUEUE`), told of once a look at the
 batches, not work by work. A picture the
@@ -173,8 +174,8 @@ PRO_CHUNK = 20
 #: all (Mateusz 2026-11-13: "ponawiaj próbę 5 razy"): it now and then takes
 #: the same question, and a refusal is not paid for.
 REFUSED_TRIES = 5
-#: Tries of Nano Banana 3 (:data:`RESTORE`) before Pro (:data:`PRO`) is
-#: asked (:func:`model_for`).
+#: Tries before Pro (:data:`PRO`) is asked: one of Nano Banana 2.1
+#: (:data:`MODEL`), one of Nano Banana 3 (:data:`RESTORE`; :func:`model_for`).
 FIRST_TRIES = 2
 #: The playlist each person's restored works go into (Mateusz 2026-11-26:
 #: "w playlistach utwórzmy proszę folder „Restaurator” gdzie będą trafiać
@@ -1121,9 +1122,14 @@ LARGE = "large"
 
 
 def model_for(tries: int) -> str:
-    """The model asked after ``tries`` that failed: Nano Banana 3 the
-    first :data:`FIRST_TRIES` times, then Pro."""
-    return RESTORE if tries < FIRST_TRIES else PRO
+    """The model asked after ``tries`` that failed: Nano Banana 2.1 first,
+    then Nano Banana 3, then Pro (Mateusz 2026-12-09, his van Gogh of 415
+    px: 3 kept its colours, which the restorer gives back to 2.1's drawing
+    anyway, but drew its detail as beads where 2.1 drew brushwork; 3 draws
+    what 2.1 refuses as recited, a Vermeer, a Rembrandt)."""
+    if tries < FIRST_TRIES:
+        return MODEL if tries == 0 else RESTORE
+    return PRO
 
 
 def _tries(data: dict[str, Any]) -> int:
