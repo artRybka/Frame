@@ -105,8 +105,13 @@ class AiConfig(BaseModel):
     stages: bool = True
     #: Nothing more is asked once this month's cost reaches it.
     monthly_limit_usd: float = Field(5.0, ge=0, le=1000)
-    #: The same for the image model, which has a month's limit of its own.
+    #: The image model's month's limit: no longer asked by the server, which
+    #: goes by the day's below (kept for the apps before 2026-12-09).
     gemini_monthly_limit_usd: float = Field(5.0, ge=0, le=1000)
+    #: Nothing more is asked of the image model once today's cost (UTC)
+    #: reaches it (Mateusz 2026-12-09: "Limit w aplikacji daj dzienny. Tak
+    #: będzie mi łatwiej zarządzać.", after a loop that ran six days).
+    gemini_daily_limit_usd: float = Field(2.0, ge=0, le=1000)
     #: The day of the month Claude's period begins on, when the owner's
     #: credit is renewed (Mateusz 2026-11-13): the spending and the limit
     #: count from it.
@@ -149,6 +154,7 @@ class AiConfigUpdate(BaseModel):
     stages: bool | None = None
     monthly_limit_usd: float | None = Field(None, ge=0, le=1000)
     gemini_monthly_limit_usd: float | None = Field(None, ge=0, le=1000)
+    gemini_daily_limit_usd: float | None = Field(None, ge=0, le=1000)
     period_day: int | None = Field(None, ge=1, le=28)
     leftover: bool | None = None
     leftover_days: int | None = Field(None, ge=2, le=10)

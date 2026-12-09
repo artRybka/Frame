@@ -10,8 +10,8 @@ environment's). What an answer cost is counted from its own ``usage`` into
 the image model's own month's spending (:data:`SPEND_KEY`; apart from
 Claude's, Mateusz 2026-11-12 23:20: "Dla Gemini trzeba dać osobny segment
 w Konfiguracja (tak jak Claude) i tam ustawić osobno limit"), under the
-kind its asker names, and nothing is asked once its own month's limit
-(``AiConfig.gemini_monthly_limit_usd``) is reached.
+kind its asker names, and nothing is asked once its own day's limit
+(``AiConfig.gemini_daily_limit_usd``, Mateusz 2026-12-09) is reached.
 """
 
 from __future__ import annotations
@@ -284,13 +284,18 @@ class Painter:
         self.spending = Spending(claude.spending.library, SPEND_KEY)
         self.http = http or (lambda: httpx.Client(timeout=PATIENCE))
 
+    def spent_today(self) -> float:
+        """What the image model's answers cost today (UTC)."""
+        return sum(self.spending.last_days(1).values())
+
     def budget_left(self) -> float:
-        """What is left of the image model's month's limit."""
-        return self.config.config.gemini_monthly_limit_usd - self.spending.total()
+        """What is left of the image model's day's limit (Mateusz
+        2026-12-09: "Limit w aplikacji daj dzienny")."""
+        return self.config.config.gemini_daily_limit_usd - self.spent_today()
 
     def check_budget(self) -> None:
         if self.budget_left() <= 0:
-            raise AiUnavailable("this month's limit for the image model is reached")
+            raise AiUnavailable("today's limit for the image model is reached")
 
     def enabled(self) -> bool:
         """Whether there is a key to ask with."""

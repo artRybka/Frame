@@ -11,7 +11,7 @@ import base64
 import io
 import json
 import re
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -405,15 +405,15 @@ def test_the_painter_asks_google_and_counts_what_it_cost(service: FrameService) 
     # Claude's, and under a limit of its own.
     assert service.painter.spending.by_kind() == {KIND: usd}
     assert service.claude.spending.by_kind() == {}
-    assert painter.budget_left() == pytest.approx(5.0 - usd)
+    assert painter.budget_left() == pytest.approx(2.0 - usd)
     service.ai_config.update(AiConfigUpdate(monthly_limit_usd=0))  # Claude's: not this model's
     painter.check_budget()
     service.ai_config.update(AiConfigUpdate(monthly_limit_usd=5))
-    service.ai_config.update(AiConfigUpdate(gemini_monthly_limit_usd=usd / 2))
+    service.ai_config.update(AiConfigUpdate(gemini_daily_limit_usd=usd / 2))
     with pytest.raises(AiUnavailable):
         painter.paint(KIND, "draw", [])
     assert len(google.posts) == 1
-    service.ai_config.update(AiConfigUpdate(gemini_monthly_limit_usd=10))
+    service.ai_config.update(AiConfigUpdate(gemini_daily_limit_usd=10))
     for status, error in ((402, NoCredit), (403, GeminiRejected), (400, NotDrawn)):
         google.status = status
         with pytest.raises(error):
@@ -766,13 +766,14 @@ def test_trouble_with_the_key_is_told_and_a_work_the_model_refuses_is_left(
         svc.drawn.again()
         svc.painter.paint = Painter(svc.ai_config, svc.claude).paint  # type: ignore[method-assign]
         svc.painter.spending.add(KIND, 1.0)
-        svc.ai_config.update(AiConfigUpdate(gemini_monthly_limit_usd=1))
+        svc.ai_config.update(AiConfigUpdate(gemini_daily_limit_usd=1))
         assert svc.drawn.ahead() is False and svc.drawn.error == LIMIT
         view = client.get("/api/ai").json()
-        assert view["gemini_monthly_limit_usd"] == 1 and view["gemini_error"] == LIMIT
+        assert view["gemini_daily_limit_usd"] == 1 and view["gemini_error"] == LIMIT
         assert view["gemini_spent_usd"] >= 1.0 and view["gemini_spent_by_kind"][KIND] >= 1.0
+        assert view["gemini_spent_today_usd"] >= 1.0
         assert KIND not in view["spent_by_kind"]  # Claude's month is another
-        svc.ai_config.update(AiConfigUpdate(gemini_monthly_limit_usd=10))
+        svc.ai_config.update(AiConfigUpdate(gemini_daily_limit_usd=10))
 
         # A picture that cannot be had now is tried again later, however often.
         picture = svc.images.picture
@@ -864,9 +865,9 @@ def test_the_batch_keeps_within_the_months_limit_and_leaves_what_is_refused(
         stood = Stood(svc)
         # Nothing is handed over that the month's limit does not hold.
         svc.painter.spending.add(KIND, 0.99)
-        svc.ai_config.update(AiConfigUpdate(gemini_monthly_limit_usd=1))
+        svc.ai_config.update(AiConfigUpdate(gemini_daily_limit_usd=1))
         assert _step(svc) is False and stood.batches == [] and svc.drawn.error == LIMIT
-        svc.ai_config.update(AiConfigUpdate(gemini_monthly_limit_usd=10))
+        svc.ai_config.update(AiConfigUpdate(gemini_daily_limit_usd=10))
         svc.drawn.again()
         # The model refuses the work's study, twice: left.
         item = svc.library.get("met:1")
@@ -1327,3 +1328,18 @@ def test_a_work_of_one_colour_is_studied_in_line_and_its_watercolour_drawn_anew(
         assert prompts[0] == study_prompt(view.inside(), line=True)
         assert prompts[1] == ai_drawn.SPILL_LINE
         assert (svc.drawn.meta(item, view) or {})["line"] == ai_drawn.LINE
+
+
+def test_the_image_models_limit_is_the_days(service: Any) -> None:
+    """Mateusz 2026-12-09: "Limit w aplikacji daj dzienny": yesterday's
+    spending does not count, the month's limit is not asked."""
+    painter = service.painter
+    service.ai_config.update(AiConfigUpdate(gemini_daily_limit_usd=1, gemini_monthly_limit_usd=0))
+    yesterday = (datetime.now(UTC).date() - timedelta(days=1)).isoformat()
+    service.library.set_state("gemini_spend", {yesterday: {KIND: 50.0}})
+    assert painter.budget_left() == pytest.approx(1.0)
+    painter.check_budget()
+    painter.spending.add(KIND, 1.0)
+    assert painter.spent_today() == pytest.approx(1.0)
+    with pytest.raises(AiUnavailable, match="today"):
+        painter.check_budget()

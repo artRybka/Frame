@@ -92,6 +92,7 @@ actor DemoBackend: FrameBackend {
         geminiKeySet: true, geminiKeyTail: "wxyz", drawn: true, drawnUsd: 0.15, drawnBatchUsd: 0.075,
         drawnWaiting: 12, drawnInBatch: 20, geminiError: nil,
         geminiMonthlyLimitUsd: 5, geminiSpentUsd: 1.35, geminiSpentByKind: ["sheet": 1.35],
+        geminiDailyLimitUsd: 2, geminiSpentTodayUsd: 0.4,
         periodDay: 1, periodStart: "2026-11-01", periodEnd: "2026-11-30",
         leftover: true, leftoverDays: 3, leftoverReserveUsd: 10,
         leftoverState: LeftoverState(
@@ -2581,6 +2582,7 @@ actor DemoBackend: FrameBackend {
         if let value = update.monthlyLimitUsd { aiValue.monthlyLimitUsd = value }
         if let value = update.drawn { aiValue.drawn = value }
         if let value = update.geminiMonthlyLimitUsd { aiValue.geminiMonthlyLimitUsd = value }
+        if let value = update.geminiDailyLimitUsd { aiValue.geminiDailyLimitUsd = value }
         if let value = update.periodDay { aiValue.periodDay = value }
         if let value = update.leftover { aiValue.leftover = value }
         if let value = update.leftoverDays { aiValue.leftoverDays = value }
