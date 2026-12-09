@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.145.584
+
+- Restaurator Pro nie wysyła już w kółko do Google dzieł, których nie
+  da się powiększyć (te same trzy dzieła szły co 10 minut przez 6 dni).
+
 ## 1.145.583
 
 - Kolekcja prywatna: „Zdejmij werniks” w menu „…” karty każdego
