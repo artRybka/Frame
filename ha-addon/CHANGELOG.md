@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.145.588
+
+- Restauracja: najpierw rysuje model 2.1, po nieudanej próbie
+  Nano Banana 3, a dopiero potem Pro.
+
 ## 1.145.587
 
 - Restauracja (Pro z karty i z „…” playlisty) rysowana modelem

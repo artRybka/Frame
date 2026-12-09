@@ -298,7 +298,7 @@ def test_a_playlists_works_ordered_of_googles_restauracja(app: Any) -> None:
     assert client.get(f"/api/library/items/{own.id}").json()["restoring_pro"] is True
 
     assert service.restorer.send_queued_pro() == 2
-    assert list(painter.batch_models.values()) == [RESTORE]
+    assert list(painter.batch_models.values()) == [MODEL]
     assert service.restorer.waiting_pro() == {own.id, plain.id}
     painter.done.add("batches/1")
     assert service.restorer.poll() == 2
@@ -365,7 +365,7 @@ def test_restaurator_pro_through_the_batch(app: Any) -> None:
     resp = client.post(f"/api/library/items/{own.id}/restore/pro")
     assert resp.status_code == 200, resp.text
     assert resp.json() == {"sent": True, "left": None}  # the owner has no limit
-    assert list(painter.batch_models.values()) == [RESTORE]
+    assert list(painter.batch_models.values()) == [MODEL]
     # Ordered once: not again while it waits.
     assert client.post(f"/api/library/items/{own.id}/restore/pro").json()["sent"] is False
     assert service.restorer.waiting() == {own.id}
@@ -520,8 +520,9 @@ def test_without_googles_key_pro_is_not_ordered(app: Any) -> None:
     assert client.get("/api/ai/restorer").json()["pro"] is False
 
 
-def test_pro_after_two_tries_of_2_1() -> None:
-    assert [model_for(n) for n in range(4)] == [RESTORE] * FIRST_TRIES + [PRO] * 2
+def test_pro_after_a_try_of_2_1_and_one_of_3() -> None:
+    assert [model_for(n) for n in range(4)] == [MODEL, RESTORE] + [PRO] * 2
+    assert FIRST_TRIES == 2
 
 
 def test_a_batch_refusal_is_sent_again_then_noted(app: Any) -> None:
@@ -534,10 +535,10 @@ def test_a_batch_refusal_is_sent_again_then_noted(app: Any) -> None:
     for n in range(1, REFUSED_TRIES + 1):
         painter.done.add(f"batches/{n}")
         assert service.restorer.poll() == 0
-    # Each refusal sent again in a batch of its own, five in all: two of
-    # 2.1, then of Pro.
+    # Each refusal sent again in a batch of its own, five in all: one of
+    # 2.1, one of 3, then of Pro.
     assert len(painter.batches) == REFUSED_TRIES
-    assert list(painter.batch_models.values()) == [RESTORE, RESTORE, PRO, PRO, PRO]
+    assert list(painter.batch_models.values()) == [MODEL, RESTORE, PRO, PRO, PRO]
     assert service.restorer.waiting() == set()
     assert service.library.get(own.id).sharper is None
     assert told == [(own.id, "someone", False)]
@@ -565,12 +566,12 @@ def test_a_batch_refusal_drawn_the_next_time(app: Any) -> None:
 def test_a_batch_drawing_2_1_did_not_give_goes_to_pro(app: Any) -> None:
     _client, service, _web, painter = app
     own = _small(service)
-    painter.blank.add(RESTORE)
+    painter.blank.update({MODEL, RESTORE})
     assert service.restorer.order_pro(own)
     for n in (1, 2):
         painter.done.add(f"batches/{n}")
         assert service.restorer.poll() == 0
-    assert list(painter.batch_models.values()) == [RESTORE, RESTORE, PRO]
+    assert list(painter.batch_models.values()) == [MODEL, RESTORE, PRO]
     painter.done.add("batches/3")
     assert service.restorer.poll() == 1
     stored = service.library.get(own.id)
@@ -1035,7 +1036,7 @@ def test_a_drawing_no_larger_than_the_picture_is_the_end(app: Any) -> None:
 
 
 def test_a_skewed_drawing_counts_as_a_try(app: Any) -> None:
-    """A drawing in other proportions counts: two of 2.1, then Pro, then
+    """A drawing in other proportions counts: one of 2.1, one of 3, then Pro, then
     the end (its note no longer resets the count)."""
     _client, service, _web, painter = app
     own = _small(service)
@@ -1047,7 +1048,7 @@ def test_a_skewed_drawing_counts_as_a_try(app: Any) -> None:
     for n in range(1, 6):
         painter.done.add(f"batches/{n}")
         service.restorer.poll()
-    assert list(painter.batch_models.values()) == [RESTORE, RESTORE, PRO]
+    assert list(painter.batch_models.values()) == [MODEL, RESTORE, PRO]
     assert service.restorer.waiting() == set()
 
 
