@@ -44,6 +44,10 @@ USAGE = {
 }
 
 
+#: A refusal: what went in and the thinking are billed all the same.
+REFUSED_USAGE = {"promptTokenCount": 2000, "thoughtsTokenCount": 400}
+
+
 class Google:
     """Google's Batch: takes a batch, then says how it goes."""
 
@@ -93,7 +97,10 @@ class Google:
                 },
                 {
                     "metadata": {"key": "b/lines"},
-                    "response": {"candidates": [{"finishReason": "IMAGE_RECITATION"}]},
+                    "response": {
+                        "candidates": [{"finishReason": "IMAGE_RECITATION"}],
+                        "usageMetadata": REFUSED_USAGE,
+                    },
                 },
                 {
                     "metadata": {"key": "c/lines"},
@@ -165,8 +172,10 @@ def test_a_batch_is_sent_and_read_once_by_its_names(
     assert usd == round((2000 * 1.5 + 300 * 7.5 + 1120 * 30) / 2 / 1e6, 4) == batch_cost(USAGE)
     refused, bad = found["b/lines"], found["c/lines"]
     assert isinstance(refused, NotDrawn) and refused.code == "image_recitation"
-    assert isinstance(bad, NotDrawn) and bad.code == "INVALID_ARGUMENT"
-    assert service.painter.spending.by_kind() == {KIND: usd}
+    assert refused.usd == batch_cost(REFUSED_USAGE) > 0
+    assert isinstance(bad, NotDrawn) and bad.code == "INVALID_ARGUMENT" and bad.usd == 0
+    # The refusal is billed too (2026-12-09).
+    assert service.painter.spending.by_kind() == {KIND: round(usd + refused.usd, 4)}
 
 
 def test_a_lost_batch_and_refusals(service: FrameService, painter: Painter, google: Google) -> None:
