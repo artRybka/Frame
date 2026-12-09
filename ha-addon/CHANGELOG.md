@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.145.591
+
+- „Zdejmij werniks” działa dla własnych dzieł (serwer odrzucał je
+  błędem 422).
+
 ## 1.145.590
 
 - Noc serwera trwa domyślnie od północy do 7:00 (było od 1:30 do 6:00),
