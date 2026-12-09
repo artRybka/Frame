@@ -9,7 +9,8 @@ large original it kept nearest to them of all tried. One work from its card
 at once (a minute or two on the NAS, one at a time), many from a playlist's
 "…" or the owner's favourites one after another in the background.
 
-"Restaurator Pro" is Google's model (Nano Banana 2.1, :data:`MODEL`; Pro
+"Restaurator Pro" is Google's model (Nano Banana 3, :data:`RESTORE`, since
+2026-12-09; 2.1, :data:`MODEL`, before; Pro
 after :data:`FIRST_TRIES` that failed, :func:`model_for`) through the Batch
 API, one work at a time, ordered by anyone from its card within a daily
 limit of their own (``users.User.pro_a_day``; 2.1 chosen over Pro on the
@@ -50,7 +51,7 @@ import numpy as np
 from PIL import Image
 
 from .ai.client import AiUnavailable
-from .ai.gemini import MODEL, PRO, Ask, NotDrawn, TooHeavy
+from .ai.gemini import MODEL, PRO, RESTORE, Ask, NotDrawn, TooHeavy
 from .imaging import artsr
 from .imaging.color import linear_to_oklab, linear_to_u8, oklab_to_linear, u8_to_linear
 from .imaging.cut import cut_aspect, warp
@@ -172,7 +173,7 @@ PRO_CHUNK = 20
 #: all (Mateusz 2026-11-13: "ponawiaj próbę 5 razy"): it now and then takes
 #: the same question, and a refusal is not paid for.
 REFUSED_TRIES = 5
-#: Tries of Nano Banana 2.1 (:data:`MODEL`) before Pro (:data:`PRO`) is
+#: Tries of Nano Banana 3 (:data:`RESTORE`) before Pro (:data:`PRO`) is
 #: asked (:func:`model_for`).
 FIRST_TRIES = 2
 #: The playlist each person's restored works go into (Mateusz 2026-11-26:
@@ -536,7 +537,7 @@ class Restorer:
         )
         return updated
 
-    def _note(self, item_id: str, status: str, *, model: str = MODEL, **data: Any) -> None:
+    def _note(self, item_id: str, status: str, *, model: str = RESTORE, **data: Any) -> None:
         self.library.save_note(
             Note(
                 item_id=item_id,
@@ -650,7 +651,7 @@ class Restorer:
                 data: dict[str, Any] = dict(note.data) if note is not None else {}
                 status = str(data.pop("status", "done"))
                 data["colours"] = COLOURS
-                self._note(item.id, status, model=note.model if note else MODEL, **data)
+                self._note(item.id, status, model=note.model if note else RESTORE, **data)
             done += 1
             log.info("restorer: %s recoloured", item.id)
         return done
@@ -1120,9 +1121,9 @@ LARGE = "large"
 
 
 def model_for(tries: int) -> str:
-    """The model asked after ``tries`` that failed: Nano Banana 2.1 the
+    """The model asked after ``tries`` that failed: Nano Banana 3 the
     first :data:`FIRST_TRIES` times, then Pro."""
-    return MODEL if tries < FIRST_TRIES else PRO
+    return RESTORE if tries < FIRST_TRIES else PRO
 
 
 def _tries(data: dict[str, Any]) -> int:
