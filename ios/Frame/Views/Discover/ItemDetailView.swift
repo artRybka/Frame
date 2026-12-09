@@ -1477,7 +1477,15 @@ struct ItemDetailView: View {
     /// What the menu offers: the way back for a work shown cleaned, else
     /// what the server says its picture may get.
     private var recoveryKind: ColourRecovery.Kind? {
-        ColourRecovery.kind(item?.cleanedShown) ?? ColourRecovery.kind(recovery)
+        if let kind = ColourRecovery.kind(item?.cleanedShown) ?? ColourRecovery.kind(recovery) { return kind }
+        // A painting of his own has its varnish on offer at once, not when
+        // the server has looked at the picture: "…" opened before that
+        // answer stayed without it (Mateusz 2026-12-09 19:30 UTC: "Nie
+        // widzę opcji usuwania werniksu", the server said "varnish").
+        guard let item, item.isOwnWork, recovery?.kind != "none", !recoveryKey.isEmpty,
+              ColourRecovery.made(item) == "oil"
+        else { return nil }
+        return .varnish
     }
 
     /// The picture, and the way the work is made, that the server is asked
