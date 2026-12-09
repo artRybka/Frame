@@ -1677,6 +1677,17 @@ final class AppModel {
         notices.done("Uruchomiono: \(stage.label)")
     }
 
+    /// The night's hours: the server shares the night among its tasks by
+    /// how long it is.
+    func setNightHours(start: String, end: String) async {
+        do {
+            nightTasks = try await backend.setNightHours(NightHours(start: start, end: end))
+        } catch {
+            show(error)
+            await loadNightTasks()
+        }
+    }
+
     func stopNightTasks() async {
         do {
             nightTasks = try await backend.stopNightTasks()

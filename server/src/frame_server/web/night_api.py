@@ -56,6 +56,24 @@ def start_tasks(start: NightStart, svc: Svc) -> dict[str, Any]:
     return queue.view()
 
 
+class NightHours(BaseModel):
+    #: HH:MM in the frame's time zone; the night may go past midnight.
+    start: str
+    end: str
+
+
+@router.put("/hours")
+def set_hours(hours: NightHours, svc: Svc) -> dict[str, Any]:
+    """The night's hours (Mateusz 2026-12-09: „Dodaj w konfiguracji
+    ustawienie okna (godzin) nocy. Czas na zadania dziel proporcjonalnie.”)."""
+    queue = _queue(svc)
+    try:
+        queue.set_hours(hours.start, hours.end)
+    except ValueError as err:
+        raise HTTPException(422, str(err)) from err
+    return queue.view()
+
+
 @router.post("/stop")
 def stop_tasks(svc: Svc) -> dict[str, Any]:
     queue = _queue(svc)

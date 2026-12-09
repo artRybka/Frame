@@ -9,6 +9,7 @@ import time
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
+import pytest
 from test_pools import _wait, museums  # noqa: F401  (fixture)
 
 from frame_server import night
@@ -25,13 +26,15 @@ def _queue(service, tasks=(), now=None) -> NightQueue:
     return NightQueue(service, list(tasks), now=now)
 
 
-def test_the_night_begins_at_half_past_one_in_the_frames_time(service) -> None:
+def test_the_night_begins_at_midnight_in_the_frames_time(service) -> None:
+    # Mateusz 2026-12-09: „Zaczyna noc o północy i niech trwa do 7:00”.
     queue = _queue(service)
-    assert queue.last_night(_at(1, 0)) == date(2026, 11, 2)
-    assert queue.last_night(_at(1, 30)) == date(2026, 11, 3)
-    assert queue.until_next(_at(1, 0)) == 30 * 60
-    assert queue.until_next(_at(2, 0)) == 23.5 * 3600
-    assert queue.left(_at(2, 0)) == 4 * 3600
+    assert queue.last_night(_at(23, 0)) == date(2026, 11, 3)
+    assert queue.last_night(_at(0, 30)) == date(2026, 11, 3)
+    assert queue.until_next(_at(23, 30)) == 30 * 60
+    assert queue.until_next(_at(2, 0)) == 22 * 3600
+    assert queue.left(_at(2, 0)) == 5 * 3600
+    assert queue.left(_at(7, 0)) == 0
     assert queue.left(_at(12, 0)) == 0
 
 
@@ -40,7 +43,7 @@ def test_a_missed_night_is_made_up(service) -> None:
     assert queue.missed(_at(12, 0))  # never worked
     service.library.set_state(DONE_KEY, "2026-11-03")
     assert not queue.missed(_at(12, 0))
-    assert not queue.missed(_at(1, 0, day=4))  # tonight not begun yet
+    assert not queue.missed(_at(23, 0))  # tonight not begun yet
     assert queue.missed(_at(2, 0, day=4))
 
 
@@ -378,7 +381,7 @@ def test_the_night_api(tmp_path, monkeypatch) -> None:
         done: list[str] = []
         service.night = NightQueue(service, [NightTask("a", lambda _n: done.append("a"), "A")])
         view = client.get("/api/night").json()
-        assert view["tasks"][0]["name"] == "a" and view["night_start"] == "01:30"
+        assert view["tasks"][0]["name"] == "a" and view["night_start"] == "00:00"
         assert client.post("/api/night/run", json={"tasks": ["x"]}).status_code == 404
         assert client.post("/api/night/run", json={}).status_code == 200
         _until(lambda: service.night.current is None and done)
@@ -961,3 +964,32 @@ def test_the_museums_indexes_are_read_by_day_alone(service) -> None:
     by_name = {t.name: t for t in night.tasks(service)}
     for name in ("paris index", "ycba index"):
         assert by_name[name].idle and not by_name[name].night
+
+
+def test_the_owner_sets_the_nights_hours_and_its_parts_follow(service, monkeypatch) -> None:
+    # Mateusz 2026-12-09: „Dodaj w konfiguracji ustawienie okna (godzin)
+    # nocy. Czas na zadania dziel proporcjonalnie.”
+    queue = _queue(service)
+    queue.set_hours("22:30", "5:30")
+    assert queue.length() == 7 * 3600 and queue.share() == 1.0
+    assert queue.last_night(_at(23, 0)) == date(2026, 11, 3)
+    assert queue.last_night(_at(3, 0)) == date(2026, 11, 2)
+    assert queue.left(_at(3, 0)) == 2.5 * 3600
+    assert queue.left(_at(12, 0)) == 0
+    assert queue.until_next(_at(22, 0)) == 30 * 60
+    with pytest.raises(ValueError):
+        queue.set_hours("1:00", "2:00")  # an hour is too short
+    # Half the night: each task's part is half of what it was.
+    queue.set_hours("1:00", "4:30")
+    assert queue.share() == 0.5
+    assert queue.view()["night_start"] == "01:00"
+    assert queue.view()["catalogue_minutes"] == 110
+    monkeypatch.setattr(night, "_last_used", time.monotonic() - 3600)
+    given: list[float | None] = []
+
+    def run(n: Night) -> None:
+        given.append(n.deadline - time.monotonic())
+
+    queue = _queue(service, [NightTask("a", run, budget=1200.0)])
+    queue.work(date(2026, 11, 3), 3600)
+    assert given and 590 <= given[0] <= 600

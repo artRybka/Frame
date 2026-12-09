@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.145.590
+
+- Noc serwera trwa domyślnie od północy do 7:00 (było od 1:30 do 6:00),
+  a jej godziny ustawisz w Konfiguracja → Zadania → Cała noc. Czas zadań
+  (nowe dzieła, klasyka, raster druku, Odkrywaj) rośnie i maleje
+  proporcjonalnie do długości nocy: przy 7 godzinach nowe dzieła mają
+  3 h 40 min.
+
 ## 1.145.589
 
 - Własne dzieła: „Zdejmij werniks” jest w „…” karty od razu i na
