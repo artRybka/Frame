@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.145.589
+
+- Własne dzieła: „Zdejmij werniks” jest w „…” karty od razu i na
+  pełnym ekranie.
+
 ## 1.145.588
 
 - Restauracja: najpierw rysuje model 2.1, po nieudanej próbie

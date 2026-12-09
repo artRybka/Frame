@@ -467,7 +467,7 @@ struct ItemDetailView: View {
                 retakeOwn: ownActions(item) ? { retakingOwn = true } : nil,
                 deleteOwn: ownActions(item) ? { Task { await deleteOwn() } } : nil,
                 deletingOwn: $deletingOwn,
-                menuOpened: { open in menuHeld = open ? menuOffer(item) : nil }
+                menuOpened: { open in menuHeld = open && offerSettled ? menuOffer(item) : nil }
             )
         }
     }
@@ -516,6 +516,16 @@ struct ItemDetailView: View {
         } else {
             model.notices.info("Zdjęcie podmienione")
         }
+    }
+
+    /// Whether "…" may be held as it is: the card has heard what its entries
+    /// wait for. The menu's content appears when the toolbar is built, not
+    /// only when it opens, and goes without a word: held before the card
+    /// was described, it stayed without "Zdejmij werniks" for good (Mateusz
+    /// 2026-12-09 19:49 UTC: "Również wtedy nie widać opcji", the server had
+    /// said "varnish" in half a second).
+    private var offerSettled: Bool {
+        described == itemID && (recoveryKey.isEmpty || recovery != nil || item?.cleanedShown != nil)
     }
 
     /// What "…" offers now (`menuHeld` while it is open).
@@ -1477,7 +1487,15 @@ struct ItemDetailView: View {
     /// What the menu offers: the way back for a work shown cleaned, else
     /// what the server says its picture may get.
     private var recoveryKind: ColourRecovery.Kind? {
-        ColourRecovery.kind(item?.cleanedShown) ?? ColourRecovery.kind(recovery)
+        if let kind = ColourRecovery.kind(item?.cleanedShown) ?? ColourRecovery.kind(recovery) { return kind }
+        // A painting of his own has its varnish on offer at once, not when
+        // the server has looked at the picture: "…" opened before that
+        // answer stayed without it (Mateusz 2026-12-09 19:30 UTC: "Nie
+        // widzę opcji usuwania werniksu", the server said "varnish").
+        guard let item, item.isOwnWork, recovery?.kind != "none", !recoveryKey.isEmpty,
+              ColourRecovery.made(item) == "oil"
+        else { return nil }
+        return .varnish
     }
 
     /// The picture, and the way the work is made, that the server is asked
