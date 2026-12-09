@@ -45,6 +45,14 @@ LITE = "gemini-3.1-flash-lite-image"
 #: :data:`MODEL` refuses (de Chirico trial, 2026-11-12). The restorer's
 #: second line (Mateusz 2026-11-16: "gdy pierwsze 2 zawiodą odpalajmy pro").
 PRO = "gemini-3-pro-image"
+#: Google's newest image model (Nano Banana 3, 2026-12-08), the restorer's
+#: first line at :data:`MODEL`'s price (Mateusz 2026-12-09: "Tak, tylko
+#: restauracja"): on four museum works brought down to 560 px it kept their
+#: colours and places nearer the museum's own large photographs than 2.1
+#: (a colour difference of 5-7 against 9-17), and drew the Vermeer and the
+#: Rembrandt 2.1 refused (``image_recitation``). Its studies for a sheet
+#: stay too near the painting, so the sheet keeps :data:`MODEL`.
+RESTORE = "gemini-nano-banana-3"
 URL = "https://generativelanguage.googleapis.com/v1beta/interactions"
 MODELS_URL = "https://generativelanguage.googleapis.com/v1beta/models"
 REVISION = "2026-05-20"
@@ -67,6 +75,7 @@ BATCH_SHARE = 0.5
 #: (ai.google.dev/pricing, 2026-11-12). A picture at 1K is 1120 tokens.
 PRICES = {
     MODEL: (1.50, 7.50, 30.0),
+    RESTORE: (1.50, 7.50, 30.0),
     LITE: (0.25, 1.50, 30.0),
     PRO: (2.00, 12.0, 120.0),
     "gemini-3.1-flash-lite": (0.25, 1.50, 0.0),

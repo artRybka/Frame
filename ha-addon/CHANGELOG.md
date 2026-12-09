@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.145.587
+
+- Restauracja (Pro z karty i z „…” playlisty) rysowana modelem
+  Nano Banana 3; arkusz zostaje na 2.1.
+
 ## 1.145.586
 
 - Gemini: dzienny limit kosztu zamiast miesięcznego (domyślnie 2 USD);
