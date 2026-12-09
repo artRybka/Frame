@@ -49,6 +49,7 @@ import cv2
 import numpy as np
 from PIL import Image
 
+from .ai.client import AiUnavailable
 from .ai.gemini import MODEL, PRO, Ask, NotDrawn, TooHeavy
 from .imaging import artsr
 from .imaging.color import linear_to_oklab, linear_to_u8, oklab_to_linear, u8_to_linear
@@ -296,19 +297,26 @@ class Restorer:
 
     def refused(self) -> set[str]:
         """The works Google's model would not draw :data:`REFUSED_TRIES`
-        times (Pro is not asked for them again)."""
+        times, and those whose picture is as large as its drawing
+        (:data:`LARGE`): Pro is not asked for them again."""
         return {
             item_id
             for item_id, note in self.library.notes(KIND).items()
-            if note.data.get("status") == "refused" and _tries(note.data) >= REFUSED_TRIES
+            if (note.data.get("status") == "refused" and _tries(note.data) >= REFUSED_TRIES)
+            or note.data.get("status") == LARGE
         }
 
     def _refusals(self, item_id: str) -> int:
         """How many times Google's model would not draw the work so far, or
         drew it unusably (:data:`FAILED`)."""
         note = self.library.note(item_id, KIND)
-        if note is None or note.data.get("status") not in ("refused", FAILED):
+        if note is None or note.data.get("status") not in ("refused", FAILED, "skewed"):
             return 0
+        if note.data.get("status") == "skewed":
+            # Noted by :meth:`_keep` with the tries before it (none before
+            # 2026-12-09, which reset the count: a work sent for ever).
+            tries = note.data.get("tries", 0)
+            return tries if isinstance(tries, int) and tries > 0 else 0
         return _tries(note.data)
 
     def _queue(self) -> list[dict[str, str]]:
@@ -501,7 +509,8 @@ class Restorer:
             share, back = (DRAWN_PRO, 0) if pro else (DRAWN, BACK)
             fitted = recoloured(picture, fit(picture.size, drawn), share, back)
         except NotRestored as err:
-            self._note(item.id, "skewed", why=str(err), usd=usd, model=model)
+            tries = self._refusals(item.id)
+            self._note(item.id, "skewed", why=str(err), usd=usd, model=model, tries=tries)
             raise
         buf = io.BytesIO()
         fitted.save(buf, "JPEG", quality=95)
@@ -831,7 +840,17 @@ class Restorer:
                 pictures: dict[str, Image.Image] = {}
                 for item in chunk:
                     try:
-                        pictures[item.id] = self._picture(item)
+                        if self._refusals(item.id) >= REFUSED_TRIES:
+                            raise NotRestored("refused", "tried enough times already")
+                        picture = self._picture(item)
+                        if max(picture.size) >= LONGEST:
+                            # The work's picture is as large as Google's
+                            # drawing would be: never kept, never sent
+                            # (2026-12-09: three such works sent every ten
+                            # minutes for six days).
+                            self._note(item.id, LARGE, own=list(picture.size), model=model)
+                            raise NotRestored("large", f"its picture is {picture.size} already")
+                        pictures[item.id] = picture
                     except Exception as err:
                         if not quiet:
                             raise
@@ -846,6 +865,11 @@ class Restorer:
     def _send_batch(
         self, model: str, pictures: dict[str, Image.Image], by: dict[str, str], quiet: bool
     ) -> None:
+        # What the batches still with Google will cost is counted only when
+        # they are read: the month's limit holds them already.
+        flying = sum(len(b.get("ids", [])) for b in self._batches() if b.get("pro"))
+        if self.painter.budget_left() < (flying + len(pictures)) * BATCH_USD:
+            raise AiUnavailable("this month's limit for the image model is reached")
         asks = [Ask(i, PROMPT, [p], SIZE) for i, p in pictures.items()]
         try:
             name = self.painter.batch(KIND, asks, model=model)
@@ -1006,7 +1030,13 @@ class Restorer:
                 self._keep(item, picture, answer[0], answer[1], model, by=by, pro=True)
             except (NotRestored, ValueError) as err:
                 log.info("restorer: %s not kept: %s", item.id, err)
-                self._failed(item.id, model, str(err), again, over, by)
+                if isinstance(err, NotRestored) and err.code == "small":
+                    # Its picture is as large as the drawing: asking again
+                    # gives the same (2026-12-09), the end.
+                    self._note(item.id, LARGE, why=str(err)[:300], own=list(picture.size))
+                    over.append((item.id, by, False))
+                else:
+                    self._failed(item.id, model, str(err), again, over, by)
                 continue
             drawn += 1
             over.append((item.id, by, True))
@@ -1084,6 +1114,9 @@ REFUSALS = ("recitation", "prohibited", "safety", "blocklist", "spii")
 
 #: A note's status for a drawing of 2.1 that could not be used.
 FAILED = "failed"
+#: A note's status for a work whose picture is as large as Google's drawing
+#: (:data:`LONGEST`): never sent to Google again.
+LARGE = "large"
 
 
 def model_for(tries: int) -> str:

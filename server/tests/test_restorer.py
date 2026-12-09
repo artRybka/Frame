@@ -51,9 +51,15 @@ class FakePainter:
         self.batches: dict[str, list[Ask]] = {}
         self.batch_models: dict[str, str] = {}
         self.done: set[str] = set()
+        #: Drawings no larger than the picture they were drawn from.
+        self.shrink = False
+        self.left = 100.0
 
     def enabled(self) -> bool:
         return True
+
+    def budget_left(self) -> float:
+        return self.left
 
     @staticmethod
     def _draw(picture: Image.Image) -> Image.Image:
@@ -96,6 +102,8 @@ class FakePainter:
                 found[ask.name] = NotDrawn("Google's answer has no picture")
             elif picture.size in self.refuse:
                 found[ask.name] = NotDrawn("no picture", "image_recitation")
+            elif self.shrink:
+                found[ask.name] = (picture.resize((picture.width // 2, picture.height // 2)), 0.03)
             else:
                 found[ask.name] = (self._draw(picture), 0.03)
         return found
@@ -1001,3 +1009,66 @@ def test_a_jpegs_blocks_are_not_given_back() -> None:
     steps = np.abs(np.diff(out - plain, axis=1))[:, 31::32].mean()
     elsewhere = np.abs(np.diff(out - plain, axis=1)).mean()
     assert steps < 2 * elsewhere + 0.5
+
+
+def test_a_drawing_no_larger_than_the_picture_is_the_end(app: Any) -> None:
+    """2026-12-09: three works whose picture was larger than Google's
+    drawing were sent every ten minutes for six days (a "skewed" note
+    reset their count of tries). Such a drawing ends the work at once,
+    and the work is never sent to Google again."""
+    _client, service, _web, painter = app
+    own = _small(service)
+    told: list[tuple[str, str, bool]] = []
+    service.restorer.on_pro = lambda item, by, ok: told.append((item.id, by, ok))
+    painter.shrink = True
+    assert service.restorer.order_pro(own, "someone")
+    painter.done.add("batches/1")
+    assert service.restorer.poll() == 0
+    assert len(painter.batches) == 1
+    assert service.restorer.waiting() == set()
+    assert told == [(own.id, "someone", False)]
+    assert service.library.note(own.id, "restorer").data["status"] == restorer.LARGE
+    assert service.restorer.pro_candidates([own]) == []
+    with pytest.raises(NotRestored):
+        service.restorer.order_pro(own)
+    assert service.restorer.order_pro_many([own]) == 0
+
+
+def test_a_skewed_drawing_counts_as_a_try(app: Any) -> None:
+    """A drawing in other proportions counts: two of 2.1, then Pro, then
+    the end (its note no longer resets the count)."""
+    _client, service, _web, painter = app
+    own = _small(service)
+    drawn = painter._draw
+    painter._draw = lambda picture: drawn(picture).resize(  # type: ignore[method-assign]
+        (picture.width * 3, picture.height)
+    )
+    assert service.restorer.order_pro(own)
+    for n in range(1, 6):
+        painter.done.add(f"batches/{n}")
+        service.restorer.poll()
+    assert list(painter.batch_models.values()) == [MODEL, MODEL, PRO]
+    assert service.restorer.waiting() == set()
+
+
+def test_a_large_picture_is_never_sent(app: Any) -> None:
+    """A work whose metadata says small while its picture is 2048 px or
+    more (WikiArt's sizes of a smaller copy) is not sent to Google."""
+    _client, service, web, painter = app
+    own = _small(service)
+    web[OWN] = _jpeg(_print(1, (3000, 2000)), 90)
+    with pytest.raises(NotRestored):
+        service.restorer.order_pro(own)
+    assert painter.batches == {}
+    assert service.restorer.order_pro_many([own]) == 0
+
+
+def test_batches_with_google_count_against_the_months_limit(app: Any) -> None:
+    """What the batches still waiting will cost is held from the limit
+    before another is sent."""
+    _client, service, _web, painter = app
+    own = _small(service)
+    painter.left = restorer.BATCH_USD * 0.5
+    with pytest.raises(Exception, match="limit"):
+        service.restorer.order_pro(own)
+    assert painter.batches == {}
