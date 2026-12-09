@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.145.592
+
+- Nowa ikona aplikacji (jasna i ciemna).
+
 ## 1.145.591
 
 - „Zdejmij werniks” działa dla własnych dzieł (serwer odrzucał je
