@@ -32,6 +32,13 @@ struct WayTasks: View {
                 }
             }
             LastNightCard(night: night)
+            Card {
+                Text(bound: "Godziny nocy")
+                    .font(.headline)
+                    .foregroundStyle(Theme.ink)
+                NightHoursRow(night: night)
+            }
+            .id("hours")
             VStack(alignment: .leading, spacing: 10) {
                 SectionHeader(title: "Ciąg dzieła", subtitle: Self.waySubtitle(night))
                 Card(padding: 0) {

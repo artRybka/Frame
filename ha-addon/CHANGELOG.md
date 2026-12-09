@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.145.592
+
+- Godziny nocy są w Konfiguracja → Zadania, pod „Ostatnią nocą”
+  (wcześniej trafiły na stronę, której aplikacja już nie pokazuje).
+
 ## 1.145.591
 
 - „Zdejmij werniks” działa dla własnych dzieł (serwer odrzucał je
