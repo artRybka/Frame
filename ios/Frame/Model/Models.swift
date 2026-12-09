@@ -1919,9 +1919,13 @@ struct NightTasks: Codable, Hashable, Sendable {
     /// older server (it works at night only).
     var background: [String]?
     var running: Running?
-    /// "01:30", in the frame's time zone.
+    /// "00:00", in the frame's time zone; the owner sets it (a night may go
+    /// past midnight).
     var nightStart: String
     var nightEnd: String
+    /// How long the new works have of the night set, minutes (the other
+    /// tasks' parts grow and shrink with it too); nil from an older server.
+    var catalogueMinutes: Int?
     /// The night last worked through ("2026-11-10").
     var lastNight: String?
     /// The lengths the whole way can be started for; nil from an older
@@ -1947,6 +1951,14 @@ struct NightTasks: Codable, Hashable, Sendable {
     func entries(of group: Group) -> [Entry] {
         group.tasks.compactMap { name in tasks.first { $0.name == name } }
     }
+}
+
+/// The night's hours the owner sets ("23:00", "06:00", the frame's time;
+/// Mateusz 2026-12-09: "Dodaj w konfiguracji ustawienie okna (godzin)
+/// nocy. Czas na zadania dziel proporcjonalnie.").
+struct NightHours: Encodable, Sendable {
+    var start: String
+    var end: String
 }
 
 /// The night's tasks to start now; nil for all of them.

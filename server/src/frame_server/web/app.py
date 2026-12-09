@@ -209,6 +209,9 @@ def after_start(service: FrameService) -> None:
 def in_the_night(service: FrameService) -> bool:
     """Whether it is the night's hours by the frame's clock (night.py):
     nobody waits for an answer then."""
+    queue = service.night
+    if queue is not None:
+        return queue.left(datetime.now(service.player.settings.tz())) > 0
     now = datetime.now(service.player.settings.tz()).time()
     return night.NIGHT_START <= now < night.NIGHT_END
 

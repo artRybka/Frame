@@ -416,6 +416,8 @@ protocol FrameBackend: Sendable {
     func startNightTasks(_ start: NightStart) async throws -> NightTasks
     /// Stops the tasks started from the app after the current step.
     func stopNightTasks() async throws -> NightTasks
+    /// The night's hours; 422 when the night is not 2 to 12 hours long.
+    func setNightHours(_ hours: NightHours) async throws -> NightTasks
     /// Which of its steps a work has behind it (the owner's).
     func itemWay(id: String) async throws -> ItemWay
     /// "Przeprowadź teraz": the work through the steps it waits for, in

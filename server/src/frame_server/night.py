@@ -44,6 +44,17 @@ log = logging.getLogger(__name__)
 NIGHT_START = clock(0, 0)
 #: ... and what is not done by this time waits for the next night.
 NIGHT_END = clock(7, 0)
+#: Since 2026-12-09 the owner sets the night's hours (Konfiguracja →
+#: Zadania; Mateusz 20:11 UTC: „Dodaj w konfiguracji ustawienie okna
+#: (godzin) nocy. Czas na zadania dziel proporcjonalnie.”): kept here, the
+#: two above are their default. A night may go past midnight.
+HOURS_KEY = "night_hours"
+#: The tasks' parts of the night (:data:`CATALOGUE_FOR`, :data:`CLASSICS_FOR`,
+#: :data:`PRINTED_FOR`, :data:`KEPT_FOR`) are for a night this long; a
+#: night set longer or shorter gives each its share of it.
+NIGHT_FOR = 7 * 3600.0
+#: A night set is this long at least and at most (seconds).
+NIGHT_LEAST, NIGHT_MOST = 2 * 3600.0, 12 * 3600.0
 #: A task waits while the app was used this recently (seconds) ...
 QUIET_FOR = 120.0
 #: ... looking again this often.
@@ -486,24 +497,53 @@ class NightQueue:
 
     # -- when ----------------------------------------------------------------
 
+    def hours(self) -> tuple[clock, clock]:
+        """The night's start and end the owner set (:data:`HOURS_KEY`)."""
+        kept = self.service.library.get_state(HOURS_KEY, None)
+        if isinstance(kept, dict):
+            try:
+                return _hhmm(str(kept["start"])), _hhmm(str(kept["end"]))
+            except (KeyError, ValueError):
+                pass
+        return NIGHT_START, NIGHT_END
+
+    def set_hours(self, start: str, end: str) -> None:
+        """The night from ``start`` to ``end`` (HH:MM, the frame's time);
+        ValueError when it is not :data:`NIGHT_LEAST` to :data:`NIGHT_MOST`
+        long."""
+        begins, ends = _hhmm(start), _hhmm(end)
+        if not NIGHT_LEAST <= _span(begins, ends) <= NIGHT_MOST:
+            raise ValueError("noc trwa od 2 do 12 godzin")
+        self.service.library.set_state(
+            HOURS_KEY, {"start": begins.strftime("%H:%M"), "end": ends.strftime("%H:%M")}
+        )
+
+    def length(self) -> float:
+        """How long the night is, seconds."""
+        return _span(*self.hours())
+
+    def share(self) -> float:
+        """The night set as a part of :data:`NIGHT_FOR`: each task's part
+        of it grows or shrinks with it."""
+        return self.length() / NIGHT_FOR
+
+    def began(self, now: datetime) -> datetime:
+        """When the night that began last began."""
+        start = datetime.combine(now.date(), self.hours()[0], now.tzinfo)
+        return start if start <= now else start - timedelta(days=1)
+
     def last_night(self, now: datetime) -> date:
         """The night that began last (its date)."""
-        day = now.date()
-        return day if now.time() >= NIGHT_START else day - timedelta(days=1)
+        return self.began(now).date()
 
     def until_next(self, now: datetime) -> float:
         """Seconds until the next night begins."""
-        start = datetime.combine(now.date(), NIGHT_START, now.tzinfo)
-        if start <= now:
-            start = datetime.combine(now.date() + timedelta(days=1), NIGHT_START, now.tzinfo)
-        return (start - now).total_seconds()
+        return (self.began(now) + timedelta(days=1) - now).total_seconds()
 
     def left(self, now: datetime) -> float:
         """Seconds left of tonight's work (0 by day)."""
-        if not NIGHT_START <= now.time() < NIGHT_END:
-            return 0.0
-        end = datetime.combine(now.date(), NIGHT_END, now.tzinfo)
-        return (end - now).total_seconds()
+        end = self.began(now) + timedelta(seconds=self.length())
+        return max((end - now).total_seconds(), 0.0)
 
     def missed(self, now: datetime) -> bool:
         """The last night was not worked through (the server was off)."""
@@ -693,7 +733,8 @@ class NightQueue:
             # The night's own run keeps its last part for what is worked
             # out from the catalogue, when any of that is to come.
             keeps = own and any(t.stage == DISCOVER for t in tasks)
-            early = night.before(KEPT_FOR) if keeps else night
+            share = self.share() if own else 1.0
+            early = night.before(KEPT_FOR * share) if keeps else night
             # The whole way by day: where each step's part of the time ends.
             ends = (
                 {stage: started + off for stage, off in ends_in(run.seconds).items()}
@@ -732,6 +773,8 @@ class NightQueue:
                 try:
                     mine = early if task.stage < DISCOVER else night
                     budget = task.budget
+                    if budget is not None:  # its share of the night set
+                        budget *= share
                     if run.idle:  # each its turn of the go
                         budget = min(budget or IDLE_SLICE, IDLE_SLICE)
                     result = task.run(mine.until(end).within(budget))
@@ -853,8 +896,10 @@ class NightQueue:
             "lengths": [
                 {"seconds": s, "works": works_in(s, pace(self.service.library))} for s in LENGTHS
             ],
-            "night_start": NIGHT_START.strftime("%H:%M"),
-            "night_end": NIGHT_END.strftime("%H:%M"),
+            "night_start": self.hours()[0].strftime("%H:%M"),
+            "night_end": self.hours()[1].strftime("%H:%M"),
+            # How long the new works have of it (minutes), at its share.
+            "catalogue_minutes": round(CATALOGUE_FOR * self.share() / 60),
             "last_night": self.service.library.get_state(DONE_KEY, None),
         }
 
@@ -1383,3 +1428,15 @@ def tasks(service: FrameService) -> list[NightTask]:
         ),
         NightTask("rijks", rijks, "Spis Rijksmuseum", group=idx, shown=INTAKE),
     ]
+
+
+def _hhmm(text: str) -> clock:
+    hour, minute = text.strip().split(":")
+    return clock(int(hour), int(minute))
+
+
+def _span(start: clock, end: clock) -> float:
+    """Seconds from ``start`` to ``end``, past midnight where it is before."""
+    a = start.hour * 3600 + start.minute * 60
+    b = end.hour * 3600 + end.minute * 60
+    return float((b - a) % 86400)

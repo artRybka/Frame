@@ -94,6 +94,8 @@ struct TasksSection: View {
                 .id("rest")
             if let night {
                 group("Cała noc", "Co noc od \(night.nightStart) do \(night.nightEnd), po kolei") {
+                    NightHoursRow(night: night)
+                    Divider()
                     allNightButton(night)
                 }
                 .id("server")
@@ -1109,3 +1111,86 @@ private struct OldNotesRow: View {
     }
 }
 
+
+/// The night's hours (Mateusz 2026-12-09: "Dodaj w konfiguracji ustawienie
+/// okna (godzin) nocy. Czas na zadania dziel proporcjonalnie."): from and
+/// to, the frame's time; the server gives each task its share of the night.
+struct NightHoursRow: View {
+    @Environment(AppModel.self) private var model
+    let night: NightTasks
+
+    /// A night is 2 to 12 hours long (the server's `NIGHT_LEAST`, `NIGHT_MOST`).
+    static let least = 2 * 3600.0, most = 12 * 3600.0
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                DatePicker(selection: binding(\.nightStart, other: night.nightEnd, isStart: true),
+                           displayedComponents: .hourAndMinute) {
+                    Text(bound: "Od")
+                }
+                .fixedSize()
+                Spacer(minLength: 12)
+                DatePicker(selection: binding(\.nightEnd, other: night.nightStart, isStart: false),
+                           displayedComponents: .hourAndMinute) {
+                    Text(bound: "do")
+                }
+                .fixedSize()
+            }
+            .environment(\.locale, Locale(identifier: "pl_PL"))
+            Text(bound: caption)
+                .font(.footnote)
+                .foregroundStyle(Theme.inkSoft)
+        }
+    }
+
+    private var caption: String {
+        let length = NightDuration.text(Self.span(night.nightStart, night.nightEnd))
+        guard let minutes = night.catalogueMinutes else {
+            return "Noc trwa \(length). Każde zadanie dostaje swoją część, proporcjonalnie."
+        }
+        let catalogue = NightDuration.text(Double(minutes * 60))
+        return "Noc trwa \(length). Nowe dzieła dostają \(catalogue), pozostałe zadania też proporcjonalnie do długości nocy."
+    }
+
+    private func binding(
+        _ key: KeyPath<NightTasks, String>, other: String, isStart: Bool
+    ) -> Binding<Date> {
+        Binding(
+            get: { Self.date(night[keyPath: key]) },
+            set: { date in
+                let chosen = Self.text(date)
+                let start = isStart ? chosen : other
+                let end = isStart ? other : chosen
+                let span = Self.span(start, end)
+                guard span >= Self.least, span <= Self.most else {
+                    model.notices.warn("Noc trwa od 2 do 12 godzin")
+                    return
+                }
+                Task { await model.setNightHours(start: start, end: end) }
+            }
+        )
+    }
+
+    /// Seconds from `start` to `end` ("HH:MM"), past midnight where `end`
+    /// is earlier.
+    static func span(_ start: String, _ end: String) -> Double {
+        let day = 86_400
+        return Double(((minutes(end) - minutes(start)) * 60 % day + day) % day)
+    }
+
+    private static func minutes(_ text: String) -> Int {
+        let parts = text.split(separator: ":").compactMap { Int($0) }
+        return parts.count == 2 ? parts[0] * 60 + parts[1] : 0
+    }
+
+    private static func date(_ text: String) -> Date {
+        let m = minutes(text)
+        return Calendar.current.date(bySettingHour: m / 60, minute: m % 60, second: 0, of: .now) ?? .now
+    }
+
+    private static func text(_ date: Date) -> String {
+        let parts = Calendar.current.dateComponents([.hour, .minute], from: date)
+        return String(format: "%02d:%02d", parts.hour ?? 0, parts.minute ?? 0)
+    }
+}

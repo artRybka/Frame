@@ -1097,6 +1097,10 @@ struct LiveBackend: FrameBackend {
 
     func stopNightTasks() async throws -> NightTasks { try await send("/api/night/stop", method: "POST") }
 
+    func setNightHours(_ hours: NightHours) async throws -> NightTasks {
+        try await send("/api/night/hours", method: "PUT", body: hours)
+    }
+
     func itemWay(id: String) async throws -> ItemWay {
         try await get("/api/library/items/\(escape(id))/way")
     }

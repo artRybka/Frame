@@ -178,4 +178,17 @@ final class TasksTests: XCTestCase {
         XCTAssertEqual(started.tasks.first { $0.name == "media" }?.last?.asked, true)
         XCTAssertEqual(started.tasks.first { $0.name == "twins" }?.last?.asked, false)
     }
+
+    /// The night's hours (Mateusz 2026-12-09): its length past midnight, and
+    /// the demo shares the new works' part by it.
+    @MainActor
+    func testTheNightsHoursGoPastMidnightAndShareTheNight() async throws {
+        XCTAssertEqual(NightHoursRow.span("23:00", "06:00"), 7 * 3600)
+        XCTAssertEqual(NightHoursRow.span("00:00", "07:00"), 7 * 3600)
+        XCTAssertEqual(NightHoursRow.span("01:00", "04:30"), 3.5 * 3600)
+        let demo = DemoBackend()
+        let night = try await demo.setNightHours(NightHours(start: "01:00", end: "04:30"))
+        XCTAssertEqual(night.nightStart, "01:00")
+        XCTAssertEqual(night.catalogueMinutes, 110)
+    }
 }
