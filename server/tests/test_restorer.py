@@ -172,7 +172,7 @@ def test_a_small_picture_drawn_again_stays_the_same_work(app: Any) -> None:
     copy = item["sharper"]
     assert copy["restored"] and copy["chosen"] and copy["source"] == "owned"
     assert not copy["pro"]
-    assert copy["museum"] == "Kreatywny restaurator"
+    assert copy["museum"] == "Interpolacja"
     # Four times larger, brought to 2K.
     assert (copy["width"], copy["height"]) == (2048, 1365)
     assert painter.asked == [] and painter.batches == {}
@@ -937,7 +937,7 @@ def test_the_phone_draws_a_work_and_the_server_keeps_it(app: Any) -> None:
     )
     assert resp.status_code == 200, resp.text
     copy = resp.json()["sharper"]
-    assert copy["restored"] and not copy["pro"] and copy["museum"] == "Kreatywny restaurator"
+    assert copy["restored"] and not copy["pro"] and copy["museum"] == "Interpolacja"
     assert (copy["width"], copy["height"]) == (2048, 1365)
     assert service.restorer.model.asked == []  # not drawn here
     note = service.library.note(own.id, "restorer")
@@ -1073,3 +1073,40 @@ def test_batches_with_google_count_against_the_months_limit(app: Any) -> None:
     with pytest.raises(Exception, match="limit"):
         service.restorer.order_pro(own)
     assert painter.batches == {}
+
+
+def test_our_models_drawing_is_named_interpolacja_and_never_printed(app: Any) -> None:
+    """Our model's drawing is "Interpolacja" in "Kopie dzieła", not
+    "Kreatywny restaurator", and never "Raster druku": its own four-times
+    grid made smaller stood in it as a printed screen (Mateusz 2026-12-10)."""
+    from test_sharper import _printed_picture
+
+    client, service, _web, _painter = app
+    own = _small(service)
+    assert client.post(f"/api/library/items/{own.id}/restore").status_code == 200
+    stored = service.library.get(own.id)
+    assert stored.sharper.museum == "Interpolacja"
+    for path in (service.images.full_path(stored), service.images.image_path(stored)):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        _printed_picture((1500, 1000)).save(path, "JPEG", quality=95)
+    assert not service.images.printed(stored)
+    assert "printed" not in service.copies.current(stored).notes
+
+
+def test_our_models_drawings_kept_before_are_renamed_once(app: Any) -> None:
+    client, service, _web, _painter = app
+    own = _small(service)
+    assert client.post(f"/api/library/items/{own.id}/restore").status_code == 200
+    stored = service.library.get(own.id)
+    before = stored.sharper.model_copy(update={"museum": restorer.ORIGIN_BEFORE})
+    service.library.update(own.id, sharper=before)
+    assert service.restorer.rename_plain() == 1
+    assert service.library.get(own.id).sharper.museum == "Interpolacja"
+    service.library.update(own.id, sharper=before)
+    assert service.restorer.rename_plain() == 0  # once
+    # Another model's drawing keeps its name.
+    service.library.set_state(restorer.RENAMED_KEY, False)
+    note = service.library.note(own.id, restorer.KIND)
+    service.library.save_note(note.model_copy(update={"model": RESTORE}))
+    assert service.restorer.rename_plain() == 0
+    assert service.library.get(own.id).sharper.museum == restorer.ORIGIN_BEFORE
