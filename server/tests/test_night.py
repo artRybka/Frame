@@ -439,7 +439,7 @@ def test_the_draws_say_how_many_works_they_brought(service, monkeypatch) -> None
 
 def test_the_catalogue_takes_new_works_in_for_its_part_of_the_night(service) -> None:
     by_name = {t.name: t for t in night.tasks(service)}
-    assert by_name["catalogue"].budget == CATALOGUE_FOR == 220 * 60
+    assert by_name["catalogue"].budget == CATALOGUE_FOR == 360 * 60
     # The batch under way is finished, no other begun: the night it is given
     # is over when its budget is.
     over = Night(threading.Event(), time.monotonic() + 3600).within(0.0)
@@ -983,7 +983,7 @@ def test_the_owner_sets_the_nights_hours_and_its_parts_follow(service, monkeypat
     queue.set_hours("1:00", "4:30")
     assert queue.share() == 0.5
     assert queue.view()["night_start"] == "01:00"
-    assert queue.view()["catalogue_minutes"] == 110
+    assert queue.view()["catalogue_minutes"] == 180
     monkeypatch.setattr(night, "_last_used", time.monotonic() - 3600)
     given: list[float | None] = []
 

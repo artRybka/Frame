@@ -163,6 +163,6 @@ final class TasksTests: XCTestCase {
         let demo = DemoBackend()
         let night = try await demo.setNightHours(NightHours(start: "01:00", end: "04:30"))
         XCTAssertEqual(night.nightStart, "01:00")
-        XCTAssertEqual(night.catalogueMinutes, 110)
+        XCTAssertEqual(night.catalogueMinutes, 180)
     }
 }

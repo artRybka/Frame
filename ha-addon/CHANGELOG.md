@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.145.595
+
+- Noc: nowe dzieła mają 6 z 7 godzin nocy (było 3 h 40 min), godzina
+  zostaje na porządki. Przy krótszej nocy proporcjonalnie mniej.
+
 ## 1.145.594
 
 - Kopie dzieła: powiększenie zrobione na serwerze nazywa się

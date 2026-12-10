@@ -2447,14 +2447,14 @@ actor DemoBackend: FrameBackend {
 
     func stopNightTasks() async throws -> NightTasks { try await nightTasks() }
 
-    /// The new works' part of the demo's night: 220 minutes of seven hours.
+    /// The new works' part of the demo's night: 360 minutes of seven hours.
     private func demoCatalogueMinutes() -> Int {
         func minutes(_ text: String) -> Int {
             let parts = text.split(separator: ":").compactMap { Int($0) }
             return parts.count == 2 ? parts[0] * 60 + parts[1] : 0
         }
         let span = ((minutes(nightHours.end) - minutes(nightHours.start)) % 1440 + 1440) % 1440
-        return Int((220 * Double(span) / 420).rounded())
+        return Int((360 * Double(span) / 420).rounded())
     }
 
     func setNightHours(_ hours: NightHours) async throws -> NightTasks {
