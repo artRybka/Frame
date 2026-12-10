@@ -70,8 +70,14 @@ if TYPE_CHECKING:
 log = logging.getLogger(__name__)
 
 KIND = "restorer"
-#: Where the drawing is from, as the card names it.
-ORIGIN = "Kreatywny restaurator"
+#: Where our model's drawing is from, as "Kopie dzieła" names it (Mateusz
+#: 2026-12-10: „powiększenie robione na serwerze - nazywaj „interpolacja”
+#: zamiast „kreatywny restaurator””); Pro's is :data:`ORIGIN_PRO`.
+ORIGIN = "Interpolacja"
+#: What our model's drawings were named before, renamed once
+#: (:meth:`Restorer.rename_plain`); a drawing kept under it by another
+#: model (Google's or fal's, before 2026-11-26) keeps it.
+ORIGIN_BEFORE = "Kreatywny restaurator"
 ORIGIN_PRO = "Restauracja"
 #: Google's output: some 2048 px on the long side; ours is brought to it.
 SIZE = "2K"
@@ -187,6 +193,8 @@ FILLED_KEY = "restorer_playlist_filled"
 #: Our own model's drawings taken out of every "Restaurator" once
 #: (:meth:`Restorer.unfile_plain`).
 UNFILED_KEY = "restorer_playlist_plain_out"
+#: Our model's drawings named :data:`ORIGIN` once (:meth:`Restorer.rename_plain`).
+RENAMED_KEY = "restorer.renamed_plain"
 #: The drawings of a whole photograph cut to their work once (:meth:`Restorer.cut_kept`).
 CUT_KEY = "restorer.cut_kept"
 
@@ -602,6 +610,28 @@ class Restorer:
                 self.library.save_playlist(playlist.model_copy(update={"item_ids": ids}))
         self.library.set_state(UNFILED_KEY, True)
         return taken
+
+    def rename_plain(self) -> int:
+        """Our own model's drawings, here or on a phone, kept as
+        :data:`ORIGIN_BEFORE`, named :data:`ORIGIN` once; how many."""
+        if self.library.get_state(RENAMED_KEY, False):
+            return 0
+        notes = self.library.notes(KIND)
+        ours = (artsr.NAME, PHONE)
+        renamed = 0
+        for item in list(self.library.all_items()):
+            copy = item.sharper
+            if copy is None or not copy.plain or copy.museum != ORIGIN_BEFORE:
+                continue
+            note = notes.get(item.id)
+            if note is None or note.model not in ours:
+                continue
+            self.library.update(item.id, sharper=copy.model_copy(update={"museum": ORIGIN}))
+            renamed += 1
+        self.library.set_state(RENAMED_KEY, True)
+        if renamed:
+            log.info("restorer: %d drawings of our model named %s", renamed, ORIGIN)
+        return renamed
 
     # -- the drawings kept before their colours were taken back -----------------------
 
@@ -1075,7 +1105,13 @@ class Restorer:
         self._wake.set()
 
     def _run(self) -> None:
-        for step in (self.file_kept, self.unfile_plain, self.recolour_kept, self.cut_kept):
+        for step in (
+            self.file_kept,
+            self.unfile_plain,
+            self.rename_plain,
+            self.recolour_kept,
+            self.cut_kept,
+        ):
             try:
                 step()
             except Exception:

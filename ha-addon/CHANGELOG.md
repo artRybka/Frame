@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.145.594
+
+- Kopie dzieła: powiększenie zrobione na serwerze nazywa się
+  „Interpolacja” (było „Kreatywny restaurator”) i nie ma już
+  fałszywego znacznika „Raster druku”.
+
 ## 1.145.593
 
 - Godziny nocy są w Konfiguracja → Zadania, pod „Ostatnią nocą”

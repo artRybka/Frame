@@ -973,7 +973,14 @@ class ImageCache:
     def printed(self, item: Item) -> bool:
         """Whether the picture ``item`` shows is a scan of a printed page (a
         screen in it, ``imaging.descreen``): read in the photograph as it
-        came, kept beside one shown without it."""
+        came, kept beside one shown without it. Never of a picture no screen
+        is taken off (:meth:`clears`): the restorer's drawing is made from a
+        picture without its screen, and our model's four-times grid, made
+        smaller to 2048 px, stands in it as one (2026-12-10: the drawing of
+        a museum's clean 494 px photograph tagged "Raster druku"); a
+        photograph of the owner's own shows a canvas's weave."""
+        if not self.clears(item):
+            return False
         full = self.full_path(item)
         return self._screened(full if full.is_file() else self.image_path(item))
 
