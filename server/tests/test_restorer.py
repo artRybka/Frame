@@ -172,7 +172,7 @@ def test_a_small_picture_drawn_again_stays_the_same_work(app: Any) -> None:
     copy = item["sharper"]
     assert copy["restored"] and copy["chosen"] and copy["source"] == "owned"
     assert not copy["pro"]
-    assert copy["museum"] == "Kreatywny restaurator"
+    assert copy["museum"] == "Interpolacja"
     # Four times larger, brought to 2K.
     assert (copy["width"], copy["height"]) == (2048, 1365)
     assert painter.asked == [] and painter.batches == {}
@@ -937,7 +937,7 @@ def test_the_phone_draws_a_work_and_the_server_keeps_it(app: Any) -> None:
     )
     assert resp.status_code == 200, resp.text
     copy = resp.json()["sharper"]
-    assert copy["restored"] and not copy["pro"] and copy["museum"] == "Kreatywny restaurator"
+    assert copy["restored"] and not copy["pro"] and copy["museum"] == "Interpolacja"
     assert (copy["width"], copy["height"]) == (2048, 1365)
     assert service.restorer.model.asked == []  # not drawn here
     note = service.library.note(own.id, "restorer")
