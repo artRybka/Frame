@@ -8,7 +8,7 @@ import UIKit
 /// galerii"). Whole works: each the whole of it on its glow, the caption
 /// where it is on the cut work, a swipe up or down to the next whole one,
 /// a hold straight into its card (sketches of 2026-12-11, layout B).
-enum GalleryLook {
+enum GalleryMode {
     static let wholeKey = "gallery.whole"
 }
 
@@ -124,7 +124,7 @@ struct FramedGroundLayer: View {
 
 /// Konfiguracja → Wyświetlanie: how Galeria shows its works, on this phone.
 struct GalleryLookSection: View {
-    @AppStorage(GalleryLook.wholeKey) private var whole = false
+    @AppStorage(GalleryMode.wholeKey) private var whole = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {

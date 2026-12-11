@@ -38,8 +38,8 @@ struct GalleryView: View {
     /// the next launch while the server is asked for more (Mateusz
     /// 2026-11-23: "czarny ekran zaraz po otwarciu").
     @State private var works: [RemoteItem] = GalleryView.remembered()
-    /// Whole works (`GalleryLook`), and the ground lying under them.
-    @AppStorage(GalleryLook.wholeKey) private var framed = false
+    /// Whole works (`GalleryMode`), and the ground lying under them.
+    @AppStorage(GalleryMode.wholeKey) private var framed = false
     @State private var grounds = FramedGround()
     @State private var columnsKeep = ColumnsKeep()
     @State private var position: String?
