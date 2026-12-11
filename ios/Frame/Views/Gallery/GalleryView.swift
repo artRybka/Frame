@@ -2112,7 +2112,7 @@ struct GalleryView: View {
 /// przesunięcie"; a focus pull "wygląda źle, zróbmy jednak delikatne
 /// przejście"). It starts a little closer and draws back, drifting a
 /// little sideways. Held, the whole of it on its own colours.
-private struct GalleryPage: View {
+struct GalleryPage: View {
     @Environment(AppModel.self) private var model
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var scheme
