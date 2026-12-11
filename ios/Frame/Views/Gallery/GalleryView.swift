@@ -2467,22 +2467,10 @@ struct GalleryPage: View {
             // gradient on the card under, that card was "praktycznie
             // czarna … gradient z tekstem … musi się pojawiać (przenikając)
             // dopiero po chwili").
-            if current {
-                // Gone before the work has drawn back from under it (its
-                // shade lay on the glow for two frames of the probe's
-                // film), there again once the work is back.
-                caption(geo)
-                    .modifier(Scened(press: press, way: way) { [quiet] _, way in quiet ? 1 : CardScene.caption(way) })
-                    .opacity(bare ? 0 : 1)
-                    .animation(bare ? .easeOut(duration: 0.25) : .easeOut(duration: 0.3), value: bare)
-                    .scaleEffect(sink)
-                    // Laid only on the shown page (on every page, a swipe
-                    // lost frames, run 19), coming in gently.
-                    .transition(.asymmetric(
-                        insertion: .opacity.animation(.easeOut(duration: 0.4).delay(0.1)),
-                        removal: .opacity.animation(.easeOut(duration: 0.15))
-                    ))
-            }
+            // Gone before the work has drawn back from under it (its
+            // shade lay on the glow for two frames of the probe's film),
+            // there again once the work is back.
+            if current, !quiet { shownCaption(geo, sink: sink) }
         }
         .frame(width: geo.size.width, height: geo.size.height)
         // Seen through a window: the screen, pressed in and its corners
@@ -2504,6 +2492,10 @@ struct GalleryPage: View {
             layout: layout, place: place, pan: pan, last: Self.wholeCorner
         ))
         .animation(.smooth(duration: 0.3), value: card)
+        // Under a whole work it lies below the window, which is the work.
+        .overlay {
+            if current, quiet { shownCaption(geo, sink: 1) }
+        }
         // A whole work at rest is pressed in as itself: the way's numbers
         // leave a press nothing to do there (`Lens.lies` at the way's end).
         .scaleEffect(framed && sunk ? Self.pressedIn(geo.size) : 1)
@@ -2515,6 +2507,20 @@ struct GalleryPage: View {
     /// the work draws back and gone as soon as it is let go. (It goes
     /// without the draw-back and the drift, a point or two off on the
     /// way: every frame of those would be a frame of this.)
+    private func shownCaption(_ geo: GeometryProxy, sink: CGFloat) -> some View {
+        caption(geo)
+            .modifier(Scened(press: press, way: way) { [quiet] _, way in quiet ? 1 : CardScene.caption(way) })
+            .opacity(bare ? 0 : 1)
+            .animation(bare ? .easeOut(duration: 0.25) : .easeOut(duration: 0.3), value: bare)
+            .scaleEffect(sink)
+            // Laid only on the shown page (on every page, a swipe lost
+            // frames, run 19), coming in gently.
+            .transition(.asymmetric(
+                insertion: .opacity.animation(.easeOut(duration: 0.4).delay(0.1)),
+                removal: .opacity.animation(.easeOut(duration: 0.15))
+            ))
+    }
+
     private func shade(_ layout: Fill, _ place: Whole, _ geo: GeometryProxy) -> some View {
         let smaller = Lens.smaller(layout, place)
         return RoundedRectangle(cornerRadius: Self.wholeCorner / smaller, style: .continuous)
@@ -2524,7 +2530,8 @@ struct GalleryPage: View {
             .offset(x: layout.offset.width, y: layout.offset.height + 3 / smaller)
             .modifier(
                 Lens(
-                    sink: sunk ? Self.pressedIn(geo.size) : 1, way: whole ? 1 : 0,
+                    // A whole work's at rest too, under it and not the screen.
+                    sink: sunk ? Self.pressedIn(geo.size) : 1, way: whole || framed ? 1 : 0,
                     layout: layout, place: place, traced: false
                 ).ignoredByLayout()
             )

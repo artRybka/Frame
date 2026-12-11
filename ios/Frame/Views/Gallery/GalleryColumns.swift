@@ -99,9 +99,10 @@ struct GridPlaces: Equatable {
         return columns.index(at: point)
     }
 
-    /// How tall the grid is with `cells` cells.
+    /// How tall the grid is with `cells` cells: of whole works, to the
+    /// foot of the lowest of them (not of the places waiting after them).
     func height(of cells: Int) -> CGFloat {
-        if let columns { return columns.height }
+        if let columns { return columns.slots.prefix(max(cells, 0)).reduce(0) { max($0, $1.maxY) } }
         return CGFloat((cells + GridMetrics.columns - 1) / GridMetrics.columns) * metrics.pitch
     }
 
