@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.145.596
+
+- Dołączanie z zaproszenia na nowym telefonie: aplikacja najpierw pyta o Sieć lokalną, „Dołącz” ponawia przez 15 s, a przy wyłączonej Sieci lokalnej pokazuje kartę z przyciskiem Ustawienia.
+
 ## 1.145.595
 
 - Noc: nowe dzieła mają 6 z 7 godzin nocy (było 3 h 40 min), godzina
