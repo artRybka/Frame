@@ -20,15 +20,19 @@ struct ColumnsLayout: Equatable {
     static let flattest: CGFloat = 0.5
     /// A place waiting for a work to come.
     static let waiting: CGFloat = 1.25
-    /// The tiles' corners: the whole work's own on its page
-    /// (`GalleryPage.wholeCorner`), as small as the tile is.
-    static let corner: CGFloat = 4
+    /// Each tile's corners: the whole work's own on its page (`round`,
+    /// `GalleryPage.wholeCorner`), as small as the tile is to the work on
+    /// its page, so the two are one on the way between them.
+    let corners: [CGFloat]
 
-    init(aspects: [CGFloat], lead: Int, waiting: Int, metrics: GridMetrics) {
+    init(
+        aspects: [CGFloat], lead: Int, waiting: Int, metrics: GridMetrics, insets: EdgeInsets = EdgeInsets(),
+        round: CGFloat = 8
+    ) {
         let width = metrics.tile.width, gap = GridMetrics.gap
         column = width + gap
         var feet = Array(repeating: CGFloat(0), count: GridMetrics.columns)
-        var cells: [CGRect] = [], slots: [CGRect] = []
+        var cells: [CGRect] = [], slots: [CGRect] = [], corners: [CGFloat] = []
         let count = lead + aspects.count + waiting
         cells.reserveCapacity(count)
         slots.reserveCapacity(count)
@@ -48,8 +52,11 @@ struct ColumnsLayout: Equatable {
             cells.append(CGRect(
                 x: slot.midX - fits.width / 2, y: slot.midY - fits.height / 2, width: fits.width, height: fits.height
             ))
+            let page = FramedPlace(picture: fits, box: metrics.area, insets: insets).size.width
+            corners.append(page > 0 ? round * fits.width / page : round / 3)
         }
         self.cells = cells
+        self.corners = corners
         self.slots = slots
         height = max((feet.max() ?? 0) - gap, 0)
     }
@@ -57,6 +64,11 @@ struct ColumnsLayout: Equatable {
     func cell(_ n: Int) -> CGRect {
         guard !cells.isEmpty else { return .zero }
         return cells[min(max(n, 0), cells.count - 1)]
+    }
+
+    func corner(_ n: Int) -> CGFloat {
+        guard !corners.isEmpty else { return 0 }
+        return corners[min(max(n, 0), corners.count - 1)]
     }
 
     func index(at point: CGPoint) -> Int? {
@@ -109,21 +121,47 @@ struct GridPlaces: Equatable {
         return hypot(a.midX - b.midX, a.midY - b.midY) / step
     }
 
-    var corner: CGFloat { columns == nil ? metrics.corner : ColumnsLayout.corner }
+    func corner(_ n: Int) -> CGFloat { columns?.corner(n) ?? metrics.corner }
 }
 
 /// Remembers the whole works' columns while what they are laid of stays.
 @MainActor final class ColumnsKeep {
     private var key: [String] = []
     private var kept: ColumnsLayout?
+    private var shapes: [String: CGFloat] = [:]
 
-    func layout(_ works: ArraySlice<RemoteItem>, lead: Int, waiting: Int, metrics: GridMetrics) -> ColumnsLayout {
+    /// A work cut anew: its shape is had again when the columns are next
+    /// laid.
+    func forget(_ id: String) {
+        shapes[id] = nil
+        key = []
+    }
+
+    /// The shape of each work: its thumbnail's where the grid's stock has
+    /// it (the picture its page shows, cut as its page is), else what its
+    /// summary says.
+    func layout(
+        _ works: ArraySlice<RemoteItem>, lead: Int, waiting: Int, metrics: GridMetrics, insets: EdgeInsets,
+        stock: GridStock
+    ) -> ColumnsLayout {
         let key = [
-            "\(lead)", "\(waiting)", "\(works.count)", "\(metrics.tile.width)", works.first?.id ?? "", works.last?.id ?? "",
+            "\(lead)", "\(waiting)", "\(works.count)", "\(metrics.area.width)", "\(metrics.area.height)",
+            works.first?.id ?? "", works.last?.id ?? "",
         ]
         if let kept, key == self.key { return kept }
+        // Once given, a work's shape stays: more works coming lay the
+        // columns anew, and those already in them keep their places.
+        let aspects = works.map { work -> CGFloat in
+            if let kept = shapes[work.id] { return kept }
+            var shape = CGFloat(work.summary.aspectRatio)
+            if let size = stock.images[work.id]?.size, size.width > 0, size.height > 0 { shape = size.width / size.height }
+            shapes[work.id] = shape
+            return shape
+        }
+        if shapes.count > 2000 { shapes = [:] }
         let made = ColumnsLayout(
-            aspects: works.map { CGFloat($0.summary.aspectRatio) }, lead: lead, waiting: waiting, metrics: metrics
+            aspects: aspects, lead: lead, waiting: waiting, metrics: metrics, insets: insets,
+            round: GalleryPage.wholeCorner
         )
         self.key = key
         kept = made

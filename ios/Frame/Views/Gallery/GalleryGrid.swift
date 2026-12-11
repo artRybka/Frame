@@ -221,7 +221,7 @@ struct GalleryGrid: View, Equatable {
     /// "placeholdery w kolorze kolejnych miniatur").
     @ViewBuilder
     private func tile(_ cell: Cell) -> some View {
-        let rect = places.cell(cell.n), corner = places.corner
+        let rect = places.cell(cell.n), corner = places.corner(cell.n)
         Group {
             if let work = cell.work {
                 Button {
@@ -277,8 +277,16 @@ private struct GridPicture: View {
 
     var body: some View {
         ZStack {
+            // Whole, the picture lies on nothing: of another shape than its
+            // place, never cut, the black about it.
             Rectangle().fill(work.summary.placeholderColor.gradient)
-            if let image {
+                .opacity(whole && image != nil ? 0 : 1)
+            if let image, whole {
+                Image(uiImage: image)
+                    .resizable()
+                    .scaledToFit()
+                    .transition(.opacity)
+            } else if let image {
                 GeometryReader { geo in
                     let layout = Fill(picture: image.size, box: geo.size, focus: focus.on(geo.size))
                     ZStack {
@@ -287,7 +295,7 @@ private struct GridPicture: View {
                             .frame(width: layout.size.width, height: layout.size.height)
                             .offset(layout.offset)
                     }
-                    .scaleEffect(whole ? 1 : GalleryView.closer, anchor: layout.anchor)
+                    .scaleEffect(GalleryView.closer, anchor: layout.anchor)
                     .frame(width: geo.size.width, height: geo.size.height)
                 }
                 .transition(.opacity)

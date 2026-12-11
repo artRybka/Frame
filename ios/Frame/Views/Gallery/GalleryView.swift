@@ -312,8 +312,10 @@ struct GalleryView: View {
                     guard canHold else { return }
                     pressed = work.id
                     try await Task.sleep(for: .seconds(TipMotion.wholeAt - TipMotion.pressedAt))
-                    pressed = nil
-                    guard canHold else { return }
+                    // Of whole works the press alone: a hold opens the card,
+                    // which a hint never does.
+                    if !framed { pressed = nil }
+                    guard canHold, !framed else { return }
                     whole(work)
                     try await Task.sleep(for: .seconds(TipMotion.liftedAt - TipMotion.wholeAt))
                 } catch {}
@@ -410,7 +412,8 @@ struct GalleryView: View {
     private var columns: ColumnsLayout? {
         guard framed else { return nil }
         return columnsKeep.layout(
-            works.dropFirst(gridFirst), lead: gridLead, waiting: GalleryGrid.waiting, metrics: metrics
+            works.dropFirst(gridFirst), lead: gridLead, waiting: GalleryGrid.waiting, metrics: metrics,
+            insets: Self.insets, stock: stock
         )
     }
 
@@ -420,7 +423,8 @@ struct GalleryView: View {
     private func laid(first: Int, lead: Int) -> GridPlaces {
         guard framed else { return GridPlaces(metrics: metrics, columns: nil) }
         return GridPlaces(metrics: metrics, columns: columnsKeep.layout(
-            works.dropFirst(max(first, 0)), lead: lead, waiting: GalleryGrid.waiting, metrics: metrics
+            works.dropFirst(max(first, 0)), lead: lead, waiting: GalleryGrid.waiting, metrics: metrics,
+            insets: Self.insets, stock: stock
         ))
     }
 
@@ -2026,6 +2030,7 @@ struct GalleryView: View {
         else { return }
         works[index].item = item
         stock.drop(item.id)
+        columnsKeep.forget(item.id)
         Glow.forget(item.id)
         prefetch([works[index]])
         if begun { remember() }
@@ -2390,7 +2395,9 @@ private struct GalleryPage: View {
     }
 
     /// Pressed in: under a finger on its way to the hold, and held.
-    private var sunk: Bool { (pressed || whole) && !reduceMotion }
+    /// Of whole works only while a finger presses: held, the card opens
+    /// from the work as it lies, not pressed in.
+    private var sunk: Bool { (pressed || (whole && !framed)) && !reduceMotion }
 
     /// The scene's two numbers (`CardScene`): pressed in, and on the way
     /// to the whole work.
@@ -2571,7 +2578,7 @@ private struct GalleryPage: View {
     private func caption(_ geo: GeometryProxy) -> some View {
         // Turned, clear of the Dynamic Island at its side; its shade still
         // from edge to edge.
-        GalleryCaption(work: work, polish: polish, sides: (insets.leading, insets.trailing))
+        GalleryCaption(work: work, polish: polish, sides: (insets.leading, insets.trailing), plain: quiet)
             .padding(.bottom, max(insets.bottom, Self.turned(geo.size) ? 20 : 34))
             .frame(width: geo.size.width, height: geo.size.height, alignment: .bottom)
     }
@@ -3526,11 +3533,12 @@ private struct GalleryCaption: View {
     /// Its Polish texts, once the page has them.
     let polish: PolishText?
     var sides: (leading: CGFloat, trailing: CGFloat) = (0, 0)
+    var plain = false
 
     private var item: Item { work.item }
 
     var body: some View {
-        GalleryCaptionText(title: title, artist: item.artist, sides: sides)
+        GalleryCaptionText(title: title, artist: item.artist, sides: sides, plain: plain)
     }
 
     private var title: String {
@@ -3629,6 +3637,10 @@ struct GalleryCaptionText: View {
     let artist: String
     /// The screen's sides it keeps clear of (the phone turned).
     var sides: (leading: CGFloat, trailing: CGFloat) = (0, 0)
+    /// Under a whole work, on its own ground: no shade over the work, the
+    /// ink of the ground's own light, two lines of title at most (the room
+    /// `FramedPlace` keeps).
+    var plain = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -3636,7 +3648,7 @@ struct GalleryCaptionText: View {
                 .font(.serif(26, weight: .semibold))
                 .foregroundStyle(Theme.ink)
                 .fixedSize(horizontal: false, vertical: true)
-                .lineLimit(3)
+                .lineLimit(plain ? 2 : 3)
             if !artist.isEmpty {
                 Text(bound: Names.artist(artist))
                     .font(.serif(19))
@@ -3648,21 +3660,27 @@ struct GalleryCaptionText: View {
         .padding(.horizontal, Theme.gutter + 2)
         .padding(.leading, sides.leading)
         .padding(.trailing, sides.trailing)
-        .padding(.top, 70)
+        .padding(.top, plain ? 16 : 70)
         .padding(.bottom, 12)
         .background(alignment: .bottom) {
-            LinearGradient(
-                stops: [
-                    .init(color: .black.opacity(0), location: 0),
-                    .init(color: .black.opacity(0.55), location: 0.45),
-                    .init(color: .black.opacity(0.8), location: 1),
-                ],
-                startPoint: .top, endPoint: .bottom
-            )
-            .padding(.bottom, -140)  // to the screen's foot
-            .allowsHitTesting(false)
+            if !plain { shade }
         }
         // Light text on the shade in both modes.
-        .environment(\.colorScheme, .dark)
+        .environment(\.colorScheme, plain ? scheme : .dark)
+    }
+
+    @Environment(\.colorScheme) private var scheme
+
+    private var shade: some View {
+        LinearGradient(
+            stops: [
+                .init(color: .black.opacity(0), location: 0),
+                .init(color: .black.opacity(0.55), location: 0.45),
+                .init(color: .black.opacity(0.8), location: 1),
+            ],
+            startPoint: .top, endPoint: .bottom
+        )
+        .padding(.bottom, -140)  // to the screen's foot
+        .allowsHitTesting(false)
     }
 }

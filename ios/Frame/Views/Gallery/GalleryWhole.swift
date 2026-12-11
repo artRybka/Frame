@@ -65,11 +65,18 @@ struct Lie {
 @MainActor @Observable final class FramedGround {
     var at: CGFloat = 0
     var lies: [String: Lie] = [:]
+    /// The order they were told in: the oldest go first, never the ones
+    /// about the work shown, which its pages told last.
+    @ObservationIgnored private var told: [String] = []
 
     func keep(_ lie: Lie, for id: String) {
-        if lies.count > 60 { lies.removeAll() }
+        told.removeAll { $0 == id }
+        told.append(id)
+        while told.count > Self.most { lies[told.removeFirst()] = nil }
         lies[id] = lie
     }
+
+    static let most = 40
 }
 
 /// Under the whole works, lying still while they are scrolled: the ground
@@ -100,9 +107,12 @@ struct FramedGroundLayer: View {
     private func layer(_ work: RemoteItem) -> some View {
         ZStack {
             GalleryPage.ground(of: work, light: scheme == .light)
+            // Told a moment after its page is laid: it comes in, never
+            // all at once in the middle of a swipe.
             if let lie = ground.lies[work.id] {
                 Glow(edges: lie.edges, size: lie.size, offset: lie.offset, spread: Glow.far)
                     .opacity(scheme == .light ? 0.62 : 1)
+                    .transition(.opacity.animation(.easeOut(duration: 0.35)))
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)

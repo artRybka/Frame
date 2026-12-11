@@ -33,7 +33,9 @@ enum GalleryTip: String, CaseIterable {
         case .next: "Przesuń w górę: następne dzieło"
         case .grid: "Przeciągnij w prawo: siatka"
         case .heart: "Stuknij dwa razy: serce"
-        case .hold: "Przytrzymaj: całe dzieło"
+        // Of whole works a hold opens the card (`GalleryLook`).
+        case .hold: UserDefaults.standard.bool(forKey: GalleryLook.wholeKey)
+            ? "Przytrzymaj: karta dzieła" : "Przytrzymaj: całe dzieło"
         case .away: "Przeciągnij w lewo: wyjście"
         }
     }
