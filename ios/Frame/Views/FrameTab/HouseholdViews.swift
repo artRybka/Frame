@@ -53,6 +53,7 @@ struct JoinView: View {
                 .padding(.bottom, 40)
             }
             .paperPage()
+            .task { await model.prepareToJoin(invitation) }
             .navigationTitle("Dołącz do ramki")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

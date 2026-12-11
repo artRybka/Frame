@@ -31,8 +31,12 @@ extension AppModel {
         let remote = URL(string: invitation.remote.trimmingCharacters(in: .whitespaces))
         guard let first = home ?? remote else { return false }
         let route = ServerRoute(home: first, remote: home == nil ? nil : remote)
-        if route.hasRemote, await route.resolve() == nil {
-            notices.info("Serwer nie odpowiada", "Połącz się z domowym Wi-Fi albo włącz Tailscale.")
+        if route.hasRemote, await reach(route) == nil {
+            if await LocalNetwork.denied(first) {
+                askForLocalNetwork()
+            } else {
+                notices.info("Serwer nie odpowiada", "Połącz się z domowym Wi-Fi albo włącz Tailscale.")
+            }
             return false
         }
         do {
@@ -48,9 +52,42 @@ extension AppModel {
             notices.done("Witaj, \(joined.me.name)", "Ramka „\(invitation.frame.isEmpty ? "Frame" : invitation.frame)” jest teraz także Twoja.")
             return true
         } catch {
-            show(error)
+            if LocalNetwork.denied(by: error) {
+                askForLocalNetwork()
+            } else {
+                show(error)
+            }
             return false
         }
+    }
+
+    /// The invitation's screen opened: iOS asks about the local network
+    /// now, not on "Dołącz" (whose first try it would fail).
+    func prepareToJoin(_ invitation: Invitation) async {
+        guard let home = URL(string: invitation.home.trimmingCharacters(in: .whitespaces)) else { return }
+        await LocalNetwork.ask(home)
+    }
+
+    /// The server's addresses asked again for a while: the first request
+    /// on a new phone fails while iOS asks about the local network, and the
+    /// answer to that question comes only from the person.
+    private func reach(_ route: ServerRoute) async -> ServerRoute.Kind? {
+        let until = Date.now.addingTimeInterval(15)
+        while true {
+            if let found = await route.resolve() { return found }
+            guard Date.now < until, !Task.isCancelled else { return nil }
+            try? await Task.sleep(for: .seconds(1.5))
+        }
+    }
+
+    private func askForLocalNetwork() {
+        notices.info(
+            "Frame nie ma dostępu do sieci lokalnej",
+            "Włącz go w Ustawieniach: Frame → Sieć lokalna. Potem stuknij Dołącz jeszcze raz.",
+            action: Notice.Action(label: "Ustawienia") {
+                if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+            }
+        )
     }
 
     /// "Odłącz ten telefon": its token stops working and the app goes back
