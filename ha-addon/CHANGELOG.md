@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.145.597
+
+- „Odłącz ten telefon” tylko na telefonie dołączonym z zaproszenia: właściciel nie wylogowuje się już przypadkiem (serwer i tak odmawiał, a aplikacja zapominała token).
+
 ## 1.145.596
 
 - Dołączanie z zaproszenia na nowym telefonie: aplikacja najpierw pyta o Sieć lokalną, „Dołącz” ponawia przez 15 s, a przy wyłączonej Sieci lokalnej pokazuje kartę z przyciskiem Ustawienia.
