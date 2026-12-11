@@ -194,3 +194,24 @@ struct FramedGroundShown: View {
         return 1 - z
     }
 }
+
+/// Of whole works, the tiles about the work come out of the ground as it
+/// draws back into its place and go into it on the way out: the page
+/// round a whole work is its ground, not a screen that hides them, and
+/// they lay beside the work, large, till the grid went (the probe's film
+/// of 2026-12-11).
+struct FramedNeighbour: ViewModifier {
+    let camera: GalleryCamera
+    let n: Int
+    let on: Bool
+
+    func body(content: Content) -> some View {
+        content.opacity(seen)
+    }
+
+    private var seen: CGFloat {
+        guard on, camera.on, let at = camera.cell, at != n else { return 1 }
+        let z = GalleryCamera.way(hero: camera.hero, screen: camera.screen, tile: camera.tile)
+        return min(max((z - 0.05) / 0.35, 0), 1)
+    }
+}

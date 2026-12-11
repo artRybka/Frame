@@ -244,6 +244,7 @@ struct GalleryGrid: View, Equatable {
         }
         .frame(width: rect.width, height: rect.height)
         .modifier(Converge(camera: camera, n: cell.n, places: places))
+        .modifier(FramedNeighbour(camera: camera, n: cell.n, on: columns != nil))
         .offset(x: rect.minX, y: metrics.above + rect.minY)
     }
 
