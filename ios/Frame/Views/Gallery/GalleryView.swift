@@ -41,6 +41,7 @@ struct GalleryView: View {
     /// Whole works (`GalleryLook`), and the ground lying under them.
     @AppStorage(GalleryLook.wholeKey) private var framed = false
     @State private var grounds = FramedGround()
+    @State private var columnsKeep = ColumnsKeep()
     @State private var position: String?
     @State private var loading = false
     @State private var failed = false
@@ -405,6 +406,44 @@ struct GalleryView: View {
 
     private var metrics: GridMetrics { GridMetrics(area: area.size, scale: displayScale) }
 
+    /// Whole works lie in columns in the grid, each in its own shape.
+    private var columns: ColumnsLayout? {
+        guard framed else { return nil }
+        return columnsKeep.layout(
+            works.dropFirst(gridFirst), lead: gridLead, waiting: GalleryGrid.waiting, metrics: metrics
+        )
+    }
+
+    private var places: GridPlaces { GridPlaces(metrics: metrics, columns: columns) }
+
+    /// The grid's places were it laid with the work at `first` its first.
+    private func laid(first: Int, lead: Int) -> GridPlaces {
+        guard framed else { return GridPlaces(metrics: metrics, columns: nil) }
+        return GridPlaces(metrics: metrics, columns: columnsKeep.layout(
+            works.dropFirst(max(first, 0)), lead: lead, waiting: GalleryGrid.waiting, metrics: metrics
+        ))
+    }
+
+    /// The camera's tile for a cell lying at `cell` on the screen. Of a
+    /// whole work it is where the whole page lies when its work lies in
+    /// the cell: the page and its work shrink together into it, and the
+    /// grid grown about it has the cell where the page has the work.
+    private func seat(_ cell: CGRect) -> CGRect {
+        guard framed, area.width > 0, cell.width > 0 else { return cell }
+        let place = FramedPlace(picture: cell.size, box: area.size, insets: Self.insets)
+        let work = CGRect(
+            x: area.midX + place.offset.width - place.size.width / 2,
+            y: area.midY + place.offset.height - place.size.height / 2,
+            width: place.size.width, height: place.size.height
+        )
+        guard work.width > 0 else { return cell }
+        let scale = cell.width / work.width
+        return CGRect(
+            x: cell.minX - (work.minX - area.minX) * scale, y: cell.minY - (work.minY - area.minY) * scale,
+            width: area.width * scale, height: area.height * scale
+        )
+    }
+
     /// The window's size now: while the phone turns, the window's is the
     /// new one before Galeria's own is.
     private static var screenSize: CGSize? {
@@ -439,11 +478,11 @@ struct GalleryView: View {
     /// wall).
     private func recamera() {
         guard grid, camera.on, let n = camera.cell, area.width > 0 else { return }
-        let cell = metrics.cell(n)
+        let cell = places.cell(n)
         camera.screen = area
-        camera.tile = CGRect(
+        camera.tile = seat(CGRect(
             x: area.minX + cell.minX, y: area.minY + cell.minY - track.offset, width: cell.width, height: cell.height
-        )
+        ))
         camera.pose(1)
     }
 
@@ -494,6 +533,13 @@ struct GalleryView: View {
                 // stack that wide, and turned upright from the grid Galeria
                 // stayed 874 by 874 (the probe's runs of 2026-12-02).
                 Color.black
+                    // Whole works: their ground lies still under them and
+                    // flows from one work's into the next one's as they
+                    // are scrolled; under the grid, going as the work
+                    // draws back into it.
+                    .overlay {
+                        FramedGroundShown(ground: grounds, works: works, camera: camera, framed: framed, grid: grid)
+                    }
                     .overlay(alignment: .topLeading) {
                         if grid { wall }
                     }
@@ -723,13 +769,6 @@ struct GalleryView: View {
         }
         .onChange(of: bars) { _, now in GalleryLog.trace("bars \(now ? "come" : "go")") }
         .scrollIndicators(.hidden)
-        // Whole works: their ground lies still under them and flows from
-        // one work's into the next one's as they are scrolled.
-        .background {
-            FramedGroundLayer(ground: grounds, works: works)
-                .opacity(framed ? 1 : 0)
-                .animation(.smooth(duration: GalleryPage.framedWay), value: framed)
-        }
         .background {
             if carded, !StackedPage.left(8), works.indices.contains(underAt) {
                 // Always there: pressed, the page's own black lies over it.
@@ -942,7 +981,8 @@ struct GalleryView: View {
 
     private var wall: some View {
         GalleryGrid(
-            lead: gridLead, works: Array(works.dropFirst(gridFirst)), metrics: metrics, start: gridStart,
+            lead: gridLead, works: Array(works.dropFirst(gridFirst)), metrics: metrics, columns: columns,
+            start: gridStart,
             stock: stock, track: track, camera: camera, locked: gridLocked,
             pick: { closeGrid(on: $0) },
             more: { Task { await more(count: Self.gridBatch) } }
@@ -971,19 +1011,18 @@ struct GalleryView: View {
     /// grid is scrolled when it lies so.
     @discardableResult
     private func layGrid(at index: Int, top: CGFloat) -> CGFloat {
-        let metrics = metrics
         // As it was laid before, while the work is one of its own; else
         // the work in the middle column, a full row before it (`history`).
         let seen = Self.kept(first: gridKept ? gridFirst : nil, for: index)
         let lead = 0
-        let cell = metrics.cell(lead + seen)
+        let cell = laid(first: index - seen, lead: lead).cell(lead + seen)
         // The grid cannot lie lower than its own first row at the top.
         let top = min(top, cell.minY)
         coast.stop()
         track.ready = false
         track.touched = { [coast] in coast.stop() }
         camera.screen = area
-        camera.tile = CGRect(x: area.minX + cell.minX, y: area.minY + top, width: cell.width, height: cell.height)
+        camera.tile = seat(CGRect(x: area.minX + cell.minX, y: area.minY + top, width: cell.width, height: cell.height))
         camera.cell = lead + seen
         camera.entering = true
         camera.pose(0)
@@ -1006,10 +1045,10 @@ struct GalleryView: View {
 
     /// The work's tile where the grid has it now.
     private func tile(of index: Int) -> CGRect {
-        let cell = metrics.cell(gridLead + index - gridFirst)
-        return CGRect(
+        let cell = places.cell(gridLead + index - gridFirst)
+        return seat(CGRect(
             x: area.minX + cell.minX, y: area.minY + cell.minY - track.offset, width: cell.width, height: cell.height
-        )
+        ))
     }
 
     // MARK: A quick run of swipes
@@ -1105,8 +1144,8 @@ struct GalleryView: View {
             // No further than the last work's row at the screen's foot:
             // past it there are only the places of works to come, a
             // screen of plain colours when no more do.
-            let rows = CGFloat((gridLead + works.count - gridFirst + GridMetrics.columns - 1) / GridMetrics.columns)
-            let last = max(rows * metrics.pitch + GalleryGrid.foot - screen.height, 0)
+            let tall = places.height(of: gridLead + works.count - gridFirst)
+            let last = max(tall + GalleryGrid.foot - screen.height, 0)
             let to = min(max(start + swift * (gone(t) - gone(zoom)), 0), min(track.most, max(last, start)))
             // Where the tile is now, and where the scroll was a frame ago.
             GalleryLog.trace(
@@ -1183,7 +1222,7 @@ struct GalleryView: View {
         // Back from a work come to by its tile: the grid as it was left.
         var top = metrics.pitch
         if let left = gridLeft, left.id == works[index].id, gridKept, index >= gridFirst {
-            top = metrics.cell(index - gridFirst).minY - left.offset
+            top = places.cell(index - gridFirst).minY - left.offset
         }
         gridLeft = nil
         layGrid(at: index, top: top)
@@ -1286,7 +1325,7 @@ struct GalleryView: View {
     private func spread(at point: CGPoint) {
         guard hand == .idle, grid, gridOpen, returning == nil else { return }
         let inGrid = CGPoint(x: point.x - area.minX, y: point.y - area.minY + track.offset)
-        guard let n = metrics.index(at: inGrid), n >= gridLead, works.indices.contains(gridFirst + n - gridLead),
+        guard let n = places.index(at: inGrid), n >= gridLead, works.indices.contains(gridFirst + n - gridLead),
               aim(works[gridFirst + n - gridLead])
         else { return }
         hand = .spread
@@ -1407,8 +1446,7 @@ struct GalleryView: View {
         gridLeft = (work.id, track.offset)
         // The works the grid showed are looked at too, and the joke's film
         // comes after the work gone back to.
-        let rows = Int(((track.offset + area.height) / max(metrics.pitch, 1)).rounded(.up))
-        let last = min(gridFirst - gridLead + rows * GridMetrics.columns, works.count)
+        let last = min(gridFirst - gridLead + places.reached(track.offset + area.height), works.count)
         joke.look(works[gridFirst ..< max(last, gridFirst)].map(\.id))
         placeJoke(after: index, keep: false)
         withTransaction(Self.quiet) {

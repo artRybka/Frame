@@ -17,6 +17,8 @@ struct GalleryGrid: View, Equatable {
     let lead: Int
     let works: [RemoteItem]
     let metrics: GridMetrics
+    /// Whole works in columns (`ColumnsLayout`), or nil: the screen's tiles.
+    let columns: ColumnsLayout?
     /// How far it is scrolled when it comes.
     let start: CGFloat
     /// The thumbnails fetched ahead, held here and not only in the loader's
@@ -54,12 +56,14 @@ struct GalleryGrid: View, Equatable {
     static let foot: CGFloat = 140
 
     init(
-        lead: Int, works: [RemoteItem], metrics: GridMetrics, start: CGFloat, stock: GridStock, track: GridTrack,
+        lead: Int, works: [RemoteItem], metrics: GridMetrics, columns: ColumnsLayout? = nil, start: CGFloat,
+        stock: GridStock, track: GridTrack,
         camera: GalleryCamera, locked: Bool, pick: @escaping (RemoteItem) -> Void, more: @escaping () -> Void
     ) {
         self.lead = lead
         self.works = works
         self.metrics = metrics
+        self.columns = columns
         self.start = start
         self.stock = stock
         self.track = track
@@ -73,7 +77,8 @@ struct GalleryGrid: View, Equatable {
     /// The same grid: the same works with the same pictures, laid the
     /// same. What it calls back is the view's own, whichever copy.
     nonisolated static func == (a: GalleryGrid, b: GalleryGrid) -> Bool {
-        guard a.lead == b.lead, a.metrics == b.metrics, a.start == b.start, a.locked == b.locked,
+        guard a.lead == b.lead, a.metrics == b.metrics, a.columns == b.columns, a.start == b.start,
+              a.locked == b.locked,
               a.stock === b.stock, a.track === b.track, a.camera === b.camera, a.works.count == b.works.count
         else { return false }
         return zip(a.works, b.works).allSatisfy { $0.id == $1.id && $0.item.pictureVersion == $1.item.pictureVersion }
@@ -87,6 +92,8 @@ struct GalleryGrid: View, Equatable {
 
     private var cells: Int { lead + works.count + Self.waiting }
 
+    private var places: GridPlaces { GridPlaces(metrics: metrics, columns: columns) }
+
     /// The cells of the rows about the screen.
     /// The phone just turned, the grid not scrolled for it yet: where it
     /// is to be scrolled, so that the row at the middle stays there.
@@ -98,8 +105,7 @@ struct GalleryGrid: View, Equatable {
     /// Where the grid is scrolled to have `row` at the middle, never past
     /// its foot (the last rows turned stay at the bottom, not lifted).
     private func place(_ row: CGFloat, pitch: CGFloat) -> CGFloat {
-        let rows = CGFloat((cells + GridMetrics.columns - 1) / GridMetrics.columns)
-        let most = max(rows * pitch + Self.foot - metrics.area.height, 0)
+        let most = max(places.height(of: cells) + Self.foot - metrics.area.height, 0)
         return min(max(row * pitch - metrics.area.height / 2, 0), most)
     }
 
@@ -108,25 +114,33 @@ struct GalleryGrid: View, Equatable {
         // Turning: the rows about the place it goes to, laid at once.
         let row = turning.map { Int($0 / metrics.pitch) } ?? row
         let below = Int((metrics.area.height / max(metrics.pitch, 1)).rounded(.up)) + 1
+        if let laid = self.columns {
+            let pitch = metrics.pitch
+            return laid.shown(
+                from: CGFloat(row - GridMetrics.rowsAbove - 1) * pitch, to: CGFloat(row + below + 1) * pitch
+            ).map(cell)
+        }
         let first = max(row - GridMetrics.rowsAbove - 1, 0) * columns
         let last = min((row + below + 1) * columns, cells)
         guard first < last else { return [] }
-        return (first ..< last).map { n in
-            let at = n - lead
-            if at >= 0, at < works.count { return Cell(id: works[at].id, n: n, work: works[at]) }
-            return Cell(id: at < 0 ? "lead.\(n)" : "waiting.\(at - works.count)", n: n, work: nil)
-        }
+        return (first ..< last).map(cell)
+    }
+
+    private func cell(_ n: Int) -> Cell {
+        let at = n - lead
+        if at >= 0, at < works.count { return Cell(id: works[at].id, n: n, work: works[at]) }
+        return Cell(id: at < 0 ? "lead.\(n)" : "waiting.\(at - works.count)", n: n, work: nil)
     }
 
     var body: some View {
         let above = metrics.above
-        let rows = (cells + GridMetrics.columns - 1) / GridMetrics.columns
+        let tall = places.height(of: cells)
         ScrollView {
             ZStack(alignment: .topLeading) {
                 ForEach(shown) { cell in tile(cell) }
             }
             .frame(
-                width: metrics.area.width, height: above + CGFloat(rows) * metrics.pitch + Self.foot,
+                width: metrics.area.width, height: above + tall + Self.foot,
                 alignment: .topLeading
             )
             // The phone turned: in the same layout as the new tiles, they
@@ -154,7 +168,7 @@ struct GalleryGrid: View, Equatable {
         }
         .onScrollGeometryChange(for: Int.self) { Int(max($0.contentOffset.y, 0) / max(metrics.pitch, 1)) } action: { _, now in
             row = now
-            if (now + 6) * GridMetrics.columns >= lead + works.count - Self.ahead { more() }
+            if places.reached(CGFloat(now + 6) * metrics.pitch) >= lead + works.count - Self.ahead { more() }
         }
         .onScrollGeometryChange(for: CGFloat.self) { $0.contentSize.height - $0.containerSize.height } action: { _, most in
             track.most = max(most, 0)
@@ -207,29 +221,29 @@ struct GalleryGrid: View, Equatable {
     /// "placeholdery w kolorze kolejnych miniatur").
     @ViewBuilder
     private func tile(_ cell: Cell) -> some View {
-        let rect = metrics.cell(cell.n)
+        let rect = places.cell(cell.n), corner = places.corner
         Group {
             if let work = cell.work {
                 Button {
                     track.touched?()
                     pick(work)
                 } label: {
-                    GridPicture(work: work, stock: stock)
+                    GridPicture(work: work, stock: stock, whole: columns != nil)
                         .frame(width: rect.width, height: rect.height)
-                        .clipShape(RoundedRectangle(cornerRadius: metrics.corner, style: .continuous))
-                        .contentShape(RoundedRectangle(cornerRadius: metrics.corner, style: .continuous))
+                        .clipShape(RoundedRectangle(cornerRadius: corner, style: .continuous))
+                        .contentShape(RoundedRectangle(cornerRadius: corner, style: .continuous))
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(work.item.displayTitle)
             } else if cell.n >= lead {
-                RoundedRectangle(cornerRadius: metrics.corner, style: .continuous)
+                RoundedRectangle(cornerRadius: corner, style: .continuous)
                     .fill(waitingColour(cell.n).gradient)
             } else {
                 Color.clear
             }
         }
         .frame(width: rect.width, height: rect.height)
-        .modifier(Converge(camera: camera, n: cell.n, metrics: metrics))
+        .modifier(Converge(camera: camera, n: cell.n, places: places))
         .offset(x: rect.minX, y: metrics.above + rect.minY)
     }
 
@@ -248,12 +262,15 @@ private struct GridPicture: View {
     @Environment(AppModel.self) private var model
     let work: RemoteItem
     let stock: GridStock
+    /// The whole work in its own shape: never cut, nor drawn closer.
+    let whole: Bool
     @State private var image: UIImage?
     @State private var focus: Aim
 
-    init(work: RemoteItem, stock: GridStock) {
+    init(work: RemoteItem, stock: GridStock, whole: Bool = false) {
         self.work = work
         self.stock = stock
+        self.whole = whole
         _image = State(initialValue: stock.images[work.id])
         _focus = State(initialValue: stock.focus[work.id] ?? .center)
     }
@@ -270,7 +287,7 @@ private struct GridPicture: View {
                             .frame(width: layout.size.width, height: layout.size.height)
                             .offset(layout.offset)
                     }
-                    .scaleEffect(GalleryView.closer, anchor: layout.anchor)
+                    .scaleEffect(whole ? 1 : GalleryView.closer, anchor: layout.anchor)
                     .frame(width: geo.size.width, height: geo.size.height)
                 }
                 .transition(.opacity)
