@@ -38,6 +38,9 @@ struct GalleryView: View {
     /// the next launch while the server is asked for more (Mateusz
     /// 2026-11-23: "czarny ekran zaraz po otwarciu").
     @State private var works: [RemoteItem] = GalleryView.remembered()
+    /// Whole works (`GalleryLook`), and the ground lying under them.
+    @AppStorage(GalleryLook.wholeKey) private var framed = false
+    @State private var grounds = FramedGround()
     @State private var position: String?
     @State private var loading = false
     @State private var failed = false
@@ -720,6 +723,13 @@ struct GalleryView: View {
         }
         .onChange(of: bars) { _, now in GalleryLog.trace("bars \(now ? "come" : "go")") }
         .scrollIndicators(.hidden)
+        // Whole works: their ground lies still under them and flows from
+        // one work's into the next one's as they are scrolled.
+        .background {
+            FramedGroundLayer(ground: grounds, works: works)
+                .opacity(framed ? 1 : 0)
+                .animation(.smooth(duration: GalleryPage.framedWay), value: framed)
+        }
         .background {
             if carded, !StackedPage.left(8), works.indices.contains(underAt) {
                 // Always there: pressed, the page's own black lies over it.
@@ -737,7 +747,7 @@ struct GalleryView: View {
     /// the way back from it, the tile growing into a card (Mateusz
     /// 2026-11-27 18:47: "Gdy wracam z siatki do pełnego ekranu nie podoba
     /// mi się że dolną krawędź dopiero pojawia się po chwili").
-    private var carded: Bool { !bare || returning != nil }
+    private var carded: Bool { (!bare || returning != nil) && !framed }
 
     /// The pages without their caption and card's foot: the grid is up.
     /// Not quietly with `grid`, which goes in one frame (Mateusz
@@ -762,7 +772,7 @@ struct GalleryView: View {
     private func page(_ work: RemoteItem, at index: Int, insets: EdgeInsets) -> some View {
         GalleryPage(
             work: work, current: work.id == shown?.id, whole: peek == work.id, pressed: pressed == work.id, still: grid,
-            bare: bare, card: carded,
+            bare: bare, card: carded, framed: framed, grounds: grounds,
             insets: insets, pull: pull, stock: stock,
             above: index > 0 ? works[index - 1] : nil,
             below: index + 1 < works.count ? works[index + 1] : nil,
@@ -1111,6 +1121,7 @@ struct GalleryView: View {
     /// swipes down the works brings the grid.
     private func scrolled(_ y: CGFloat) {
         flow.note(y)
+        if area.height > 0 { grounds.at = y / area.height }
         // The work whose edge lies under the card: the one after the page
         // that is coming, as soon as a swipe begins. Changed when the swipe
         // had settled, the card that came lay on its own thumbnail and the
@@ -1526,6 +1537,20 @@ struct GalleryView: View {
     private func hold() {
         guard hand == .idle, !grid, path.isEmpty, peek == nil, let shown else { return }
         used(.hold)
+        if framed {
+            // Whole works: the work is whole already, and a hold goes
+            // straight into its card (Mateusz 2026-12-11: "Przytrzymanie
+            // na dziele w tym trybie wchodzi w kartę dzieła").
+            pulling = true
+            engaged = true
+            pull.up = 0
+            pull.signless = true
+            withTransaction(Self.quiet) { peek = shown.id }
+            GalleryLog.note("held a whole work: its card")
+            if meter.held(shown.id) { putAlike(shown.id) }
+            open(shown)
+            return
+        }
         pulling = true
         engaged = false
         pull.up = 0
@@ -2047,6 +2072,16 @@ private struct GalleryPage: View {
     var bare = false
     /// Cut as a card above the next work's edge (`StackedPage`).
     var card = true
+    /// Galeria shows whole works (Konfiguracja → Wyświetlanie, Mateusz
+    /// 2026-12-11): the work at rest is the whole of it, as large as the
+    /// room above its caption allows, the caption where it is on the cut
+    /// work. Its ground and glow are not its own then but Galeria's, lying
+    /// still under the pages (`FramedGroundLayer`): his question of 21:40
+    /// UTC, "gradient tła pomiędzy dziełami, przy przewijaniu przenika,
+    /// przelewa się płynnie?".
+    var framed = false
+    /// Where the whole works' glows are told to Galeria's ground.
+    var grounds: FramedGround?
     /// The screen's own edges (`GalleryView.insets`).
     var insets = EdgeInsets()
     /// How far the finger that holds it has been drawn up.
@@ -2084,6 +2119,9 @@ private struct GalleryPage: View {
     @State private var anew = 0
     /// The sign under the whole work, up for a moment (`CardSign`).
     @State private var nudged = false
+    /// Back from the whole works to the cut ones: laid as a whole work
+    /// still till the work has grown to the screen.
+    @State private var leaving = false
     /// The colours of the work's edges stretched far out and blurred, for
     /// behind the whole of it (`Glow`); made while it is shown.
     @State private var glow: UIImage?
@@ -2151,7 +2189,9 @@ private struct GalleryPage: View {
             ZStack {
                 if let shown = full ?? thumb, let focus {
                     let layout = Fill(picture: shown.size, box: geo.size, focus: focus.on(geo.size))
-                    let place = Whole(picture: shown.size, box: geo.size, insets: insets, head: headHeight)
+                    let place = quiet
+                        ? Whole(framed: shown.size, box: geo.size, insets: insets)
+                        : Whole(picture: shown.size, box: geo.size, insets: insets, head: headHeight)
                     // One picture, drawn back from the screen it is cut
                     // to till the whole of it is seen, and closer again
                     // (Mateusz 2026-11-25 14:21: "płynnie - przejście od
@@ -2167,7 +2207,7 @@ private struct GalleryPage: View {
                     // below: the black behind the card, the glow over it,
                     // the work in its window, the card's line, the
                     // caption, the head.
-                    glowLayer(place, geo)
+                    if !quiet { glowLayer(place, geo) }
                     shade(layout, place, geo)
                     cut(layout, place, geo)
                     if card, !StackedPage.left(64) {
@@ -2183,6 +2223,7 @@ private struct GalleryPage: View {
         .background {
             GeometryReader { geo in
                 ZStack {
+                    if !quiet {
                     // The page is its card and nothing round it: the next
                     // work's edge under its foot is the next page itself.
                     placeholder
@@ -2203,6 +2244,7 @@ private struct GalleryPage: View {
                         .modifier(Scened(press: press, way: way) { [turned = Self.turned(geo.size)] _, way in
                             CardScene.glow(way, turned: turned)
                         })
+                    }
                 }
                 .frame(width: geo.size.width, height: geo.size.height)
                 .allowsHitTesting(false)
@@ -2237,7 +2279,15 @@ private struct GalleryPage: View {
         .task(id: current) {
             if current { await loadPolish() } else if polish == nil { polish = ItemPeeks.polish[work.id] }
         }
-        .task(id: whole && current) { await nudge() }
+        .task(id: whole && current && !quiet) { await nudge() }
+        .onChange(of: framed) { _, now in
+            guard !now else { leaving = false; return }
+            leaving = true
+            Task { @MainActor in
+                try? await Task.sleep(for: .seconds(Self.framedWay + 0.1))
+                if !framed { leaving = false }
+            }
+        }
         .task(id: current ? thumb.map { ObjectIdentifier($0) } : nil) {
             // Its card opens with this thumbnail, asked for at the plain
             // address: there in memory, whatever address it came from here.
@@ -2245,8 +2295,10 @@ private struct GalleryPage: View {
             await ImageLoader.shared.remember(thumb, for: request, maxPixel: Self.cardPixel)
         }
         // Made while the work is shown, before any hold: ready for it.
-        .task(id: GlowOf(on: current || whole, picture: (thumb ?? full).map { ObjectIdentifier($0) }, made: glow != nil)) {
-            guard current || whole, glow == nil, let picture = thumb ?? full else { return }
+        .task(id: GlowOf(on: current || whole || framed, picture: (thumb ?? full).map { ObjectIdentifier($0) }, made: glow != nil)) {
+            // Whole works: every page laid has it, for the ground to flow
+            // into the next one's as it comes.
+            guard current || whole || framed, glow == nil, let picture = thumb ?? full else { return }
             if let made = Glow.wide[work.id] { glow = made; return }
             let made = await Task.detached(priority: .utility) {
                 (
@@ -2305,7 +2357,14 @@ private struct GalleryPage: View {
     /// The scene's two numbers (`CardScene`): pressed in, and on the way
     /// to the whole work.
     private var press: CGFloat { sunk ? 1 : 0 }
-    private var way: CGFloat { whole ? 1 : 0 }
+    private var way: CGFloat { whole || framed ? 1 : 0 }
+
+    /// Laid as a whole work at rest, on Galeria's ground (`framed`), and
+    /// on the way back from that.
+    private var quiet: Bool { framed || leaving }
+
+    /// Seconds between the cut works and the whole ones, either way.
+    static let framedWay: Double = 0.45
 
     /// The way out to the whole work and the way back: no spring in
     /// either, nothing fading.
@@ -2348,7 +2407,7 @@ private struct GalleryPage: View {
                 // shade lay on the glow for two frames of the probe's
                 // film), there again once the work is back.
                 caption(geo)
-                    .modifier(Scened(press: press, way: way) { _, way in CardScene.caption(way) })
+                    .modifier(Scened(press: press, way: way) { [quiet] _, way in quiet ? 1 : CardScene.caption(way) })
                     .opacity(bare ? 0 : 1)
                     .animation(bare ? .easeOut(duration: 0.25) : .easeOut(duration: 0.3), value: bare)
                     .scaleEffect(sink)
@@ -2380,7 +2439,10 @@ private struct GalleryPage: View {
             layout: layout, place: place, pan: pan, last: Self.wholeCorner
         ))
         .animation(.smooth(duration: 0.3), value: card)
-        .modifier(PulledUp(pull: pull, on: whole))
+        // A whole work at rest is pressed in as itself: the way's numbers
+        // leave a press nothing to do there (`Lens.lies` at the way's end).
+        .scaleEffect(framed && sunk ? Self.pressedIn(geo.size) : 1)
+        .modifier(PulledUp(pull: pull, on: whole && !quiet))
     }
 
     /// The whole work's faint shadow (2026-11-23 21:41: "cień za dziełem
@@ -2402,8 +2464,9 @@ private struct GalleryPage: View {
                 ).ignoredByLayout()
             )
             .frame(width: geo.size.width, height: geo.size.height)
+            .scaleEffect(framed && sunk ? Self.pressedIn(geo.size) : 1)
             .modifier(Scened(press: press, way: way) { _, way in CardScene.shadow(way) })
-            .modifier(PulledUp(pull: pull, on: whole))
+            .modifier(PulledUp(pull: pull, on: whole && !quiet))
             .allowsHitTesting(false)
     }
 
@@ -2432,7 +2495,7 @@ private struct GalleryPage: View {
     private func headLayer(_ place: Whole, _ geo: GeometryProxy) -> some View {
         let lies = spot(place, geo)
         return ZStack {
-            if current {
+            if current, !quiet {
                 sign(place, geo)
                 // Turned, the card's head is at the work's side on the
                 // card, not under it: the sign alone.
@@ -2447,6 +2510,12 @@ private struct GalleryPage: View {
             guard !rect.isNull else { return }
             if Self.spots.count > 200 { Self.spots.removeAll() }
             Self.spots[work.id] = rect
+        }
+        // Galeria's ground under the whole works: this one's glow, where
+        // this one lies.
+        .onChange(of: framed ? Lie.Key(glow: glow.map { ObjectIdentifier($0) }, size: place.size, offset: place.offset) : nil, initial: true) { _, key in
+            guard let key, let glow, let grounds else { return }
+            grounds.keep(Lie(edges: glow, size: key.size, offset: key.offset), for: work.id)
         }
     }
 
@@ -3161,6 +3230,15 @@ private struct Whole {
     /// Where the work and its head stand in the room they leave: this
     /// share of it above them, the rest below.
     static let lower: CGFloat = 0.45
+
+    /// Whole works in Galeria (`GalleryPage.framed`): as large as the
+    /// screen leaves above the caption, which stays where it is on the cut
+    /// work, and in the middle of that room.
+    init(framed picture: CGSize, box: CGSize, insets: EdgeInsets) {
+        let lies = FramedPlace(picture: picture, box: box, insets: insets)
+        size = lies.size
+        offset = lies.offset
+    }
 
     init(picture: CGSize, box: CGSize, insets: EdgeInsets, head: CGFloat) {
         // Turned, the work and the sign under it: the card's head is at
