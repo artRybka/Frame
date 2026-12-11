@@ -96,7 +96,9 @@ struct FramedGroundLayer: View {
         ZStack {
             Color.black
             if works.indices.contains(first) { layer(works[first]) }
-            if share > 0.001, works.indices.contains(first + 1) {
+            // Always there, the next one's, only unseen at rest: laid anew
+            // at a swipe's start, its glow came in as if just told.
+            if works.indices.contains(first + 1) {
                 layer(works[first + 1]).opacity(share)
             }
         }

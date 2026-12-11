@@ -314,10 +314,14 @@ struct GalleryView: View {
                     try await Task.sleep(for: .seconds(TipMotion.wholeAt - TipMotion.pressedAt))
                     // Of whole works the press alone: a hold opens the card,
                     // which a hint never does.
-                    if !framed { pressed = nil }
-                    guard canHold, !framed else { return }
-                    whole(work)
-                    try await Task.sleep(for: .seconds(TipMotion.liftedAt - TipMotion.wholeAt))
+                    if framed {
+                        try await Task.sleep(for: .seconds(TipMotion.liftedAt - TipMotion.wholeAt))
+                    } else {
+                        pressed = nil
+                        guard canHold else { return }
+                        whole(work)
+                        try await Task.sleep(for: .seconds(TipMotion.liftedAt - TipMotion.wholeAt))
+                    }
                 } catch {}
                 if pressed == work.id { pressed = nil }
                 letGo()
@@ -428,6 +432,22 @@ struct GalleryView: View {
         ))
     }
 
+    /// Where a whole work's tile has its picture in the cell: fitted, by the
+    /// thumbnail's own shape where the grid has it (the tile's is kept from
+    /// before it came, `ColumnsKeep`).
+    private func picture(in cell: CGRect, of id: String?) -> CGRect {
+        guard framed, let id, let size = stock.images[id]?.size, size.width > 0, size.height > 0, cell.width > 0
+        else { return cell }
+        let scale = min(cell.width / size.width, cell.height / size.height)
+        let fits = CGSize(width: size.width * scale, height: size.height * scale)
+        return CGRect(x: cell.midX - fits.width / 2, y: cell.midY - fits.height / 2, width: fits.width, height: fits.height)
+    }
+
+    private func picture(in cell: CGRect, n: Int) -> CGRect {
+        let at = gridFirst + n - gridLead
+        return picture(in: cell, of: works.indices.contains(at) ? works[at].id : nil)
+    }
+
     /// The camera's tile for a cell lying at `cell` on the screen. Of a
     /// whole work it is where the whole page lies when its work lies in
     /// the cell: the page and its work shrink together into it, and the
@@ -482,7 +502,7 @@ struct GalleryView: View {
     /// wall).
     private func recamera() {
         guard grid, camera.on, let n = camera.cell, area.width > 0 else { return }
-        let cell = places.cell(n)
+        let cell = picture(in: places.cell(n), n: n)
         camera.screen = area
         camera.tile = seat(CGRect(
             x: area.minX + cell.minX, y: area.minY + cell.minY - track.offset, width: cell.width, height: cell.height
@@ -1019,7 +1039,7 @@ struct GalleryView: View {
         // the work in the middle column, a full row before it (`history`).
         let seen = Self.kept(first: gridKept ? gridFirst : nil, for: index)
         let lead = 0
-        let cell = laid(first: index - seen, lead: lead).cell(lead + seen)
+        let cell = picture(in: laid(first: index - seen, lead: lead).cell(lead + seen), of: works[index].id)
         // The grid cannot lie lower than its own first row at the top.
         let top = min(top, cell.minY)
         coast.stop()
@@ -1049,7 +1069,7 @@ struct GalleryView: View {
 
     /// The work's tile where the grid has it now.
     private func tile(of index: Int) -> CGRect {
-        let cell = places.cell(gridLead + index - gridFirst)
+        let cell = picture(in: places.cell(gridLead + index - gridFirst), of: works[index].id)
         return seat(CGRect(
             x: area.minX + cell.minX, y: area.minY + cell.minY - track.offset, width: cell.width, height: cell.height
         ))
