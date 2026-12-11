@@ -398,18 +398,23 @@ struct MyAccessView: View {
                     NotificationsSection()
                     ViewerSection()
                     FunSection()
-                    Button("Odłącz ten telefon", role: .destructive) { confirmLeave = true }
-                        .frame(maxWidth: .infinity)
-                        .confirmationDialog("Odłączyć ten telefon od ramki?", isPresented: $confirmLeave, titleVisibility: .visible) {
-                            Button("Odłącz", role: .destructive) {
-                                Task {
-                                    await model.leaveFrame()
-                                    dismiss()
+                    // Only a phone that joined with an invitation can leave: the
+                    // server refuses the owner's own token (409), and the app
+                    // forgot it anyway (Mateusz 2026-12-11 20:33).
+                    if model.me?.deviceId != nil {
+                        Button("Odłącz ten telefon", role: .destructive) { confirmLeave = true }
+                            .frame(maxWidth: .infinity)
+                            .confirmationDialog("Odłączyć ten telefon od ramki?", isPresented: $confirmLeave, titleVisibility: .visible) {
+                                Button("Odłącz", role: .destructive) {
+                                    Task {
+                                        await model.leaveFrame()
+                                        dismiss()
+                                    }
                                 }
+                            } message: {
+                                Text(bound: "Aby wrócić, potrzebne będzie nowe zaproszenie. Twoje Ulubione i playlisty zostaną na serwerze.")
                             }
-                        } message: {
-                            Text(bound: "Aby wrócić, potrzebne będzie nowe zaproszenie. Twoje Ulubione i playlisty zostaną na serwerze.")
-                        }
+                    }
                 }
                 .pageWidth()
                 .padding(.horizontal, Theme.gutter)
