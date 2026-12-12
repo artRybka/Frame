@@ -146,6 +146,14 @@ struct GalleryView: View {
     /// kept its pages from being laid out at all on the simulator, black
     /// with "not there" in the log, 2026-12-12).
     private var choosing: Bool { GalleryAsk.shared.up }
+    /// Galeria shows a work and nothing is over it: the time to ask. Not
+    /// at the app's start under whatever opened it (a notification's page
+    /// on another tab, an invitation's sheet, which a cover up already
+    /// would keep from coming at all).
+    private var asking: Bool {
+        begun && onScreen && scenePhase == .active && path.isEmpty && !joke.shown
+            && model.invitation == nil && model.playlistAsk == nil && model.studySheet == nil
+    }
     /// How long each work is looked at (`GalleryLooks`).
     @State private var meter = LookMeter()
     /// The work on the screen while nothing moved it but a finger, and the
@@ -707,6 +715,9 @@ struct GalleryView: View {
         // The work Galeria begins with is looked at too.
         .onChange(of: begun) { _, _ in lookedAtShown() }
         .onChange(of: choosing) { _, now in if !now { lookedAtShown() } }
+        .onChange(of: asking, initial: true) { _, now in
+            if now, GalleryMode.asks(demo: model.backend.isDemo) { GalleryAsk.shared.up = true }
+        }
         // Its work on the screen: the card it comes in on may rise.
         .onChange(of: begun && windowShown && readyPage == shown?.id, initial: true) { _, now in
             GalleryEntry.ready = now

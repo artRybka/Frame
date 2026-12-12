@@ -462,6 +462,35 @@ final class GalleryProbeTests: XCTestCase {
         shot("choice-08-gallery-later")
     }
 
+    /// The choice waits for Galeria: started on another tab (as a
+    /// notification's page opens the app) nothing is asked there, and it
+    /// is asked once Galeria comes.
+    @MainActor
+    func testTheChoiceWaitsForGaleria() throws {
+        try? FileManager.default.createDirectory(atPath: Self.folder, withIntermediateDirectories: true)
+        let app = XCUIApplication()
+        app.launchArguments = ["-demo", "YES", "-screen", "discover", "-galleryChoice", "YES"]
+        app.launch()
+        sleep(6)
+        shot("choice-waits-01-elsewhere")
+        XCTAssertFalse(app.buttons["Gotowe"].exists)
+        app.tabBars.buttons["Galeria"].tap()
+        XCTAssertTrue(app.buttons["Gotowe"].waitForExistence(timeout: 20))
+        sleep(1)
+        shot("choice-waits-02-asked")
+        app.buttons["Pełny ekran"].tap()
+        app.buttons["Gotowe"].tap()
+        sleep(3)
+        shot("choice-waits-03-gallery")
+        // Not asked again on coming back.
+        app.swipeLeft()
+        sleep(2)
+        if app.tabBars.buttons["Galeria"].exists { app.tabBars.buttons["Galeria"].tap() }
+        sleep(4)
+        shot("choice-waits-04-back")
+        XCTAssertFalse(app.buttons["Gotowe"].exists)
+    }
+
     /// The same run of swipes made by the app itself (`-gallerySweep`),
     /// each a quarter of a second: the test's finger waits for the app to
     /// rest between swipes and may be too slow for a quick run.

@@ -250,11 +250,9 @@ struct RootView: View {
             default: break
             }
         }
-        // How Galeria shows its works, asked once, when it first comes
-        // (`GalleryChoice`).
-        .onChange(of: tab, initial: true) { _, now in
-            if now == .gallery, GalleryMode.asks(demo: model.backend.isDemo) { GalleryAsk.shared.up = true }
-        }
+        // How Galeria shows its works, asked once (`GalleryChoice`): put
+        // up by Galeria itself once it shows a work and nothing is over
+        // it (`GalleryView.asking`), the cover is here.
         .fullScreenCover(isPresented: Binding(
             get: { GalleryAsk.shared.up },
             set: { GalleryAsk.shared.up = $0 }

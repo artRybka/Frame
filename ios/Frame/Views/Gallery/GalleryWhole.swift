@@ -21,9 +21,9 @@ enum GalleryMode {
 
     /// Whether Galeria asks now: once on a phone. The demo's Galeria (the
     /// shots, the probes) is not asked unless told to (`-galleryChoice
-    /// YES`, which asks at every start).
-    static func asks(demo: Bool) -> Bool {
-        if UserDefaults.standard.bool(forKey: "galleryChoice") { return true }
+    /// YES`, which asks once at every start).
+    @MainActor static func asks(demo: Bool) -> Bool {
+        if UserDefaults.standard.bool(forKey: "galleryChoice") { return !GalleryAsk.shared.answered }
         return !demo && !chosen
     }
 }

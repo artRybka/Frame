@@ -397,7 +397,7 @@ final class GalleryTests: XCTestCase {
 
     /// The demo's Galeria (the shots, the probes) is never asked which way
     /// it shows its works unless a probe asks for the question.
-    func testTheDemoIsNotAskedHowItShowsItsWorks() {
+    @MainActor func testTheDemoIsNotAskedHowItShowsItsWorks() {
         XCTAssertFalse(GalleryMode.asks(demo: true))
     }
 }

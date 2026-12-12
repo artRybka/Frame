@@ -7,6 +7,9 @@ import UIKit
 @MainActor @Observable final class GalleryAsk {
     static let shared = GalleryAsk()
     var up = false
+    /// Answered since the app started: a probe's `-galleryChoice YES`
+    /// asks once a start.
+    var answered = false
 }
 
 /// The choice between Galeria's two ways with its works, asked once, the
@@ -131,6 +134,7 @@ struct GalleryChoice: View {
         Button {
             whole = chosen
             GalleryMode.chosen = true
+            GalleryAsk.shared.answered = true
             done()
         } label: {
             Text(bound: "Gotowe")
