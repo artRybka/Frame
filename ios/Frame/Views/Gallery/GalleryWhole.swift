@@ -110,9 +110,10 @@ enum FramedInk {
 
     /// The mode whose ink is read on the ground of a work that light: on
     /// paper of 0.93 the work's colour and its glow over that
-    /// (`FramedGroundLayer.paperTone`, twice), in the dark the glow alone.
+    /// (`FramedGroundLayer.paperTone` and `paperGlow`), in the dark the
+    /// glow alone.
     static func scheme(lightness: CGFloat, light: Bool) -> ColorScheme {
-        let ground = light ? 0.8 * lightness + 0.18 : 0.9 * lightness + 0.02
+        let ground = light ? 0.56 * lightness + 0.41 : 0.9 * lightness + 0.02
         return ground > least ? .light : .dark
     }
 
@@ -199,16 +200,20 @@ struct FramedGroundLayer: View {
             if let glow = joke.glow, let poster = joke.poster, box.width > 0 {
                 let place = FramedPlace(picture: poster.size, box: box, insets: insets)
                 Glow(edges: glow, size: place.size, offset: place.offset, spread: Glow.far)
-                    .opacity(scheme == .light ? 0.62 : 1)
+                    .opacity(scheme == .light ? Self.paperGlow : 1)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .clipped()
     }
 
-    /// How much of the work's colour the paper past its glow has: what the
-    /// glow itself leaves of it (0.62 of 0.9).
-    static let paperTone: CGFloat = 0.56
+    /// How much of the work's colour the paper has all over, and how much
+    /// of the glow lies on that: about the work the two are what the glow
+    /// alone was on bare paper (0.62 of 0.9; with the paper as toned as
+    /// that and the whole glow on it, every ground on paper was a grey
+    /// and the paper gone, the probe's shots of 2026-12-12).
+    static let paperTone: CGFloat = 0.35
+    static let paperGlow: CGFloat = 0.4
 
     /// On paper the ground has the work's colour all over, as its glow
     /// gives it about the work: a small dark work's glow ended short of
@@ -228,7 +233,7 @@ struct FramedGroundLayer: View {
             // all at once in the middle of a swipe.
             if let lie = ground.lies[work.id] {
                 Glow(edges: lie.edges, size: lie.size, offset: lie.offset, spread: Glow.far)
-                    .opacity(scheme == .light ? 0.62 : 1)
+                    .opacity(scheme == .light ? Self.paperGlow : 1)
                     .transition(.opacity.animation(.easeOut(duration: 0.35)))
             }
         }

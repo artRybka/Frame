@@ -567,21 +567,23 @@ private struct TipPen {
             // Among whole works a hold gives the work's card: a sheet come
             // up from below, a picture on it and two lines of its text.
             if GalleryTip.whole {
-                let up = 9 * (1 - M.pop(e))
+                // Within the circle all the way: from 9 below it stood out
+                // under the circle's edge for a frame.
+                let up = 5 * (1 - M.pop(e)), seen = a * M.clamp(e * 3)
                 let sheet = CGRect(x: middle.x - 8.5, y: middle.y - 11 + up, width: 17, height: 22)
                 context.stroke(
-                    Path(roundedRect: sheet, cornerRadius: 3.5, style: .continuous), with: .color(white(a)),
+                    Path(roundedRect: sheet, cornerRadius: 3.5, style: .continuous), with: .color(white(seen)),
                     style: StrokeStyle(lineWidth: 2.2, lineJoin: .round)
                 )
                 context.fill(
                     Path(roundedRect: CGRect(x: sheet.minX + 4, y: sheet.minY + 4, width: 9, height: 7), cornerRadius: 1),
-                    with: .color(white(a))
+                    with: .color(white(seen))
                 )
                 for y in [14.5, 18.0] {
                     var line = Path()
                     line.move(to: CGPoint(x: sheet.minX + 4.5, y: sheet.minY + y))
                     line.addLine(to: CGPoint(x: sheet.maxX - (y > 15 ? 7 : 4.5), y: sheet.minY + y))
-                    context.stroke(line, with: .color(white(0.8 * a)), style: StrokeStyle(lineWidth: 1.4, lineCap: .round))
+                    context.stroke(line, with: .color(white(0.8 * seen)), style: StrokeStyle(lineWidth: 1.4, lineCap: .round))
                 }
                 return
             }
