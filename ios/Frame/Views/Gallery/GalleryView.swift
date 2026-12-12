@@ -2515,7 +2515,9 @@ struct GalleryPage: View {
     private func shownCaption(_ geo: GeometryProxy, sink: CGFloat) -> some View {
         caption(geo)
             .modifier(Scened(press: press, way: way) { [quiet] _, way in quiet ? 1 : CardScene.caption(way) })
-            .modifier(CameraFade(camera: quiet ? camera : nil, rest: bare ? 0 : 1))
+            // A whole work's by the camera alone: by `bare` too, it dimmed
+            // again for a moment once the camera had let go of it.
+            .modifier(CameraFade(camera: quiet ? camera : nil, rest: bare && !quiet ? 0 : 1))
             .animation(bare ? .easeOut(duration: 0.25) : .easeOut(duration: 0.3), value: bare)
             .scaleEffect(sink)
             // Laid only on the shown page (on every page, a swipe lost
