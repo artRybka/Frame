@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.145.599
+
+- Galeria, tryb „Całe dzieło”: obrót i poziom (podpis obok dzieła, 5 kolumn siatki, siatka trzyma dzieło przy obrocie), żart z Rembrandtem jako całe dzieło, podpowiedź przytrzymania z ikoną karty, kolor podpisu według tła.
+
 ## 1.145.598
 
 - Galeria: tryb „Całe dzieło” do wyboru w Konfiguracji → Wyświetlanie i w „Mój dostęp” (na tym telefonie). Dzieło leży w całości nad podpisem, łuna przenika między dziełami przy przewijaniu, przytrzymanie otwiera kartę, a siatka ma kolumny całych dzieł.
