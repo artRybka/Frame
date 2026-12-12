@@ -47,6 +47,11 @@ struct GalleryGrid: View, Equatable {
     /// zostają te same dzieła, tylko obrócone"; kept in points, the grid
     /// on its side was some twice as far down its rows).
     @State private var middle: (row: CGFloat, pitch: CGFloat)?
+    /// Of whole works, the work at the screen's middle and the share of
+    /// its place gone by: the columns are laid anew when the phone turns
+    /// (five on its side), and no row of the old ones says where a work
+    /// lies in the new.
+    @State private var held: (cell: Int, share: CGFloat)?
 
     /// Places past the last work come, while the next are on their way.
     static let waiting = 24
@@ -106,6 +111,10 @@ struct GalleryGrid: View, Equatable {
     /// its foot (the last rows turned stay at the bottom, not lifted).
     private func place(_ row: CGFloat, pitch: CGFloat) -> CGFloat {
         let most = max(places.height(of: cells) + Self.foot - metrics.area.height, 0)
+        if let columns, let held, columns.slots.indices.contains(held.cell) {
+            let slot = columns.slots[held.cell]
+            return min(max(slot.minY + held.share * slot.height - metrics.area.height / 2, 0), most)
+        }
         return min(max(row * pitch - metrics.area.height / 2, 0), most)
     }
 
@@ -160,6 +169,13 @@ struct GalleryGrid: View, Equatable {
             // or the old one cut short by the new grid's height.
             if middle == nil || middle?.pitch == metrics.pitch, metrics.pitch > 0 {
                 middle = ((y + metrics.area.height / 2) / metrics.pitch, metrics.pitch)
+                let at = CGPoint(x: metrics.area.width / 2, y: y + metrics.area.height / 2)
+                if let columns, let n = columns.nearest(to: at) {
+                    let slot = columns.slots[n]
+                    held = (n, (at.y - slot.minY) / max(slot.height, 1))
+                } else {
+                    held = nil
+                }
             }
             if !set, abs(y - start) < 1 {
                 set = true
@@ -196,7 +212,7 @@ struct GalleryGrid: View, Equatable {
             quiet.disablesAnimations = true
             withTransaction(quiet) { scroll.scrollTo(y: y) }
             self.middle = (middle.row, pitch)
-            let at = Int(middle.row) * GridMetrics.columns + 1 - lead
+            let at = (columns == nil ? nil : held?.cell) ?? Int(middle.row) * GridMetrics.columns + 1 - lead
             let there = works.indices.contains(at) ? works[at].id : "-"
             GalleryLog.note(
                 "grid turned: row \(String(format: "%.2f", middle.row)) at the middle (\(there)), scrolled to \(Int(y)), "

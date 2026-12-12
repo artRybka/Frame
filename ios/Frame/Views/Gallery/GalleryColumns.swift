@@ -1,8 +1,10 @@
 import SwiftUI
 
 /// The grid of whole works (Mateusz 2026-12-11 20:49 UTC, sketch "Siatka
-/// B"): three columns as wide as the grid's tiles, each work whole in its
-/// own shape, laid in whichever column is shortest so far. A work's place
+/// B"): three columns as wide as the grid's tiles (five on a phone on its
+/// side, where three would be wider than most works are tall on it and an
+/// upright work taller than the screen), each work whole in its own
+/// shape, laid in whichever column is shortest so far. A work's place
 /// never changes while the grid is laid: its shape is the one its summary
 /// gives (`ItemSummary.aspectRatio`), not its picture's once it comes.
 struct ColumnsLayout: Equatable {
@@ -12,7 +14,12 @@ struct ColumnsLayout: Equatable {
     let slots: [CGRect]
     /// The longest column's foot.
     let height: CGFloat
+    /// From one column's side to the next one's.
     let column: CGFloat
+    let count: Int
+
+    /// Columns on a screen of this shape.
+    static func columns(for area: CGSize) -> Int { area.width > area.height ? 5 : GridMetrics.columns }
 
     /// The tallest and the widest a slot is, to the column's width: a
     /// scroll or a frieze is drawn smaller in its slot, whole still.
@@ -29,14 +36,16 @@ struct ColumnsLayout: Equatable {
         aspects: [CGFloat], lead: Int, waiting: Int, metrics: GridMetrics, insets: EdgeInsets = EdgeInsets(),
         round: CGFloat = 8
     ) {
-        let width = metrics.tile.width, gap = GridMetrics.gap
+        let gap = GridMetrics.gap
+        count = Self.columns(for: metrics.area)
+        let width = max((metrics.area.width - 2 * GridMetrics.margin - gap * CGFloat(count - 1)) / CGFloat(count), 0)
         column = width + gap
-        var feet = Array(repeating: CGFloat(0), count: GridMetrics.columns)
+        var feet = Array(repeating: CGFloat(0), count: count)
         var cells: [CGRect] = [], slots: [CGRect] = [], corners: [CGFloat] = []
-        let count = lead + aspects.count + waiting
-        cells.reserveCapacity(count)
-        slots.reserveCapacity(count)
-        for n in 0 ..< count {
+        let all = lead + aspects.count + waiting
+        cells.reserveCapacity(all)
+        slots.reserveCapacity(all)
+        for n in 0 ..< all {
             let at = n - lead
             let aspect = at >= 0 && at < aspects.count ? max(aspects[at], 0.05) : 1 / Self.waiting
             let tall = min(max(width / aspect, width * Self.flattest), width * Self.tallest)
@@ -84,6 +93,30 @@ struct ColumnsLayout: Equatable {
     func reached(_ y: CGFloat) -> Int {
         slots.reduce(0) { $0 + ($1.minY <= y ? 1 : 0) }
     }
+
+    /// The cell whose slot is nearest `point`. The slots begin lower and
+    /// lower as they are laid (each in the shortest column), so only the
+    /// ones about the point are asked.
+    func nearest(to point: CGPoint) -> Int? {
+        guard !slots.isEmpty else { return nil }
+        var low = 0, high = slots.count
+        while low < high {
+            let mid = (low + high) / 2
+            if slots[mid].minY <= point.y { low = mid + 1 } else { high = mid }
+        }
+        var best: Int?, least = CGFloat.infinity
+        for n in max(low - 6 * count, 0) ..< min(low + count, slots.count) {
+            let slot = slots[n]
+            let dx = max(slot.minX - point.x, 0, point.x - slot.maxX)
+            let dy = max(slot.minY - point.y, 0, point.y - slot.maxY)
+            let far = hypot(dx, dy)
+            if far < least {
+                least = far
+                best = n
+            }
+        }
+        return best
+    }
 }
 
 /// Where the grid has each cell: the tiles of the screen's shape, or the
@@ -118,7 +151,7 @@ struct GridPlaces: Equatable {
         guard self.columns != nil else {
             return hypot(CGFloat(n / columns - m / columns), CGFloat(n % columns - m % columns))
         }
-        let a = cell(n), b = cell(m), step = max(metrics.tile.width + GridMetrics.gap, 1)
+        let a = cell(n), b = cell(m), step = max(columns?.column ?? metrics.pitch, 1)
         return hypot(a.midX - b.midX, a.midY - b.midY) / step
     }
 
@@ -180,9 +213,12 @@ struct FramedGroundShown: View {
     let camera: GalleryCamera
     let framed: Bool
     let grid: Bool
+    let joke: JokeTurn
+    let box: CGSize
+    let insets: EdgeInsets
 
     var body: some View {
-        FramedGroundLayer(ground: ground, works: works)
+        FramedGroundLayer(ground: ground, works: works, joke: joke, box: box, insets: insets)
             .opacity(framed ? light : 0)
             .animation(.smooth(duration: GalleryPage.framedWay), value: framed)
     }

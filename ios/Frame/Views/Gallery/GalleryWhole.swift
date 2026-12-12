@@ -28,18 +28,48 @@ struct FramedPlace: Equatable {
     /// them, with a little air above.
     static let caption: CGFloat = 2 * 31 + 6 + 23 + 12 + 16
 
+    /// Turned, the caption lies beside the work where that leaves the work
+    /// larger than under it (the critic's review of 2026-12-12: under it,
+    /// a work on a phone on its side had some 270 points of height): where
+    /// the caption ends, from the page's leading edge. Nil: under the work.
+    let beside: CGFloat?
+
+    /// The least room the caption has beside the work, from the screen's
+    /// side, and what lies between the two.
+    static let besideLeast: CGFloat = 220
+    static let besideMost: CGFloat = 340
+    static let besideGap: CGFloat = 24
+
     init(picture: CGSize, box: CGSize, insets: EdgeInsets) {
         let turned = box.width > box.height
         let top = max(insets.top, 20) + Self.gap
         // The caption's own foot (`GalleryPage.caption`).
         let foot = max(insets.bottom, turned ? 20 : 34)
-        let bottom = foot + Self.caption
         let side = max(Self.gap, insets.leading, insets.trailing)
-        let room = CGSize(width: max(box.width - side * 2, 1), height: max(box.height - top - bottom, 1))
-        let scale = min(room.width / max(picture.width, 1), room.height / max(picture.height, 1))
-        size = CGSize(width: picture.width * scale, height: picture.height * scale)
-        let x = side + (room.width - size.width) / 2
-        let y = top + (room.height - size.height) / 2
+        let wide = max(picture.width, 1), tall = max(picture.height, 1)
+        let under = CGSize(width: max(box.width - side * 2, 1), height: max(box.height - top - foot - Self.caption, 1))
+        let below = min(under.width / wide, under.height / tall)
+        // Beside it: the work down to the caption's own foot line.
+        let column = Self.besideLeast + Self.besideGap
+        let free = CGSize(width: max(box.width - side * 2 - column, 1), height: max(box.height - top - foot - Self.gap, 1))
+        let aside = min(free.width / wide, free.height / tall)
+        if turned, aside > below {
+            size = CGSize(width: wide * aside, height: tall * aside)
+            // In the screen's middle where the caption has its room at the
+            // side, else as far from it as the caption needs.
+            let x = max((box.width - size.width) / 2, side + column)
+            let y = top + (free.height - size.height) / 2
+            offset = CGSize(
+                width: x + size.width / 2 - box.width / 2,
+                height: y + size.height / 2 - box.height / 2
+            )
+            beside = min(x - Self.besideGap, side + Self.besideMost)
+            return
+        }
+        beside = nil
+        size = CGSize(width: wide * below, height: tall * below)
+        let x = side + (under.width - size.width) / 2
+        let y = top + (under.height - size.height) / 2
         offset = CGSize(
             width: x + size.width / 2 - box.width / 2,
             height: y + size.height / 2 - box.height / 2
@@ -87,6 +117,11 @@ struct Lie {
 struct FramedGroundLayer: View {
     let ground: FramedGround
     let works: [RemoteItem]
+    /// The joke's film on a work's page has a ground of its own, not that
+    /// work's.
+    let joke: JokeTurn
+    let box: CGSize
+    let insets: EdgeInsets
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
@@ -106,7 +141,25 @@ struct FramedGroundLayer: View {
         .allowsHitTesting(false)
     }
 
+    @ViewBuilder
     private func layer(_ work: RemoteItem) -> some View {
+        if joke.page == work.id { film } else { own(work) }
+    }
+
+    private var film: some View {
+        ZStack {
+            GalleryPage.toned(joke.tone ?? .black, light: scheme == .light)
+            if let glow = joke.glow, let poster = joke.poster, box.width > 0 {
+                let place = FramedPlace(picture: poster.size, box: box, insets: insets)
+                Glow(edges: glow, size: place.size, offset: place.offset, spread: Glow.far)
+                    .opacity(scheme == .light ? 0.62 : 1)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .clipped()
+    }
+
+    private func own(_ work: RemoteItem) -> some View {
         ZStack {
             GalleryPage.ground(of: work, light: scheme == .light)
             // Told a moment after its page is laid: it comes in, never

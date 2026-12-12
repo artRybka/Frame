@@ -71,6 +71,11 @@ struct GalleryJoke: Codable, Equatable, Sendable {
     /// The film's first frame, shown till the film plays and under the
     /// card before it.
     private(set) var poster: UIImage?
+    /// Among whole works the film is one too, on a ground of its own: its
+    /// first frame's glow and its colour, as a work's page tells them
+    /// (`FramedGroundLayer`).
+    private(set) var glow: UIImage?
+    private(set) var tone: UIColor?
     /// Being played: nothing in Galeria answers a finger.
     private(set) var playing = false
     /// Played to its end and still on its page, as it ended: a swipe goes
@@ -146,9 +151,32 @@ struct GalleryJoke: Codable, Equatable, Sendable {
             let player = AVPlayer(url: film)
             player.actionAtItemEnd = .pause
             self.player = player
-            poster = UIImage(cgImage: first)
+            let frame = UIImage(cgImage: first)
+            let ground = await Task.detached(priority: .utility) {
+                (
+                    Glow.edges(of: frame, reach: Glow.far, hold: Glow.farHold, fade: Glow.farFade, from: Glow.farSmall),
+                    JokeTurn.tone(of: first)
+                )
+            }.value
+            glow = ground.0
+            tone = ground.1
+            poster = frame
             if due, !shown, page == nil { page = id }
         }
+    }
+
+    /// The picture's colour, all of it as one.
+    nonisolated static func tone(of picture: CGImage) -> UIColor? {
+        var pixel = [UInt8](repeating: 0, count: 4)
+        guard let context = CGContext(
+            data: &pixel, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else { return nil }
+        context.interpolationQuality = .medium
+        context.draw(picture, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+        return UIColor(
+            red: CGFloat(pixel[0]) / 255, green: CGFloat(pixel[1]) / 255, blue: CGFloat(pixel[2]) / 255, alpha: 1
+        )
     }
 
     /// The film is not to come: turned off meanwhile.
@@ -241,8 +269,55 @@ struct JokeFilm: View {
     /// The card's cut, as the page under has it.
     let foot: CGFloat
     let insets: EdgeInsets
+    /// Among whole works: the whole of the film where a whole work lies
+    /// (`FramedPlace`), its caption where theirs is, on Galeria's ground
+    /// and not a card of its own (the critic's review of 2026-12-12: a
+    /// black card as tall as the screen came up between whole works).
+    var framed = false
 
     var body: some View {
+        if framed { whole } else { card }
+    }
+
+    private var whole: some View {
+        GeometryReader { geo in
+            let place = FramedPlace(
+                picture: turn.poster?.size ?? CGSize(width: 478, height: 1040), box: geo.size, insets: insets
+            )
+            ZStack {
+                ZStack {
+                    if let poster = turn.poster {
+                        Image(uiImage: poster)
+                            .resizable()
+                            .frame(width: place.size.width, height: place.size.height)
+                    }
+                    if turn.shown, let player = turn.player {
+                        FilmLayer(player: player, whole: true)
+                        Loudness(slider: turn.volume).frame(width: 1, height: 1).opacity(0.02).allowsHitTesting(false)
+                    }
+                }
+                .frame(width: place.size.width, height: place.size.height)
+                .clipShape(RoundedRectangle(cornerRadius: GalleryPage.wholeCorner, style: .continuous))
+                .offset(place.offset)
+                if turn.shown {
+                    let turned = geo.size.width > geo.size.height
+                    let trailing = place.beside.map { max(geo.size.width - $0 - Theme.gutter - 2, 0) } ?? insets.trailing
+                    GalleryCaptionText(
+                        title: JokeTurn.title, artist: JokeTurn.artist, sides: (insets.leading, trailing), plain: true,
+                        lines: place.beside == nil ? 2 : 4
+                    )
+                    .padding(.bottom, max(insets.bottom, turned ? 20 : 34))
+                    .frame(width: geo.size.width, height: geo.size.height, alignment: .bottom)
+                    .transition(.opacity.animation(.easeOut(duration: 0.4).delay(0.1)))
+                }
+            }
+            .frame(width: geo.size.width, height: geo.size.height)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(JokeTurn.artist), \(JokeTurn.title)")
+    }
+
+    private var card: some View {
         GeometryReader { geo in
             ZStack {
                 Color.black
@@ -295,6 +370,8 @@ private struct Loudness: UIViewRepresentable {
 /// The player's own layer, filling the page as a work cut to the screen.
 private struct FilmLayer: UIViewRepresentable {
     let player: AVPlayer
+    /// The whole of the film in its place, not cut to fill it.
+    var whole = false
 
     final class Screen: UIView {
         override static var layerClass: AnyClass { AVPlayerLayer.self }
@@ -304,7 +381,7 @@ private struct FilmLayer: UIViewRepresentable {
     func makeUIView(context: Context) -> Screen {
         let view = Screen()
         view.isUserInteractionEnabled = false
-        view.film.videoGravity = .resizeAspectFill
+        view.film.videoGravity = whole ? .resizeAspect : .resizeAspectFill
         view.film.player = player
         return view
     }

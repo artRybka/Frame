@@ -487,6 +487,7 @@ struct GalleryView: View {
         let keep = steady ?? position
         guard let keep, let at = works.firstIndex(where: { $0.id == keep }) else { return }
         turningTo = keep
+        grounds.at = CGFloat(at)
         recamera()
         GalleryLog.note(
             "turned \(GalleryPage.turned(now.size) ? "on its side" : "upright") at \(at), \(keep), "
@@ -533,6 +534,7 @@ struct GalleryView: View {
         }
         run.reset(at: index)
         recamera()
+        grounds.at = CGFloat(index)
         turningTo = nil
         steady = id
         GalleryLog.note("turned: at \(index) again, asked \(asked) times" + (lies(at: id) ? "" : ", not there"))
@@ -562,7 +564,13 @@ struct GalleryView: View {
                     // are scrolled; under the grid, going as the work
                     // draws back into it.
                     .overlay {
-                        FramedGroundShown(ground: grounds, works: works, camera: camera, framed: framed, grid: grid)
+                        FramedGroundShown(
+                            ground: grounds, works: works, camera: camera, framed: framed, grid: grid,
+                            joke: joke, box: area.size, insets: Self.insets
+                        )
+                        // The way out's hint moves the whole screen: the
+                        // works' ground with them.
+                        .modifier(TipPages(tip: tip, clock: tipClock, corner: 0))
                     }
                     .overlay(alignment: .topLeading) {
                         if grid { wall }
@@ -585,7 +593,12 @@ struct GalleryView: View {
             .overlay(alignment: .topTrailing) {
                 // Its own for each work: swiped to a work given a heart
                 // before, the red is there already, not pouring in.
-                if let shown, heartShown, !joke.shown { heartButton(shown).id(shown.id).transition(.opacity) }
+                if let shown, heartShown || heartRides, !joke.shown {
+                    heartButton(shown).id(shown.id).transition(.opacity)
+                        // Of whole works it goes and comes with the
+                        // caption, by the camera's way.
+                        .modifier(CameraFade(camera: framed ? camera : nil, rest: 1))
+                }
             }
             .overlay {
                 if works.isEmpty { emptyState }
@@ -841,10 +854,13 @@ struct GalleryView: View {
             below: index + 1 < works.count ? works[index + 1] : nil,
             ready: { pageReady(work.id) }
         )
+        // Among whole works the film is the work on this page: the page's
+        // own work and caption are not under it.
+        .opacity(framed && joke.page == work.id ? 0 : 1)
         // The joke's film, a card as this page is, till it has gone up off it.
         .overlay {
             if joke.page == work.id {
-                JokeFilm(turn: joke, foot: carded ? StackedPage.peek : 0, insets: insets)
+                JokeFilm(turn: joke, foot: carded ? StackedPage.peek : 0, insets: insets, framed: framed)
                     .ignoresSafeArea()
                     .transition(.identity)
             }
@@ -930,6 +946,15 @@ struct GalleryView: View {
     /// The heart as on the tiles' corners (Mateusz 2026-11-23 16:32:
     /// "Szklane serduszko - jak w narożnikach miniatur"), lighting up on a
     /// double tap (16:41: "rozbłysk, wypełnienie czerwienią").
+    /// Of whole works the heart is there all the way between the page and
+    /// the grid, seen by how far the camera is (`CameraFade`), as the
+    /// caption is: gone by a clock at the way's start, it left the caption
+    /// alone under the work for a moment (the critic's note to the probe's
+    /// film of 2026-12-12).
+    private var heartRides: Bool {
+        framed && camera.on && (!gridOpen || returning != nil || hand == .spread)
+    }
+
     private func heartButton(_ work: RemoteItem) -> some View {
         // A hint's heart lights it for a moment and gives nothing (`act`).
         let liked = model.liked(work.summary)
@@ -1187,7 +1212,14 @@ struct GalleryView: View {
     /// swipes down the works brings the grid.
     private func scrolled(_ y: CGFloat) {
         flow.note(y)
-        if area.height > 0 { grounds.at = y / area.height }
+        // Not while the phone turns: the pages are as tall as the new
+        // screen and scrolled as far as on the old one for a moment, and
+        // the ground was another work's.
+        if let turningTo, let at = works.firstIndex(where: { $0.id == turningTo }) {
+            grounds.at = CGFloat(at)
+        } else if area.height > 0 {
+            grounds.at = y / area.height
+        }
         // The work whose edge lies under the card: the one after the page
         // that is coming, as soon as a swipe begins. Changed when the swipe
         // had settled, the card that came lay on its own thumbnail and the
@@ -2475,7 +2507,7 @@ struct GalleryPage: View {
             // Gone before the work has drawn back from under it (its
             // shade lay on the glow for two frames of the probe's film),
             // there again once the work is back.
-            if current, !quiet { shownCaption(geo, sink: sink) }
+            if current, !quiet { shownCaption(geo, sink: sink, beside: nil) }
         }
         .frame(width: geo.size.width, height: geo.size.height)
         // Seen through a window: the screen, pressed in and its corners
@@ -2499,7 +2531,7 @@ struct GalleryPage: View {
         .animation(.smooth(duration: 0.3), value: card)
         // Under a whole work it lies below the window, which is the work.
         .overlay {
-            if current, quiet { shownCaption(geo, sink: 1) }
+            if current, quiet { shownCaption(geo, sink: 1, beside: place.beside) }
         }
         // A whole work at rest is pressed in as itself: the way's numbers
         // leave a press nothing to do there (`Lens.lies` at the way's end).
@@ -2512,8 +2544,8 @@ struct GalleryPage: View {
     /// the work draws back and gone as soon as it is let go. (It goes
     /// without the draw-back and the drift, a point or two off on the
     /// way: every frame of those would be a frame of this.)
-    private func shownCaption(_ geo: GeometryProxy, sink: CGFloat) -> some View {
-        caption(geo)
+    private func shownCaption(_ geo: GeometryProxy, sink: CGFloat, beside: CGFloat?) -> some View {
+        caption(geo, beside: beside)
             .modifier(Scened(press: press, way: way) { [quiet] _, way in quiet ? 1 : CardScene.caption(way) })
             // A whole work's by the camera alone: by `bare` too, it dimmed
             // again for a moment once the camera had let go of it.
@@ -2609,12 +2641,15 @@ struct GalleryPage: View {
 
     /// The title and the artist, low on the cut work, on a shade (Mateusz
     /// 2026-11-23 18:20: "Na pełnym ekranie pokazuj także tytuł i autora").
-    private func caption(_ geo: GeometryProxy) -> some View {
+    private func caption(_ geo: GeometryProxy, beside: CGFloat?) -> some View {
         // Turned, clear of the Dynamic Island at its side; its shade still
-        // from edge to edge.
-        GalleryCaption(work: work, polish: polish, sides: (insets.leading, insets.trailing), plain: quiet)
-            .padding(.bottom, max(insets.bottom, Self.turned(geo.size) ? 20 : 34))
-            .frame(width: geo.size.width, height: geo.size.height, alignment: .bottom)
+        // from edge to edge. A whole work's beside it: as far as the work.
+        let trailing = beside.map { max(geo.size.width - $0 - Theme.gutter - 2, 0) } ?? insets.trailing
+        return GalleryCaption(
+            work: work, polish: polish, sides: (insets.leading, trailing), plain: quiet, lines: beside == nil ? 2 : 4
+        )
+        .padding(.bottom, max(insets.bottom, Self.turned(geo.size) ? 20 : 34))
+        .frame(width: geo.size.width, height: geo.size.height, alignment: .bottom)
     }
 
     /// The head of the work's card under the whole work (Mateusz
@@ -3291,6 +3326,8 @@ private struct PulledUp: ViewModifier {
 private struct Whole {
     let size: CGSize
     let offset: CGSize
+    /// A whole work's caption beside it (`FramedPlace.beside`).
+    var beside: CGFloat?
 
     static let side = Theme.gutter
     static let gap: CGFloat = 12
@@ -3317,6 +3354,7 @@ private struct Whole {
         let lies = FramedPlace(picture: picture, box: box, insets: insets)
         size = lies.size
         offset = lies.offset
+        beside = lies.beside
     }
 
     init(picture: CGSize, box: CGSize, insets: EdgeInsets, head: CGFloat) {
@@ -3568,11 +3606,12 @@ private struct GalleryCaption: View {
     let polish: PolishText?
     var sides: (leading: CGFloat, trailing: CGFloat) = (0, 0)
     var plain = false
+    var lines = 2
 
     private var item: Item { work.item }
 
     var body: some View {
-        GalleryCaptionText(title: title, artist: item.artist, sides: sides, plain: plain)
+        GalleryCaptionText(title: title, artist: item.artist, sides: sides, plain: plain, lines: lines)
     }
 
     private var title: String {
@@ -3675,6 +3714,8 @@ struct GalleryCaptionText: View {
     /// ink of the ground's own light, two lines of title at most (the room
     /// `FramedPlace` keeps).
     var plain = false
+    /// The title's lines when plain: more beside a work than under it.
+    var lines = 2
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -3682,7 +3723,7 @@ struct GalleryCaptionText: View {
                 .font(.serif(26, weight: .semibold))
                 .foregroundStyle(Theme.ink)
                 .fixedSize(horizontal: false, vertical: true)
-                .lineLimit(plain ? 2 : 3)
+                .lineLimit(plain ? lines : 3)
             if !artist.isEmpty {
                 Text(bound: Names.artist(artist))
                     .font(.serif(19))
