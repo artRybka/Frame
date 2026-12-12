@@ -397,6 +397,7 @@ struct MyAccessView: View {
                     TailnetSection(editable: false)
                     NotificationsSection()
                     ViewerSection()
+                    GalleryLookSection()
                     FunSection()
                     // Only a phone that joined with an invitation can leave: the
                     // server refuses the owner's own token (409), and the app

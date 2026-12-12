@@ -164,6 +164,100 @@ final class GalleryProbeTests: XCTestCase {
         shot("11-after-quick-swipes")
     }
 
+    /// Whole works (Konfiguracja's "Całe dzieło", Mateusz 2026-12-11): each
+    /// work whole on its ground, swiped through, held into its card, and
+    /// the ways into the grid of columns and out of it, by every way.
+    @MainActor
+    func testTheWholeWorksWays() throws {
+        try? FileManager.default.createDirectory(atPath: Self.folder, withIntermediateDirectories: true)
+        let app = XCUIApplication()
+        app.launchArguments = [
+            "-demo", "YES", "-screen", "gallery", "-galleryLog", "\(Self.folder)/gallery-whole.log", "-galleryTrace", "YES",
+            "-gallery.whole", "YES",
+        ]
+        app.launch()
+        sleep(9)
+        let window = app.windows.firstMatch
+        func at(_ x: CGFloat, _ y: CGFloat) -> XCUICoordinate {
+            window.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y))
+        }
+        func swipe(from: XCUICoordinate, to: XCUICoordinate) {
+            from.press(forDuration: 0.05, thenDragTo: to, withVelocity: .fast, thenHoldForDuration: 0)
+        }
+        mark(app, "whole: started")
+        shot("whole-01-start")
+        for _ in 0 ..< 2 {
+            swipe(from: at(0.5, 0.78), to: at(0.5, 0.35))
+            sleep(2)
+        }
+        mark(app, "whole: two swipes up")
+        shot("whole-02-third-work")
+
+        // Slowly, half way and held: the two grounds flowing into each other.
+        at(0.5, 0.75).press(forDuration: 0.05, thenDragTo: at(0.5, 0.45), withVelocity: .slow, thenHoldForDuration: 0.8)
+        sleep(2)
+        mark(app, "whole: slow swipe")
+        shot("whole-03-slow-swipe")
+
+        swipe(from: at(0.5, 0.14), to: at(0.5, 0.44))
+        sleep(3)
+        mark(app, "whole: swipe down, high: the grid")
+        shot("whole-04-grid")
+        at(0.5, 0.5).tap()
+        sleep(3)
+        mark(app, "whole: tile tapped")
+        shot("whole-05-from-a-tile")
+
+        window.pinch(withScale: 0.45, velocity: -1.2)
+        sleep(3)
+        mark(app, "whole: pinched in")
+        shot("whole-06-grid-by-pinch")
+        window.pinch(withScale: 2.6, velocity: 2)
+        sleep(3)
+        mark(app, "whole: spread")
+        shot("whole-07-from-a-spread")
+
+        at(0.5, 0.14).press(forDuration: 0.05, thenDragTo: at(0.5, 0.58), withVelocity: .slow, thenHoldForDuration: 1.2)
+        sleep(2)
+        mark(app, "whole: drawn down and held: the grid")
+        shot("whole-08-grid-under-the-finger")
+        at(0.17, 0.5).tap()
+        sleep(3)
+        mark(app, "whole: tile tapped again")
+
+        at(0.01, 0.5).press(forDuration: 0.05, thenDragTo: at(0.6, 0.5), withVelocity: .fast, thenHoldForDuration: 0)
+        sleep(3)
+        mark(app, "whole: swiped from the left edge: the grid")
+        shot("whole-09-grid-from-the-left-edge")
+        at(0.83, 0.5).tap()
+        sleep(3)
+        mark(app, "whole: tile tapped a third time")
+
+        // Held: straight into its card.
+        mark(app, "whole: hold begins")
+        at(0.5, 0.45).press(forDuration: 1.4)
+        sleep(4)
+        mark(app, "whole: held: the card")
+        shot("whole-10-card")
+        let back = app.buttons["Wróć"].firstMatch
+        if back.waitForExistence(timeout: 5) {
+            back.tap()
+        } else {
+            mark(app, "whole: no back button on the card")
+        }
+        sleep(3)
+        mark(app, "whole: back from the card")
+        shot("whole-11-back-from-the-card")
+
+        mark(app, "whole: quick swipes begin")
+        for _ in 0 ..< 10 {
+            swipe(from: at(0.5, 0.8), to: at(0.5, 0.3))
+        }
+        sleep(4)
+        mark(app, "whole: quick swipes done")
+        shot("whole-12-after-quick-swipes")
+    }
+
     /// The same run of swipes made by the app itself (`-gallerySweep`),
     /// each a quarter of a second: the test's finger waits for the app to
     /// rest between swipes and may be too slow for a quick run.

@@ -466,6 +466,7 @@ struct SettingsPageView: View {
         switch page {
         case .display:
             ViewerSection()
+            GalleryLookSection()
             TurningSection()
             FunSection()
             if model.isOwner { GalleryHintsSection() }

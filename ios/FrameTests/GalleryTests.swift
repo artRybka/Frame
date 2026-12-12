@@ -265,4 +265,55 @@ final class GalleryTests: XCTestCase {
         XCTAssertEqual(SwipeZone.line(Array(repeating: 0.2, count: 12)), 0.25)
         XCTAssertEqual(SwipeZone.line(Array(repeating: 0.75, count: 19) + [0.05]), 0.5)
     }
+
+    /// Whole works (Mateusz 2026-12-11, layout B): the work as large as
+    /// the room above the caption, in the middle of it, never under the
+    /// caption, whatever its shape.
+    func testWholeWorkFillsTheRoomAboveTheCaption() {
+        let insets = EdgeInsets(top: 62, leading: 0, bottom: 34, trailing: 0)
+        let floor = screen.height - 34 - FramedPlace.caption
+        for picture in [CGSize(width: 1600, height: 1000), CGSize(width: 1000, height: 1600), CGSize(width: 500, height: 4000)] {
+            let lies = FramedPlace(picture: picture, box: screen, insets: insets)
+            let top = screen.height / 2 + lies.offset.height - lies.size.height / 2
+            let bottom = top + lies.size.height
+            XCTAssertGreaterThanOrEqual(top, 62 + FramedPlace.gap - 0.001)
+            XCTAssertLessThanOrEqual(bottom, floor + 0.001)
+            XCTAssertEqual(lies.offset.width, 0, accuracy: 0.001)
+            XCTAssertEqual(lies.size.width / lies.size.height, picture.width / picture.height, accuracy: 0.001)
+            // As large as it can be: as wide as the room, or as tall.
+            let wide = abs(lies.size.width - (screen.width - 2 * FramedPlace.gap)) < 0.01
+            let tall = abs(lies.size.height - (floor - 62 - FramedPlace.gap)) < 0.01
+            XCTAssertTrue(wide || tall)
+        }
+    }
+
+    /// The grid of whole works: three columns as wide as the tiles, each
+    /// work in its own shape, the shortest column taking the next, no two
+    /// slots over each other, a scroll and a frieze kept within bounds.
+    func testWholeWorksLieInColumnsInTheirOwnShapes() {
+        let metrics = GridMetrics(area: CGRect(x: 0, y: 0, width: 402, height: 874).size, scale: 3)
+        let aspects: [CGFloat] = [0.75, 1.5, 0.6, 1, 0.2, 4, 0.8, 1.33]
+        let laid = ColumnsLayout(aspects: aspects, lead: 0, waiting: 3, metrics: metrics)
+        XCTAssertEqual(laid.cells.count, aspects.count + 3)
+        for (n, aspect) in aspects.enumerated() {
+            let cell = laid.cell(n), slot = laid.slots[n]
+            XCTAssertEqual(cell.width / cell.height, aspect, accuracy: 0.001)
+            XCTAssertTrue(slot.insetBy(dx: -0.01, dy: -0.01).contains(cell))
+            XCTAssertEqual(slot.width, metrics.tile.width, accuracy: 0.001)
+            XCTAssertLessThanOrEqual(slot.height, metrics.tile.width * ColumnsLayout.tallest + 0.01)
+            XCTAssertGreaterThanOrEqual(slot.height, metrics.tile.width * ColumnsLayout.flattest - 0.01)
+        }
+        // The first three start the three columns, left to right.
+        XCTAssertEqual(laid.slots[0].minX, 0, accuracy: 0.01)
+        XCTAssertEqual(laid.slots[1].minX, metrics.tile.width + GridMetrics.gap, accuracy: 0.01)
+        XCTAssertEqual(laid.slots[2].minY, 0, accuracy: 0.01)
+        for a in laid.slots.indices {
+            for b in laid.slots.indices where b > a {
+                XCTAssertFalse(laid.slots[a].insetBy(dx: 0.5, dy: 0.5).intersects(laid.slots[b]))
+            }
+        }
+        // A finger finds a work by its slot.
+        XCTAssertEqual(laid.index(at: CGPoint(x: laid.slots[4].midX, y: laid.slots[4].minY + 1)), 4)
+        XCTAssertEqual(laid.shown(from: 0, to: 1).sorted(), [0, 1, 2])
+    }
 }

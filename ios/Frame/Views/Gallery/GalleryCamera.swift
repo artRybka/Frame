@@ -207,7 +207,7 @@ struct WallZoom: ViewModifier {
 struct Converge: ViewModifier {
     let camera: GalleryCamera
     let n: Int
-    let metrics: GridMetrics
+    let places: GridPlaces
 
     func body(content: Content) -> some View {
         content.offset(shift)
@@ -219,10 +219,9 @@ struct Converge: ViewModifier {
         let ratio = screen.width > 0 ? tile.width / screen.width : 1
         let z = GalleryCamera.way(hero: camera.hero, screen: screen, tile: tile)
         guard z > 0, z < 1 else { return .zero }
-        let columns = GridMetrics.columns
-        let d = hypot(CGFloat(n / columns - at / columns), CGFloat(n % columns - at % columns))
+        let d = places.apart(n, at)
         let k = GalleryCamera.spread(z, cells: d, ratio: ratio, entering: camera.entering)
-        let mine = metrics.cell(n), its = metrics.cell(at)
+        let mine = places.cell(n), its = places.cell(at)
         return CGSize(width: (mine.midX - its.midX) * (k - 1), height: (mine.midY - its.midY) * (k - 1))
     }
 }
