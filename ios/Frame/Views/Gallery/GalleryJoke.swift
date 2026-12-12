@@ -274,6 +274,7 @@ struct JokeFilm: View {
     /// and not a card of its own (the critic's review of 2026-12-12: a
     /// black card as tall as the screen came up between whole works).
     var framed = false
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         if framed { whole } else { card }
@@ -304,7 +305,8 @@ struct JokeFilm: View {
                     let trailing = place.beside.map { max(geo.size.width - $0 - Theme.gutter - 2, 0) } ?? insets.trailing
                     GalleryCaptionText(
                         title: JokeTurn.title, artist: JokeTurn.artist, sides: (insets.leading, trailing), plain: true,
-                        lines: place.beside == nil ? 2 : 4
+                        lines: place.beside == nil ? 2 : 4,
+                        ink: turn.tone.map { FramedInk.scheme(lightness: FramedInk.lightness(of: $0), light: scheme == .light) }
                     )
                     .padding(.bottom, max(insets.bottom, turned ? 20 : 34))
                     .frame(width: geo.size.width, height: geo.size.height, alignment: .bottom)

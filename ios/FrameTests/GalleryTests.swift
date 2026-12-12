@@ -383,4 +383,15 @@ final class GalleryTests: XCTestCase {
             XCTAssertLessThanOrEqual(abs(layout.slots[found ?? 0].midX - first.midX), layout.column + 0.01)
         }
     }
+
+    /// A whole work's caption is read on its ground: light ink on a dark
+    /// work's glow even on paper, dark ink on a light work's in the dark.
+    func testWholeWorkCaptionInkGoesByItsGround() {
+        XCTAssertEqual(FramedInk.scheme(lightness: 0.2, light: true), .dark)
+        XCTAssertEqual(FramedInk.scheme(lightness: 0.7, light: true), .light)
+        XCTAssertEqual(FramedInk.scheme(lightness: 0.2, light: false), .dark)
+        XCTAssertEqual(FramedInk.scheme(lightness: 0.85, light: false), .light)
+        XCTAssertEqual(FramedInk.lightness(of: UIColor.white), 1, accuracy: 0.01)
+        XCTAssertEqual(FramedInk.lightness(of: UIColor.black), 0, accuracy: 0.01)
+    }
 }

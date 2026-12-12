@@ -2225,6 +2225,8 @@ struct GalleryPage: View {
     /// The colours of the work's edges stretched far out and blurred, for
     /// behind the whole of it (`Glow`); made while it is shown.
     @State private var glow: UIImage?
+    /// How light the picture is: a whole work's caption takes its ink by it (`FramedInk`).
+    @State private var lightness: CGFloat?
     /// How far the work has drifted from where it was cut (points).
     @State private var pan: CGFloat = 0
     /// Each work comes a little closer and slowly draws back while it is
@@ -2398,7 +2400,11 @@ struct GalleryPage: View {
         .task(id: GlowOf(on: current || whole || framed, picture: (thumb ?? full).map { ObjectIdentifier($0) }, made: glow != nil)) {
             // Whole works: every page laid has it, for the ground to flow
             // into the next one's as it comes.
-            guard current || whole || framed, glow == nil, let picture = thumb ?? full else { return }
+            guard current || whole || framed, let picture = thumb ?? full else { return }
+            if framed, lightness == nil {
+                lightness = await Task.detached(priority: .utility) { FramedInk.lightness(of: picture) }.value
+            }
+            guard glow == nil else { return }
             if let made = Glow.wide[work.id] { glow = made; return }
             let made = await Task.detached(priority: .utility) {
                 (
@@ -2645,8 +2651,10 @@ struct GalleryPage: View {
         // Turned, clear of the Dynamic Island at its side; its shade still
         // from edge to edge. A whole work's beside it: as far as the work.
         let trailing = beside.map { max(geo.size.width - $0 - Theme.gutter - 2, 0) } ?? insets.trailing
+        let ink = quiet ? lightness.map { FramedInk.scheme(lightness: $0, light: scheme == .light) } : nil
         return GalleryCaption(
-            work: work, polish: polish, sides: (insets.leading, trailing), plain: quiet, lines: beside == nil ? 2 : 4
+            work: work, polish: polish, sides: (insets.leading, trailing), plain: quiet, lines: beside == nil ? 2 : 4,
+            ink: ink
         )
         .padding(.bottom, max(insets.bottom, Self.turned(geo.size) ? 20 : 34))
         .frame(width: geo.size.width, height: geo.size.height, alignment: .bottom)
@@ -3607,11 +3615,12 @@ private struct GalleryCaption: View {
     var sides: (leading: CGFloat, trailing: CGFloat) = (0, 0)
     var plain = false
     var lines = 2
+    var ink: ColorScheme?
 
     private var item: Item { work.item }
 
     var body: some View {
-        GalleryCaptionText(title: title, artist: item.artist, sides: sides, plain: plain, lines: lines)
+        GalleryCaptionText(title: title, artist: item.artist, sides: sides, plain: plain, lines: lines, ink: ink)
     }
 
     private var title: String {
@@ -3716,6 +3725,9 @@ struct GalleryCaptionText: View {
     var plain = false
     /// The title's lines when plain: more beside a work than under it.
     var lines = 2
+    /// When plain, the mode whose ink is read on the work's ground
+    /// (`FramedInk`); nil, the phone's own.
+    var ink: ColorScheme?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -3741,7 +3753,8 @@ struct GalleryCaptionText: View {
             if !plain { shade }
         }
         // Light text on the shade in both modes.
-        .environment(\.colorScheme, plain ? scheme : .dark)
+        .environment(\.colorScheme, plain ? ink ?? scheme : .dark)
+        .animation(.easeOut(duration: 0.3), value: ink)
     }
 
     @Environment(\.colorScheme) private var scheme

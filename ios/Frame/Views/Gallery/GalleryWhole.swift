@@ -89,6 +89,36 @@ struct FramedPlace: Equatable {
     }
 }
 
+/// The ink of a whole work's caption: by how light its ground is under it
+/// (the work's glow over the paper or the dark), not by the phone's mode
+/// alone. On paper a dark work's glow is dark, and the dark ink on it was
+/// hard to read (Vermeer's Allegory and the joke's Rembrandt in the
+/// probe's shots of 2026-12-12); in the dark a drawing on white paper
+/// glows light.
+enum FramedInk {
+    /// How light a picture is, all of it as one (0 to 1).
+    nonisolated static func lightness(of picture: UIImage) -> CGFloat? {
+        guard let image = picture.cgImage, let tone = JokeTurn.tone(of: image) else { return nil }
+        return lightness(of: tone)
+    }
+
+    nonisolated static func lightness(of tone: UIColor) -> CGFloat {
+        var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0, alpha: CGFloat = 0
+        tone.getRed(&red, green: &green, blue: &blue, alpha: &alpha)
+        return 0.299 * red + 0.587 * green + 0.114 * blue
+    }
+
+    /// The mode whose ink is read on the ground of a work that light: the
+    /// glow lies at 0.62 over paper of 0.93, whole over the dark.
+    static func scheme(lightness: CGFloat, light: Bool) -> ColorScheme {
+        let ground = light ? 0.62 * lightness + 0.38 * 0.93 : 0.9 * lightness + 0.02
+        return ground > least ? .light : .dark
+    }
+
+    /// The darkest ground the dark ink is read on.
+    static let least: CGFloat = 0.55
+}
+
 /// A whole work's glow, where its page has the work.
 struct Lie {
     let edges: UIImage
