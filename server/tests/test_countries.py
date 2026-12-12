@@ -65,6 +65,81 @@ def test_an_artists_works_without_a_line_take_it_from_another() -> None:
     assert countries.country_of(_item(13, artist="Unknown")) == ""
 
 
+def test_an_artist_takes_the_country_most_of_their_works_say_under_any_spelling() -> None:
+    from frame_server.library.artists import ArtistNames, known_names, learn
+
+    before = known_names()
+    learn(
+        ArtistNames(
+            works={
+                "Petrus Testowy Rubens": {"a", "b", "c"},
+                "Testowy Rubens": {"d"},
+                "Petrus Testowy Rubens (Petrus Testowy Rubens)": {"e"},
+            }
+        )
+    )
+    try:
+        for n, bio in ((20, "Flemish, 1577–1640"), (21, "Flemish"), (22, "German, born Siegen")):
+            countries.remember(_item(n, artist="Petrus Testowy Rubens", artist_bio=bio))
+        # Another spelling with no line of its own: the most lines' country.
+        bare = Item(id="wmc:23", source="wmc", source_id="23", artist="Testowy Rubens")
+        assert countries.country_of(bare) == "be"
+        # Its own line still speaks for the work.
+        assert countries.country_of(_item(24, artist="Testowy Rubens", artist_bio="German")) == "de"
+        # A tie is nobody's, unless Wikidata says one of the two.
+        countries.remember(_item(25, artist="Hans Remis Testowy", artist_bio="German"))
+        countries.remember(_item(26, artist="Hans Remis Testowy", artist_bio="Swiss"))
+        tied = Item(id="wmc:27", source="wmc", source_id="27", artist="Hans Remis Testowy")
+        assert countries.country_of(tied) == ""
+        assert countries.chosen(["de", "ch"], told="ch") == "ch"
+        assert countries.chosen(["de", "ch", "de"], told="ch") == "de"
+        assert countries.chosen([], told="nl") == "nl"
+    finally:
+        learn(before)
+
+
+def test_wikidata_tells_the_country_of_an_artist_no_museum_lines() -> None:
+    from frame_server.library.artists import ArtistNames, known_names, learn
+
+    before = known_names()
+    learn(
+        ArtistNames(
+            works={"Jan Wikidatowy Testowy": {"a", "b"}}, ids={"Jan Wikidatowy Testowy": "Q999001"}
+        )
+    )
+    try:
+        countries.learn_people({"Q999001": "nl"})
+        bare = Item(
+            id="wmc:30",
+            source="wmc",
+            source_id="30",
+            artist="Jan Wikidatowy Testowy",
+            culture="Italy",
+        )
+        # Before the place the work was made.
+        assert countries.country_of(bare) == "nl"
+    finally:
+        countries.learn_people({})
+        learn(before)
+
+
+def test_wikidatas_states_are_todays_countries() -> None:
+    of = countries.of_wikidata
+    assert of([("", "Dutch Republic")], ("NL", "Netherlands")) == "nl"
+    assert of([("", "Republic of Florence")], ("IT", "Italy")) == "it"
+    # Rubens, born in Siegen: Flemish.
+    assert of([("", "Spanish Netherlands")], ("DE", "Germany")) == "be"
+    # Chagall: France, not the Russian Empire nor Belarus.
+    chagall = [("FR", "France"), ("", "statelessness"), ("", "Russian Empire")]
+    assert of(chagall, ("BY", "Belarus")) == "fr"
+    # Of several, where they were born; of a state of many, too.
+    assert of([("FR", "France"), ("ES", "Spain")], ("ES", "Spain")) == "es"
+    assert of([("", "Holy Roman Empire")], ("CZ", "Czech Republic")) == "cz"
+    assert of([("", "Austria-Hungary")], ("CZ", "Czech Republic")) == "cz"
+    assert of([], ("PL", "Poland")) == "pl"
+    assert of([], None) == ""
+
+
 def test_a_country_is_searched_and_suggested_with_its_count(tmp_path) -> None:
     lib = Library(tmp_path / "lib.db")
     lib.upsert(_item(1, artist="Guido Reni Testowy", artist_bio="Italian, 1575–1642"))
