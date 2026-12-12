@@ -219,9 +219,11 @@ struct FramedGroundLayer: View {
     /// gives it about the work: a small dark work's glow ended short of
     /// the screen's edge and the paper past it was a white band round a
     /// brown ground (the joke's film on a phone on its side, the probe's
-    /// shots of 2026-12-12). In the dark the glow fades into the dark.
+    /// shots of 2026-12-12).
     private func paper(_ ground: Color, _ tone: UIColor?) -> Color {
-        guard scheme == .light, let tone else { return ground }
+        // In the dark too: a drawing on white paper glows light, and the
+        // dark past its glow was a band at the screen's side.
+        guard let tone else { return ground }
         return ground.mix(with: Color(tone), by: Self.paperTone)
     }
 
