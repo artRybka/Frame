@@ -709,6 +709,7 @@ struct GalleryView: View {
         .onChange(of: gridOpen) { _, open in if open { used(.grid) } }
         // The work Galeria begins with is looked at too.
         .onChange(of: begun) { _, _ in lookedAtShown() }
+        .onChange(of: choosing) { _, now in if !now { lookedAtShown() } }
         // Its work on the screen: the card it comes in on may rise.
         .onChange(of: begun && windowShown && readyPage == shown?.id, initial: true) { _, now in
             GalleryEntry.ready = now
@@ -1538,7 +1539,7 @@ struct GalleryView: View {
     }
 
     private func lookedAtShown() {
-        guard begun, !grid, let shown, let index = shownIndex else { return }
+        guard begun, !choosing, !grid, let shown, let index = shownIndex else { return }
         joke.look([shown.id])
         placeJoke(after: index, keep: true)
     }
@@ -1968,7 +1969,8 @@ struct GalleryView: View {
     /// The work looked at now: the one on the whole screen while nothing
     /// is over it and Galeria is up.
     private var watched: String? {
-        guard begun, onScreen, scenePhase == .active, !grid, path.isEmpty, !joke.shown else { return nil }
+        // Nor while he is asked how he would see them (`GalleryChoice`).
+        guard begun, onScreen, !choosing, scenePhase == .active, !grid, path.isEmpty, !joke.shown else { return nil }
         return shown?.id
     }
 

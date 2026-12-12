@@ -170,7 +170,7 @@ struct GalleryChoice: View {
                 .padding(.leading, 6)
                 .padding(.top, 4)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .frame(height: tall)
+                .frame(minHeight: tall)
             }
             .padding(14)
             .background(Theme.card, in: RoundedRectangle(cornerRadius: 26, style: .continuous))

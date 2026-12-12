@@ -435,11 +435,25 @@ final class GalleryProbeTests: XCTestCase {
         shot("choice-03-on-its-side")
         XCUIDevice.shared.orientation = .portrait
         sleep(2)
+        // Whole works chosen: Galeria changes its way under the page
+        // going away, looked at frame by frame.
+        app.buttons["Gotowe"].tap()
+        for n in 0 ..< 14 { shot(String(format: "choice-04-whole-%02d", n)) }
+        sleep(2)
+        shot("choice-05-gallery-whole")
+        XCTAssertFalse(app.buttons["Gotowe"].exists)
+        // Asked again and back on the whole screen, for the other probes.
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(app.buttons["Gotowe"].waitForExistence(timeout: 20))
+        sleep(2)
+        shot("choice-06-asked-again")
+        XCTAssertTrue(app.buttons["Całe dzieło"].isSelected)
         app.buttons["Pełny ekran"].tap()
         sleep(1)
         app.buttons["Gotowe"].tap()
         sleep(3)
-        shot("choice-04-gallery")
+        shot("choice-07-gallery")
         XCTAssertFalse(app.buttons["Gotowe"].exists)
     }
 
