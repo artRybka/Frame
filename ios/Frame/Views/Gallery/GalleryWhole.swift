@@ -108,10 +108,11 @@ enum FramedInk {
         return 0.299 * red + 0.587 * green + 0.114 * blue
     }
 
-    /// The mode whose ink is read on the ground of a work that light: the
-    /// glow lies at 0.62 over paper of 0.93, whole over the dark.
+    /// The mode whose ink is read on the ground of a work that light: on
+    /// paper of 0.93 the work's colour and its glow over that
+    /// (`FramedGroundLayer.paperTone`, twice), in the dark the glow alone.
     static func scheme(lightness: CGFloat, light: Bool) -> ColorScheme {
-        let ground = light ? 0.62 * lightness + 0.38 * 0.93 : 0.9 * lightness + 0.02
+        let ground = light ? 0.8 * lightness + 0.18 : 0.9 * lightness + 0.02
         return ground > least ? .light : .dark
     }
 
@@ -124,11 +125,15 @@ struct Lie {
     let edges: UIImage
     let size: CGSize
     let offset: CGSize
+    /// The work's colour, all of it as one: on paper the ground past the
+    /// glow's reach is that colour's too (`FramedGroundLayer.paper`).
+    var tone: UIColor?
 
     struct Key: Equatable {
         let glow: ObjectIdentifier?
         let size: CGSize
         let offset: CGSize
+        var toned = false
     }
 }
 
@@ -190,7 +195,7 @@ struct FramedGroundLayer: View {
 
     private var film: some View {
         ZStack {
-            GalleryPage.toned(joke.tone ?? .black, light: scheme == .light)
+            paper(GalleryPage.toned(joke.tone ?? .black, light: scheme == .light), joke.tone)
             if let glow = joke.glow, let poster = joke.poster, box.width > 0 {
                 let place = FramedPlace(picture: poster.size, box: box, insets: insets)
                 Glow(edges: glow, size: place.size, offset: place.offset, spread: Glow.far)
@@ -201,9 +206,24 @@ struct FramedGroundLayer: View {
         .clipped()
     }
 
+    /// How much of the work's colour the paper past its glow has: what the
+    /// glow itself leaves of it (0.62 of 0.9).
+    static let paperTone: CGFloat = 0.56
+
+    /// On paper the ground has the work's colour all over, as its glow
+    /// gives it about the work: a small dark work's glow ended short of
+    /// the screen's edge and the paper past it was a white band round a
+    /// brown ground (the joke's film on a phone on its side, the probe's
+    /// shots of 2026-12-12). In the dark the glow fades into the dark.
+    private func paper(_ ground: Color, _ tone: UIColor?) -> Color {
+        guard scheme == .light, let tone else { return ground }
+        return ground.mix(with: Color(tone), by: Self.paperTone)
+    }
+
     private func own(_ work: RemoteItem) -> some View {
         ZStack {
-            GalleryPage.ground(of: work, light: scheme == .light)
+            paper(GalleryPage.ground(of: work, light: scheme == .light), ground.lies[work.id]?.tone)
+                .animation(.easeOut(duration: 0.35), value: ground.lies[work.id]?.tone != nil)
             // Told a moment after its page is laid: it comes in, never
             // all at once in the middle of a swipe.
             if let lie = ground.lies[work.id] {

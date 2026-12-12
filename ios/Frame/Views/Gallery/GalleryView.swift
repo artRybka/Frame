@@ -2225,8 +2225,9 @@ struct GalleryPage: View {
     /// The colours of the work's edges stretched far out and blurred, for
     /// behind the whole of it (`Glow`); made while it is shown.
     @State private var glow: UIImage?
-    /// How light the picture is: a whole work's caption takes its ink by it (`FramedInk`).
-    @State private var lightness: CGFloat?
+    /// The picture's colour, all of it as one: a whole work's caption takes its
+    /// ink by how light it is (`FramedInk`), and its paper its tone.
+    @State private var tone: UIColor?
     /// How far the work has drifted from where it was cut (points).
     @State private var pan: CGFloat = 0
     /// Each work comes a little closer and slowly draws back while it is
@@ -2401,8 +2402,8 @@ struct GalleryPage: View {
             // Whole works: every page laid has it, for the ground to flow
             // into the next one's as it comes.
             guard current || whole || framed, let picture = thumb ?? full else { return }
-            if framed, lightness == nil {
-                lightness = await Task.detached(priority: .utility) { FramedInk.lightness(of: picture) }.value
+            if framed, tone == nil {
+                tone = await Task.detached(priority: .utility) { picture.cgImage.flatMap { JokeTurn.tone(of: $0) } }.value
             }
             guard glow == nil else { return }
             if let made = Glow.wide[work.id] { glow = made; return }
@@ -2630,9 +2631,9 @@ struct GalleryPage: View {
         }
         // Galeria's ground under the whole works: this one's glow, where
         // this one lies.
-        .onChange(of: framed ? Lie.Key(glow: glow.map { ObjectIdentifier($0) }, size: place.size, offset: place.offset) : nil, initial: true) { _, key in
+        .onChange(of: framed ? Lie.Key(glow: glow.map { ObjectIdentifier($0) }, size: place.size, offset: place.offset, toned: tone != nil) : nil, initial: true) { _, key in
             guard let key, let glow, let grounds else { return }
-            grounds.keep(Lie(edges: glow, size: key.size, offset: key.offset), for: work.id)
+            grounds.keep(Lie(edges: glow, size: key.size, offset: key.offset, tone: tone), for: work.id)
         }
     }
 
@@ -2651,7 +2652,7 @@ struct GalleryPage: View {
         // Turned, clear of the Dynamic Island at its side; its shade still
         // from edge to edge. A whole work's beside it: as far as the work.
         let trailing = beside.map { max(geo.size.width - $0 - Theme.gutter - 2, 0) } ?? insets.trailing
-        let ink = quiet ? lightness.map { FramedInk.scheme(lightness: $0, light: scheme == .light) } : nil
+        let ink = quiet ? tone.map { FramedInk.scheme(lightness: FramedInk.lightness(of: $0), light: scheme == .light) } : nil
         return GalleryCaption(
             work: work, polish: polish, sides: (insets.leading, trailing), plain: quiet, lines: beside == nil ? 2 : 4,
             ink: ink
