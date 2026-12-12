@@ -151,7 +151,7 @@ struct GridPlaces: Equatable {
         guard self.columns != nil else {
             return hypot(CGFloat(n / columns - m / columns), CGFloat(n % columns - m % columns))
         }
-        let a = cell(n), b = cell(m), step = max(columns?.column ?? metrics.pitch, 1)
+        let a = cell(n), b = cell(m), step = max(self.columns?.column ?? metrics.pitch, 1)
         return hypot(a.midX - b.midX, a.midY - b.midY) / step
     }
 
