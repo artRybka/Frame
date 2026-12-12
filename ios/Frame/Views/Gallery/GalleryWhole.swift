@@ -40,6 +40,11 @@ struct FramedPlace: Equatable {
     static let besideMost: CGFloat = 340
     static let besideGap: CGFloat = 24
 
+    /// The heart in the screen's corner (`GalleryView.heartButton`): how
+    /// far in from the trailing edge and down from the top it reaches,
+    /// with a little air. A work never lies under it.
+    static let heart = CGSize(width: 54, height: 46)
+
     init(picture: CGSize, box: CGSize, insets: EdgeInsets) {
         let turned = box.width > box.height
         let top = max(insets.top, 20) + Self.gap
@@ -47,33 +52,40 @@ struct FramedPlace: Equatable {
         let foot = max(insets.bottom, turned ? 20 : 34)
         let side = max(Self.gap, insets.leading, insets.trailing)
         let wide = max(picture.width, 1), tall = max(picture.height, 1)
-        let under = CGSize(width: max(box.width - side * 2, 1), height: max(box.height - top - foot - Self.caption, 1))
-        let below = min(under.width / wide, under.height / tall)
-        // Beside it: the work down to the caption's own foot line.
-        let column = Self.besideLeast + Self.besideGap
-        let free = CGSize(width: max(box.width - side * 2 - column, 1), height: max(box.height - top - foot - Self.gap, 1))
-        let aside = min(free.width / wide, free.height / tall)
-        if turned, aside > below {
-            size = CGSize(width: wide * aside, height: tall * aside)
-            // In the screen's middle where the caption has its room at the
-            // side, else as far from it as the caption needs.
-            let x = max((box.width - size.width) / 2, side + column)
-            let y = top + (free.height - size.height) / 2
-            offset = CGSize(
-                width: x + size.width / 2 - box.width / 2,
-                height: y + size.height / 2 - box.height / 2
-            )
-            beside = min(x - Self.besideGap, side + Self.besideMost)
-            return
-        }
-        beside = nil
-        size = CGSize(width: wide * below, height: tall * below)
-        let x = side + (under.width - size.width) / 2
-        let y = top + (under.height - size.height) / 2
-        offset = CGSize(
-            width: x + size.width / 2 - box.width / 2,
-            height: y + size.height / 2 - box.height / 2
+        let heart = CGRect(
+            x: box.width - insets.trailing - Self.heart.width, y: 0,
+            width: insets.trailing + Self.heart.width, height: insets.top + Self.heart.height
         )
+        // As large as the room has it, in its middle.
+        func fit(_ room: CGRect) -> CGRect {
+            let scale = min(max(room.width, 1) / wide, max(room.height, 1) / tall)
+            let size = CGSize(width: wide * scale, height: tall * scale)
+            return CGRect(x: room.midX - size.width / 2, y: room.midY - size.height / 2, width: size.width, height: size.height)
+        }
+        // Clear of the heart: under it, or on a phone on its side beside
+        // it where that leaves more of the work.
+        func clear(_ room: CGRect) -> CGRect {
+            let lies = fit(room)
+            guard lies.intersects(heart) else { return lies }
+            let lower = fit(CGRect(x: room.minX, y: heart.maxY, width: room.width, height: room.maxY - heart.maxY))
+            guard turned else { return lower }
+            let narrower = fit(CGRect(x: room.minX, y: room.minY, width: heart.minX - room.minX, height: room.height))
+            return narrower.width > lower.width ? narrower : lower
+        }
+        let under = clear(CGRect(
+            x: side, y: top, width: box.width - side * 2, height: box.height - top - foot - Self.caption
+        ))
+        // Beside it: the work down to the caption's own foot line, in the
+        // middle of what the caption's column leaves.
+        let column = Self.besideLeast + Self.besideGap
+        let aside = clear(CGRect(
+            x: side + column, y: top, width: box.width - side * 2 - column, height: box.height - top - foot - Self.gap
+        ))
+        let apart = turned && aside.width > under.width
+        let lies = apart ? aside : under
+        beside = apart ? min(lies.minX - Self.besideGap, side + Self.besideMost) : nil
+        size = lies.size
+        offset = CGSize(width: lies.midX - box.width / 2, height: lies.midY - box.height / 2)
     }
 }
 

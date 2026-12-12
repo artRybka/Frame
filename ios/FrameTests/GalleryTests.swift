@@ -284,6 +284,9 @@ final class GalleryTests: XCTestCase {
             let wide = abs(lies.size.width - (screen.width - 2 * FramedPlace.gap)) < 0.01
             let tall = abs(lies.size.height - (floor - 62 - FramedPlace.gap)) < 0.01
             XCTAssertTrue(wide || tall)
+            // Never under the heart in the corner.
+            let right = screen.width / 2 + lies.offset.width + lies.size.width / 2
+            XCTAssertTrue(right <= screen.width - FramedPlace.heart.width + 0.001 || top >= 62 + FramedPlace.heart.height - 0.001)
         }
     }
 
@@ -334,6 +337,11 @@ final class GalleryTests: XCTestCase {
             XCTAssertGreaterThanOrEqual(top, 20 + FramedPlace.gap - 0.001)
             XCTAssertLessThanOrEqual(top + lies.size.height, box.height - 21 - FramedPlace.gap + 0.001)
             XCTAssertEqual(lies.size.width / lies.size.height, picture.width / picture.height, accuracy: 0.001)
+            // Never under the heart in the corner.
+            XCTAssertTrue(
+                left + lies.size.width <= box.width - 62 - FramedPlace.heart.width + 0.001
+                    || top >= FramedPlace.heart.height - 0.001
+            )
             // Larger than with the caption under it.
             XCTAssertGreaterThan(lies.size.height, box.height - 20 - FramedPlace.gap - 21 - FramedPlace.caption)
         }

@@ -212,7 +212,7 @@ struct GalleryGrid: View, Equatable {
             quiet.disablesAnimations = true
             withTransaction(quiet) { scroll.scrollTo(y: y) }
             self.middle = (middle.row, pitch)
-            let at = (columns == nil ? nil : held?.cell) ?? Int(middle.row) * GridMetrics.columns + 1 - lead
+            let at = (columns == nil ? nil : held.map { $0.cell - lead }) ?? Int(middle.row) * GridMetrics.columns + 1 - lead
             let there = works.indices.contains(at) ? works[at].id : "-"
             GalleryLog.note(
                 "grid turned: row \(String(format: "%.2f", middle.row)) at the middle (\(there)), scrolled to \(Int(y)), "
