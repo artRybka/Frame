@@ -1788,7 +1788,7 @@ actor DemoBackend: FrameBackend {
             hits.append(
                 TermHit(
                     kind: term.kind, key: term.key, name: term.name,
-                    detail: term.words.prefix(3).joined(separator: ", "), count: count
+                    detail: DemoDiscover.people[term.key] ?? term.words.prefix(3).joined(separator: ", "), count: count
                 )
             )
         }

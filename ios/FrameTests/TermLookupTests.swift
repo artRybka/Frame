@@ -269,6 +269,29 @@ final class TermLookupTests: XCTestCase {
         )
     }
 
+    /// A country comes right under the words typed, before the artists, and
+    /// its chip is a term of the rules (Mateusz 2026-12-12: "Włoch",
+    /// "Włochy" with the country's flag).
+    func testACountryIsUnderTheWordsAndATermOfTheRules() {
+        let hits = [
+            TermHit(kind: "artist", key: "Ludwig Holbein", name: "Ludwig Holbein"),
+            TermHit(kind: "country", key: "country:nl", name: "Holandia", detail: "Holendrzy", count: 3),
+            TermHit(kind: "word", key: "hol", name: "hol"),
+        ]
+        XCTAssertEqual(
+            TermSuggestions.ordered(hits, typed: "hol").map(\.key), ["hol", "country:nl", "Ludwig Holbein"]
+        )
+        let chip = hits[1].token
+        XCTAssertEqual(chip.kindName, "Kraj")
+        var rules = PlaylistRules()
+        rules.setTokens([chip])
+        XCTAssertEqual(rules.terms, ["country:nl"])
+        XCTAssertEqual(rules.tokens(names: ["country:nl": "Holandia"]).first?.kind, "country")
+        XCTAssertNotNil(CountryFlag.image("country:nl"))
+        XCTAssertNotNil(CountryFlag.image("country:low-countries"))
+        XCTAssertNil(CountryFlag.image("country:tibet"))  // a globe
+    }
+
     /// The museums' artists are artists like any other, and one that is an
     /// artist already suggested, spelled otherwise, is left out (Mateusz
     /// 2026-11-19: "Van gogh · Artysta z muzeów" under Vincent van Gogh).

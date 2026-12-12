@@ -3603,7 +3603,7 @@ struct TermInfo: Codable, Hashable, Sendable, Identifiable {
 
 /// What typed words could mean, `GET /api/terms?q=`.
 struct TermHit: Codable, Hashable, Sendable, Identifiable {
-    let kind: String  // artist | title | style | subject | period | technique | word
+    let kind: String  // artist | title | style | subject | period | technique | country | word
     let key: String
     let name: String
     var detail: String = ""
@@ -3662,6 +3662,7 @@ struct SearchToken: Codable, Hashable, Sendable, Identifiable {
         case "subject", "legacy-subject": "Temat"
         case "period": "Epoka"
         case "technique": "Technika"
+        case "country": "Kraj"
         case "tag": "Wyróżnienie"
         case "mine": "Moje"
         case "museum": "Muzeum"
@@ -3686,6 +3687,8 @@ struct SearchToken: Codable, Hashable, Sendable, Identifiable {
         case "subject", "legacy-subject": "photo"
         case "period": "calendar"
         case "technique": "scribble.variable"
+        // Drawn as the country's own flag where there is room (`CountryFlag`).
+        case "country": "flag"
         case "tag": "star.fill"
         case "mine": MineTerm.named(key)?.icon ?? "person.crop.circle"
         case "museum", SearchToken.museumOut: "building.columns"
@@ -3892,7 +3895,7 @@ extension PlaylistRules {
     /// Puts chips back into the rules.
     mutating func setTokens(_ tokens: [SearchToken]) {
         artists = tokens.filter { $0.kind == "artist" }.map(\.key)
-        terms = tokens.filter { ["style", "subject", "period", "technique", "tag", "mine"].contains($0.kind) }.map(\.key)
+        terms = tokens.filter { ["style", "subject", "period", "technique", "country", "tag", "mine"].contains($0.kind) }.map(\.key)
         styles = tokens.filter { $0.kind == "legacy-style" }.map(\.key)
         subjects = tokens.filter { $0.kind == "legacy-subject" }.map(\.key)
         let before = Set(SearchPhrases.tokens(query))

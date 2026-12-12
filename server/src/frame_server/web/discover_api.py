@@ -33,6 +33,7 @@ from ..library import (
     PlaylistKind,
     PlaylistRules,
     PlaylistSummary,
+    countries,
     day_picks,
     zoom,
 )
@@ -246,7 +247,7 @@ class TermInfo(BaseModel):
 
 
 class TermHit(BaseModel):
-    #: "artist", "style", "subject", "period", "technique" or "word".
+    #: "artist", "style", "subject", "period", "technique", "country" or "word".
     kind: str
     #: The term's key, the artist's name or the word.
     key: str
@@ -1240,6 +1241,19 @@ def _term_hits(
     hits = [
         TermHit(kind="artist", key=name, name=name, count=count)
         for name, count in index.artists(text, limit=4)
+    ]
+    # Countries by any of their ways ("Włoch", "włoskie", "Italy"), right
+    # after the artists (Mateusz 2026-12-12: "ikonka flagi kraju, nazwa").
+    hits += [
+        TermHit(
+            kind="country",
+            key=found.term,
+            name=found.name,
+            detail=found.people,
+            count=index.term_count(found.term),
+        )
+        for found in countries.typed(words)[:2]
+        if not gone()
     ]
     # A keyword that is an artist's name ("Johannes Vermeer", "johannes
     # vermeer's") is their row already (Mateusz 2026-11-09).

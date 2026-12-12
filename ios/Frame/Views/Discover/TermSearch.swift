@@ -851,17 +851,26 @@ struct TermSuggestions: View {
             // count (Mateusz 2026-11-19: "9+ zamiast samego 9").
             countMore: hit.kind == "word" && lookup.looks,
             thumb: titled ? hit.item : nil,
+            flag: hit.kind == "country" ? hit.key : nil,
             chosen: chosen
         ) { pick(hit.token, fromMuseums: fromMuseums) }
     }
 
     private func row(
         mark tokenKind: String, icon: String, title: String, kind: String, detail: String, count: Int?,
-        countText: String? = nil, countMore: Bool = false, thumb: String? = nil, chosen: Bool = false, action: @escaping () -> Void
+        countText: String? = nil, countMore: Bool = false, thumb: String? = nil, flag: String? = nil,
+        chosen: Bool = false, action: @escaping () -> Void
     ) -> some View {
         Button(action: action) {
             HStack(spacing: 10) {
-                if let thumb {
+                if let flag {
+                    // A country: its flag, round in a ring like a work's
+                    // miniature (Mateusz 2026-12-12 chose variant A).
+                    CountryFlag(key: flag, side: 18)
+                        .padding(3)
+                        .overlay { Circle().strokeBorder(Theme.ink, lineWidth: 1.7) }
+                        .frame(width: 22)
+                } else if let thumb {
                     // A work's title: its picture in a circle in the mark's
                     // place, near enough that a print's margin stays outside
                     // (Mateusz 2026-11-19).
@@ -925,16 +934,18 @@ struct TermSuggestions: View {
     }
 
     /// The catalogue's suggestions in order A (Mateusz 2026-11-19): the
-    /// words typed, artists, works, keywords, groups; each kind as the
-    /// server sent it.
+    /// words typed, countries (2026-12-12), artists, works, keywords,
+    /// groups; each kind as the server sent it.
     static func ordered(_ hits: [TermHit], typed: String) -> [TermHit] {
         func rank(_ hit: TermHit) -> Int {
             switch hit.kind {
             case "mine": -1  // "Nowe w katalogu": asked for by its words
-            case "word": hit.key == typed ? 0 : 3
-            case "artist": 1
-            case SearchToken.titleKind: 2
-            default: 4
+            case "word": hit.key == typed ? 0 : 4
+            // Right under the words typed (Mateusz 2026-12-12).
+            case "country": 1
+            case "artist": 2
+            case SearchToken.titleKind: 3
+            default: 5
             }
         }
         return hits.enumerated().sorted { (rank($0.element), $0.offset) < (rank($1.element), $1.offset) }.map(\.element)
@@ -961,6 +972,8 @@ struct TokenSummary: View {
                     HStack(spacing: 4) {
                         if item.token.kind == "color" {
                             ColorTagDot(tag: item.token.key, size: 8, stroke: nil)
+                        } else if item.token.kind == "country" {
+                            CountryFlag(key: item.token.key, side: 11)
                         }
                         Text(bound: item.name).lineLimit(1)
                     }

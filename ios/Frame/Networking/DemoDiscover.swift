@@ -116,6 +116,19 @@ enum DemoDiscover {
         term("technique:photography", "technique", "Fotografia", ["photograph"]),
         term("technique:sculpture", "technique", "Rzeźba", ["sculpture", "statue"]),
         term("technique:decorative", "technique", "Ceramika i rzemiosło", ["ceramic", "porcelain", "textile"]),
+        // Countries, by the author's line ("Dutch, …") or the work's culture.
+        term("country:it", "country", "Włochy", ["italian", "italy", "włoch", "włoski", "włoszka", "włosi"]),
+        term("country:nl", "country", "Holandia", ["dutch", "netherlands", "holender", "holenderski", "holenderka"]),
+        term("country:fr", "country", "Francja", ["french", "france", "francuz", "francuski", "francuzka"]),
+        term("country:gb", "country", "Wielka Brytania", ["british", "england", "brytyjczyk", "brytyjski", "anglia"]),
+        term("country:cz", "country", "Czechy", ["czech", "bohemia", "czeski", "czeszka"]),
+        term("country:jp", "country", "Japonia", ["japanese", "japan", "japończyk", "japoński", "japonka"]),
+    ]
+
+    /// A country's people, the line under its suggestion.
+    static let people = [
+        "country:it": "Włosi", "country:nl": "Holendrzy", "country:fr": "Francuzi",
+        "country:gb": "Brytyjczycy", "country:cz": "Czesi", "country:jp": "Japończycy",
     ]
 
     static let themes: [ArtTheme] = [
@@ -233,6 +246,10 @@ enum DemoDiscover {
         return groups.values.allSatisfy { terms in
             terms.contains { term in
                 if term.key == "technique:manuscripts" { return isManuscript(item) }
+                if term.kind == "country", let word = term.words.first {
+                    let line = item.artistBio.lowercased()
+                    return line.hasPrefix(word) || (line.isEmpty && item.culture.lowercased().contains(word))
+                }
                 if term.yearFrom != nil || term.yearTo != nil {
                     guard let year = item.year else { return false }
                     return year >= (term.yearFrom ?? Int.min) && year <= (term.yearTo ?? Int.max)

@@ -27,6 +27,7 @@ from collections.abc import Callable, Hashable, Iterable, Iterator
 
 from .artists import known_names, name_key
 from .colors import colour_needs, has_colours, meets
+from .countries import remember as remember_country
 from .given_names import given
 from .memo import PerItem
 from .models import MINE, Item, PlaylistRules
@@ -215,6 +216,8 @@ class SearchIndex:
             entries.discard(n)
 
     def _add(self, item: Item) -> None:
+        # Before any country is asked of the index (its atoms are made after).
+        remember_country(item)
         n = len(self._items)
         self._items.append(item)
         self._entry[item.id] = n
@@ -409,6 +412,7 @@ class SearchIndex:
             or found.key == HIGHLIGHT
             or found.year_from is not None
             or found.year_to is not None
+            or found.kind == "country"
             or not found.words
         ):
             return None
