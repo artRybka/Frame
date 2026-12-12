@@ -213,6 +213,11 @@ struct FramedGroundLayer: View {
     /// that and the whole glow on it, every ground on paper was a grey
     /// and the paper gone, the probe's shots of 2026-12-12).
     static let paperTone: CGFloat = 0.35
+    /// In the dark the whole glow lies on the ground, so the ground has
+    /// nearly as much of the work's colour as the glow gives: with a
+    /// third of it, a drawing on white paper still had a grey band at the
+    /// screen's side past its glow (the probe's shots of 2026-12-12).
+    static let darkTone: CGFloat = 0.8
     static let paperGlow: CGFloat = 0.4
 
     /// On paper the ground has the work's colour all over, as its glow
@@ -224,7 +229,7 @@ struct FramedGroundLayer: View {
         // In the dark too: a drawing on white paper glows light, and the
         // dark past its glow was a band at the screen's side.
         guard let tone else { return ground }
-        return ground.mix(with: Color(tone), by: Self.paperTone)
+        return ground.mix(with: Color(tone), by: scheme == .light ? Self.paperTone : Self.darkTone)
     }
 
     private func own(_ work: RemoteItem) -> some View {
