@@ -378,7 +378,7 @@ jobs:
         run: |
           mkdir -p shots /tmp/frame-gallery
           # `gallery-turn` alone: only the phone turned (testTheTurns).
-          parts="testTheWaysBetweenTheTwoViews testTheSweepByItself testAThumbnailOfAnotherShape testTheSwipeOutToDiscover testTheTurns testTheWholeWorksWays testTheWholeWorksTurns testTheWholeWorksJoke testTheWholeWorksHints"
+          parts="testTheWaysBetweenTheTwoViews testTheSweepByItself testAThumbnailOfAnotherShape testTheSwipeOutToDiscover testTheTurns testTheWholeWorksWays testTheWholeWorksTurns testTheWholeWorksJoke testTheWholeWorksHints testTheChoice"
           if [[ "$ONLY" == *gallery-turn* && "$ONLY" != *gallery-probe* ]]; then parts="testTheTurns"; fi
           xcodebuild build-for-testing -project Frame.xcodeproj -scheme FramePull \
             -destination "id=$UDID" -derivedDataPath build \

@@ -141,6 +141,8 @@ struct GalleryView: View {
     /// The owner's joke: a film that comes as the next work (`JokeTurn`).
     @State private var joke = JokeTurn()
     @State private var onScreen = false
+    /// The choice between the two ways with a work is up (`GalleryChoice`).
+    @State private var choosing = false
     /// How long each work is looked at (`GalleryLooks`).
     @State private var meter = LookMeter()
     /// The work on the screen while nothing moved it but a finger, and the
@@ -209,7 +211,7 @@ struct GalleryView: View {
     /// the owner's test on, every hint instead (`test`).
     private func hint() async {
         let testing = GalleryTip.testing
-        guard hintsOn || testing, onScreen, begun, tip == nil, peek == nil, path.isEmpty, !joke.shown,
+        guard hintsOn || testing, onScreen, !choosing, begun, tip == nil, peek == nil, path.isEmpty, !joke.shown,
               hand == .idle, !works.isEmpty
         else { return }
         if testing {
@@ -633,7 +635,13 @@ struct GalleryView: View {
         // Its stock waits while another tab is up: the covers there go
         // first (Mateusz 2026-11-27: "Miniaturki okładek playlist i w
         // odkrywaj wczytują się wolniej").
-        .onAppear { ImageLoader.holdAhead(false); onScreen = true; cutAhead() }
+        .onAppear {
+            ImageLoader.holdAhead(false); onScreen = true; cutAhead()
+            if GalleryMode.asks(demo: model.backend.isDemo) { choosing = true }
+        }
+        .fullScreenCover(isPresented: $choosing) {
+            GalleryChoice { choosing = false }
+        }
         // It turns with the phone, and so do the cards opened from it,
         // laid in two columns on their side (`Turning`).
         .onChange(of: onScreen, initial: true) { _, up in Turning.galleryUp = up }
@@ -697,7 +705,7 @@ struct GalleryView: View {
             if let set = try? await model.backend.galleryHints() { hintsOn = set.on }
         }
         // A hint, once the work (or the grid) has lain still a moment.
-        .task(id: "\(hintsOn) \(onScreen) \(begun) \(gridOpen) \(position ?? "") \(tipEpoch)") { await hint() }
+        .task(id: "\(hintsOn) \(onScreen) \(choosing) \(begun) \(gridOpen) \(position ?? "") \(tipEpoch)") { await hint() }
         .onChange(of: gridOpen) { _, open in if open { used(.grid) } }
         // The work Galeria begins with is looked at too.
         .onChange(of: begun) { _, _ in lookedAtShown() }

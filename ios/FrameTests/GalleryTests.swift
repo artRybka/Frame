@@ -394,4 +394,10 @@ final class GalleryTests: XCTestCase {
         XCTAssertEqual(FramedInk.lightness(of: UIColor.white), 1, accuracy: 0.01)
         XCTAssertEqual(FramedInk.lightness(of: UIColor.black), 0, accuracy: 0.01)
     }
+
+    /// The demo's Galeria (the shots, the probes) is never asked which way
+    /// it shows its works unless a probe asks for the question.
+    func testTheDemoIsNotAskedHowItShowsItsWorks() {
+        XCTAssertFalse(GalleryMode.asks(demo: true))
+    }
 }

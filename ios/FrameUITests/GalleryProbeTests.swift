@@ -413,6 +413,36 @@ final class GalleryProbeTests: XCTestCase {
         }
     }
 
+    /// The choice between the two ways with a work, asked at Galeria's
+    /// first coming (`GalleryChoice`; `-galleryChoice YES` asks the demo).
+    /// It ends as it began, on the whole screen: what is chosen is kept
+    /// on the simulator, and the other probes go by it.
+    @MainActor
+    func testTheChoice() throws {
+        try? FileManager.default.createDirectory(atPath: Self.folder, withIntermediateDirectories: true)
+        let app = XCUIApplication()
+        app.launchArguments = ["-demo", "YES", "-screen", "gallery", "-galleryChoice", "YES"]
+        app.launch()
+        XCTAssertTrue(app.buttons["Gotowe"].waitForExistence(timeout: 20))
+        sleep(2)
+        shot("choice-01-asked")
+        app.buttons["Całe dzieło"].tap()
+        sleep(1)
+        shot("choice-02-whole")
+        XCTAssertTrue(app.buttons["Całe dzieło"].isSelected)
+        XCUIDevice.shared.orientation = .landscapeLeft
+        sleep(2)
+        shot("choice-03-on-its-side")
+        XCUIDevice.shared.orientation = .portrait
+        sleep(2)
+        app.buttons["Pełny ekran"].tap()
+        sleep(1)
+        app.buttons["Gotowe"].tap()
+        sleep(3)
+        shot("choice-04-gallery")
+        XCTAssertFalse(app.buttons["Gotowe"].exists)
+    }
+
     /// The same run of swipes made by the app itself (`-gallerySweep`),
     /// each a quarter of a second: the test's finger waits for the app to
     /// rest between swipes and may be too slow for a quick run.
