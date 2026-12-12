@@ -284,6 +284,7 @@ jobs:
             capture search-photo 12 "search-photo-$appearance"
             capture search-typed 10 "search-typed-$appearance" -typed "van gogh"
             capture search-typed 10 "search-typed-title-$appearance" -typed water
+            capture search-typed 10 "search-typed-country-$appearance" -typed hol
             capture search-like 10 "search-like-$appearance"
             capture search-like 10 "search-like-subject-$appearance" -likeBy subject
             capture search-like 10 "search-like-style-$appearance" -likeBy style
