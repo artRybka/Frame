@@ -421,7 +421,10 @@ final class GalleryProbeTests: XCTestCase {
     func testTheChoice() throws {
         try? FileManager.default.createDirectory(atPath: Self.folder, withIntermediateDirectories: true)
         let app = XCUIApplication()
-        app.launchArguments = ["-demo", "YES", "-screen", "gallery", "-galleryChoice", "YES"]
+        app.launchArguments = [
+            "-demo", "YES", "-screen", "gallery", "-galleryChoice", "YES",
+            "-galleryLog", "\(Self.folder)/gallery-choice.log",
+        ]
         app.launch()
         XCTAssertTrue(app.buttons["Gotowe"].waitForExistence(timeout: 20))
         sleep(2)
@@ -455,6 +458,8 @@ final class GalleryProbeTests: XCTestCase {
         sleep(3)
         shot("choice-07-gallery")
         XCTAssertFalse(app.buttons["Gotowe"].exists)
+        sleep(7)
+        shot("choice-08-gallery-later")
     }
 
     /// The same run of swipes made by the app itself (`-gallerySweep`),
