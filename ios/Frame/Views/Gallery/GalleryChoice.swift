@@ -1,6 +1,14 @@
 import SwiftUI
 import UIKit
 
+/// Whether the choice between Galeria's two ways is up: `RootView` puts
+/// it up over everything when Galeria first comes, and Galeria counts no
+/// look and gives no hint under it.
+@MainActor @Observable final class GalleryAsk {
+    static let shared = GalleryAsk()
+    var up = false
+}
+
 /// The choice between Galeria's two ways with its works, asked once, the
 /// first time Galeria comes after the update that brought the second
 /// (Mateusz 2026-12-12 10:42 UTC: "Przy pierwszym uruchomieniu po

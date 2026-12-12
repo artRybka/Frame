@@ -250,6 +250,17 @@ struct RootView: View {
             default: break
             }
         }
+        // How Galeria shows its works, asked once, when it first comes
+        // (`GalleryChoice`).
+        .onChange(of: tab, initial: true) { _, now in
+            if now == .gallery, GalleryMode.asks(demo: model.backend.isDemo) { GalleryAsk.shared.up = true }
+        }
+        .fullScreenCover(isPresented: Binding(
+            get: { GalleryAsk.shared.up },
+            set: { GalleryAsk.shared.up = $0 }
+        )) {
+            GalleryChoice { GalleryAsk.shared.up = false }
+        }
         // An invitation to the frame opened from its QR code or link.
         .sheet(item: Binding(
             get: { model.invitation },

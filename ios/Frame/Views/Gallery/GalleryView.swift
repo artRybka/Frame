@@ -141,8 +141,11 @@ struct GalleryView: View {
     /// The owner's joke: a film that comes as the next work (`JokeTurn`).
     @State private var joke = JokeTurn()
     @State private var onScreen = false
-    /// The choice between the two ways with a work is up (`GalleryChoice`).
-    @State private var choosing = false
+    /// The choice between the two ways with a work is up (`GalleryChoice`,
+    /// put up by `RootView`: a cover of Galeria's own, even one never up,
+    /// kept its pages from being laid out at all on the simulator, black
+    /// with "not there" in the log, 2026-12-12).
+    private var choosing: Bool { GalleryAsk.shared.up }
     /// How long each work is looked at (`GalleryLooks`).
     @State private var meter = LookMeter()
     /// The work on the screen while nothing moved it but a finger, and the
@@ -635,13 +638,7 @@ struct GalleryView: View {
         // Its stock waits while another tab is up: the covers there go
         // first (Mateusz 2026-11-27: "Miniaturki okładek playlist i w
         // odkrywaj wczytują się wolniej").
-        .onAppear {
-            ImageLoader.holdAhead(false); onScreen = true; cutAhead()
-            if GalleryMode.asks(demo: model.backend.isDemo) { choosing = true }
-        }
-        .fullScreenCover(isPresented: $choosing) {
-            GalleryChoice { choosing = false }
-        }
+        .onAppear { ImageLoader.holdAhead(false); onScreen = true; cutAhead() }
         // It turns with the phone, and so do the cards opened from it,
         // laid in two columns on their side (`Turning`).
         .onChange(of: onScreen, initial: true) { _, up in Turning.galleryUp = up }
