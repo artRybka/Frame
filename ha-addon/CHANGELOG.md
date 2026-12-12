@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.145.602
+
+- Szukaj po kraju: kraj autora przechodzi na wszystkie jego dzieła, także te, w których opisie go brakuje.
+
 ## 1.145.601
 
 - Szukaj po kraju: wpisana nazwa kraju podpowiada wiersz „Kraj” z flagą, a żeton z flagą pokazuje dzieła z tego kraju (serwer: termin `country:<kod>` w podpowiedziach i filtrze wyszukiwania).

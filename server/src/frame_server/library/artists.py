@@ -864,6 +864,10 @@ class ArtistNames:
         """The person ``name`` is among the catalogue's artists, if any."""
         return self._person.get(name_key(name)) if name else None
 
+    def person_of_key(self, key: frozenset[str]) -> int | None:
+        """The person whose name has the words ``key`` (:func:`name_key`)."""
+        return self._person.get(key)
+
     def keys_of(self, person: int) -> list[frozenset[str]]:
         """The name words (:func:`name_key`) of every spelling of ``person``:
         a name with one of them is that person (:meth:`alike`)."""

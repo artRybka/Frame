@@ -27,6 +27,7 @@ from typing import Any, Literal, NamedTuple
 from .. import local
 from .artists import IDS_STATE, PEOPLE_STATE, known_names, learn, made_by
 from .colors import has_colours
+from .countries import learn_people
 from .duplicates import Works, better, dedupe, regroups
 from .good import good_first, worth
 from .images import said_side
@@ -1765,6 +1766,7 @@ class Library:
             titles,
         )
         learn(index.names)  # who is who for the searches, too
+        learn_people({qid: str(known.get("from") or "") for qid, known in people.items()})
         self._term_index_built_at = time.monotonic()
         return index
 

@@ -30,6 +30,7 @@ import httpx
 
 from .births import asked_as, search_name
 from .library.artists import IDS_STATE, PEOPLE_STATE, is_artist
+from .library.countries import of_wikidata
 from .library.hosts import Resting
 from .library.wikidata import API
 
@@ -96,6 +97,20 @@ FACTS = """SELECT ?item ?human ?born ?died ?en ?pl WHERE {
   OPTIONAL { ?item wdt:P570 ?d. BIND(YEAR(?d) AS ?died) }
   OPTIONAL { ?item rdfs:label ?en. FILTER(LANG(?en) = "en") }
   OPTIONAL { ?item rdfs:label ?pl. FILTER(LANG(?pl) = "pl") }
+}"""
+#: Of each person their citizenships and their birthplace's country, each
+#: with its ISO code (none of a state gone) and English name, for Szukaj's
+#: countries (``library.countries.of_wikidata``; Mateusz 2026-12-12: an
+#: artist's works no museum's line is with take their country).
+WHENCE = """SELECT ?item ?c ?ciso ?cen ?b ?biso ?ben WHERE {
+  VALUES ?item { %s }
+  { ?item wdt:P27 ?c.
+    OPTIONAL { ?c wdt:P297 ?ciso }
+    OPTIONAL { ?c rdfs:label ?cen. FILTER(LANG(?cen) = "en") } }
+  UNION
+  { ?item wdt:P19/wdt:P17 ?b.
+    OPTIONAL { ?b wdt:P297 ?biso }
+    OPTIONAL { ?b rdfs:label ?ben. FILTER(LANG(?ben) = "en") } }
 }"""
 #: Items asked about in one query.
 FACTS_BATCH = 200
@@ -243,6 +258,8 @@ class ArtistPeople:
             self.ask_again()
             wanted = self.wanted()[:limit]
             if not wanted:
+                if self._whence(quiet):
+                    self.library.refresh_names()
                 return 0
             started = time.monotonic()
             log.info("artist people %s: asking Wikidata about %d spellings", why, len(wanted))
@@ -278,7 +295,8 @@ class ArtistPeople:
                 asked,
                 time.monotonic() - started,
             )
-            if asked:
+            whence = self._whence(quiet)
+            if asked or whence:
                 self.library.refresh_names()
             return found
         finally:
@@ -312,6 +330,66 @@ class ArtistPeople:
         elif again:
             self.library.set_state(AGAIN_KEY, [])
         return got
+
+    def _whence(self, quiet: Callable[[], bool] = lambda: True) -> int:
+        """Asks where the people found and not yet asked are from (kept as
+        their ``from``, "" for nowhere Szukaj knows); how many were asked."""
+        people = self.people()
+        wanted = sorted(qid for qid, known in people.items() if "from" not in known)
+        if not wanted:
+            return 0
+        asked = 0
+        with self.http() as http:
+            for start in range(0, len(wanted), FACTS_BATCH):
+                if not quiet():
+                    break
+                batch = wanted[start : start + FACTS_BATCH]
+                try:
+                    whence = self._whence_of(http, batch)
+                except (httpx.HTTPError, ValueError) as err:
+                    log.info("artist people: where from: %s; the rest next time", err)
+                    break
+                people = self.people()
+                for qid in batch:
+                    if qid in people:
+                        people[qid] = {**people[qid], "from": whence.get(qid, "")}
+                self.library.set_state(PEOPLE_STATE, people)
+                asked += len(batch)
+        found = sum(1 for known in self.people().values() if known.get("from"))
+        log.info("artist people: asked where %d are from; %d known in all", asked, found)
+        return asked
+
+    def _whence_of(self, http: httpx.Client, ids: list[str]) -> dict[str, str]:
+        """Each of ``ids``' country key (``countries.of_wikidata``)."""
+        query = WHENCE % " ".join(f"wd:{qid}" for qid in ids if re.fullmatch(r"Q\d+", qid))
+        resp = self._send(
+            lambda: http.post(
+                SPARQL,
+                data={"query": query},
+                headers={"Accept": "application/sparql-results+json"},
+                timeout=60,
+            )
+        )
+        citizen: dict[str, dict[str, tuple[str, str]]] = {}
+        born: dict[str, dict[str, tuple[str, str]]] = {}
+        for row in resp.json().get("results", {}).get("bindings") or []:
+            qid = str(row.get("item", {}).get("value", "")).rsplit("/", 1)[-1]
+            for state, iso, name, into in (
+                ("c", "ciso", "cen", citizen),
+                ("b", "biso", "ben", born),
+            ):
+                if where := row.get(state, {}).get("value"):
+                    told = (row.get(iso, {}).get("value", ""), row.get(name, {}).get("value", ""))
+                    kept = into.setdefault(qid, {}).get(where)
+                    # A state with an ISO code among its rows is still there.
+                    if kept is None or (told[0] and not kept[0]):
+                        into[qid][where] = told
+        out: dict[str, str] = {}
+        for qid in ids:
+            places = list(born.get(qid, {}).values())
+            home = next((p for p in places if p[0]), places[0] if places else None)
+            out[qid] = of_wikidata(list(citizen.get(qid, {}).values()), home)
+        return out
 
     @staticmethod
     def _choose(hits: list[tuple[str, str]], facts: dict[str, Facts], years: list[int]) -> str:

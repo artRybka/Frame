@@ -18,6 +18,7 @@ their own, under the flags of both their heirs, and Flanders is Belgium.
 from __future__ import annotations
 
 import re
+from collections import Counter
 from dataclasses import dataclass
 from functools import cache, lru_cache
 
@@ -220,9 +221,17 @@ def _of_culture(culture: str) -> str:
     return best[1]
 
 
-#: An artist (``artists.name_key``) -> the country their line says, from
-#: any of their works seen: their works without a line take it.
-_ARTISTS: dict[frozenset[str], str] = {}
+#: Each artist (``artists.name_key``): the country each of their works'
+#: lines says, by the work. Their works without a line take the one most
+#: of them say, under any spelling of the same person (Mateusz 2026-12-12:
+#: one work saying he is German says it of the others).
+_VOTES: dict[frozenset[str], dict[str, str]] = {}
+#: Each Wikidata person (``artist_people``): their country, "" for none.
+_PEOPLE: dict[str, str] = {}
+#: What each artist's works without a line take, worked out once (cleared
+#: when a line or Wikidata says more, or the artists are counted anew).
+_settled: dict[frozenset[str], str] = {}
+_settled_by: list[object] = [None]
 
 
 def _artist_key(item: Item) -> frozenset[str] | None:
@@ -237,16 +246,106 @@ def remember(item: Item) -> None:
     """Notes the country ``item``'s artist's line says, for their works
     with none (the catalogue's search index calls it for every work)."""
     if (found := _of_bio(item.artist_bio)) and (key := _artist_key(item)) is not None:
-        _ARTISTS[key] = found
+        votes = _VOTES.setdefault(key, {})
+        if votes.get(item.id) != found:
+            votes[item.id] = found
+            _settled.clear()
+
+
+def learn_people(people: dict[str, str]) -> None:
+    """Each Wikidata person's country (``artist_people``: their citizenship,
+    or where they were born)."""
+    if people != _PEOPLE:
+        _PEOPLE.clear()
+        _PEOPLE.update(people)
+        _settled.clear()
+
+
+def chosen(votes: list[str], told: str = "") -> str:
+    """The country most of ``votes`` say; of a tie the one Wikidata
+    ``told`` if it is among them, else none."""
+    counts = Counter(votes).most_common()
+    if not counts:
+        return told
+    best = [c for c, n in counts if n == counts[0][1]]
+    if len(best) == 1:
+        return best[0]
+    return told if told in best else ""
+
+
+def _of_artist(key: frozenset[str]) -> str:
+    from .artists import known_names  # artists imports the vocabulary
+
+    names = known_names()
+    if _settled_by[0] is not names:
+        _settled.clear()
+        _settled_by[0] = names
+    if (found := _settled.get(key)) is not None:
+        return found
+    person = names.person_of_key(key)
+    keys = names.keys_of(person) if person is not None else []
+    if key not in keys:
+        keys = [key, *keys]
+    votes = [c for k in keys for c in _VOTES.get(k, {}).values()]
+    told = _PEOPLE.get(names.items.get(person, ""), "") if person is not None else ""
+    found = _settled[key] = chosen(votes, told)
+    return found
 
 
 def country_of(item: Item) -> str:
-    """The key of the country ``item`` comes from, "" when nothing says."""
+    """The key of the country ``item`` comes from, "" when nothing says:
+    its own line, then its artist's (their other works', then Wikidata's),
+    then where it was made."""
     if found := _of_bio(item.artist_bio):
         return found
-    if (key := _artist_key(item)) is not None and (found := _ARTISTS.get(key, "")):
+    if (key := _artist_key(item)) is not None and (found := _of_artist(key)):
         return found
     return _of_culture(item.culture)
+
+
+#: Wikidata's names of states of many of today's countries: who was one of
+#: them is of the country they were born in.
+_MANY = re.compile(
+    r"holy roman|soviet|austria-hungary|austro-hungarian|ottoman|yugoslavia|"
+    r"czechoslovakia|habsburg monarchy|denmark-norway|sweden-norway|"
+    r"united kingdom of the netherlands|austrian empire"
+)
+#: States gone whose name names no country of today, or the wrong one.
+_GONE: tuple[tuple[re.Pattern[str], str], ...] = (
+    # Rubens and Van Dyck: Flemish, whatever Spain or Austria ruled.
+    (re.compile(r"(spanish|austrian) netherlands|southern netherlands"), "be"),
+    (re.compile(r"(burgundian|habsburg) netherlands|seventeen provinces"), "low-countries"),
+    (re.compile(r"castile|aragon"), "es"),
+    (re.compile(r"saxony|brandenburg|hanover|wurttemberg|baden|palatinate"), "de"),
+)
+
+
+def of_wikidata(citizen: list[tuple[str, str]], born: tuple[str, str] | None) -> str:
+    """A person's country from Wikidata: their citizenships (each the
+    state's ISO code, "" for a state gone, and its English name: "Dutch
+    Republic", "Spanish Netherlands") and where they were born (the place's
+    country, the same way). Of several, the one they were born in, else the
+    one state still there (Chagall: France, not the Russian Empire); ""."""
+
+    def key(iso: str, name: str) -> str:
+        if iso:
+            return iso.lower() if iso.lower() in BY_KEY else ""
+        name = fold(name)
+        for pattern, found in _GONE:
+            if pattern.search(name):
+                return found
+        return "" if _MANY.search(name) else _of_culture(name)
+
+    found = list(dict.fromkeys(k for k in (key(*c) for c in citizen) if k))
+    home = key(*born) if born else ""
+    if len(found) == 1:
+        return found[0]
+    if not found:
+        return home
+    if home in found:
+        return home
+    standing = list(dict.fromkeys(key(*c) for c in citizen if c[0] and key(*c)))
+    return standing[0] if len(standing) == 1 else ""
 
 
 def matches(key: str, item: Item) -> bool:

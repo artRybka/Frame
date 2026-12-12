@@ -301,3 +301,38 @@ def test_a_429_ends_the_round_at_once(tmp_path) -> None:
     assert people.after_start() == 0
     assert sent == [1]
     assert slept == []
+
+
+def test_wikidata_tells_where_an_artist_no_museum_lines_is_from(tmp_path) -> None:
+    """Mateusz 2026-12-12: the works of an artist no museum's line is with
+    take their country too (Szukaj's countries)."""
+    lib = Library(tmp_path / "lib.db")
+    _works(lib, "Johannes Vermeer", [1660, 1665, 1670], source="commons")
+    plain = _wikidata([])
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        if request.url.host != "www.wikidata.org":
+            query = parse_qs(request.content.decode())["query"][0]
+            if "wdt:P27" in query:
+                rows = [
+                    {
+                        "item": {"value": "http://www.wikidata.org/entity/Q41264"},
+                        "c": {"value": "http://www.wikidata.org/entity/Q170072"},
+                        "cen": {"value": "Dutch Republic"},
+                    },
+                    {
+                        "item": {"value": "http://www.wikidata.org/entity/Q41264"},
+                        "b": {"value": "http://www.wikidata.org/entity/Q55"},
+                        "biso": {"value": "NL"},
+                        "ben": {"value": "Netherlands"},
+                    },
+                ]
+                return httpx.Response(200, content=json.dumps({"results": {"bindings": rows}}))
+        return plain._transport.handle_request(request)
+
+    people = ArtistPeople(lib, lambda: httpx.Client(transport=httpx.MockTransport(answer)))
+    people.after_start()
+    assert people.people()["Q41264"]["from"] == "nl"
+    assert lib.query(PlaylistRules(terms=["country:nl"]))[0] == 3
+    # Asked once.
+    assert people._whence() == 0
