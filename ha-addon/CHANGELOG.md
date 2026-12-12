@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.145.601
+
+- Szukaj po kraju: wpisana nazwa kraju podpowiada wiersz „Kraj” z flagą, a żeton z flagą pokazuje dzieła z tego kraju (serwer: termin `country:<kod>` w podpowiedziach i filtrze wyszukiwania).
+
 ## 1.145.600
 
 - Galeria: przy pierwszym wejściu plansza wyboru sposobu oglądania („Pełny ekran” albo „Całe dzieło”), pokazywana raz; potem zmiana w Konfiguracji → Wyświetlanie.

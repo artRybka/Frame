@@ -20,11 +20,12 @@ from itertools import product
 from typing import Literal
 from urllib.parse import unquote, urlsplit
 
+from . import countries
 from .models import ART_PHOTO_ARCHIVES, Item, ItemKind
 from .museums import Kind
 from .phrases import fold as fold  # lower case without accents: one and the same
 
-TermKind = Literal["style", "subject", "period", "technique", "tag"]
+TermKind = Literal["style", "subject", "period", "technique", "tag", "country"]
 Region = Literal["antiquity", "europe", "poland", "east-asia"]
 #: discovery kinds (museums.Kind) of techniques that museums can filter by.
 TECHNIQUE_KINDS: dict[str, Kind] = {
@@ -545,6 +546,10 @@ TERMS: list[Term] = [
     ),
     # What museums say about their works
     Term(HIGHLIGHT, "Arcydzieła muzeów"),
+    # Where the works come from (:mod:`.countries`): museums are asked by
+    # the nationality's English word, what comes back is judged by the
+    # work's country, never by the word.
+    *(Term(c.term, c.name, (c.asked,)) for c in countries.COUNTRIES),
 ]
 
 BY_KEY = {term.key: term for term in TERMS}
@@ -1433,6 +1438,8 @@ def searched_technique_fits(techniques: list[Term], item: Item) -> bool:
 
 
 def term_matches(found: Term, item: Item, text: str | None = None) -> bool:
+    if found.kind == "country":
+        return countries.matches(found.key, item)
     if found.key in OBJECT_CATEGORIES:
         return object_category(item) == found.key
     if found.key == HIGHLIGHT:
@@ -1826,7 +1833,11 @@ def museum_queries(keys: list[str], limit: int = 6) -> list[str]:
     pairs find few works, so each word alone follows; what comes back is
     checked against every term anyway."""
     groups = grouped(keys)
-    words = [[t.query for t in groups[k] if t.query] for k in ("style", "subject") if k in groups]
+    words = [
+        [t.query for t in groups[k] if t.query]
+        for k in ("style", "subject", "country")
+        if k in groups
+    ]
     # Periods of one country each ("Edo"): their country's word, since the
     # years alone bring mostly other places' works.
     periods = groups.get("period", [])
@@ -1860,6 +1871,8 @@ def suggest(text: str, limit: int = 8) -> list[Term]:
         return []
     starts, contains = [], []
     for found in TERMS:
+        if found.kind == "country":
+            continue  # typed their own ways (:func:`countries.typed`)
         name = fold(found.name)
         words = [fold(w.rstrip("*")) for w in found.words]
         names = [name, *name.split()]
