@@ -569,7 +569,10 @@ private struct TipPen {
             if GalleryTip.whole {
                 // Within the circle all the way: from 9 below it stood out
                 // under the circle's edge for a frame.
-                let up = 5 * (1 - M.pop(e)), seen = a * M.clamp(e * 3)
+                // And once the finger's ring has gone: the two lay over each
+                // other for two frames (the probe's film of 2026-12-12).
+                let come = M.part(t, M.wholeAt + 0.12, M.wholeAt + 0.42)
+                let up = 5 * (1 - M.pop(come)), seen = a * M.clamp(come * 3)
                 let sheet = CGRect(x: middle.x - 8.5, y: middle.y - 11 + up, width: 17, height: 22)
                 context.stroke(
                     Path(roundedRect: sheet, cornerRadius: 3.5, style: .continuous), with: .color(white(seen)),
