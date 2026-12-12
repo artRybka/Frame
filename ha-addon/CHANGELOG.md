@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.145.598
+
+- Galeria: tryb „Całe dzieło” do wyboru w Konfiguracji → Wyświetlanie i w „Mój dostęp” (na tym telefonie). Dzieło leży w całości nad podpisem, łuna przenika między dziełami przy przewijaniu, przytrzymanie otwiera kartę, a siatka ma kolumny całych dzieł.
+
 ## 1.145.597
 
 - „Odłącz ten telefon” tylko na telefonie dołączonym z zaproszenia: właściciel nie wylogowuje się już przypadkiem (serwer i tak odmawiał, a aplikacja zapominała token).
