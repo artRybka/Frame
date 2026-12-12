@@ -284,6 +284,9 @@ final class GalleryTests: XCTestCase {
             let wide = abs(lies.size.width - (screen.width - 2 * FramedPlace.gap)) < 0.01
             let tall = abs(lies.size.height - (floor - 62 - FramedPlace.gap)) < 0.01
             XCTAssertTrue(wide || tall)
+            // Never under the heart in the corner.
+            let right = screen.width / 2 + lies.offset.width + lies.size.width / 2
+            XCTAssertTrue(right <= screen.width - FramedPlace.heart.width + 0.001 || top >= 62 + FramedPlace.heart.height - 0.001)
         }
     }
 
@@ -315,5 +318,80 @@ final class GalleryTests: XCTestCase {
         // A finger finds a work by its slot.
         XCTAssertEqual(laid.index(at: CGPoint(x: laid.slots[4].midX, y: laid.slots[4].minY + 1)), 4)
         XCTAssertEqual(laid.shown(from: 0, to: 1).sorted(), [0, 1, 2])
+    }
+
+    /// Whole works on a phone on its side: the caption beside the work
+    /// wherever that leaves the work larger, the work clear of it and of
+    /// the island at either side; a frieze keeps its caption under it.
+    func testWholeWorkOnItsSideHasItsCaptionBesideIt() {
+        let box = CGSize(width: 874, height: 402)
+        let insets = EdgeInsets(top: 0, leading: 62, bottom: 21, trailing: 62)
+        for picture in [CGSize(width: 1000, height: 1600), CGSize(width: 1000, height: 1000), CGSize(width: 1600, height: 1000)] {
+            let lies = FramedPlace(picture: picture, box: box, insets: insets)
+            let left = box.width / 2 + lies.offset.width - lies.size.width / 2
+            let top = box.height / 2 + lies.offset.height - lies.size.height / 2
+            guard let beside = lies.beside else { XCTFail("no caption beside \(picture)"); continue }
+            XCTAssertGreaterThanOrEqual(beside - 62, FramedPlace.besideLeast - 0.001)
+            XCTAssertLessThanOrEqual(beside, left - FramedPlace.besideGap + 0.001)
+            XCTAssertLessThanOrEqual(left + lies.size.width, box.width - 62 + 0.001)
+            XCTAssertGreaterThanOrEqual(top, 20 + FramedPlace.gap - 0.001)
+            XCTAssertLessThanOrEqual(top + lies.size.height, box.height - 21 - FramedPlace.gap + 0.001)
+            XCTAssertEqual(lies.size.width / lies.size.height, picture.width / picture.height, accuracy: 0.001)
+            // Never under the heart in the corner.
+            XCTAssertTrue(
+                left + lies.size.width <= box.width - 62 - FramedPlace.heart.width + 0.001
+                    || top >= FramedPlace.heart.height - 0.001
+            )
+            // Larger than with the caption under it.
+            XCTAssertGreaterThan(lies.size.height, box.height - 20 - FramedPlace.gap - 21 - FramedPlace.caption)
+        }
+        let frieze = FramedPlace(picture: CGSize(width: 4000, height: 1000), box: box, insets: insets)
+        XCTAssertNil(frieze.beside)
+        XCTAssertEqual(frieze.offset.width, 0, accuracy: 0.001)
+        // Upright, always under it.
+        XCTAssertNil(FramedPlace(
+            picture: CGSize(width: 1000, height: 1600), box: screen,
+            insets: EdgeInsets(top: 62, leading: 0, bottom: 34, trailing: 0)
+        ).beside)
+    }
+
+    /// The columns on a phone on its side: five, so an upright work is no
+    /// taller than the screen; and the work at the screen's middle is
+    /// found by where it lies, for the grid to keep it there when the
+    /// phone turns.
+    func testWholeWorksLieInFiveColumnsOnAPhoneOnItsSide() {
+        let side = GridMetrics(area: CGSize(width: 874, height: 402), scale: 3)
+        let aspects: [CGFloat] = (0 ..< 60).map { [0.7, 1.4, 1, 0.6, 1.8][$0 % 5] }
+        let laid = ColumnsLayout(aspects: aspects, lead: 0, waiting: 0, metrics: side)
+        XCTAssertEqual(laid.count, 5)
+        XCTAssertEqual(Set(laid.slots.map { Int($0.minX.rounded()) }).count, 5)
+        XCTAssertLessThanOrEqual(laid.slots.map(\.maxX).max() ?? 0, 874 + 0.01)
+        XCTAssertLessThanOrEqual(laid.cells.map(\.height).max() ?? 0, 402)
+        let upright = ColumnsLayout(
+            aspects: aspects, lead: 0, waiting: 0, metrics: GridMetrics(area: CGSize(width: 402, height: 874), scale: 3)
+        )
+        XCTAssertEqual(upright.count, 3)
+        for layout in [laid, upright] {
+            for n in stride(from: 0, to: aspects.count, by: 7) {
+                let slot = layout.slots[n]
+                XCTAssertEqual(layout.nearest(to: CGPoint(x: slot.midX, y: slot.midY)), n)
+            }
+            // In a gap between two columns, one of the two beside it.
+            let first = layout.slots[0]
+            let found = layout.nearest(to: CGPoint(x: first.maxX + GridMetrics.gap / 2, y: first.midY))
+            XCTAssertNotNil(found)
+            XCTAssertLessThanOrEqual(abs(layout.slots[found ?? 0].midX - first.midX), layout.column + 0.01)
+        }
+    }
+
+    /// A whole work's caption is read on its ground: light ink on a dark
+    /// work's glow even on paper, dark ink on a light work's in the dark.
+    func testWholeWorkCaptionInkGoesByItsGround() {
+        XCTAssertEqual(FramedInk.scheme(lightness: 0.2, light: true), .dark)
+        XCTAssertEqual(FramedInk.scheme(lightness: 0.7, light: true), .light)
+        XCTAssertEqual(FramedInk.scheme(lightness: 0.2, light: false), .dark)
+        XCTAssertEqual(FramedInk.scheme(lightness: 0.85, light: false), .light)
+        XCTAssertEqual(FramedInk.lightness(of: UIColor.white), 1, accuracy: 0.01)
+        XCTAssertEqual(FramedInk.lightness(of: UIColor.black), 0, accuracy: 0.01)
     }
 }

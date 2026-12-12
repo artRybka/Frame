@@ -258,6 +258,161 @@ final class GalleryProbeTests: XCTestCase {
         shot("whole-12-after-quick-swipes")
     }
 
+    /// Whole works while the phone turns (Mateusz 2026-12-12: "Zajmij się
+    /// obrotem i poziomem"): a page on its side and upright again, the
+    /// columns on their side, the way between the two there.
+    @MainActor
+    func testTheWholeWorksTurns() throws {
+        try? FileManager.default.createDirectory(atPath: Self.folder, withIntermediateDirectories: true)
+        let app = XCUIApplication()
+        app.launchArguments = [
+            "-demo", "YES", "-screen", "gallery", "-galleryLog", "\(Self.folder)/gallery-whole-turn.log",
+            "-galleryTrace", "YES", "-gallery.whole", "YES",
+        ]
+        let device = XCUIDevice.shared
+        device.orientation = .portrait
+        defer { device.orientation = .portrait }
+        app.launch()
+        sleep(9)
+        let window = app.windows.firstMatch
+        func at(_ x: CGFloat, _ y: CGFloat) -> XCUICoordinate {
+            window.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y))
+        }
+        func up() {
+            at(0.5, 0.78).press(forDuration: 0.05, thenDragTo: at(0.5, 0.3), withVelocity: .fast, thenHoldForDuration: 0)
+            sleep(2)
+        }
+        up()
+        up()
+        mark(app, "whole turn: upright")
+        shot("wturn-01-upright")
+        device.orientation = .landscapeLeft
+        sleep(3)
+        mark(app, "whole turn: on its side")
+        shot("wturn-02-on-its-side")
+        for n in 0 ..< 4 {
+            up()
+            shot("wturn-03-next-on-its-side-\(n)")
+        }
+        mark(app, "whole turn: swiped on its side")
+        device.orientation = .portrait
+        sleep(3)
+        mark(app, "whole turn: upright again")
+        shot("wturn-04-upright-again")
+        device.orientation = .landscapeLeft
+        sleep(3)
+
+        // The grid on its side: five columns.
+        at(0.5, 0.1).press(forDuration: 0.05, thenDragTo: at(0.5, 0.7), withVelocity: .fast, thenHoldForDuration: 0)
+        sleep(3)
+        mark(app, "whole turn: the grid on its side")
+        shot("wturn-05-grid-on-its-side")
+        at(0.5, 0.8).press(forDuration: 0.05, thenDragTo: at(0.5, 0.2), withVelocity: .slow, thenHoldForDuration: 0.2)
+        sleep(2)
+        mark(app, "whole turn: the grid scrolled on its side")
+        shot("wturn-06-grid-scrolled-on-its-side")
+        device.orientation = .portrait
+        sleep(3)
+        mark(app, "whole turn: the grid upright")
+        shot("wturn-07-grid-upright")
+        device.orientation = .landscapeLeft
+        sleep(3)
+        mark(app, "whole turn: the grid on its side again")
+        shot("wturn-08-grid-on-its-side-again")
+        at(0.5, 0.5).tap()
+        sleep(3)
+        mark(app, "whole turn: a tile tapped on its side")
+        shot("wturn-09-from-a-tile-on-its-side")
+        window.pinch(withScale: 0.45, velocity: -1.2)
+        sleep(3)
+        mark(app, "whole turn: pinched in on its side")
+        shot("wturn-10-grid-by-pinch-on-its-side")
+        at(0.3, 0.5).tap()
+        sleep(3)
+        mark(app, "whole turn: another tile on its side")
+        shot("wturn-11-another-on-its-side")
+        // Held: its card, on its side.
+        at(0.6, 0.5).press(forDuration: 1.4)
+        sleep(4)
+        mark(app, "whole turn: held on its side: the card")
+        shot("wturn-12-card-on-its-side")
+        let back = app.buttons["Wróć"].firstMatch
+        if back.waitForExistence(timeout: 5) { back.tap() } else { mark(app, "whole turn: no back button") }
+        sleep(3)
+        device.orientation = .portrait
+        sleep(3)
+        mark(app, "whole turn: upright at the end")
+        shot("wturn-13-upright-at-the-end")
+    }
+
+    /// The owner's joke among whole works: the film as the next whole
+    /// work, on a ground of its own, played and left.
+    @MainActor
+    func testTheWholeWorksJoke() throws {
+        try? FileManager.default.createDirectory(atPath: Self.folder, withIntermediateDirectories: true)
+        let app = XCUIApplication()
+        app.launchArguments = [
+            "-demo", "YES", "-screen", "gallery", "-galleryLog", "\(Self.folder)/gallery-whole-joke.log",
+            "-galleryTrace", "YES", "-gallery.whole", "YES", "-galleryJoke", "3",
+        ]
+        let device = XCUIDevice.shared
+        device.orientation = .portrait
+        defer { device.orientation = .portrait }
+        app.launch()
+        sleep(9)
+        let window = app.windows.firstMatch
+        func at(_ x: CGFloat, _ y: CGFloat) -> XCUICoordinate {
+            window.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y))
+        }
+        func up() {
+            at(0.5, 0.78).press(forDuration: 0.05, thenDragTo: at(0.5, 0.3), withVelocity: .fast, thenHoldForDuration: 0)
+        }
+        for n in 0 ..< 4 {
+            up()
+            sleep(2)
+            shot("wjoke-01-swipe-\(n)")
+        }
+        // The film, if it has come: tried to be swiped past and held.
+        up()
+        sleep(1)
+        at(0.5, 0.5).press(forDuration: 1.2)
+        mark(app, "whole joke: swiped and held while it plays")
+        shot("wjoke-02-playing")
+        sleep(12)
+        mark(app, "whole joke: after its end")
+        shot("wjoke-03-over")
+        device.orientation = .landscapeLeft
+        sleep(3)
+        shot("wjoke-04-over-on-its-side")
+        device.orientation = .portrait
+        sleep(3)
+        up()
+        sleep(2)
+        mark(app, "whole joke: swiped on")
+        shot("wjoke-05-next")
+        at(0.5, 0.3).press(forDuration: 0.05, thenDragTo: at(0.5, 0.78), withVelocity: .fast, thenHoldForDuration: 0)
+        sleep(2)
+        mark(app, "whole joke: back to its page")
+        shot("wjoke-06-back")
+    }
+
+    /// The gesture hints among whole works: the owner's test plays each.
+    @MainActor
+    func testTheWholeWorksHints() throws {
+        try? FileManager.default.createDirectory(atPath: Self.folder, withIntermediateDirectories: true)
+        let app = XCUIApplication()
+        app.launchArguments = [
+            "-demo", "YES", "-screen", "gallery", "-galleryLog", "\(Self.folder)/gallery-whole-hints.log",
+            "-gallery.whole", "YES", "-galleryTipsTest", "YES", "-galleryTipsAnew", "YES",
+        ]
+        app.launch()
+        sleep(6)
+        for n in 0 ..< 16 {
+            shot(String(format: "whints-%02d", n))
+            sleep(2)
+        }
+    }
+
     /// The same run of swipes made by the app itself (`-gallerySweep`),
     /// each a quarter of a second: the test's finger waits for the app to
     /// rest between swipes and may be too slow for a quick run.

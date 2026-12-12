@@ -34,8 +34,7 @@ enum GalleryTip: String, CaseIterable {
         case .grid: "Przeciągnij w prawo: siatka"
         case .heart: "Stuknij dwa razy: serce"
         // Of whole works a hold opens the card (`GalleryMode`).
-        case .hold: UserDefaults.standard.bool(forKey: GalleryMode.wholeKey)
-            ? "Przytrzymaj: karta dzieła" : "Przytrzymaj: całe dzieło"
+        case .hold: Self.whole ? "Przytrzymaj: karta dzieła" : "Przytrzymaj: całe dzieło"
         case .away: "Przeciągnij w lewo: wyjście"
         }
     }
@@ -58,7 +57,15 @@ enum GalleryTip: String, CaseIterable {
         set { UserDefaults.standard.set(newValue, forKey: "galleryTipsTest") }
     }
 
-    private static func key(_ tip: GalleryTip) -> String { "galleryTip.\(tip.rawValue)" }
+    /// Galeria shows whole works on this phone (`GalleryMode`): a hold
+    /// gives another thing there, the work's card.
+    static var whole: Bool { UserDefaults.standard.bool(forKey: GalleryMode.wholeKey) }
+
+    /// A hold among whole works is a gesture of its own: one who held a
+    /// work cut to the screen has not yet seen that it opens the card here.
+    private static func key(_ tip: GalleryTip, whole: Bool = GalleryTip.whole) -> String {
+        tip == .hold && whole ? "galleryTip.hold.whole" : "galleryTip.\(tip.rawValue)"
+    }
 
     /// Made on this phone once at least: never hinted at again.
     var used: Bool { UserDefaults.standard.bool(forKey: Self.key(self)) }
@@ -72,7 +79,10 @@ enum GalleryTip: String, CaseIterable {
     /// (the simulator's shots).
     static func anewIfAsked() {
         guard UserDefaults.standard.bool(forKey: "galleryTipsAnew") else { return }
-        for tip in allCases { UserDefaults.standard.removeObject(forKey: key(tip)) }
+        for tip in allCases {
+            UserDefaults.standard.removeObject(forKey: key(tip, whole: false))
+            UserDefaults.standard.removeObject(forKey: key(tip, whole: true))
+        }
     }
 }
 
@@ -554,6 +564,32 @@ private struct TipPen {
             // The whole work's corners, sprung out.
             let e = M.part(t, M.wholeAt, M.wholeAt + 0.3), a = 1 - M.part(t, M.liftedAt, M.liftedAt + 0.25)
             guard e > 0, a > 0 else { return }
+            // Among whole works a hold gives the work's card: a sheet come
+            // up from below, a picture on it and two lines of its text.
+            if GalleryTip.whole {
+                // Within the circle all the way: from 9 below it stood out
+                // under the circle's edge for a frame.
+                // And once the finger's ring has gone: the two lay over each
+                // other for two frames (the probe's film of 2026-12-12).
+                let come = M.part(t, M.wholeAt + 0.12, M.wholeAt + 0.42)
+                let up = 5 * (1 - M.pop(come)), seen = a * M.clamp(come * 3)
+                let sheet = CGRect(x: middle.x - 8.5, y: middle.y - 11 + up, width: 17, height: 22)
+                context.stroke(
+                    Path(roundedRect: sheet, cornerRadius: 3.5, style: .continuous), with: .color(white(seen)),
+                    style: StrokeStyle(lineWidth: 2.2, lineJoin: .round)
+                )
+                context.fill(
+                    Path(roundedRect: CGRect(x: sheet.minX + 4, y: sheet.minY + 4, width: 9, height: 7), cornerRadius: 1),
+                    with: .color(white(seen))
+                )
+                for y in [14.5, 18.0] {
+                    var line = Path()
+                    line.move(to: CGPoint(x: sheet.minX + 4.5, y: sheet.minY + y))
+                    line.addLine(to: CGPoint(x: sheet.maxX - (y > 15 ? 7 : 4.5), y: sheet.minY + y))
+                    context.stroke(line, with: .color(white(0.8 * seen)), style: StrokeStyle(lineWidth: 1.4, lineCap: .round))
+                }
+                return
+            }
             let o = 4 + 5 * M.pop(e), arm = 5.0
             for sx in [-1.0, 1.0] {
                 for sy in [-1.0, 1.0] {
