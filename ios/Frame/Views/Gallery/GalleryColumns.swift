@@ -212,6 +212,8 @@ struct FramedNeighbour: ViewModifier {
     private var seen: CGFloat {
         guard on, camera.on, let at = camera.cell, at != n else { return 1 }
         let z = GalleryCamera.way(hero: camera.hero, screen: camera.screen, tile: camera.tile)
-        return min(max((z - 0.05) / 0.35, 0), 1)
+        // Gone while the work is still well short of its page: at a third
+        // of the way its tiles are nine tenths as large as the page.
+        return min(max((z - 0.3) / 0.45, 0), 1)
     }
 }
