@@ -835,7 +835,7 @@ struct GalleryView: View {
     private func page(_ work: RemoteItem, at index: Int, insets: EdgeInsets) -> some View {
         GalleryPage(
             work: work, current: work.id == shown?.id, whole: peek == work.id, pressed: pressed == work.id, still: grid,
-            bare: bare, card: carded, framed: framed, grounds: grounds,
+            bare: bare, card: carded, framed: framed, grounds: grounds, camera: camera,
             insets: insets, pull: pull, stock: stock,
             above: index > 0 ? works[index - 1] : nil,
             below: index + 1 < works.count ? works[index + 1] : nil,
@@ -2148,6 +2148,8 @@ struct GalleryPage: View {
     var framed = false
     /// Where the whole works' glows are told to Galeria's ground.
     var grounds: FramedGround?
+    /// For a whole work's caption, which goes and comes by it (`CameraFade`).
+    var camera: GalleryCamera?
     /// The screen's own edges (`GalleryView.insets`).
     var insets = EdgeInsets()
     /// How far the finger that holds it has been drawn up.
@@ -2513,7 +2515,7 @@ struct GalleryPage: View {
     private func shownCaption(_ geo: GeometryProxy, sink: CGFloat) -> some View {
         caption(geo)
             .modifier(Scened(press: press, way: way) { [quiet] _, way in quiet ? 1 : CardScene.caption(way) })
-            .opacity(bare ? 0 : 1)
+            .modifier(CameraFade(camera: quiet ? camera : nil, rest: bare ? 0 : 1))
             .animation(bare ? .easeOut(duration: 0.25) : .easeOut(duration: 0.3), value: bare)
             .scaleEffect(sink)
             // Laid only on the shown page (on every page, a swipe lost

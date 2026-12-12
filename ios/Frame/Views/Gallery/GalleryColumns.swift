@@ -217,3 +217,24 @@ struct FramedNeighbour: ViewModifier {
         return min(max((z - 0.3) / 0.45, 0), 1)
     }
 }
+
+/// A whole work's caption on the way between its page and the grid: the
+/// first to go as the work draws back, the last to come as it grows out
+/// of its tile (sketch 7 of 2026-12-11), by how far the camera is and by
+/// no clock, so a finger that stops half way leaves no caption riding on
+/// the tiles.
+struct CameraFade: ViewModifier {
+    let camera: GalleryCamera?
+    /// Without the camera: as the page says.
+    let rest: CGFloat
+
+    func body(content: Content) -> some View {
+        content.opacity(seen)
+    }
+
+    private var seen: CGFloat {
+        guard let camera, camera.on else { return rest }
+        let z = GalleryCamera.way(hero: camera.hero, screen: camera.screen, tile: camera.tile)
+        return min(max(1 - z / 0.25, 0), 1)
+    }
+}
