@@ -854,8 +854,11 @@ struct GalleryView: View {
             on: carded,
             // Not on the way back from the grid: the camera's pages lie
             // anywhere then, and laid under, a page above came over the
-            // tile as a dark box (run 7).
-            stacked: stacking
+            // tile as a dark box (run 7). Nor whole works: a page round
+            // one is its ground and hides nothing laid under it (the next
+            // work lay there, dark, behind the one shown; the probe's
+            // films of 2026-12-11), so the next comes up from below.
+            stacked: stacking && !framed
         ))
         .containerRelativeFrame([.horizontal, .vertical])
         .contentShape(Rectangle())
