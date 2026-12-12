@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.145.600
+
+- Galeria: przy pierwszym wejściu plansza wyboru sposobu oglądania („Pełny ekran” albo „Całe dzieło”), pokazywana raz; potem zmiana w Konfiguracji → Wyświetlanie.
+
 ## 1.145.599
 
 - Galeria, tryb „Całe dzieło”: obrót i poziom (podpis obok dzieła, 5 kolumn siatki, siatka trzyma dzieło przy obrocie), żart z Rembrandtem jako całe dzieło, podpowiedź przytrzymania z ikoną karty, kolor podpisu według tła.

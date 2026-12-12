@@ -141,6 +141,19 @@ struct GalleryView: View {
     /// The owner's joke: a film that comes as the next work (`JokeTurn`).
     @State private var joke = JokeTurn()
     @State private var onScreen = false
+    /// The choice between the two ways with a work is up (`GalleryChoice`,
+    /// put up by `RootView`: a cover of Galeria's own, even one never up,
+    /// kept its pages from being laid out at all on the simulator, black
+    /// with "not there" in the log, 2026-12-12).
+    private var choosing: Bool { GalleryAsk.shared.up }
+    /// Galeria shows a work and nothing is over it: the time to ask. Not
+    /// at the app's start under whatever opened it (a notification's page
+    /// on another tab, an invitation's sheet, which a cover up already
+    /// would keep from coming at all).
+    private var asking: Bool {
+        begun && onScreen && scenePhase == .active && path.isEmpty && !joke.shown
+            && model.invitation == nil && model.playlistAsk == nil && model.studySheet == nil
+    }
     /// How long each work is looked at (`GalleryLooks`).
     @State private var meter = LookMeter()
     /// The work on the screen while nothing moved it but a finger, and the
@@ -209,7 +222,7 @@ struct GalleryView: View {
     /// the owner's test on, every hint instead (`test`).
     private func hint() async {
         let testing = GalleryTip.testing
-        guard hintsOn || testing, onScreen, begun, tip == nil, peek == nil, path.isEmpty, !joke.shown,
+        guard hintsOn || testing, onScreen, !choosing, begun, tip == nil, peek == nil, path.isEmpty, !joke.shown,
               hand == .idle, !works.isEmpty
         else { return }
         if testing {
@@ -697,10 +710,14 @@ struct GalleryView: View {
             if let set = try? await model.backend.galleryHints() { hintsOn = set.on }
         }
         // A hint, once the work (or the grid) has lain still a moment.
-        .task(id: "\(hintsOn) \(onScreen) \(begun) \(gridOpen) \(position ?? "") \(tipEpoch)") { await hint() }
+        .task(id: "\(hintsOn) \(onScreen) \(choosing) \(begun) \(gridOpen) \(position ?? "") \(tipEpoch)") { await hint() }
         .onChange(of: gridOpen) { _, open in if open { used(.grid) } }
         // The work Galeria begins with is looked at too.
         .onChange(of: begun) { _, _ in lookedAtShown() }
+        .onChange(of: choosing) { _, now in if !now { lookedAtShown() } }
+        .onChange(of: asking, initial: true) { _, now in
+            if now, GalleryMode.asks(demo: model.backend.isDemo) { GalleryAsk.shared.up = true }
+        }
         // Its work on the screen: the card it comes in on may rise.
         .onChange(of: begun && windowShown && readyPage == shown?.id, initial: true) { _, now in
             GalleryEntry.ready = now
@@ -1530,7 +1547,7 @@ struct GalleryView: View {
     }
 
     private func lookedAtShown() {
-        guard begun, !grid, let shown, let index = shownIndex else { return }
+        guard begun, !choosing, !grid, let shown, let index = shownIndex else { return }
         joke.look([shown.id])
         placeJoke(after: index, keep: true)
     }
@@ -1960,7 +1977,8 @@ struct GalleryView: View {
     /// The work looked at now: the one on the whole screen while nothing
     /// is over it and Galeria is up.
     private var watched: String? {
-        guard begun, onScreen, scenePhase == .active, !grid, path.isEmpty, !joke.shown else { return nil }
+        // Nor while he is asked how he would see them (`GalleryChoice`).
+        guard begun, onScreen, !choosing, scenePhase == .active, !grid, path.isEmpty, !joke.shown else { return nil }
         return shown?.id
     }
 

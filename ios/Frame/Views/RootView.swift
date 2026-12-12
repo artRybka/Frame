@@ -250,6 +250,15 @@ struct RootView: View {
             default: break
             }
         }
+        // How Galeria shows its works, asked once (`GalleryChoice`): put
+        // up by Galeria itself once it shows a work and nothing is over
+        // it (`GalleryView.asking`), the cover is here.
+        .fullScreenCover(isPresented: Binding(
+            get: { GalleryAsk.shared.up },
+            set: { GalleryAsk.shared.up = $0 }
+        )) {
+            GalleryChoice { GalleryAsk.shared.up = false }
+        }
         // An invitation to the frame opened from its QR code or link.
         .sheet(item: Binding(
             get: { model.invitation },

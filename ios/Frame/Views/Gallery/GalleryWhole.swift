@@ -10,6 +10,22 @@ import UIKit
 /// a hold straight into its card (sketches of 2026-12-11, layout B).
 enum GalleryMode {
     static let wholeKey = "gallery.whole"
+    /// Whether the choice between the two was put before him on this
+    /// phone (`GalleryChoice`).
+    static let chosenKey = "gallery.chosen"
+
+    static var chosen: Bool {
+        get { UserDefaults.standard.bool(forKey: chosenKey) }
+        set { UserDefaults.standard.set(newValue, forKey: chosenKey) }
+    }
+
+    /// Whether Galeria asks now: once on a phone. The demo's Galeria (the
+    /// shots, the probes) is not asked unless told to (`-galleryChoice
+    /// YES`, which asks once at every start).
+    @MainActor static func asks(demo: Bool) -> Bool {
+        if UserDefaults.standard.bool(forKey: "galleryChoice") { return !GalleryAsk.shared.answered }
+        return !demo && !chosen
+    }
 }
 
 /// Where a whole work lies on its page (`GalleryPage.framed`): as large as

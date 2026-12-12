@@ -413,6 +413,84 @@ final class GalleryProbeTests: XCTestCase {
         }
     }
 
+    /// The choice between the two ways with a work, asked at Galeria's
+    /// first coming (`GalleryChoice`; `-galleryChoice YES` asks the demo).
+    /// It ends as it began, on the whole screen: what is chosen is kept
+    /// on the simulator, and the other probes go by it.
+    @MainActor
+    func testTheChoice() throws {
+        try? FileManager.default.createDirectory(atPath: Self.folder, withIntermediateDirectories: true)
+        let app = XCUIApplication()
+        app.launchArguments = [
+            "-demo", "YES", "-screen", "gallery", "-galleryChoice", "YES",
+            "-galleryLog", "\(Self.folder)/gallery-choice.log",
+        ]
+        app.launch()
+        XCTAssertTrue(app.buttons["Gotowe"].waitForExistence(timeout: 20))
+        sleep(2)
+        shot("choice-01-asked")
+        app.buttons["Całe dzieło"].tap()
+        sleep(1)
+        shot("choice-02-whole")
+        XCTAssertTrue(app.buttons["Całe dzieło"].isSelected)
+        XCUIDevice.shared.orientation = .landscapeLeft
+        sleep(2)
+        shot("choice-03-on-its-side")
+        XCUIDevice.shared.orientation = .portrait
+        sleep(2)
+        // Whole works chosen: Galeria changes its way under the page
+        // going away, looked at frame by frame.
+        app.buttons["Gotowe"].tap()
+        for n in 0 ..< 14 { shot(String(format: "choice-04-whole-%02d", n)) }
+        sleep(2)
+        shot("choice-05-gallery-whole")
+        XCTAssertFalse(app.buttons["Gotowe"].exists)
+        // Asked again and back on the whole screen, for the other probes.
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(app.buttons["Gotowe"].waitForExistence(timeout: 20))
+        sleep(2)
+        shot("choice-06-asked-again")
+        XCTAssertTrue(app.buttons["Całe dzieło"].isSelected)
+        app.buttons["Pełny ekran"].tap()
+        sleep(1)
+        app.buttons["Gotowe"].tap()
+        sleep(3)
+        shot("choice-07-gallery")
+        XCTAssertFalse(app.buttons["Gotowe"].exists)
+        sleep(7)
+        shot("choice-08-gallery-later")
+    }
+
+    /// The choice waits for Galeria: started on another tab (as a
+    /// notification's page opens the app) nothing is asked there, and it
+    /// is asked once Galeria comes.
+    @MainActor
+    func testTheChoiceWaitsForGaleria() throws {
+        try? FileManager.default.createDirectory(atPath: Self.folder, withIntermediateDirectories: true)
+        let app = XCUIApplication()
+        app.launchArguments = ["-demo", "YES", "-screen", "discover", "-galleryChoice", "YES"]
+        app.launch()
+        sleep(6)
+        shot("choice-waits-01-elsewhere")
+        XCTAssertFalse(app.buttons["Gotowe"].exists)
+        app.tabBars.buttons["Galeria"].tap()
+        XCTAssertTrue(app.buttons["Gotowe"].waitForExistence(timeout: 20))
+        sleep(1)
+        shot("choice-waits-02-asked")
+        app.buttons["Pełny ekran"].tap()
+        app.buttons["Gotowe"].tap()
+        sleep(3)
+        shot("choice-waits-03-gallery")
+        // Not asked again on coming back.
+        app.swipeLeft()
+        sleep(2)
+        if app.tabBars.buttons["Galeria"].exists { app.tabBars.buttons["Galeria"].tap() }
+        sleep(4)
+        shot("choice-waits-04-back")
+        XCTAssertFalse(app.buttons["Gotowe"].exists)
+    }
+
     /// The same run of swipes made by the app itself (`-gallerySweep`),
     /// each a quarter of a second: the test's finger waits for the app to
     /// rest between swipes and may be too slow for a quick run.
