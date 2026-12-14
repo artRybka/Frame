@@ -232,10 +232,11 @@ def set_hints(library: Library, new: Hints) -> Hints:
 
 
 class Pace(BaseModel):
-    """How long a quick run of swipes has to be for Galeria's grid, the
-    owner's for every phone in the house (Mateusz 2026-12-14 07:06 UTC:
-    "Chcę ustawiać tempo dla wszystkich domowników jako właściciel"): the
-    works of the app's three marks times ``pace``, their seconds as they
+    """How quickly each work of a run of swipes has to go by for Galeria's
+    grid, the owner's for every phone in the house (Mateusz 2026-12-14
+    07:06 UTC: "Chcę ustawiać tempo dla wszystkich domowników jako
+    właściciel"; 07:08: "mi chodziło o czas w jakim są oglądane"): the
+    seconds of the app's three marks over ``pace``, their works as they
     are. 1 is the marks as they were (the least: "Minimum to stan
     aktualny", 01:16), from 4.25 the grid never comes by swiping."""
 

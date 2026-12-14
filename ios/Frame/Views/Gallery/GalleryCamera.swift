@@ -385,10 +385,10 @@ struct SwipeSpeed {
         return last.within
     }
 
-    /// His marks with so many times the works (`GalleryPace`): the seconds
-    /// stay his, the run has to be longer.
+    /// His marks with their seconds over the pace (`GalleryPace`): the
+    /// works stay his, each has to go by quicker.
     static func marks(pace: Double) -> [(works: Int, within: TimeInterval)] {
-        Self.marks.map { (Int((Double($0.works) * max(pace, 1)).rounded()), $0.within) }
+        Self.marks.map { ($0.works, $0.within / max(pace, 1)) }
     }
 
     /// `GalleryPace`; nil reads the owner's slider at every work, so a
@@ -420,19 +420,20 @@ struct SwipeSpeed {
     mutating func reset() { times = [] }
 }
 
-/// How long a quick run of swipes has to be for the grid, the owner's
+/// How quickly each work of a run has to go by for the grid, the owner's
 /// slider in Konfiguracja → Wyświetlanie for every phone in the house
 /// (`GET`/`PUT /api/gallery/pace`; 07:06 UTC: "Chcę ustawiać tempo dla
 /// wszystkich domowników jako właściciel"), kept on each phone as the
-/// server last told it (Mateusz
-/// 2026-12-14 01:07 UTC: "za szybko przechodzi w tryb siatki przy szybkim
-/// przeglądaniu. Daj właścicielowi opcję ustawienia tempa w konfiguracji.
-/// Suwak?"; 01:16, of quicker swipes asked instead: "Musi być później.
-/// Minimum to stan aktualny."). It times the works of his three marks,
-/// their seconds stay: 1 is the marks as he set them on 2026-11-25 (the
-/// slider's left end), 2 asks for 6 works within 0.8 s each, 12 within
-/// 1.5 s or 24 within 3 s, and the right end never brings the grid by
-/// swiping, only by a swipe down or a pinch.
+/// server last told it (Mateusz 2026-12-14 01:07 UTC: "za szybko
+/// przechodzi w tryb siatki przy szybkim przeglądaniu. Daj właścicielowi
+/// opcję ustawienia tempa w konfiguracji. Suwak?"; 01:16: "Musi być
+/// później. Minimum to stan aktualny."; 07:08, of the works' number
+/// changed instead: "mi chodziło o czas w jakim są oglądane"). The
+/// seconds of his three marks over the pace, their works as they are: 1
+/// is the marks as he set them on 2026-11-25 (the slider's left end), 2
+/// asks for 3 works within 0.4 s each, 6 within 0.75 s or 12 within 1.5 s,
+/// and the right end never brings the grid by swiping, only by a swipe
+/// down or a pinch.
 enum GalleryPace {
     static let key = "gallery.pace"
     /// Later than his marks, as the grid came too soon with them.
@@ -465,12 +466,14 @@ struct GalleryPaceSet: Codable, Equatable, Sendable {
             return "Przewijanie nigdy nie przechodzi w siatkę. Siatka tylko po machnięciu w dół z górnej części ekranu albo szczypnięciu."
         }
         func seconds(_ value: TimeInterval) -> String {
-            let said = String(format: "%.1f", value).replacingOccurrences(of: ".", with: ",")
-            return said.hasSuffix(",0") ? String(said.dropLast(2)) : said
+            var said = String(format: "%.2f", value)
+            while said.hasSuffix("0") { said.removeLast() }
+            if said.hasSuffix(".") { said.removeLast() }
+            return said.replacingOccurrences(of: ".", with: ",")
         }
         let marks = SwipeSpeed.marks(pace: pace)
         guard marks.count == 3 else { return "" }
-        let said = "Siatka przychodzi po \(marks[0].works) dziełach przewiniętych w mniej niż \(seconds(marks[0].within)) s każde, "
+        let said = "Siatka przychodzi, gdy \(marks[0].works) dzieła z rzędu miną w mniej niż \(seconds(marks[0].within)) s każde, "
             + "\(marks[1].works) w mniej niż \(seconds(marks[1].within)) s albo \(marks[2].works) w mniej niż \(seconds(marks[2].within)) s."
         return pace <= range.lowerBound ? said + " Tak było dotąd." : said
     }
