@@ -467,6 +467,7 @@ struct SettingsPageView: View {
         case .display:
             ViewerSection()
             GalleryLookSection()
+            if model.isOwner { GalleryPaceSection() }
             TurningSection()
             FunSection()
             if model.isOwner { GalleryHintsSection() }

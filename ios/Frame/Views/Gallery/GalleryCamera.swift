@@ -373,15 +373,29 @@ struct SwipeSpeed {
     /// Within how many seconds of the one before each of `works` in a row
     /// is reached for the grid to come; nil for fewer than the fewest. A
     /// longer run than the longest is held to the longest's.
-    static func within(_ works: Int) -> TimeInterval? {
-        guard let first = marks.first, let last = marks.last, works >= first.works else { return nil }
+    static func within(_ works: Int, pace: Double = 1) -> TimeInterval? {
+        guard pace < GalleryPace.never else { return nil }
+        let scaled = Self.marks(pace: pace)
+        guard let first = scaled.first, let last = scaled.last, works >= first.works else { return nil }
         guard works < last.works else { return last.within }
-        for (low, high) in zip(marks, marks.dropFirst()) where works <= high.works {
+        for (low, high) in zip(scaled, scaled.dropFirst()) where works <= high.works {
             let share = Double(works - low.works) / Double(high.works - low.works)
             return low.within + (high.within - low.within) * share
         }
         return last.within
     }
+
+    /// His marks with so many times the works (`GalleryPace`): the seconds
+    /// stay his, the run has to be longer.
+    static func marks(pace: Double) -> [(works: Int, within: TimeInterval)] {
+        Self.marks.map { (Int((Double($0.works) * max(pace, 1)).rounded()), $0.within) }
+    }
+
+    /// `GalleryPace`; nil reads the owner's slider at every work, so a
+    /// change holds at once.
+    var pace: Double?
+
+    init(pace: Double? = nil) { self.pace = pace }
 
     /// When the last works were reached, the newest last.
     private var times: [Date] = []
@@ -390,19 +404,61 @@ struct SwipeSpeed {
     /// the last so many works each came soon enough after the one before
     /// for a run of that many.
     mutating func reached(at now: Date = .now) -> Bool {
-        let most = Self.marks.last?.works ?? 0
+        let pace = self.pace ?? GalleryPace.current
+        let most = Self.marks(pace: pace).last?.works ?? 0
         times.append(now)
         if times.count > most { times.removeFirst(times.count - most) }
         var slowest: TimeInterval = 0
         for back in 1 ..< max(times.count, 1) {
             let newer = times[times.count - back], older = times[times.count - back - 1]
             slowest = max(slowest, newer.timeIntervalSince(older))
-            if let within = Self.within(back + 1), slowest < within { return true }
+            if let within = Self.within(back + 1, pace: pace), slowest < within { return true }
         }
         return false
     }
 
     mutating func reset() { times = [] }
+}
+
+/// How long a quick run of swipes has to be for the grid, the owner's
+/// slider in Konfiguracja → Wyświetlanie, kept on this phone (Mateusz
+/// 2026-12-14 01:07 UTC: "za szybko przechodzi w tryb siatki przy szybkim
+/// przeglądaniu. Daj właścicielowi opcję ustawienia tempa w konfiguracji.
+/// Suwak?"; 01:16, of quicker swipes asked instead: "Musi być później.
+/// Minimum to stan aktualny."). It times the works of his three marks,
+/// their seconds stay: 1 is the marks as he set them on 2026-11-25 (the
+/// slider's left end), 2 asks for 6 works within 0.8 s each, 12 within
+/// 1.5 s or 24 within 3 s, and the right end never brings the grid by
+/// swiping, only by a swipe down or a pinch.
+enum GalleryPace {
+    static let key = "gallery.pace"
+    /// Later than his marks, as the grid came too soon with them.
+    static let standard = 2.0
+    static let range: ClosedRange<Double> = 1 ... 4.5
+    static let step = 0.5
+    /// At or past this, a run of swipes never brings the grid.
+    static let never = 4.25
+
+    static var current: Double {
+        guard let set = UserDefaults.standard.object(forKey: key) as? Double else { return standard }
+        return min(max(set, range.lowerBound), range.upperBound)
+    }
+
+    /// What the slider at `pace` means, in a sentence.
+    static func label(_ pace: Double) -> String {
+        guard pace < never else {
+            return "Przewijanie nigdy nie przechodzi w siatkę. Siatka tylko po machnięciu w dół z górnej części ekranu albo szczypnięciu."
+        }
+        func seconds(_ value: TimeInterval) -> String {
+            let said = String(format: "%.1f", value).replacingOccurrences(of: ".", with: ",")
+            return said.hasSuffix(",0") ? String(said.dropLast(2)) : said
+        }
+        let marks = SwipeSpeed.marks(pace: pace)
+        guard marks.count == 3 else { return "" }
+        let said = "Siatka przychodzi po \(marks[0].works) dziełach przewiniętych w mniej niż \(seconds(marks[0].within)) s każde, "
+            + "\(marks[1].works) w mniej niż \(seconds(marks[1].within)) s albo \(marks[2].works) w mniej niż \(seconds(marks[2].within)) s."
+        return pace <= range.lowerBound ? said + " Tak było dotąd." : said
+    }
 }
 
 /// The works swiped to one after another, told from the pages' scroll
@@ -413,8 +469,11 @@ struct SwipeSpeed {
     /// How much of a page is in when it counts as reached.
     static let reachedAt: CGFloat = 0.65
 
-    private var speed = SwipeSpeed()
+    private var speed: SwipeSpeed
     private var last = 0
+
+    /// `SwipeSpeed.pace`: nil for the owner's slider.
+    init(pace: Double? = nil) { speed = SwipeSpeed(pace: pace) }
 
     /// The pages scrolled to `y`, each `height` tall: the page reached when
     /// that ends a quick run down the works, else nil.
