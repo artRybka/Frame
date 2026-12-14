@@ -102,6 +102,8 @@ NICE = 10
 JOKE_KEY = "gallery_joke"
 #: Galeria's gesture hints, on or off for the whole household.
 HINTS_KEY = "gallery_hints"
+#: How long a quick run of swipes brings Galeria's grid, for the household.
+PACE_KEY = "gallery_pace"
 #: ``gallery_good:<user id>``: the good works last worked out for them.
 GOOD_KEY = "gallery_good"
 
@@ -226,6 +228,30 @@ def hints(library: Library) -> Hints:
 
 def set_hints(library: Library, new: Hints) -> Hints:
     library.set_state(HINTS_KEY, new.model_dump())
+    return new
+
+
+class Pace(BaseModel):
+    """How long a quick run of swipes has to be for Galeria's grid, the
+    owner's for every phone in the house (Mateusz 2026-12-14 07:06 UTC:
+    "Chcę ustawiać tempo dla wszystkich domowników jako właściciel"): the
+    works of the app's three marks times ``pace``, their seconds as they
+    are. 1 is the marks as they were (the least: "Minimum to stan
+    aktualny", 01:16), from 4.25 the grid never comes by swiping."""
+
+    pace: float = Field(default=2.0, ge=1.0, le=4.5)
+
+
+def pace(library: Library) -> Pace:
+    kept = library.get_state(PACE_KEY, None)
+    try:
+        return Pace.model_validate(kept) if isinstance(kept, dict) else Pace()
+    except ValueError:
+        return Pace()
+
+
+def set_pace(library: Library, new: Pace) -> Pace:
+    library.set_state(PACE_KEY, new.model_dump())
     return new
 
 

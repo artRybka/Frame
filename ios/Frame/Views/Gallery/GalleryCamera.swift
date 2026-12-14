@@ -421,7 +421,10 @@ struct SwipeSpeed {
 }
 
 /// How long a quick run of swipes has to be for the grid, the owner's
-/// slider in Konfiguracja → Wyświetlanie, kept on this phone (Mateusz
+/// slider in Konfiguracja → Wyświetlanie for every phone in the house
+/// (`GET`/`PUT /api/gallery/pace`; 07:06 UTC: "Chcę ustawiać tempo dla
+/// wszystkich domowników jako właściciel"), kept on each phone as the
+/// server last told it (Mateusz
 /// 2026-12-14 01:07 UTC: "za szybko przechodzi w tryb siatki przy szybkim
 /// przeglądaniu. Daj właścicielowi opcję ustawienia tempa w konfiguracji.
 /// Suwak?"; 01:16, of quicker swipes asked instead: "Musi być później.
@@ -441,8 +444,20 @@ enum GalleryPace {
 
     static var current: Double {
         guard let set = UserDefaults.standard.object(forKey: key) as? Double else { return standard }
-        return min(max(set, range.lowerBound), range.upperBound)
+        return held(set)
     }
+
+    static func held(_ pace: Double) -> Double { min(max(pace, range.lowerBound), range.upperBound) }
+
+    /// What the server says, kept for Galeria to go by.
+    static func keep(_ set: GalleryPaceSet) {
+        UserDefaults.standard.set(held(set.pace), forKey: key)
+    }
+}
+
+/// The household's pace as the server keeps it (`GalleryPace`).
+struct GalleryPaceSet: Codable, Equatable, Sendable {
+    var pace = GalleryPace.standard
 
     /// What the slider at `pace` means, in a sentence.
     static func label(_ pace: Double) -> String {

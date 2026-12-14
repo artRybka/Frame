@@ -848,6 +848,19 @@ def put_gallery_hints(new: gallery.Hints, svc: Svc) -> gallery.Hints:
     return gallery.set_hints(svc.library, new)
 
 
+@router.get("/gallery/pace", response_model=gallery.Pace)
+def gallery_pace(svc: Svc) -> gallery.Pace:
+    """How long a quick run of swipes brings Galeria's grid, on everyone's
+    phone."""
+    return gallery.pace(svc.library)
+
+
+@router.put("/gallery/pace", response_model=gallery.Pace, dependencies=[Depends(require_owner)])
+def put_gallery_pace(new: gallery.Pace, svc: Svc) -> gallery.Pace:
+    """Konfiguracja → Wyświetlanie: the grid's pace for the household."""
+    return gallery.set_pace(svc.library, new)
+
+
 @router.post("/suggestions/play", status_code=202, dependencies=[Depends(require_frame)])
 async def play_suggestions(svc: Svc) -> dict[str, bool]:
     """Puts Propozycje dnia on the frame: the rotation without a playlist,

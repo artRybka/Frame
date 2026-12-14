@@ -486,3 +486,26 @@ def test_the_hints_are_the_owners_switch_and_everyone_reads_it(tmp_path: Path) -
         assert no.status_code == 403
     with TestClient(_app(tmp_path)) as client:
         assert client.get("/api/gallery/hints", headers=OWNER).json() == {"on": True}
+
+
+def test_the_grids_pace_is_the_owners_and_everyone_reads_it(tmp_path: Path) -> None:
+    app = _app(tmp_path)
+    with TestClient(app) as client:
+        assert client.get("/api/gallery/pace", headers=OWNER).json() == {"pace": 2.0}
+        put = client.put("/api/gallery/pace", json={"pace": 3.5}, headers=OWNER)
+        assert put.status_code == 200, put.text
+        # Never quicker than the marks as they were, never past "never".
+        assert client.put("/api/gallery/pace", json={"pace": 0.6}, headers=OWNER).status_code == 422
+        assert client.put("/api/gallery/pace", json={"pace": 5}, headers=OWNER).status_code == 422
+        invite = client.post(
+            "/api/users/invites", json={"name": "Paulina", "role": "guest"}, headers=OWNER
+        )
+        joined = client.post(
+            "/api/join", json={"code": invite.json()["code"], "device": "iPhone Pauliny"}
+        )
+        member = {"Authorization": f"Bearer {joined.json()['token']}"}
+        assert client.get("/api/gallery/pace", headers=member).json() == {"pace": 3.5}
+        no = client.put("/api/gallery/pace", json={"pace": 1}, headers=member)
+        assert no.status_code == 403
+    with TestClient(_app(tmp_path)) as client:
+        assert client.get("/api/gallery/pace", headers=OWNER).json() == {"pace": 3.5}

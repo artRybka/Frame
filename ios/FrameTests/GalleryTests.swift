@@ -154,6 +154,14 @@ final class GalleryTests: XCTestCase {
         XCTAssertTrue(GalleryPace.label(4.5).hasPrefix("Przewijanie nigdy"))
     }
 
+    func testTheHouseholdsPaceIsHeldToTheSlider() {
+        // What the server says is kept within the slider (2026-12-14).
+        XCTAssertEqual(GalleryPace.held(0.6), 1)
+        XCTAssertEqual(GalleryPace.held(9), 4.5)
+        XCTAssertEqual(GalleryPace.held(3), 3)
+        XCTAssertEqual(GalleryPaceSet().pace, GalleryPace.standard)
+    }
+
     @MainActor
     func testALaterPaceNeedsALongerRun() {
         let height: CGFloat = 874
