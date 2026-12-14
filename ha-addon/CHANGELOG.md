@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.145.603
+
+- Galeria: suwak „Tempo przejścia w siatkę” w Konfiguracji → Wyświetlanie (dla właściciela). Domyślnie Galeria przechodzi w siatkę dopiero po dwa razy dłuższym szybkim przewijaniu niż dotąd; prawy koniec suwaka wyłącza przejście.
+
 ## 1.145.602
 
 - Szukaj po kraju: kraj autora przechodzi na wszystkie jego dzieła, także te, w których opisie go brakuje.
