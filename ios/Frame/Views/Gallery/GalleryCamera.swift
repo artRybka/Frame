@@ -450,7 +450,8 @@ enum GalleryPace {
             return "Przewijanie nigdy nie przechodzi w siatkę. Siatka tylko po machnięciu w dół z górnej części ekranu albo szczypnięciu."
         }
         func seconds(_ value: TimeInterval) -> String {
-            String(format: "%.1f", value).replacingOccurrences(of: ".", with: ",")
+            let said = String(format: "%.1f", value).replacingOccurrences(of: ".", with: ",")
+            return said.hasSuffix(",0") ? String(said.dropLast(2)) : said
         }
         let marks = SwipeSpeed.marks(pace: pace)
         guard marks.count == 3 else { return "" }

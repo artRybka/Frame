@@ -300,9 +300,9 @@ struct GalleryPaceSection: View {
             SectionHeader(title: "Siatka przy przewijaniu", subtitle: "Tylko w aplikacji na tym telefonie")
             Card {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("Tempo przejścia w siatkę")
+                    Text(bound: "Tempo przejścia w siatkę")
                     Slider(value: $pace, in: GalleryPace.range, step: GalleryPace.step) {
-                        Text("Tempo przejścia w siatkę")
+                        Text(bound: "Tempo przejścia w siatkę")
                     } minimumValueLabel: {
                         Text("Jak dotąd").font(.caption)
                     } maximumValueLabel: {
@@ -313,7 +313,7 @@ struct GalleryPaceSection: View {
                     Text(bound: GalleryPace.label(pace))
                         .font(.caption)
                         .foregroundStyle(Theme.inkSoft)
-                    if abs(pace - GalleryPace.standard) > 0.01 && pace < GalleryPace.never {
+                    if abs(pace - GalleryPace.standard) > 0.01 {
                         Button("Przywróć domyślne") { pace = GalleryPace.standard }
                             .font(.caption)
                             .tint(Theme.ink)
