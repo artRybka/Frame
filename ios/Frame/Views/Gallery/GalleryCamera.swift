@@ -436,7 +436,7 @@ struct SwipeSpeed {
 /// down or a pinch.
 enum GalleryPace {
     static let key = "gallery.pace"
-    /// Later than his marks, as the grid came too soon with them.
+    /// Quicker swipes than his marks ask, as the grid came too soon with them.
     static let standard = 2.0
     static let range: ClosedRange<Double> = 1 ... 4.5
     static let step = 0.5
@@ -454,11 +454,6 @@ enum GalleryPace {
     static func keep(_ set: GalleryPaceSet) {
         UserDefaults.standard.set(held(set.pace), forKey: key)
     }
-}
-
-/// The household's pace as the server keeps it (`GalleryPace`).
-struct GalleryPaceSet: Codable, Equatable, Sendable {
-    var pace = GalleryPace.standard
 
     /// What the slider at `pace` means, in a sentence.
     static func label(_ pace: Double) -> String {
@@ -477,6 +472,11 @@ struct GalleryPaceSet: Codable, Equatable, Sendable {
             + "\(marks[1].works) w mniej niż \(seconds(marks[1].within)) s albo \(marks[2].works) w mniej niż \(seconds(marks[2].within)) s."
         return pace <= range.lowerBound ? said + " Tak było dotąd." : said
     }
+}
+
+/// The household's pace as the server keeps it (`GalleryPace`).
+struct GalleryPaceSet: Codable, Equatable, Sendable {
+    var pace = GalleryPace.standard
 }
 
 /// The works swiped to one after another, told from the pages' scroll
