@@ -96,7 +96,7 @@ final class GalleryTests: XCTestCase {
         /// The page at which a run of swipes `apart` seconds apart brings
         /// the grid, nil when none of `pages` does.
         func comes(apart: TimeInterval, pages: Int = 20) -> Int? {
-            let run = SwipeRun()
+            let run = SwipeRun(pace: 1)
             var now = Date(timeIntervalSince1970: 1000)
             for page in 1 ... pages {
                 now += apart
@@ -135,13 +135,47 @@ final class GalleryTests: XCTestCase {
         }
     }
 
+    func testThePaceTimesTheMarks() {
+        // The owner's slider (2026-12-14): his marks times the pace.
+        XCTAssertEqual(SwipeSpeed.within(3, pace: 0.6) ?? 0, 0.48, accuracy: 0.0001)
+        XCTAssertEqual(SwipeSpeed.within(6, pace: 0.6) ?? 0, 0.9, accuracy: 0.0001)
+        XCTAssertEqual(SwipeSpeed.within(12, pace: 0.6) ?? 0, 1.8, accuracy: 0.0001)
+        XCTAssertEqual(SwipeSpeed.within(6, pace: 1.5) ?? 0, 2.25, accuracy: 0.0001)
+        // The slider's left end: never by swiping.
+        XCTAssertNil(SwipeSpeed.within(12, pace: GalleryPace.range.lowerBound))
+        XCTAssertEqual(GalleryPace.standard, 0.6)
+        XCTAssertTrue(GalleryPace.label(0.6).contains("0,5 s"))
+        XCTAssertTrue(GalleryPace.label(0.2).hasPrefix("Przewijanie nigdy"))
+    }
+
+    @MainActor
+    func testTheSlowerPaceNeedsQuickerSwipes() {
+        let height: CGFloat = 874
+        func comes(apart: TimeInterval, pace: Double) -> Int? {
+            let run = SwipeRun(pace: pace)
+            var now = Date(timeIntervalSince1970: 1000)
+            for page in 1 ... 20 {
+                now += apart
+                if let reached = run.scrolled(to: (CGFloat(page) - 0.3) * height, height: height, at: now) {
+                    return reached
+                }
+            }
+            return nil
+        }
+        // A work a second: the grid at the fourth with his marks, at the
+        // seventh at the standard 0.6 (seven within 1.05 s each).
+        XCTAssertEqual(comes(apart: 1.0, pace: 1), 4)
+        XCTAssertEqual(comes(apart: 1.0, pace: 0.6), 7)
+        XCTAssertNil(comes(apart: 0.3, pace: 0.2))
+    }
+
     @MainActor
     func testAPauseAndTheWayBackStartTheRunAgain() {
         let height: CGFloat = 874
         var now = Date(timeIntervalSince1970: 1000)
         // Two quick works, a long look, two quick ones again: no three in
         // a row, and not enough slower ones either.
-        let run = SwipeRun()
+        let run = SwipeRun(pace: 1)
         for (page, apart) in [(1, 0.5), (2, 0.5), (3, 6), (4, 0.5)] {
             now += apart
             XCTAssertNil(run.scrolled(to: CGFloat(page) * height, height: height, at: now), "page \(page)")
@@ -149,7 +183,7 @@ final class GalleryTests: XCTestCase {
         now += 0.5
         XCTAssertEqual(run.scrolled(to: 5 * height, height: height, at: now), 5)
         // Quick ones, but every third a step back: the run starts again.
-        let other = SwipeRun()
+        let other = SwipeRun(pace: 1)
         for page in [1, 2, 1, 2, 3, 2, 3, 4, 3, 4] {
             now += 0.4
             XCTAssertNil(other.scrolled(to: CGFloat(page) * height, height: height, at: now), "page \(page)")

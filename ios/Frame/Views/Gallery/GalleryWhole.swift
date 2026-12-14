@@ -289,3 +289,37 @@ struct GalleryLookSection: View {
         }
     }
 }
+
+/// Konfiguracja → Wyświetlanie, the owner's: how quick a run of swipes
+/// brings the grid (`GalleryPace`).
+struct GalleryPaceSection: View {
+    @AppStorage(GalleryPace.key) private var pace = GalleryPace.standard
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            SectionHeader(title: "Siatka przy przewijaniu", subtitle: "Tylko w aplikacji na tym telefonie")
+            Card {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Tempo przejścia w siatkę")
+                    Slider(value: $pace, in: GalleryPace.range, step: GalleryPace.step) {
+                        Text("Tempo przejścia w siatkę")
+                    } minimumValueLabel: {
+                        Text("Nigdy").font(.caption)
+                    } maximumValueLabel: {
+                        Text("Chętnie").font(.caption)
+                    }
+                    .tint(Theme.ink)
+                    .accessibilityValue(GalleryPace.label(pace))
+                    Text(bound: GalleryPace.label(pace))
+                        .font(.caption)
+                        .foregroundStyle(Theme.inkSoft)
+                    if abs(pace - GalleryPace.standard) > 0.01 {
+                        Button("Przywróć domyślne") { pace = GalleryPace.standard }
+                            .font(.caption)
+                            .tint(Theme.ink)
+                    }
+                }
+            }
+        }
+    }
+}
