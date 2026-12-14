@@ -135,26 +135,32 @@ final class GalleryTests: XCTestCase {
         }
     }
 
-    func testThePaceTimesTheMarks() {
-        // The owner's slider (2026-12-14): his marks times the pace.
-        XCTAssertEqual(SwipeSpeed.within(3, pace: 0.6) ?? 0, 0.48, accuracy: 0.0001)
-        XCTAssertEqual(SwipeSpeed.within(6, pace: 0.6) ?? 0, 0.9, accuracy: 0.0001)
-        XCTAssertEqual(SwipeSpeed.within(12, pace: 0.6) ?? 0, 1.8, accuracy: 0.0001)
-        XCTAssertEqual(SwipeSpeed.within(6, pace: 1.5) ?? 0, 2.25, accuracy: 0.0001)
-        // The slider's left end: never by swiping.
-        XCTAssertNil(SwipeSpeed.within(12, pace: GalleryPace.range.lowerBound))
-        XCTAssertEqual(GalleryPace.standard, 0.6)
-        XCTAssertTrue(GalleryPace.label(0.6).contains("0,5 s"))
-        XCTAssertTrue(GalleryPace.label(0.2).hasPrefix("Przewijanie nigdy"))
+    func testThePaceTimesTheMarksWorks() {
+        // The owner's slider (2026-12-14): his marks' works times the pace,
+        // their seconds his; never quicker than his marks.
+        XCTAssertNil(SwipeSpeed.within(5, pace: 2))
+        XCTAssertEqual(SwipeSpeed.within(6, pace: 2) ?? 0, 0.8, accuracy: 0.0001)
+        XCTAssertEqual(SwipeSpeed.within(12, pace: 2) ?? 0, 1.5, accuracy: 0.0001)
+        XCTAssertEqual(SwipeSpeed.within(24, pace: 2) ?? 0, 3, accuracy: 0.0001)
+        XCTAssertEqual(SwipeSpeed.within(3, pace: 0.5) ?? 0, 0.8, accuracy: 0.0001)
+        for works in 3 ... 30 {
+            XCTAssertLessThanOrEqual(SwipeSpeed.within(works, pace: 2) ?? 0, SwipeSpeed.within(works, pace: 1) ?? 0)
+        }
+        // The slider's right end: never by swiping.
+        XCTAssertNil(SwipeSpeed.within(40, pace: GalleryPace.range.upperBound))
+        XCTAssertEqual(GalleryPace.standard, 2)
+        XCTAssertTrue(GalleryPace.label(2).hasPrefix("Siatka przychodzi po 6 dziełach"))
+        XCTAssertTrue(GalleryPace.label(1).hasSuffix("Tak było dotąd."))
+        XCTAssertTrue(GalleryPace.label(4.5).hasPrefix("Przewijanie nigdy"))
     }
 
     @MainActor
-    func testTheSlowerPaceNeedsQuickerSwipes() {
+    func testALaterPaceNeedsALongerRun() {
         let height: CGFloat = 874
         func comes(apart: TimeInterval, pace: Double) -> Int? {
             let run = SwipeRun(pace: pace)
             var now = Date(timeIntervalSince1970: 1000)
-            for page in 1 ... 20 {
+            for page in 1 ... 60 {
                 now += apart
                 if let reached = run.scrolled(to: (CGFloat(page) - 0.3) * height, height: height, at: now) {
                     return reached
@@ -162,11 +168,10 @@ final class GalleryTests: XCTestCase {
             }
             return nil
         }
-        // A work a second: the grid at the fourth with his marks, at the
-        // seventh at the standard 0.6 (seven within 1.05 s each).
-        XCTAssertEqual(comes(apart: 1.0, pace: 1), 4)
-        XCTAssertEqual(comes(apart: 1.0, pace: 0.6), 7)
-        XCTAssertNil(comes(apart: 0.3, pace: 0.2))
+        XCTAssertEqual(comes(apart: 0.7, pace: 1), 3)
+        XCTAssertEqual(comes(apart: 0.7, pace: 2), 6)
+        XCTAssertEqual(comes(apart: 2.9, pace: 2), 24)
+        XCTAssertNil(comes(apart: 0.3, pace: 4.5))
     }
 
     @MainActor

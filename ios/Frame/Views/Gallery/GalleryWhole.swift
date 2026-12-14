@@ -304,16 +304,16 @@ struct GalleryPaceSection: View {
                     Slider(value: $pace, in: GalleryPace.range, step: GalleryPace.step) {
                         Text("Tempo przejścia w siatkę")
                     } minimumValueLabel: {
-                        Text("Nigdy").font(.caption)
+                        Text("Jak dotąd").font(.caption)
                     } maximumValueLabel: {
-                        Text("Chętnie").font(.caption)
+                        Text("Nigdy").font(.caption)
                     }
                     .tint(Theme.ink)
                     .accessibilityValue(GalleryPace.label(pace))
                     Text(bound: GalleryPace.label(pace))
                         .font(.caption)
                         .foregroundStyle(Theme.inkSoft)
-                    if abs(pace - GalleryPace.standard) > 0.01 {
+                    if abs(pace - GalleryPace.standard) > 0.01 && pace < GalleryPace.never {
                         Button("Przywróć domyślne") { pace = GalleryPace.standard }
                             .font(.caption)
                             .tint(Theme.ink)
