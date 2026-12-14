@@ -1329,7 +1329,8 @@ actor DemoBackend: FrameBackend {
 
     /// `-galleryPace 3`: the household's pace (the simulator's shots).
     private var pace = GalleryPaceSet(
-        pace: UserDefaults.standard.object(forKey: "galleryPace") as? Double ?? GalleryPace.standard
+        pace: UserDefaults.standard.object(forKey: "galleryPace") == nil
+            ? GalleryPace.standard : UserDefaults.standard.double(forKey: "galleryPace")
     )
 
     func galleryPace() async throws -> GalleryPaceSet { pace }
