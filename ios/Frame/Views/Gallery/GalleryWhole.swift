@@ -290,36 +290,79 @@ struct GalleryLookSection: View {
     }
 }
 
-/// Konfiguracja → Wyświetlanie, the owner's: how quick a run of swipes
-/// brings the grid (`GalleryPace`).
+/// Konfiguracja → Wyświetlanie, the owner's: how long a quick run of
+/// swipes brings the grid, for everyone (`GalleryPace`). Saved when the
+/// slider is let go; not shown while the server has none to tell of (an
+/// older one).
 struct GalleryPaceSection: View {
-    @AppStorage(GalleryPace.key) private var pace = GalleryPace.standard
+    @Environment(AppModel.self) private var model
+    /// As the server last said, nil until it has.
+    @State private var saved: GalleryPaceSet?
+    @State private var pace = GalleryPace.standard
+    @State private var failed = false
+
+    private func save(_ value: Double) {
+        guard let before = saved, abs(before.pace - value) > 0.01 else { return }
+        let wanted = GalleryPaceSet(pace: GalleryPace.held(value))
+        saved = wanted
+        Task {
+            do {
+                let set = try await model.backend.saveGalleryPace(wanted)
+                saved = set
+                pace = set.pace
+                GalleryPace.keep(set)
+                failed = false
+            } catch {
+                saved = before
+                pace = before.pace
+                failed = true
+            }
+        }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            SectionHeader(title: "Siatka przy przewijaniu", subtitle: "Tylko w aplikacji na tym telefonie")
-            Card {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(bound: "Tempo przejścia w siatkę")
-                    Slider(value: $pace, in: GalleryPace.range, step: GalleryPace.step) {
+            if saved != nil {
+                SectionHeader(title: "Siatka przy przewijaniu", subtitle: "U wszystkich domowników i gości, u Ciebie też")
+                Card {
+                    VStack(alignment: .leading, spacing: 6) {
                         Text(bound: "Tempo przejścia w siatkę")
-                    } minimumValueLabel: {
-                        Text("Jak dotąd").font(.caption)
-                    } maximumValueLabel: {
-                        Text("Nigdy").font(.caption)
-                    }
-                    .tint(Theme.ink)
-                    .accessibilityValue(GalleryPace.label(pace))
-                    Text(bound: GalleryPace.label(pace))
-                        .font(.caption)
-                        .foregroundStyle(Theme.inkSoft)
-                    if abs(pace - GalleryPace.standard) > 0.01 {
-                        Button("Przywróć domyślne") { pace = GalleryPace.standard }
+                        Slider(value: $pace, in: GalleryPace.range, step: GalleryPace.step) {
+                            Text(bound: "Tempo przejścia w siatkę")
+                        } minimumValueLabel: {
+                            Text("Jak dotąd").font(.caption)
+                        } maximumValueLabel: {
+                            Text("Nigdy").font(.caption)
+                        } onEditingChanged: { editing in
+                            if !editing { save(pace) }
+                        }
+                        .tint(Theme.ink)
+                        .accessibilityValue(GalleryPace.label(pace))
+                        Text(bound: GalleryPace.label(pace))
+                            .font(.caption)
+                            .foregroundStyle(Theme.inkSoft)
+                        if abs(pace - GalleryPace.standard) > 0.01 {
+                            Button("Przywróć domyślne") {
+                                pace = GalleryPace.standard
+                                save(pace)
+                            }
                             .font(.caption)
                             .tint(Theme.ink)
+                        }
+                        if failed {
+                            Text(bound: "Nie udało się zapisać. Spróbuj jeszcze raz.")
+                                .font(.caption)
+                                .foregroundStyle(Theme.inkSoft)
+                        }
                     }
                 }
             }
+        }
+        .task {
+            guard let set = try? await model.backend.galleryPace() else { return }
+            saved = set
+            pace = set.pace
+            GalleryPace.keep(set)
         }
     }
 }

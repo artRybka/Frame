@@ -708,6 +708,9 @@ struct GalleryView: View {
             tipShown = false
             tested = []
             if let set = try? await model.backend.galleryHints() { hintsOn = set.on }
+            // The owner's pace for the grid; an older server's none leaves
+            // the one kept (`GalleryPace`).
+            if let set = try? await model.backend.galleryPace() { GalleryPace.keep(set) }
         }
         // A hint, once the work (or the grid) has lain still a moment.
         .task(id: "\(hintsOn) \(onScreen) \(choosing) \(begun) \(gridOpen) \(position ?? "") \(tipEpoch)") { await hint() }

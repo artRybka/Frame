@@ -427,6 +427,12 @@ struct LiveBackend: FrameBackend {
         try await send("/api/gallery/hints", method: "PUT", body: hints)
     }
 
+    func galleryPace() async throws -> GalleryPaceSet { try await get("/api/gallery/pace") }
+
+    func saveGalleryPace(_ pace: GalleryPaceSet) async throws -> GalleryPaceSet {
+        try await send("/api/gallery/pace", method: "PUT", body: pace)
+    }
+
     func settings() async throws -> FrameSettings { try await get("/api/settings") }
 
     func saveSettings(_ settings: FrameSettings) async throws -> FrameSettings {

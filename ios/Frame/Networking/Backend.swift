@@ -196,6 +196,10 @@ protocol FrameBackend: Sendable {
     /// /api/gallery/hints`; the owner sets it).
     func galleryHints() async throws -> GalleryHints
     func saveGalleryHints(_ hints: GalleryHints) async throws -> GalleryHints
+    /// How long a quick run of swipes brings Galeria's grid, for the
+    /// household (`GET` and `PUT /api/gallery/pace`; the owner sets it).
+    func galleryPace() async throws -> GalleryPaceSet
+    func saveGalleryPace(_ pace: GalleryPaceSet) async throws -> GalleryPaceSet
 
     func settings() async throws -> FrameSettings
     func saveSettings(_ settings: FrameSettings) async throws -> FrameSettings
