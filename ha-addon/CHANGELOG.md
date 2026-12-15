@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.145.605
+
+- Spis Paris Musées: dzieło, którego ich serwer nie umie podać, jest
+  pomijane i spis czyta dalej (od 11.12 stał na 123 896 dziełach).
+
 ## 1.145.604
 
 - Galeria: tempo przejścia w siatkę ustawia właściciel dla całego domu (serwer: `GET/PUT /api/gallery/pace`, 1–4,5, domyślnie 2). Suwak skraca czas progów szybkiego przewijania zamiast zwiększać liczbę dzieł.

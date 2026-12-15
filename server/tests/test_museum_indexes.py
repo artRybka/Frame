@@ -308,3 +308,56 @@ def test_a_short_page_is_no_end_and_an_index_ended_by_one_is_taken_up(
     store.close()
     paris_index._take_up(tmp_path)
     assert live.is_file()
+
+
+def test_a_work_the_api_cannot_give_is_passed_over(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Paris Musées 2026-12-11 to 15: every page after work 123 896 failed
+    # (502, "Internal server error") and the reading stood four days.
+    from frame_server.library import hosts
+
+    monkeypatch.setattr(paris_index, "PAGE", 3)
+    monkeypatch.setattr(paris_index, "SMALL", 2)
+    monkeypatch.setattr(paris_index, "_failed", {})
+    monkeypatch.setattr(hosts.guard, "resting", lambda host: 0.0)
+    works = [_paris_work(n) for n in (3, 5, 7, 9, 11, 13, 15)]
+    broken = 9
+    asked: list[tuple[int, int, bool]] = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        query = json.loads(request.content)["query"]
+        after = int(query.split('operator: GREATER_THAN, value: "')[1].split('"')[0])
+        limit = int(query.split("limit: ")[1].split(",")[0])
+        ids_only = "title" not in query
+        asked.append((after, limit, ids_only))
+        left = [w for w in works if int(w["entityId"]) > after]
+        page = left[:limit]
+        if not ids_only and any(int(w["entityId"]) == broken for w in page):
+            if after % 2:
+                return httpx.Response(502)
+            return httpx.Response(200, json={"errors": [{"message": "Internal server error"}]})
+        if ids_only:
+            page = [{"entityId": w["entityId"]} for w in page]
+        return httpx.Response(
+            200, json={"data": {"nodeQuery": {"count": len(left), "entities": page}}}
+        )
+
+    paris_index._token_value[0] = "t"
+    http = httpx.Client(transport=httpx.MockTransport(answer))
+    for _ in range(4):
+        paris_index.INDEX.read(tmp_path, lambda: True, lambda s: True, seconds=600, http=http)
+        if paris_index.local_index(tmp_path) is not None:
+            break
+    index = paris_index.local_index(tmp_path)
+    assert index is not None
+    from frame_server.library.paged_index import Store
+
+    store = Store(paris_index.INDEX.index_path(tmp_path))
+    try:
+        kept = {int(r[0]) for r in store.db.execute("SELECT id FROM works")}
+    finally:
+        store.close()
+    assert kept == {3, 5, 7, 11, 13, 15}
+    # Small pages, then the work alone, then only its id were asked for.
+    assert (7, 2, False) in asked and (7, 1, False) in asked and (7, 1, True) in asked
