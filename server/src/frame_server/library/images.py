@@ -1699,6 +1699,16 @@ class ImageCache:
         _save_jpeg(img, self.owned / name, OWNED_MAX, 95)
         return OWNED + name, img
 
+    def owned_picture(self, url: str) -> Image.Image:
+        """A copy kept among the owner's (:data:`OWNED`), read. Raises
+        OSError when it is not here."""
+        return load_image(self.owned / Path(url.removeprefix(OWNED)).name)
+
+    def drop_owned(self, url: str) -> None:
+        """A copy kept among the owner's (:data:`OWNED`) deleted."""
+        if url.startswith(OWNED):
+            (self.owned / Path(url.removeprefix(OWNED)).name).unlink(missing_ok=True)
+
     def adopt(self, item: Item, img: Image.Image) -> Path:
         """Keep ``img`` (a sharper copy, :mod:`frame_server.sharper`) as the
         work's original, and its thumbnail from it: the one from before

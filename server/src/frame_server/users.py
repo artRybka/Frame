@@ -46,6 +46,11 @@ GUEST_STUDIES_A_DAY = 1
 #: studium dzieła").
 PRO_A_DAY = 3
 GUEST_PRO_A_DAY = 1
+#: Photos a day a member and a guest may have painted ("Namaluj"; Mateusz
+#: 2026-12-15 19:46 UTC: "Trzeba dodać ustawienie dla użytkowników podobnie
+#: jak dla konserwacji").
+PAINT_A_DAY = 3
+GUEST_PAINT_A_DAY = 1
 OWNER_NAME = "Właściciel"
 
 
@@ -63,6 +68,10 @@ def default_pro(role: Role) -> int:
     return GUEST_PRO_A_DAY if role == Role.GUEST else PRO_A_DAY
 
 
+def default_paint(role: Role) -> int:
+    return GUEST_PAINT_A_DAY if role == Role.GUEST else PAINT_A_DAY
+
+
 class User(BaseModel):
     id: str
     name: str
@@ -73,6 +82,8 @@ class User(BaseModel):
     study_limit: int | None = None
     #: Works a day of Restaurator Pro (None: ``default_pro``).
     pro_limit: int | None = None
+    #: Photos a day painted by "Namaluj" (None: ``default_paint``).
+    paint_limit: int | None = None
 
     @property
     def is_owner(self) -> bool:
@@ -87,6 +98,9 @@ class User(BaseModel):
 
     def pro_a_day(self) -> int:
         return self.pro_limit if self.pro_limit is not None else default_pro(self.role)
+
+    def paints_a_day(self) -> int:
+        return self.paint_limit if self.paint_limit is not None else default_paint(self.role)
 
 
 class Device(BaseModel):
@@ -132,6 +146,8 @@ class People(BaseModel):
     studies: dict[str, StudyOrders] = Field(default_factory=dict)
     #: Works ordered of Restaurator Pro, each person's today.
     pro: dict[str, StudyOrders] = Field(default_factory=dict)
+    #: Photos each member or guest had painted today ("Namaluj").
+    paint: dict[str, StudyOrders] = Field(default_factory=dict)
 
 
 class JoinError(Exception):
@@ -393,6 +409,7 @@ class Users:
         role: Role | None = None,
         study_limit: int | None = None,
         pro_limit: int | None = None,
+        paint_limit: int | None = None,
     ) -> User | None:
         """Konfiguracja → Domownicy: a person made a member or a guest, and
         the studies and Restaurator Pro's works a day they may order."""
@@ -411,6 +428,8 @@ class Users:
                     u.study_limit = max(0, min(study_limit, 100))
                 if pro_limit is not None:
                     u.pro_limit = max(0, min(pro_limit, 100))
+                if paint_limit is not None:
+                    u.paint_limit = max(0, min(paint_limit, 100))
             self._save(people)
         return self.user(user_id)
 
@@ -460,6 +479,30 @@ class Users:
                 orders = StudyOrders(day=day.isoformat())
             orders.count += 1
             people.pro[user.id] = orders
+            self._save(people)
+
+    # -- photos a member or guest has painted ("Namaluj") ----------------------------
+
+    def paint_left(self, user: User, day: date) -> int | None:
+        """Photos ``user`` may still have painted on ``day``; None: no limit."""
+        if user.is_owner:
+            return None
+        people = self._load()
+        stored = next((u for u in people.users if u.id == user.id), user)
+        done = people.paint.get(user.id)
+        used = done.count if done is not None and done.day == day.isoformat() else 0
+        return max(0, stored.paints_a_day() - used)
+
+    def painted(self, user: User, day: date) -> None:
+        if user.is_owner:
+            return
+        with self._lock:
+            people = self._load()
+            done = people.paint.get(user.id)
+            if done is None or done.day != day.isoformat():
+                done = StudyOrders(day=day.isoformat())
+            done.count += 1
+            people.paint[user.id] = done
             self._save(people)
 
     def unordered_pro(self, user_id: str, day: date) -> None:

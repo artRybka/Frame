@@ -53,6 +53,9 @@ PRO = "gemini-3-pro-image"
 #: detail came out as beads where 2.1 painted strokes. Its studies for a
 #: sheet stay too near the painting, so the sheet keeps :data:`MODEL`.
 RESTORE = "gemini-nano-banana-3"
+#: The text model that looks at a picture and says how it is made
+#: ("Namaluj": the manner of the work a photo is painted after).
+TEXT = "gemini-3.8-flash"
 URL = "https://generativelanguage.googleapis.com/v1beta/interactions"
 MODELS_URL = "https://generativelanguage.googleapis.com/v1beta/models"
 REVISION = "2026-05-20"
@@ -79,6 +82,8 @@ PRICES = {
     LITE: (0.25, 1.50, 30.0),
     PRO: (2.00, 12.0, 120.0),
     "gemini-3.1-flash-lite": (0.25, 1.50, 0.0),
+    # 0.75 / 3.75 until 2026-12-31, then this (secondary sources, 2026-12-15).
+    TEXT: (1.50, 7.50, 0.0),
 }
 PRICE = PRICES[MODEL]
 #: Google's words for a question it will not take at all (the picture or
@@ -274,6 +279,17 @@ def _pictures(node: Any, found: list[str]) -> None:
             _pictures(value, found)
 
 
+def _texts(node: Any, found: list[str]) -> None:
+    if isinstance(node, dict):
+        if node.get("type") == "text" and isinstance(node.get("text"), str):
+            found.append(node["text"])
+        for value in node.values():
+            _texts(value, found)
+    elif isinstance(node, list):
+        for value in node:
+            _texts(value, found)
+
+
 #: Where what the image model's answers cost is kept (state), by month and kind.
 SPEND_KEY = "gemini_spend"
 
@@ -327,10 +343,12 @@ class Painter:
         *,
         model: str = MODEL,
         think: str | None = None,
+        aspect: str | None = None,
     ) -> tuple[Image.Image, float]:
         """The picture of ``model`` in answer to ``prompt`` and ``pictures``
         (``size``: "1K", "2K", "4K"; ``think``: how much it thinks first,
-        None for its default), and what it cost, counted as ``kind`` in the
+        None for its default; ``aspect``: the picture's shape, "3:2", None
+        for the model's choice), and what it cost, counted as ``kind`` in the
         month's spending. Raises :class:`AiUnavailable` (no key, the
         month's limit, :class:`GeminiRejected`, :class:`NoCredit`) or
         :class:`NotDrawn` (this answer)."""
@@ -343,6 +361,8 @@ class Painter:
             "input": [{"type": "text", "text": prompt}, *(_block(p) for p in pictures)],
             "response_format": {"type": "image", "image_size": size},
         }
+        if aspect:
+            body["response_format"]["aspect_ratio"] = aspect
         if think:
             body["generation_config"] = {"thinking_level": think}
         headers = {"x-goog-api-key": key, "Api-Revision": REVISION}
@@ -371,6 +391,49 @@ class Painter:
         img = Image.open(io.BytesIO(base64.b64decode(found[-1])))
         img.load()
         return img.convert("RGB"), usd
+
+    def describe(
+        self, kind: str, prompt: str, pictures: Sequence[Image.Image], model: str = TEXT
+    ) -> tuple[str, float]:
+        """What the text ``model`` says to ``prompt`` and ``pictures``, and
+        what it cost, counted as ``kind`` in the day's spending. Raises as
+        :meth:`paint` does; :class:`NotDrawn` for an answer with no words."""
+        key = self.config.gemini_key
+        if not key:
+            raise AiUnavailable("no Google API key")
+        self.check_budget()
+        body: dict[str, Any] = {
+            "model": model,
+            "input": [{"type": "text", "text": prompt}, *(_block(p) for p in pictures)],
+        }
+        headers = {"x-goog-api-key": key, "Api-Revision": REVISION}
+        answer = None
+        with self.http() as http:
+            for attempt in range(TRIES):
+                answer = http.post(URL, json=body, headers=headers)
+                if answer.status_code not in AGAIN or attempt == TRIES - 1:
+                    break
+                time.sleep(4.0 * (attempt + 1))
+        assert answer is not None
+        if answer.status_code == 402:
+            raise NoCredit("Google: the key's prepaid credit is used up")
+        if answer.status_code in (401, 403):
+            raise GeminiRejected("Google did not accept the key")
+        if answer.status_code >= 400:
+            said = f"Google answered {answer.status_code}: {answer.text[:300]}"
+            raise NotDrawn(said, _code(answer))
+        raw = answer.json()
+        usd = cost(raw.get("usage") or {}, model)
+        self.spending.add(kind, usd)
+        # The answer's words are in its "model_output" steps (its thinking
+        # in others); "outputs" in older revisions.
+        steps = [s for s in raw.get("steps") or [] if s.get("type") == "model_output"]
+        words: list[str] = []
+        _texts(steps or raw.get("outputs") or [], words)
+        said = " ".join(w.strip() for w in words if w.strip())
+        if not said:
+            raise NotDrawn("Google's answer has no words")
+        return said, usd
 
     def batch(self, kind: str, asks: Sequence[Ask], model: str = MODEL) -> str:
         """Hands the questions to ``model``'s Batch (answered within a day, at

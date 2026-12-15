@@ -95,6 +95,13 @@ struct Item: Codable, Identifiable, Hashable, Sendable {
     /// (its aged varnish taken off, its sheet de-yellowed; Mateusz
     /// 2026-11-15): nil when it is shown as it came.
     var cleaned: Cleaned? = nil
+    /// A photo's paintings ("Namaluj", Mateusz 2026-12-15), oldest first:
+    /// the card's "Wersje". The one shown is `sharper` (`painted`). Nil
+    /// from a server before 1.145.608.
+    var paintings: [Painting]? = nil
+    /// The photo as it came, kept before it was first painted (`owned:…`,
+    /// also the id its thumbnail is asked by): "Zdjęcie" in "Wersje".
+    var paintedPhoto: String? = nil
     /// Changes when the work's picture became another photograph with no
     /// copy in its place (its original kept from a mirror while the museum
     /// was down, the thumbnail made again from it; Mateusz 2026-11-17):
@@ -249,7 +256,8 @@ struct Item: Codable, Identifiable, Hashable, Sendable {
             pictureStamp: pictureStamp, subtitle: photoLine, restored: sharper?.isPro == true ? true : nil,
             restoredPro: sharper?.isPro == true ? true : nil,
             cropped: isCropped ? true : nil, cut: cutVersion,
-            cleaned: cleanedShown?.kind, cleanedAt: cleanedShown == nil ? nil : cleanedVersion, own: own,
+            cleaned: cleanedShown?.kind, cleanedAt: cleanedShown == nil ? nil : cleanedVersion,
+            painted: sharper?.isPainted == true ? true : nil, own: own,
             addedAt: addedAt
         )
     }
@@ -414,6 +422,9 @@ struct SharperCopy: Codable, Hashable, Sendable {
     var pro: Bool? = nil
     /// Of a drawing: the long side of the picture it was drawn from.
     var before: Int? = nil
+    /// A photo painted after a work ("Namaluj"): that work's id; "" or nil
+    /// for every other copy.
+    var painted: String? = nil
 
     var isChosen: Bool { chosen == true }
     var isRestored: Bool { restored == true }
@@ -422,6 +433,26 @@ struct SharperCopy: Codable, Hashable, Sendable {
     /// own (Mateusz 2026-11-27: "przestajemy oznaczać jako restaurator,
     /// zostają ze znaczkiem niskiej jakości"); marked as its picture was.
     var isPlain: Bool { restored == true && pro != true }
+    var isPainted: Bool { !(painted ?? "").isEmpty }
+}
+
+/// A photo painted by Google's model after a work of the catalogue
+/// ("Namaluj", Mateusz 2026-12-15): a version of the photo, as "Korekta
+/// barw" is one of a work, switched in the card's "Wersje".
+struct Painting: Codable, Hashable, Sendable, Identifiable {
+    /// The painting's address (`owned:…`), also the copy's id its
+    /// thumbnail is asked by.
+    var url: String
+    /// The work it is painted after: its id, title and artist.
+    var after: String
+    var title: String
+    var artist: String
+    var at: String
+    var usd: Double
+    var width: Int
+    var height: Int
+
+    var id: String { url }
 }
 
 /// The work in its museum photograph, without what is around it (a
@@ -796,6 +827,9 @@ struct ItemSummary: Codable, Identifiable, Hashable, Sendable {
     /// with every change of it.
     var cleaned: String? = nil
     var cleanedAt: String? = nil
+    /// A photo shown painted after a work ("Namaluj"): the palette's mark
+    /// after the title (`PaintedMark`).
+    var painted: Bool? = nil
     /// `Item.own`.
     var own: OwnWork? = nil
     /// `Item.addedAt`: the day's header in Szukaj's "Nowe w katalogu". Nil
@@ -804,6 +838,7 @@ struct ItemSummary: Codable, Identifiable, Hashable, Sendable {
 
     var isCropped: Bool { cropped == true }
     var isCleaned: Bool { !(cleaned ?? "").isEmpty }
+    var isPainted: Bool { painted == true }
 
     /// `Item.pictureVersion`: the copy and the cut, for `pictureSeen`; nil
     /// from a server before 1.97.2.
@@ -851,6 +886,7 @@ struct PictureMarks: Equatable, Sendable {
     var cut: String?
     var cleaned: String?
     var cleanedAt: String?
+    var painted: Bool
     /// Drawn by our own model: the side of the picture it was drawn from,
     /// marked as that one was (Mateusz 2026-11-27).
     var plainSide: Int?
@@ -866,6 +902,7 @@ struct PictureMarks: Equatable, Sendable {
         cut = summary.cut
         cleaned = summary.cleaned
         cleanedAt = summary.cleanedAt
+        painted = summary.isPainted
     }
 
     /// `tile` with the picture's marks as the card has them.
@@ -885,6 +922,7 @@ struct PictureMarks: Equatable, Sendable {
         tile.cut = cut
         tile.cleaned = cleaned
         tile.cleanedAt = cleanedAt
+        tile.painted = painted ? true : nil
         return tile
     }
 }
@@ -2566,6 +2604,21 @@ struct RestorerState: Codable, Hashable, Sendable {
 
 /// A work ordered of "Restaurator Pro" (server `ProOrder`): sent now (false:
 /// it waits already), and how many more may be ordered today (nil: no limit).
+/// What the "Namaluj" sheet offers for a photo (Mateusz 2026-12-15): three
+/// works like it and three of other, characteristic manners (named in
+/// `manners`); whether Google's key is there, about what one painting
+/// costs and what is left of the image model's day (USD).
+struct PaintStyles: Codable, Hashable, Sendable {
+    var enabled: Bool
+    var usd: Double
+    var left: Double
+    var alike: [ItemSummary]
+    var other: [ItemSummary]
+    var manners: [String]
+    /// Photos this person may still have painted today (nil: no limit).
+    var paintsLeft: Int? = nil
+}
+
 struct ProOrder: Codable, Hashable, Sendable {
     var sent: Bool
     var left: Int?

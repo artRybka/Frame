@@ -261,6 +261,10 @@ class SharperCopy(BaseModel):
     #: 2026-11-27: "przestajemy oznaczać jako restaurator, zostają ze
     #: znaczkiem niskiej jakości"): the work is marked by this side.
     before: int = 0
+    #: A photo painted after a work ("Namaluj", :class:`Painting`): that
+    #: work's id; "" for every other copy. The card marks it with the
+    #: palette and names the work.
+    painted: str = ""
 
     @property
     def plain(self) -> bool:
@@ -277,6 +281,25 @@ def quads_close(
     return len(a) == len(b) and all(
         abs(x - u) <= by and abs(y - v) <= by for (x, y), (u, v) in zip(a, b, strict=True)
     )
+
+
+class Painting(BaseModel):
+    """A photo painted by Google's model after a work of the catalogue
+    ("Namaluj", Mateusz 2026-12-15: a version of the photo, as "Korekta
+    barw" is, with its mark; always "swobodnie"). Kept for good among the
+    owner's copies (``ImageCache.owned``) until it is deleted."""
+
+    #: The painting's address (``owned:…``).
+    url: str
+    #: The work it is painted after: its id, title and artist as they were.
+    after: str
+    title: str = ""
+    artist: str = ""
+    #: When it was painted (UTC, ISO) and what Google billed for it.
+    at: str = ""
+    usd: float = 0.0
+    width: int = 0
+    height: int = 0
 
 
 #: The outlines of a work (``Cut.shape``).
@@ -558,6 +581,13 @@ class Item(BaseModel):
     #: A work of the owner's own: where it hangs, where it came from, its
     #: size (:class:`OwnWork`); None for every other.
     own: OwnWork | None = None
+    #: A photo's paintings ("Namaluj", :class:`Painting`), oldest first:
+    #: the card's "Wersje". The one shown is ``sharper`` (``painted``).
+    paintings: list[Painting] = Field(default_factory=list)
+    #: The photo as it came, kept among the owner's copies (``owned:…``)
+    #: before it was first painted: a photo sent from the phone has no
+    #: other copy, and "Zdjęcie" in "Wersje" puts it back. "" before.
+    painted_photo: str = ""
     #: The collection the work is in, as found out for a work from a source
     #: that gathers pictures from many (Wikidata's "collection" of the work
     #: on Commons or WikiArt, the institution on its Commons page, WikiArt's
@@ -863,6 +893,9 @@ class ItemSummary(BaseModel):
     #: ``cleaned_at``: changes with every change of it.
     cleaned: str = ""
     cleaned_at: str = ""
+    #: A photo shown painted after a work ("Namaluj",
+    #: ``SharperCopy.painted``): the palette's mark after the title.
+    painted: bool = False
     #: ``Item.own``: a work of the owner's own (the card names where it
     #: hangs above its title, its technique and size below the artist).
     own: OwnWork | None = None
@@ -880,7 +913,7 @@ class ItemSummary(BaseModel):
             **item.model_dump(
                 include=set(cls.model_fields)
                 - {"subtitle", "zoom", "low_side", "restored", "restored_pro", "cropped", "cut"}
-                - {"cleaned", "cleaned_at"}
+                - {"cleaned", "cleaned_at", "painted"}
             )
         )
         viewer = VIEWER.get()
@@ -912,6 +945,7 @@ class ItemSummary(BaseModel):
             # Only Pro's drawing is marked as one (Mateusz 2026-11-27).
             summary.restored = item.sharper.restored and item.sharper.pro
             summary.restored_pro = summary.restored
+            summary.painted = bool(item.sharper.painted)
         if item.kind == ItemKind.PHOTO:
             summary.title = photo_title(item)
             summary.subtitle = photo_line(item)

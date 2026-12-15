@@ -797,6 +797,57 @@ actor DemoBackend: FrameBackend {
         return try update(itemID) { $0.sharper = Self.restoredCopy($0) }
     }
 
+    func paintStyles(itemID: String) async throws -> PaintStyles {
+        let works = items.filter { $0.kind == .artwork }.map(\.summary)
+        return PaintStyles(
+            enabled: true, usd: 0.06, left: 1.88, alike: Array(works.prefix(3)),
+            other: Array(works.dropFirst(3).prefix(3)),
+            manners: ["Drzeworyt japoński", "Puentylizm", "Plakat"]
+        )
+    }
+
+    func paint(itemID: String, after workID: String) async throws -> Item {
+        try await Task.sleep(for: .seconds(3))
+        let work = items.first { $0.id == workID }
+        return try update(itemID) { item in
+            let number = (item.paintings ?? []).count + 1
+            let url = "owned:paint-\(number)-\(work?.id ?? workID)"
+            let ratio = Double(item.width ?? 3) / Double(max(item.height ?? 2, 1))
+            let width = 2048, height = Int(2048 / max(ratio, 0.1))
+            item.sharper = SharperCopy(
+                url: url, itemId: url, source: "owned",
+                museum: "Namalowane według: \(work?.artist ?? "")", width: width, height: height,
+                chosen: true, painted: workID
+            )
+            item.paintings = (item.paintings ?? []) + [
+                Painting(
+                    url: url, after: workID, title: work?.title ?? "", artist: work?.artist ?? "",
+                    at: ISO8601DateFormatter().string(from: .now), usd: 0.058, width: width, height: height
+                )
+            ]
+        }
+    }
+
+    func showPainting(itemID: String, url: String) async throws -> Item {
+        try update(itemID) { item in
+            guard let painting = item.paintings?.first(where: { $0.url == url }) else {
+                item.sharper = nil
+                return
+            }
+            item.sharper = SharperCopy(
+                url: url, itemId: url, source: "owned", museum: "Namalowane według: \(painting.artist)",
+                width: painting.width, height: painting.height, chosen: true, painted: painting.after
+            )
+        }
+    }
+
+    func dropPainting(itemID: String, url: String) async throws -> Item {
+        try update(itemID) { item in
+            if item.sharper?.url == url { item.sharper = nil }
+            item.paintings = item.paintings?.filter { $0.url != url }
+        }
+    }
+
     func restorePro(itemID: String) async throws -> ProOrder {
         try await Task.sleep(for: .seconds(1))
         _ = try update(itemID) { item in

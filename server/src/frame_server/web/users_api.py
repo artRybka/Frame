@@ -29,6 +29,8 @@ class MeView(BaseModel):
     studies_left: int | None = None
     #: Works of Restaurator Pro this person may still order today (None: no limit).
     pro_left: int | None = None
+    #: Photos this person may still have painted today ("Namaluj"; None: no limit).
+    paint_left: int | None = None
     #: Whether the server can have people (it has a token of its own).
     people: bool = True
 
@@ -62,6 +64,8 @@ class PersonView(BaseModel):
     study_limit: int | None = None
     #: Works a day of Restaurator Pro (None: the owner, no limit).
     pro_limit: int | None = None
+    #: Photos a day painted by "Namaluj" (None: the owner, no limit).
+    paint_limit: int | None = None
 
 
 class InviteView(BaseModel):
@@ -112,6 +116,7 @@ class Access(BaseModel):
     role: Role | None = None
     study_limit: int | None = Field(None, ge=0, le=100)
     pro_limit: int | None = Field(None, ge=0, le=100)
+    paint_limit: int | None = Field(None, ge=0, le=100)
 
 
 def _invite_view(i: Invite) -> InviteView:
@@ -127,6 +132,7 @@ def _me(svc: FrameService, user: User, request: Request) -> MeView:
         device_id=device.id if device is not None else None,
         studies_left=svc.users.studies_left(user, local.today()),
         pro_left=svc.users.pro_left(user, local.today()),
+        paint_left=svc.users.paint_left(user, local.today()),
         people=svc.users.enabled,
     )
 
@@ -152,6 +158,7 @@ def _people(svc: FrameService) -> PeopleView:
                 favorites=len(hearts.get(u.id, ())),
                 study_limit=None if u.is_owner else u.studies_a_day(),
                 pro_limit=None if u.is_owner else u.pro_a_day(),
+                paint_limit=None if u.is_owner else u.paints_a_day(),
             )
             for u in users.users()
         ],
@@ -226,7 +233,9 @@ def put_settings(body: PeopleSettings, svc: Svc, _: Owner) -> PeopleView:
 def set_access(user_id: str, body: Access, svc: Svc, _: Owner) -> PeopleView:
     """Konfiguracja → Domownicy: member or guest, and studies a day."""
     try:
-        found = svc.users.set_access(user_id, body.role, body.study_limit, body.pro_limit)
+        found = svc.users.set_access(
+            user_id, body.role, body.study_limit, body.pro_limit, body.paint_limit
+        )
     except ValueError as err:
         raise HTTPException(422, str(err)) from err
     if found is None:

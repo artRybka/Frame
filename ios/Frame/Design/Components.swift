@@ -287,6 +287,15 @@ struct ArtCard: View {
                     .foregroundStyle(Theme.inkSoft)
             label += ", \(Cropped.spoken)"
         }
+        // A photo painted after a work ("Namaluj"): the palette, as the
+        // crop's and the cleaning's, what was done to the picture.
+        if item.isPainted {
+            text = text
+                + Text("\u{00A0}").font(font)
+                + Text(PaintedMark.image)
+                    .foregroundStyle(Theme.inkSoft)
+            label += ", \(PaintedMark.spoken)"
+        }
         // Shown with its colours corrected ("Korekta barw"): the next mark,
         // with the crop's what was done to the picture.
         if item.isCleaned {
@@ -1276,6 +1285,9 @@ struct TitleWithYear: View {
     /// Shown with its colours corrected (`Item.cleaned`): its mark on a
     /// badge after the crop's.
     var cleaned = false
+    /// A photo shown painted after a work ("Namaluj"): the palette on a
+    /// badge after the crop's.
+    var painted = false
     @Environment(\.colorScheme) private var scheme
     @Environment(\.displayScale) private var scale
 
@@ -1287,7 +1299,7 @@ struct TitleWithYear: View {
         let gold = pro ? ProGold.colour(still ? nil : Tilt.shared, dark: scheme == .dark) : nil
         TitleYear.text(
             title, date: date, font: font, scheme: scheme, scale: scale, zoom: zoom, lowSide: lowSide,
-            restored: restored, gold: gold, cropped: cropped, cleaned: cleaned
+            restored: restored, gold: gold, cropped: cropped, cleaned: cleaned, painted: painted
         )
         .modifier(FollowsTiltWhen(on: pro))
     }
@@ -1381,6 +1393,27 @@ enum Cropped {
 /// odzyskaną kolorystyką (na wzór ikonek rozdzielczości, restauratora czy
 /// kadrowania) - widoczna w tych samych miejscach co tamte"). In the
 /// marks' grey, after the crop's.
+/// The mark of a photo painted after a work ("Namaluj", Mateusz
+/// 2026-12-15): the palette Szukaj's "Styl" is marked with (`GroupMark`,
+/// 18:47 UTC: "Skorzystajmy z tej, która już jest w szukaj dla „Styl”"),
+/// in the menu, after the title on the card and on the tiles.
+@MainActor
+enum PaintedMark {
+    /// `YearBadge`'s key for it.
+    static let symbol = "painted.palette"
+    static let kind = "style"
+    private static var drawn: Image?
+    /// The palette at 12 points, a template, for text and badges.
+    static var image: Image {
+        if let drawn { return drawn }
+        let made = GroupMark.picture(kind: kind, side: 12).map { Image(uiImage: $0) }
+            ?? Image(systemName: "paintpalette")
+        drawn = made.renderingMode(.template)
+        return drawn ?? made
+    }
+    static let spoken = "namalowane według dzieła"
+}
+
 enum CleanedMark {
     /// The asset's name (11 pt, a template): a drop, the solvent a
     /// conservator takes a varnish off with (Mateusz 2026-11-15 19:32,
@@ -1395,7 +1428,7 @@ enum TitleYear {
     static func text(
         _ title: String, date: String, font: Font, scheme: ColorScheme, scale: CGFloat, zoom: Int? = nil,
         lowSide: Int? = nil, restored: Bool = false, gold: Color? = nil, cropped: Bool = false,
-        cleaned: Bool = false
+        cleaned: Bool = false, painted: Bool = false
     ) -> Text {
         var text = Text(bound: title).font(font).foregroundStyle(Theme.ink)
         var label = title
@@ -1409,6 +1442,10 @@ enum TitleYear {
         if cropped, let badge = badge("", scheme: scheme, scale: scale, symbol: Cropped.symbol, soft: true) {
             text = text + Text(" ").font(font) + Text(badge).baselineOffset(-3)
             label += ", \(Cropped.spoken)"
+        }
+        if painted, let badge = badge("", scheme: scheme, scale: scale, symbol: PaintedMark.symbol, soft: true) {
+            text = text + Text(" ").font(font) + Text(badge).baselineOffset(-3)
+            label += ", \(PaintedMark.spoken)"
         }
         if cleaned, let badge = badge("", scheme: scheme, scale: scale, symbol: CleanedMark.symbol, soft: true) {
             text = text + Text(" ").font(font) + Text(badge).baselineOffset(-3)
@@ -1491,6 +1528,8 @@ private struct YearBadge: View {
                 Cropped.image
             } else if symbol == CleanedMark.symbol {
                 CleanedMark.image
+            } else if symbol == PaintedMark.symbol {
+                PaintedMark.image
             } else if let symbol {
                 Image(systemName: symbol).font(.system(size: 11.5, weight: .regular))
             }
