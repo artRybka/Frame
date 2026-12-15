@@ -1,12 +1,16 @@
 # Changelog
 
-## 1.145.605
+## 1.145.606
 
 - Spis Paris Musées: dzieło, którego ich serwer nie umie podać, jest
   pomijane i spis czyta dalej (od 11.12 stał na 123 896 dziełach).
 - Noc: szybsze zbieranie nowych dzieł. Odpowiedzi muzeów zapisują się
   bez czekania na dysk NAS przy każdym rekordzie, a stan kadrowania
   nie jest już przepisywany na dysk po każdym dziele grupy.
+
+## 1.145.605
+
+- Nowa ikona aplikacji w trybie ciemnym: grafitowy papier na czerni zamiast czarnego na czarnym (wariant D5).
 
 ## 1.145.604
 
