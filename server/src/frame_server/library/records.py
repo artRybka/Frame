@@ -38,6 +38,11 @@ class Records:
         self._db = sqlite3.connect(path, check_same_thread=False, isolation_level=None)
         with self._lock:
             self._db.execute("PRAGMA journal_mode=WAL")
+            # A record is a museum's answer kept: one lost to a power cut is
+            # asked again. Without this every record was a commit waited on
+            # the NAS's disk, and half of a night's draws from Yale went on
+            # it (2026-12-14).
+            self._db.execute("PRAGMA synchronous=NORMAL")
             self._db.execute(
                 "CREATE TABLE IF NOT EXISTS records ("
                 " source TEXT, id TEXT, record BLOB, at REAL, PRIMARY KEY (source, id))"

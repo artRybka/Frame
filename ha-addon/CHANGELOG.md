@@ -4,6 +4,9 @@
 
 - Spis Paris Musées: dzieło, którego ich serwer nie umie podać, jest
   pomijane i spis czyta dalej (od 11.12 stał na 123 896 dziełach).
+- Noc: szybsze zbieranie nowych dzieł. Odpowiedzi muzeów zapisują się
+  bez czekania na dysk NAS przy każdym rekordzie, a stan kadrowania
+  nie jest już przepisywany na dysk po każdym dziele grupy.
 
 ## 1.145.604
 
