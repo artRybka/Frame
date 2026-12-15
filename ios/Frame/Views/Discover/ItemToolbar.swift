@@ -18,6 +18,9 @@ struct ItemToolbar: ToolbarContent {
     @Binding var findingCopies: Bool
     /// The long side of the picture shown now, when the server has told it.
     var pictureSide: Int? = nil
+    /// "Namaluj…" (Mateusz 2026-12-15): a photo painted by Google's model
+    /// after a work of the catalogue; first in "…".
+    var paint: (() -> Void)? = nil
     /// "Restaurator Pro" (Mateusz 2026-11-26): Google's model through its
     /// Batch, within this person's day; told when drawn.
     var restorePro: (() -> Void)? = nil
@@ -77,6 +80,17 @@ struct ItemToolbar: ToolbarContent {
             }
             .accessibilityLabel("Dodaj do playlisty")
             Menu {
+                if let paint {
+                    Button(action: paint) {
+                        Label {
+                            Text(bound: "Namaluj…")
+                            Text(bound: "Według dzieła, modelem Google")
+                        } icon: {
+                            PaintedMark.image
+                        }
+                    }
+                    Divider()
+                }
                 // Hidden for this person only, a guest too (Mateusz 2026-11-20:
                 // „żeby działało dla każdego użytkownika indywidualnie”).
                 // Its appearing is the menu's opening.

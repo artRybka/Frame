@@ -33,6 +33,8 @@ struct ItemDetailView: View {
     @State private var showingPlaylists = false
     /// "Szukaj lepszej kopii": the sheet of the picture's copies elsewhere.
     @State private var findingCopies = false
+    /// "Namaluj…": the sheet of works to paint the photo after.
+    @State private var paintingPhoto = false
     /// The picture shown now as its source gave it (width, height), once
     /// the server has told.
     @State private var pictureSize: (Int, Int)?
@@ -377,6 +379,9 @@ struct ItemDetailView: View {
         .sheet(isPresented: $findingCopies) {
             if let item { CopiesSheet(item: item) { copyPicked($0) } }
         }
+        .sheet(isPresented: $paintingPhoto) {
+            if let item { PaintSheet(item: item) { versionShown($0, painted: true) } }
+        }
     }
 
     // MARK: Fragments
@@ -452,6 +457,7 @@ struct ItemDetailView: View {
                 model: model, item: item, changed: { self.item = $0 },
                 addingToPlaylist: $showingPlaylists, savingPhoto: $savingPhoto,
                 findingCopies: $findingCopies, pictureSide: offer.pictureSide,
+                paint: Self.paintable(item) ? { paintingPhoto = true } : nil,
                 // A pick lets go of what the open menu held: its own
                 // change shows at the next opening (Mateusz 2026-11-26:
                 // "Menu odświeża się dopiero gdy wyjdę i wrócę do karty";
@@ -493,6 +499,38 @@ struct ItemDetailView: View {
                 restoreKnown = nil
             }
             .allowsHitTesting(false)
+    }
+
+    // MARK: Namaluj
+
+    /// "Namaluj…" in "…" (Mateusz 2026-12-15): a photo from the roll or an
+    /// iCloud album.
+    static func paintable(_ item: Item) -> Bool {
+        item.kind == .photo && (item.source == "upload" || item.source == "icloud")
+    }
+
+    /// A painting of the photo, or the photo again, shown on the card
+    /// (painted just now: said in a note, with the frame's "Pokaż teraz"
+    /// when the photo is on it).
+    private func versionShown(_ updated: Item, painted: Bool) {
+        withAnimation(.easeInOut(duration: 0.4)) { item = updated }
+        pictureSize = updated.sharper.map { ($0.width, $0.height) }
+        lowKnown = updated.sharper.map { LowRes.side(max($0.width, $0.height)) }
+        restoreKnown = nil
+        guard painted else { return }
+        let id = itemID
+        let by = updated.paintings?.last.map { $0.artist.isEmpty ? $0.title : Names.artist($0.artist) } ?? ""
+        let title = by.isEmpty ? "Namalowane" : "Namalowane według: \(by)"
+        if model.player?.current?.item?.id == id, !model.isGuest {
+            model.notices.info(
+                title, "Ramka pokaże obraz przy następnej zmianie.",
+                action: Notice.Action(label: "Pokaż teraz") {
+                    Task { _ = await model.show(itemID: id, hold: .untilNextChange) }
+                }
+            )
+        } else {
+            model.notices.info(title, "Zdjęcie i inne wersje są w „Wersjach” na karcie.")
+        }
     }
 
     // MARK: Copies
@@ -628,6 +666,11 @@ struct ItemDetailView: View {
                 }
             }
             actions(item)
+            // A painted photo's versions ("Namaluj", variant A).
+            if Self.paintable(item), !(item.paintings ?? []).isEmpty {
+                PaintVersions(item: item) { versionShown($0, painted: false) }
+                    .id("versions")
+            }
             if !item.colors.isEmpty { palette(item).id("palette") }
             // A tile set is looked at in full screen, not listed.
             if let fragments, !fragments.fragments.isEmpty, !fragments.tiled {
@@ -2110,7 +2153,8 @@ struct ItemDetailView: View {
                 restored: item.sharper?.isPro == true,
                 restoredPro: item.sharper?.isPro == true,
                 cropped: item.isCropped,
-                cleaned: item.cleanedShown != nil
+                cleaned: item.cleanedShown != nil,
+                painted: item.sharper?.isPainted == true
             )
                 .lineLimit(long && !titleWhole ? 3 : nil)
                 .fixedSize(horizontal: false, vertical: true)
@@ -2124,7 +2168,8 @@ struct ItemDetailView: View {
                                 title: said, date: photo ? "" : date, font: .serif(30, weight: .semibold),
                                 zoom: item.isFragment ? nil : Fragments.depth(fragments, scale: displayScale),
                                 lowSide: lowSide, restored: item.sharper?.isPro == true,
-                                cropped: item.isCropped, cleaned: item.cleanedShown != nil
+                                cropped: item.isCropped, cleaned: item.cleanedShown != nil,
+                                painted: item.sharper?.isPainted == true
                             )
                         }
                         .frame(width: titleWidth, alignment: .topLeading)

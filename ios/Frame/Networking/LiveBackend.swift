@@ -1354,6 +1354,36 @@ struct LiveBackend: FrameBackend {
 
     func restorer() async throws -> RestorerState { try await get("/api/ai/restorer") }
 
+    func paintStyles(itemID: String) async throws -> PaintStyles {
+        var req = request("/api/library/items/\(escape(itemID))/paint/styles")
+        req.timeoutInterval = 60  // the photo's look-alikes asked of the catalogue
+        return try await perform(req)
+    }
+
+    func paint(itemID: String, after workID: String) async throws -> Item {
+        var req = request("/api/library/items/\(escape(itemID))/paint", method: "POST")
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.httpBody = try Self.encoder().encode(["after": workID])
+        req.timeoutInterval = 240  // the work's manner, then the painting: some 20-40 s
+        return try await perform(req)
+    }
+
+    func showPainting(itemID: String, url: String) async throws -> Item {
+        var req = request("/api/library/items/\(escape(itemID))/paint/shown", method: "PUT")
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.httpBody = try Self.encoder().encode(["url": url])
+        req.timeoutInterval = 60
+        return try await perform(req)
+    }
+
+    func dropPainting(itemID: String, url: String) async throws -> Item {
+        var req = request("/api/library/items/\(escape(itemID))/paint/drop", method: "POST")
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.httpBody = try Self.encoder().encode(["url": url])
+        req.timeoutInterval = 60
+        return try await perform(req)
+    }
+
     func restorer(playlistID: Int) async throws -> RestorerState {
         try await get("/api/ai/restorer/playlists/\(playlistID)")
     }

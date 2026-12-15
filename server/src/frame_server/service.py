@@ -78,6 +78,7 @@ from .night import NightQueue, give_way
 from .notifications import Notifier
 from .on_demand import OnDemand
 from .own_works import OwnWorks
+from .painting import Paintings
 from .panel_app import POLL, PanelApp
 from .panel_config import PanelConfigStore
 from .phone_crops import PhoneCrops
@@ -466,6 +467,9 @@ class FrameService:
         self.restorer = Restorer(self.library, self.images, self.sharper, self.painter)
         self.restorer.on_pro = self._restored_pro
         self.restorer.on_pro_many = self._restored_pro_many
+        # Photos painted after a work of the catalogue ("Namaluj", Mateusz
+        # 2026-12-15): a version of the photo, by Google's model.
+        self.paintings = Paintings(self.library, self.images, self.sharper, self.painter)
         # How a work was painted, when a technical study of it was found.
         self.stages = PaintingStages(self.library, self.claude, self.web_facts, self.ai_config)
         # How the works look, as numbers made on the server by SigLIP 2 in

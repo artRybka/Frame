@@ -113,6 +113,14 @@ protocol FrameBackend: Sendable {
     func restorePlan(itemID: String) async throws -> RestorePlan
     func restoreSource(itemID: String) async throws -> Data
     func restoreDrawn(itemID: String, jpeg: Data, columns: Int, rows: Int) async throws -> Item
+    /// "Namaluj" (Mateusz 2026-12-15): what the sheet offers for a photo,
+    /// the photo painted after a work by Google's model (some 20 s; 409
+    /// without the key or past the day's limit, 422 "refused" when Google
+    /// will not), and "Wersje": a painting shown ("" the photo) or deleted.
+    func paintStyles(itemID: String) async throws -> PaintStyles
+    func paint(itemID: String, after workID: String) async throws -> Item
+    func showPainting(itemID: String, url: String) async throws -> Item
+    func dropPainting(itemID: String, url: String) async throws -> Item
     /// Konfiguracja: the works waiting in Google's batches and those drawn.
     func restorer() async throws -> RestorerState
     /// The playlist's "…" → "Kreatywny restaurator": its works under

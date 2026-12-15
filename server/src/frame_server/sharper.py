@@ -969,6 +969,7 @@ class Sharper:
         restored: bool = False,
         pro: bool = False,
         before: int = 0,
+        painted: str = "",
     ) -> Item:
         stored = self.library.get(item.id)
         if stored is None:  # a museum work only looked at: kept for a while
@@ -988,6 +989,7 @@ class Sharper:
             restored=restored,
             pro=restored and pro,
             before=before if restored else 0,
+            painted=painted,
         )
         # A new stamp with every picture put in: the app keeps the card's
         # picture by the copy's id, and the one kept under that id may be
@@ -1028,6 +1030,7 @@ class Sharper:
         restored: bool = False,
         pro: bool | None = None,
         before: int | None = None,
+        painted: str = "",
     ) -> Item:
         """A copy of ``item``'s picture kept for good and shown in place of
         its own, as a copy the owner picked (a picture's bytes: today the
@@ -1036,7 +1039,8 @@ class Sharper:
         as the card names it. ``restored``: drawn again by a restorer's
         model; ``pro``: by Restaurator Pro, ``before``: the long side of
         the picture it was drawn from (None, both: as the copy it replaces
-        was). Raises ValueError for what is no picture."""
+        was); ``painted``: a photo painted after that work ("Namaluj").
+        Raises ValueError for what is no picture."""
         stored = self.library.get(item.id) or item
         url, img = self.images.keep_owned(stored, data)
         copy = Item(
@@ -1053,13 +1057,42 @@ class Sharper:
         if before is None:
             before = stored.sharper.before if stored.sharper is not None else 0
         return self._adopt(
-            stored, copy, img, chosen=True, restored=restored, pro=pro, before=before
+            stored,
+            copy,
+            img,
+            chosen=True,
+            restored=restored,
+            pro=pro,
+            before=before,
+            painted=painted,
         )
+
+    def show_owned(self, item: Item, url: str, origin: str, painted: str = "") -> Item:
+        """A copy kept before (``owned:…``) shown again in place of the
+        work's picture, as :meth:`bring` keeps one: a photo's painting
+        chosen in "Wersje". Raises OSError when it is not here."""
+        stored = self.library.get(item.id) or item
+        name = url.removeprefix(OWNED)
+        img = self.images.owned_picture(url)
+        copy = Item(
+            id=f"{OWNED_SOURCE}:{name}",
+            source=OWNED_SOURCE,
+            source_id=name,
+            title=stored.title,
+            artist=stored.artist,
+            museum=origin.strip()[:60] or "Własna kopia",
+            image_url=url,
+        )
+        return self._adopt(stored, copy, img, chosen=True, painted=painted)
 
     def keep_own(self, item: Item) -> Item:
         """Back to the work's own picture, as the owner asked: no copy is
         looked for again."""
         stored = self.library.get(item.id) or item
+        if stored.painted_photo and stored.sharper is not None:
+            # A painted photo: its own is kept among his copies, and one
+            # sent from the phone has no other (dropped, it was lost).
+            return self.own_again(stored, self.images.owned_picture(stored.painted_photo))
         own = self.own_size(stored)
         if stored.sharper is not None:
             stamp = secrets.token_hex(6)  # as in ``_adopt``
@@ -1075,15 +1108,18 @@ class Sharper:
         self._remember(stored, "kept", "", own)
         return stored
 
-    def own_again(self, item: Item) -> Item:
+    def own_again(self, item: Item, img: Image.Image | None = None) -> Item:
         """The work's own picture downloaded again from its source, in place
         of a smaller one kept from before (an AIC work's download size,
-        Mateusz 2026-11-05) or of a copy standing in for it."""
+        Mateusz 2026-11-05) or of a copy standing in for it; ``img``: the
+        own picture as kept here (a painted photo's, ``Item.painted_photo``)."""
         stored = self.library.get(item.id) or item
         own = self.own_size(stored)
-        img = self.images.sample(own_copy(stored), urgent=True)
+        if img is None:
+            img = self.images.sample(own_copy(stored), urgent=True)
         if stored.sharper is not None:
-            stored = self.library.update(item.id, sharper=None) or stored
+            stamp = secrets.token_hex(6)  # as in ``_adopt``
+            stored = self.library.update(item.id, sharper=None, picture_stamp=stamp) or stored
         self.images.adopt(stored, img)
         stored = self._measure_again(stored)
         self._cut_again(item)
