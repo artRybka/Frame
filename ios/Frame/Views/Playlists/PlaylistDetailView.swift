@@ -1,3 +1,4 @@
+import PhotosUI
 import SwiftUI
 
 struct PlaylistDetailView: View {
@@ -25,6 +26,11 @@ struct PlaylistDetailView: View {
     @State private var restorer: RestorerState?
     @State private var askingRestore = false
     @State private var restoring = false
+    /// "Dodaj zdjęcia z rolki" in the "…" menu of a manual playlist
+    /// (Mateusz 2026-12-15): the camera roll's photos straight in, without
+    /// "Edytuj"; the same picker and upload as the editor's.
+    @State private var pickingRoll = false
+    @State private var rollPicked: [PhotosPickerItem] = []
     /// The magnifier beside "…" (Mateusz 2026-11-19: "Zdecydowanie lupa
     /// obok"): Szukaj's field and suggestions over the page, for this
     /// playlist's works alone, all of them; the grid narrows as words are
@@ -176,6 +182,11 @@ struct PlaylistDetailView: View {
                     Menu {
                         Button("Edytuj", systemImage: "slider.horizontal.3") { editing = playlistBody() }
                             .disabled(detail == nil)
+                        if takesRollPhotos {
+                            Button("Dodaj zdjęcia z rolki", systemImage: "photo.on.rectangle.angled") {
+                                pickingRoll = true
+                            }
+                        }
                         if isAlbum {
                             Button("Synchronizuj z albumem", systemImage: "arrow.triangle.2.circlepath") { sync() }
                                 .disabled(syncing)
@@ -231,6 +242,18 @@ struct PlaylistDetailView: View {
         .task(id: [playlistID, model.libraryRevision]) { await load() }
         .sheet(item: $editing, onDismiss: { Task { await load() } }) { playlist in
             PlaylistEditorView(playlist: playlist)
+        }
+        .photosPicker(
+            isPresented: $pickingRoll, selection: $rollPicked, maxSelectionCount: 100,
+            selectionBehavior: .ordered, matching: .images
+        )
+        .onChange(of: rollPicked) { _, items in
+            guard !items.isEmpty else { return }
+            rollPicked = []
+            let name = summary?.name ?? "Playlista"
+            Task { [model, playlistID] in
+                await Self.addRollPhotos(items, to: playlistID, name: name, model: model)
+            }
         }
     }
 
@@ -621,6 +644,48 @@ struct PlaylistDetailView: View {
             rules: summary.rules, itemIds: detail?.itemIds ?? [], album: summary.album,
             theme: summary.theme, shared: summary.shared, grows: summary.grows
         )
+    }
+
+    /// Photos can be added only to the owner's own manual playlists (the
+    /// server adds works to manual ones alone), not to "Restaurator".
+    private var takesRollPhotos: Bool {
+        summary?.kind == .manual && summary?.isRestorer != true
+    }
+
+    /// Reads the chosen photos as the editor does (upright JPEG, date and
+    /// place), uploads them and adds them to the playlist, in the
+    /// background, followed on a card.
+    @MainActor
+    private static func addRollPhotos(
+        _ items: [PhotosPickerItem], to playlistID: Int, name: String, model: AppModel
+    ) async {
+        let notices = model.notices
+        let card = notices.begin("„\(name)”: wczytuję zdjęcia", background: true)
+        var added: [String] = []
+        do {
+            for (index, picked) in items.enumerated() {
+                notices.update(
+                    card, title: "„\(name)”: wysyłam zdjęcia",
+                    fraction: Double(index) / Double(items.count), count: "\(index) z \(items.count)"
+                )
+                guard let data = try? await picked.loadTransferable(type: Data.self) else { continue }
+                let photo = await Task.detached(priority: .userInitiated) { PickedPhoto(original: data) }.value
+                guard let photo else { continue }
+                let item = try await model.backend.uploadPhoto(photo.upload)
+                added.append(item.id)
+            }
+            guard !added.isEmpty else {
+                notices.end(card, .warning, "Nie udało się wczytać zdjęć")
+                return
+            }
+            let updated = try await model.backend.addToPlaylist(id: playlistID, itemIDs: added)
+            model.playlistDetails[playlistID] = updated
+            model.libraryChanged()
+            await model.refreshPlaylists()
+            notices.end(card, .done, "„\(name)”: dodano \(Names.photos(added.count))")
+        } catch {
+            notices.fail(error, in: card)
+        }
     }
 
     /// Syncs the album now and shows the result when it is done.
