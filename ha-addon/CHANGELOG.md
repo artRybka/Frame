@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.145.607
+
+- Playlista ręczna: w menu „…” pozycja „Dodaj zdjęcia z rolki”, bez wchodzenia do „Edytuj”. Zdjęcia wysyłają się w tle i trafiają na koniec playlisty.
+
 ## 1.145.606
 
 - Spis Paris Musées: dzieło, którego ich serwer nie umie podać, jest
