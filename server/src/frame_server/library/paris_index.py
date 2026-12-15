@@ -38,14 +38,25 @@ PAGE = 100
 NIGHT_SECONDS = 90 * 60.0
 #: Between two requests.
 PAUSE = 2.0
+#: A page that failed this many times is asked for in small pages, and a
+#: work that fails alone is left out (Mateusz 2026-12-15: from 11.12 every
+#: page after work 123 896 of some 184 thousand failed, 502 or "Internal
+#: server error", and the reading stood for four days).
+BROKEN_AFTER = 2
+#: Works a small page, then one, then the work is passed over.
+SMALL = 10
+#: Small pages read before a whole one is asked for again.
+SMALL_FOR = 10
 #: The kinds read: what the frame shows (``ParisMusees.kinds``).
 TYPES = ("Peinture", "Arts graphiques", "Dessin", "Estampe", "Affiche")
 
 #: The token the readings ask with (Konfiguracja → Źródła dzieł).
 _token_value = [""]
+#: How many times the page after a work failed, by the work's id.
+_failed: dict[str, int] = {}
 
 
-def _query(after: str, limit: int) -> str:
+def _query(after: str, limit: int, fields: str = "") -> str:
     from .paris import FIELDS, ParisMusees
 
     conditions = [
@@ -60,33 +71,83 @@ def _query(after: str, limit: int) -> str:
         f"offset: 0, limit: {limit}, "
         'sort: [{field: "nid", direction: ASC}], '
         f"filter: {{conjunction: AND, conditions: [{', '.join(conditions)}]}}"
-        f") {{ {FIELDS} }} }}"
+        f") {{ {fields or FIELDS} }} }}"
     )
+
+
+#: Only the works' ids: what is asked when a work cannot be read.
+IDS = "count entities { ... on NodeOeuvre { entityId } }"
+
+
+def _broken(err: Exception) -> bool:
+    """A failure of the API's own (not its rest nor a wrong token)."""
+    if isinstance(err, httpx.HTTPStatusError):
+        return err.response.status_code >= 500
+    return isinstance(err, (httpx.TimeoutException, ValueError))
+
+
+def _ask(http: httpx.Client, key: str, after: str, limit: int, fields: str = "") -> dict[str, Any]:
+    resp = http.post(
+        _api(),
+        json={"query": _query(after, limit, fields)},
+        headers={"auth-token": key},
+        timeout=120,
+    )
+    resp.raise_for_status()
+    body = resp.json()
+    if body.get("errors"):
+        raise ValueError(f"Paris Musées: {body['errors'][0].get('message')}")
+    return (body.get("data") or {}).get("nodeQuery") or {}
+
+
+def _api() -> str:
+    from .paris import ParisMusees
+
+    return ParisMusees.api
+
+
+def _around(http: httpx.Client, key: str, after: str) -> tuple[dict[str, Any], str]:
+    """The page after ``after`` as it can be had: a small one, a work alone,
+    or, where that work alone fails, the work's id to pass it over."""
+    for limit in (SMALL, 1):
+        try:
+            return _ask(http, key, after, limit), ""
+        except (httpx.HTTPStatusError, httpx.TimeoutException, ValueError) as err:
+            if not _broken(err):
+                raise
+            log.info("%s: %d after work %s failed: %s", KEY, limit, after, err)
+    found = _ask(http, key, after, 1, IDS)
+    ids = [str(e.get("entityId") or "") for e in found.get("entities") or [] if isinstance(e, dict)]
+    if not ids or not ids[0].isdigit():
+        raise ValueError(f"Paris Musées: no work after {after} to pass over")
+    log.warning("%s: work %s cannot be read, passed over", KEY, ids[0])
+    return {"count": found.get("count"), "entities": []}, ids[0]
 
 
 def pages(http: httpx.Client, since: str = "", token: str = "") -> Iterator[Page]:
     """The works from the one after id ``token`` on, by their ids, a page
     a request (the API has no ``since``: every reading reads them all)."""
-    from .paris import ParisMusees
-
     key = _token_value[0]
     if not key:
         raise RuntimeError("Paris Musées: no token")
+    small = 0
     while True:
-        resp = http.post(
-            ParisMusees.api,
-            json={"query": _query(token, PAGE)},
-            headers={"auth-token": key},
-            timeout=120,
-        )
-        resp.raise_for_status()
-        body = resp.json()
-        if body.get("errors"):
-            raise ValueError(f"Paris Musées: {body['errors'][0].get('message')}")
-        found = (body.get("data") or {}).get("nodeQuery") or {}
+        passed = ""
+        if _failed.get(token, 0) >= BROKEN_AFTER:
+            found, passed = _around(http, key, token)
+            small = SMALL_FOR
+        else:
+            try:
+                found = _ask(http, key, token, SMALL if small else PAGE)
+            except (httpx.HTTPStatusError, httpx.TimeoutException, ValueError) as err:
+                if _broken(err):
+                    _failed[token] = _failed.get(token, 0) + 1
+                raise
+            small = max(small - 1, 0)
+        _failed.pop(token, None)
         records = [e for e in found.get("entities") or [] if isinstance(e, dict)]
         ids = [int(e["entityId"]) for e in records if str(e.get("entityId") or "").isdigit()]
-        last = str(max(ids)) if ids else ""
+        last = str(max(ids)) if ids else passed
         # A page may hold fewer works than asked for (the API leaves out
         # what it does not show): only an empty one is the end. On
         # 2026-12-08 a page of 99 ended the reading at 4699 of some 184
@@ -95,6 +156,8 @@ def pages(http: httpx.Client, since: str = "", token: str = "") -> Iterator[Page
         # Its count is of the works from ``token`` on: a page holding them
         # all is the last.
         more = bool(last) and last != token and not (isinstance(size, int) and size <= len(records))
+        if passed:
+            more = isinstance(size, int) and size > 1
         yield Page(
             records=records,
             token=last if more else "",

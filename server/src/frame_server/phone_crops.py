@@ -124,8 +124,15 @@ class PhoneCrops:
         state.setdefault("told", {})
         return state
 
-    def _save(self, state: dict[str, Any]) -> None:
-        self.library.set_state(KEY, state)
+    def _save(self, state: dict[str, Any], soon: bool = False) -> None:
+        """``soon``: written by the library's writer a moment later, as the
+        server looks at works one after another (the whole state, growing
+        with every work looked at, was a commit waited on by every new
+        work's way, 2026-12-14)."""
+        if soon:
+            self.library.keep_state(KEY, state)
+        else:
+            self.library.set_state(KEY, state)
 
     # -- which works -----------------------------------------------------------------
 
@@ -247,7 +254,7 @@ class PhoneCrops:
         if night:
             state["looked"][stored.id]["night"] = True
         state["fine"].pop(stored.id, None)
-        self._save(state)
+        self._save(state, soon=night)
         log.info("phone crops: %s %s (sure %.2f, %s)", stored.id, verdict, sure, model)
         if verdict == "cut":
             cut = Cut(
