@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.145.608
+
+- „Namaluj”: zdjęcie z rolki albo albumu iCloud malowane modelem Google według wybranego dzieła z katalogu (menu „…” karty dzieła, znaczek palety na namalowanych), z dziennym limitem na osobę jak w Restauracji. Serwer + aplikacja.
+
 ## 1.145.607
 
 - Playlista ręczna: w menu „…” pozycja „Dodaj zdjęcia z rolki”, bez wchodzenia do „Edytuj”. Zdjęcia wysyłają się w tle i trafiają na koniec playlisty.
