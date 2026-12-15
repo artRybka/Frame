@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.145.605
+
+- Nowa ikona aplikacji w trybie ciemnym: grafitowy papier na czerni zamiast czarnego na czarnym (wariant D5).
+
 ## 1.145.604
 
 - Galeria: tempo przejścia w siatkę ustawia właściciel dla całego domu (serwer: `GET/PUT /api/gallery/pace`, 1–4,5, domyślnie 2). Suwak skraca czas progów szybkiego przewijania zamiast zwiększać liczbę dzieł.
