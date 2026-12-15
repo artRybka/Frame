@@ -169,8 +169,7 @@ def compose(key, mode, o):
     lay = {n: np.asarray(Image.open(d / f"_{key}-{mode}-{n}.png").convert("RGBA"), np.float32) / 255 for n in "rc"}
     dark = mode == "ciemna"
     S, H = o["S"], o["H"]
-    dg = .8 if (dark or o.get("dark_under")) else .5          # how dark a shadow is on the ground, and on the paper
-    dp = .8 if dark else .5
+    dg, dp = o["dg"], o["dp"]                                 # how dark a shadow is on the ground, and on the paper
     W = window(H, S)
     im = Image.new("L", (2048, 2048), 0); ImageDraw.Draw(im).polygon([(float(x * 2), float(y * 2)) for x, y in W], fill=255)
     hole = np.asarray(im.resize((1024, 1024), Image.LANCZOS), np.float32) / 255
@@ -203,20 +202,27 @@ def compose(key, mode, o):
 def n(v): l = math.hypot(*v); return (v[0] / l, v[1] / l)
 
 SUN = n((.55, .83))
-ICON = dict(S=1.1, H=200, high=62, curl=1.5, L=(SUN[0] * .9, SUN[1] * .9), soft=.34, wide=.9, mix=.5, eye=1500, dark_under=True, cut=385)
-NAMES = {"jasna": "AppIcon", "ciemna": "AppIcon-dark"}
+SHAPE = dict(S=1.1, H=200, high=62, curl=1.5, L=(SUN[0] * .9, SUN[1] * .9), soft=.34, wide=.9, mix=.5, eye=1500, cut=385)
+# Light: white paper on a dark turned F. Dark: graphite paper on black, the paper the lighter of the two as in the
+# light icon (Mateusz 2026-12-14 23:59 UTC, of black paper on black: "Teraz jest nieczytelna."; 2026-12-15: "D5").
+ICONS = {
+    "jasna": ("AppIcon", dict(SHAPE, und=GREY_D, pap=WHITE, dg=.8, dp=.5)),
+    "ciemna": ("AppIcon-dark", dict(SHAPE, und="#0C0B0A", pap="#45423E", dg=.85, dp=.7)),
+}
 
 if len(sys.argv) > 2:
-    for mode, name in NAMES.items():
-        compose("icon", mode, ICON)
+    for mode, (name, o) in ICONS.items():
+        compose("icon", mode, o)
         (OUT / f"icon-{mode}.png").rename(OUT / f"{name}.png")
     sys.exit()
-set_cut(ICON["H"], ICON["cut"])
+set_cut(SHAPE["H"], SHAPE["cut"])
 pages = {}
-for dark in (False, True):
-    for nm, g in layers(dark, ICON["S"], ICON["H"], GREY_D, DARK if dark else WHITE).items():
+for mode, (_, o) in ICONS.items():
+    dark = mode == "ciemna"
+    for nm, g in layers(dark, o["S"], o["H"], o["und"], o["pap"]).items():
+        if dark: g = g.replace(f'fill="{DARK}"', f'fill="{o["pap"]}"')
         if nm == "base": g = re.sub(r'<g mask="url\(#mh\)"><g .*?</g><g .*?</g></g>', '', g, count=1)   # the paper's shadow is worked out, not drawn
         if not dark: g = g.replace('stop-opacity="0.5"', 'stop-opacity="0.15"').replace('stop-opacity="0.1"/></linearGradient>', 'stop-opacity="0.16"/></linearGradient>')
-        pages[f"icon-{'ciemna' if dark else 'jasna'}-{nm}"] = ('<html><head><style>body{margin:0}svg{display:block}</style></head><body>'
+        pages[f"icon-{mode}-{nm}"] = ('<html><head><style>body{margin:0}svg{display:block}</style></head><body>'
             f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">{DEFS}{g}</svg></body></html>')
 (OUT / "_layers.json").write_text(json.dumps(pages))
