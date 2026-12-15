@@ -35,11 +35,9 @@ import threading
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
-import httpx
 from PIL import Image
 
 from . import local
-from .ai.client import AiUnavailable
 from .ai.gemini import MODEL, TEXT, NotDrawn, Painter
 from .imaging.layout import load_image
 from .library import Item, ItemKind
@@ -349,7 +347,7 @@ class Paintings:
                 sort="good",
                 limit=OFFERED * 6,
             )
-        except (AiUnavailable, httpx.HTTPError, OSError, ValueError) as err:
+        except Exception as err:  # the sheet goes on with the manners alone
             log.info("works like %s for Namaluj: %s", item.id, err)
             found = []
         artists: set[str] = set()
