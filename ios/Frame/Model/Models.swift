@@ -2615,6 +2615,8 @@ struct PaintStyles: Codable, Hashable, Sendable {
     var alike: [ItemSummary]
     var other: [ItemSummary]
     var manners: [String]
+    /// Photos this person may still have painted today (nil: no limit).
+    var paintsLeft: Int? = nil
 }
 
 struct ProOrder: Codable, Hashable, Sendable {

@@ -221,6 +221,15 @@ struct HouseholdSection: View {
                     Text(bound: "Restauracja dziennie: \(limit)").font(.caption)
                 }
             }
+            // Like Restauracja's (Mateusz 2026-12-15): photos painted a day.
+            if let limit = person.paintLimit, !person.isOwner {
+                Stepper(value: Binding(
+                    get: { limit },
+                    set: { value in Task { await save { try await $0.setAccess(id: person.id, PersonAccess(paintLimit: value)) } } }
+                ), in: 0 ... 50) {
+                    Text(bound: "Namaluj dziennie: \(limit)").font(.caption)
+                }
+            }
             ForEach(person.devices) { device in
                 HStack {
                     Image(systemName: "iphone").font(.caption).foregroundStyle(Theme.inkSoft)
@@ -378,6 +387,11 @@ struct MyAccessView: View {
                                 }
                                 if let left = me.proLeft {
                                     Text(bound: "Restauracja na dziś: zostało \(left)")
+                                        .font(.caption)
+                                        .foregroundStyle(Theme.inkSoft)
+                                }
+                                if let left = me.paintLeft {
+                                    Text(bound: "Namaluj na dziś: zostało \(left)")
                                         .font(.caption)
                                         .foregroundStyle(Theme.inkSoft)
                                 }

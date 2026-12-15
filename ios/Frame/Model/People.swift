@@ -20,6 +20,9 @@ struct Me: Codable, Hashable, Sendable {
     /// Works of "Restaurator Pro" this person may still order today (nil:
     /// no limit, or a server before 1.146).
     var proLeft: Int? = nil
+    /// Photos this person may still have painted today ("Namaluj"; nil: no
+    /// limit, or a server before 1.145.608).
+    var paintLeft: Int? = nil
 
     /// Anything but a member or a guest is the owner (an older server).
     var isOwner: Bool { role != "member" && role != "guest" }
@@ -57,6 +60,8 @@ struct Person: Codable, Hashable, Identifiable, Sendable {
     var studyLimit: Int?
     /// Works a day of "Restaurator Pro" (nil: the owner, or an older server).
     var proLimit: Int? = nil
+    /// Photos a day painted by "Namaluj" (nil: the owner, or an older server).
+    var paintLimit: Int? = nil
 
     var isOwner: Bool { role != "member" && role != "guest" }
     var isGuest: Bool { role == "guest" }
@@ -107,6 +112,8 @@ struct PersonAccess: Encodable, Sendable {
     var role: String?
     var studyLimit: Int?
     var proLimit: Int? = nil
+    /// Photos a day painted by "Namaluj" (Mateusz 2026-12-15).
+    var paintLimit: Int? = nil
 }
 
 /// What an invitation's link carries: the code, where the server is and
@@ -163,7 +170,7 @@ extension FrameBackend {
         guard let role = defaults.string(forKey: "demoRole"), role == "member" || role == "guest" else { return .owner }
         let left = defaults.object(forKey: "demoLeft") == nil ? (role == "guest" ? 1 : 3) : defaults.integer(forKey: "demoLeft")
         let name = role == "guest" ? "Ania" : "Paulina"
-        return Me(id: role, name: name, role: role, deviceId: "demo", studiesLeft: left, people: true, proLeft: left)
+        return Me(id: role, name: name, role: role, deviceId: "demo", studiesLeft: left, people: true, proLeft: left, paintLeft: left)
     }
     func leave() async throws {}
     func people() async throws -> People {

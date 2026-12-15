@@ -225,7 +225,7 @@ struct PaintSheet: View {
                 .frame(maxWidth: .infinity)
             }
             .buttonStyle(PrimaryButtonStyle())
-            .disabled(chosen == nil || painting || styles?.enabled == false)
+            .disabled(chosen == nil || painting || styles?.enabled == false || spent)
             Text(bound: note)
                 .font(.caption)
                 .foregroundStyle(Theme.inkSoft)
@@ -239,9 +239,17 @@ struct PaintSheet: View {
         if painting { return "Model Google maluje, zwykle 20–40 sekund" }
         guard let styles else { return "Model Google" }
         if !styles.enabled { return "Potrzebny klucz Google w Konfiguracji" }
+        if spent { return "Limit na dziś wykorzystany. Kolejne jutro." }
         let cost = Self.usd(styles.usd)
+        // A member's or guest's own day (Konfiguracja → Domownicy); the
+        // owner's is the image model's dollars.
+        if let left = paintsLeft { return "ok. \(cost) · na dziś zostało \(left)" }
         return "ok. \(cost) · zostało \(Self.usd(styles.left)) na dziś"
     }
+
+    /// Photos this person may still have painted today (nil: no limit).
+    private var paintsLeft: Int? { styles?.paintsLeft ?? model.me?.paintLeft }
+    private var spent: Bool { paintsLeft == 0 }
 
     static func usd(_ value: Double) -> String {
         value.formatted(.number.precision(.fractionLength(2)).locale(Locale(identifier: "pl_PL"))) + " USD"
@@ -286,8 +294,13 @@ struct PaintSheet: View {
         defer { painting = false }
         do {
             let updated = try await model.backend.paint(itemID: item.id, after: chosen.id)
+            if let left = model.me?.paintLeft { model.me?.paintLeft = max(0, left - 1) }
             painted(updated)
             dismiss()
+        } catch let BackendError.http(status, _) where status == 429 {
+            if model.me?.paintLeft != nil { model.me?.paintLeft = 0 }
+            styles?.paintsLeft = 0
+            trouble = "Limit „Namaluj” na dziś wykorzystany. Kolejne jutro."
         } catch let BackendError.http(status, _) where status == 422 {
             trouble = "Google nie namalował zdjęcia według tego dzieła. Wybierz inny wzór."
         } catch let BackendError.http(status, _) where status == 409 {

@@ -569,3 +569,32 @@ def test_each_person_has_restaurator_pro_works_a_day(tmp_path: Path) -> None:
         assert svc.users.pro_left(paulina, today) == 2
         svc.users.unordered_pro(paulina.id, today)
         assert svc.users.pro_left(paulina, today) == 3
+
+
+def test_photos_a_day_painted_by_each_person(tmp_path: Path) -> None:
+    """ "Namaluj" within each person's day, set like Restauracja's in
+    Konfiguracja → Domownicy (Mateusz 2026-12-15 19:46 UTC)."""
+    app = _app(tmp_path)
+    with TestClient(app) as client:
+        member = _join(client)
+        guest = _join(client, "Ania", role="guest")
+        people = client.get("/api/users", headers=OWNER).json()
+        limits = {u["name"]: u["paint_limit"] for u in people["users"]}
+        assert limits == {"Właściciel": None, "Paulina": 3, "Ania": 1}
+        assert client.get("/api/me", headers=guest).json()["paint_left"] == 1
+        assert client.get("/api/me", headers=OWNER).json()["paint_left"] is None
+        ania = next(u["id"] for u in people["users"] if u["name"] == "Ania")
+        changed = client.put(f"/api/users/{ania}/access", json={"paint_limit": 0}, headers=OWNER)
+        assert changed.status_code == 200, changed.text
+        assert client.get("/api/me", headers=guest).json()["paint_left"] == 0
+        svc = app.state.service
+        photo = svc.importer.add_upload(jpeg_bytes((200, 40, 30)), kind=ItemKind.PHOTO)
+        refused = client.post(
+            f"/api/library/items/{photo.id}/paint", json={"after": photo.id}, headers=guest
+        )
+        assert refused.status_code == 429
+        assert refused.json()["detail"] == "Na dziś to już 0 zdjęć w „Namaluj”. Kolejne jutro."
+        paulina = svc.users.user(client.get("/api/me", headers=member).json()["id"])
+        today = local.today()
+        svc.users.painted(paulina, today)
+        assert svc.users.paint_left(paulina, today) == 2
