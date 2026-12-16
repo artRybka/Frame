@@ -20,7 +20,7 @@ from frame_server.config import Settings
 from frame_server.imaging.layout import load_image
 from frame_server.library import Item, ItemKind
 from frame_server.library.models import ItemSummary
-from frame_server.painting import FAMILIES, MANNERS, aspect
+from frame_server.painting import MANNERS, aspect
 from frame_server.service import FrameService
 from frame_server.web.app import create_app
 
@@ -201,34 +201,32 @@ def test_what_is_not_painted(app: Any) -> None:
     assert resp.status_code == 409
 
 
-def test_the_sheet_offers_other_manners(app: Any) -> None:
+def test_the_sheet_offers_the_nine_styles(app: Any) -> None:
     client, service, _painter = app
     photo = _photo(service)
     for n, manner in enumerate(MANNERS):
-        service.library.upsert(
-            Item(
-                id=f"aic:{9000 + n}",
-                kind=ItemKind.ARTWORK,
-                source="aic",
-                source_id=str(9000 + n),
-                title=f"Work {n}",
-                artist=manner.artists[0],
-                medium=manner.made[0] if manner.made else "",
-                image_url=OWN,
-                thumb_url=OWN_THUMB,
+        for k, title in enumerate(("Another work", manner.titles[0].title())):
+            service.library.upsert(
+                Item(
+                    id=f"aic:{9000 + 10 * n + k}",
+                    kind=ItemKind.ARTWORK,
+                    source="aic",
+                    source_id=str(9000 + 10 * n + k),
+                    title=title,
+                    artist=manner.artist,
+                    medium=manner.made[0] if manner.made else "",
+                    image_url=OWN,
+                    thumb_url=OWN_THUMB,
+                )
             )
-        )
     resp = client.get(f"/api/library/items/{photo.id}/paint/styles")
     assert resp.status_code == 200, resp.text
     found = resp.json()
     assert found["enabled"] and found["usd"] == 0.06
-    assert len(found["other"]) == 3 and len(found["manners"]) == 3
-    assert len(set(found["manners"])) == 3
-    artists = {w["artist"] for w in found["other"]}
-    assert len(artists) == 3
-    # One of each family: the brush, line and flat colour, light and dark.
-    for family, name in zip(FAMILIES, found["manners"], strict=True):
-        assert name in {m.name for m in family}
+    assert found["alike"] == []
+    assert found["manners"] == [m.name for m in MANNERS]
+    # Each style by its own work, the one its title names.
+    assert [w["title"] for w in found["other"]] == [m.titles[0].title() for m in MANNERS]
 
 
 def test_the_photo_s_shape() -> None:

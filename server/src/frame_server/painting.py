@@ -27,10 +27,9 @@ limit (``gemini_daily_limit_usd``). His own four photos the same evening:
 flat manners (a Lautrec poster) made a caricature of him, bald and
 cartoon-like, hence the words on proportions.
 
-The sheet's suggestions (:meth:`Paintings.styles`): three works that look
-like the photo (``PlaylistRules.like``, by style) and three of other,
-characteristic manners (:data:`MANNERS`; 16:56 UTC: "Zamiast ulubionych
-pokazuj 3 różne, charakterystyczne style"), other ones each day.
+The sheet's suggestions (:meth:`Paintings.styles`): nine styles, always
+the same, each by one work (:data:`MANNERS`; 16.12 22:42 UTC), in place of
+the photo's look-alikes and three other styles a day (15.12–16.12).
 """
 
 from __future__ import annotations
@@ -38,21 +37,18 @@ from __future__ import annotations
 import io
 import logging
 import math
-import random
 import threading
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
 from PIL import Image
 
-from . import local
 from .ai.gemini import MODEL, TEXT, NotDrawn, Painter
 from .imaging.layout import load_image
 from .library import Item, ItemKind
 from .library.images import ImageCache
 from .library.models import Note, Painting, PlaylistRules
 from .library.repo import Library
-from .looks import Looks
 from .sharper import Sharper
 
 log = logging.getLogger(__name__)
@@ -123,63 +119,57 @@ PROMPT = (
 
 @dataclass(frozen=True)
 class Manner:
-    """A characteristic manner the sheet offers beside the photo's
-    look-alikes: its Polish name, the artists whose works show it best and,
-    where the manner is a technique, words one of which the work's
-    technique must have (a Turner in oil is no watercolour)."""
+    """One of the sheet's nine styles: its Polish name, its artist and the
+    work that shows it best, by words of its title in the museums' tongues
+    (another of the artist's works where the catalogue has not that one,
+    of the technique in ``made`` where one is given)."""
 
     name: str
-    artists: tuple[str, ...]
+    artist: str
+    titles: tuple[str, ...]
     made: tuple[str, ...] = ()
 
 
 #: A painting in oil, as the museums write it.
 OIL = ("oil", "olej")
-#: The manners offered, one of each family a day (:meth:`Paintings.styles`;
-#: Mateusz 2026-12-16 18:25 UTC: "inne style - brakuje zróżnicowania"): the
-#: brush and its colour, line and flat colour, light and dark. Three of one
-#: family looked alike (a Hiroshige, a pastel portrait and a Turner of
-#: 16.12 all soft and muted); one of each never does.
-FAMILIES: tuple[tuple[Manner, ...], ...] = (
-    (
-        Manner("Impresjonizm", ("Monet", "Sisley", "Pissarro"), OIL),
-        Manner("Van Gogh", ("van Gogh",), OIL),
-        Manner("Puentylizm", ("Seurat", "Signac", "Cross", "Rysselberghe"), OIL),
-        Manner("Fowizm", ("Matisse", "Derain", "Vlaminck"), OIL),
-        Manner("Ekspresjonizm", ("Munch", "Kirchner", "Marc", "Nolde"), OIL),
+
+#: The nine styles, always the same and in this order (Mateusz 2026-12-16
+#: 22:42 UTC: "Zamiast propozycji pasuje do zdjęcia i inne style pokaż 9
+#: stałych propozycji odmiennych i charakterystycznych"; the nine of his
+#: sketch chosen 22:48, each tried on his own portrait).
+MANNERS: tuple[Manner, ...] = (
+    Manner("Światłocień", "Rembrandt", ("self-portrait", "autoportret", "zelfportret"), OIL),
+    Manner(
+        "Impresjonizm",
+        "Claude Monet",
+        ("cliff walk", "spacer po klifie", "promenade sur la falaise", "pourville"),
+        OIL,
     ),
-    (
-        Manner(
-            "Drzeworyt japoński",
-            ("Hokusai", "Hiroshige", "Utamaro"),
-            ("woodblock", "woodcut", "drzeworyt"),
-        ),
-        Manner(
-            "Plakat",
-            ("Toulouse-Lautrec", "Mucha", "Chéret"),
-            ("lithograph", "poster", "litograf", "plakat"),
-        ),
-        Manner("Złoto Klimta", ("Klimt",), (*OIL, "gold", "złot")),
-        Manner("Abstrakcja", ("Kandinsky", "Malevich", "Mondrian", "Delaunay", "Klee")),
-        Manner("Gauguin", ("Gauguin",), OIL),
+    Manner(
+        "Gęsty pędzel", "Vincent van Gogh", ("self-portrait", "autoportret", "zelfportret"), OIL
     ),
-    (
-        Manner("Światłocień", ("Rembrandt", "Caravaggio", "La Tour"), OIL),
-        Manner(
-            "Akwarela", ("Turner", "Homer", "Sargent"), ("watercolor", "watercolour", "akwarel")
-        ),
-        Manner("Holenderskie wnętrze", ("Vermeer", "de Hooch"), OIL),
-        Manner(
-            "Rysunek",
-            ("Dürer", "Leonardo", "Rembrandt"),
-            ("pen", "chalk", "drawing", "rysun", "piórk", "kred"),
-        ),
-        Manner("Romantyzm", ("Friedrich", "Turner", "Delacroix"), OIL),
+    Manner("Puentylizm", "Georges Seurat", ("grande jatte",), OIL),
+    Manner("Ekspresjonizm", "Edvard Munch", ("scream", "krzyk", "skrik")),
+    Manner("Złoto i ornament", "Gustav Klimt", ("kiss", "pocałunek", "kuss")),
+    Manner(
+        "Drzeworyt japoński",
+        "Katsushika Hokusai",
+        ("great wave", "wielka fala", "kanagawa"),
+        ("woodblock", "woodcut", "drzeworyt"),
+    ),
+    Manner(
+        "Plakat",
+        "Henri de Toulouse-Lautrec",
+        ("divan japonais",),
+        ("lithograph", "poster", "litograf", "plakat"),
+    ),
+    Manner(
+        "Rycina",
+        "Albrecht Dürer",
+        ("adam and eve", "adam i ewa", "adam und eva"),
+        ("engraving", "miedzioryt", "rycina"),
     ),
 )
-MANNERS = tuple(m for family in FAMILIES for m in family)
-#: How many look-alikes and manners the sheet shows.
-OFFERED = 3
 
 
 class NotPainted(Exception):
@@ -263,9 +253,8 @@ class Paintings:
         self.images = images
         self.sharper = sharper
         self.painter = painter
-        #: Numbers of a photo for its look-alikes (``Looks.photo``), set by
-        #: the service.
-        self.looks: Looks | None = None
+        #: Each style's work once found (:meth:`_work`).
+        self._found: dict[str, str] = {}
         self._locks: dict[str, threading.Lock] = {}
         self._guard = threading.Lock()
 
@@ -406,70 +395,41 @@ class Paintings:
 
     # -- the sheet's suggestions ------------------------------------------------------
 
-    def styles(self, item: Item, seed: int | None = None) -> Styles:
-        """Three works that look like the photo, by style, and three of
-        other manners (:data:`MANNERS`), other ones each day (``seed``: the
-        day's by default). A look-alike that cannot be had now (no numbers
-        for the photo, Google's key) is left out."""
-        alike: list[Item] = []
-        try:
-            # A photo has no numbers of its own in the catalogue's index:
-            # they are made of its picture, as "Szukaj zdjęciem" does.
-            like = item.id
-            if self.looks is not None:
-                picture = self.photo(item)
-                like = self.looks.photo(_jpeg(picture), picture)
-            _, found = self.library.query(
-                PlaylistRules(like=like, like_by="style", kinds=[ItemKind.ARTWORK]),
-                sort="relevance",
-                limit=OFFERED * 6,
-            )
-        except Exception as err:  # the sheet goes on with the manners alone
-            log.info("works like %s for Namaluj: %s", item.id, err)
-            found = []
-        artists: set[str] = set()
-        for work in found:
-            if work.id == item.id or work.kind != ItemKind.ARTWORK:
-                continue
-            if work.artist and work.artist in artists:
-                continue
-            artists.add(work.artist)
-            alike.append(work)
-            if len(alike) == OFFERED:
-                break
-        day = seed if seed is not None else local.today().toordinal()
-        draw = random.Random(day)
-        other: list[Item] = []
+    def styles(self, item: Item) -> Styles:
+        """The nine styles' works (:data:`MANNERS`), each where the
+        catalogue has one; ``item`` is the photo, which none of them is."""
+        works: list[Item] = []
         names: list[str] = []
-        taken = {w.id for w in alike}
-        for family in FAMILIES:
-            manners = list(family)
-            draw.shuffle(manners)
-            for manner in manners:
-                pick = self._characteristic(manner, day, taken)
-                if pick is None:
-                    continue
-                taken.add(pick.id)
-                other.append(pick)
-                names.append(manner.name)
-                break
-        return Styles(alike=alike, other=other, manners=names)
+        for manner in MANNERS:
+            work = self._work(manner)
+            if work is None or work.id == item.id:
+                continue
+            works.append(work)
+            names.append(manner.name)
+        return Styles(alike=[], other=works, manners=names)
 
-    def _characteristic(self, manner: Manner, day: int, taken: set[str]) -> Item | None:
-        """A work of ``manner`` that shows it: by its artists, of its
-        technique where it has one, the day's among the best."""
+    def _work(self, manner: Manner) -> Item | None:
+        """The work that shows ``manner``: its own by title, else the
+        artist's best of its technique. Found once and kept while it is in
+        the catalogue."""
+        kept = self._found.get(manner.name)
+        if kept is not None:
+            work = self.library.get(kept)
+            if work is not None:
+                return work
         _, works = self.library.query(
-            PlaylistRules(artists=list(manner.artists), kinds=[ItemKind.ARTWORK]),
+            PlaylistRules(artists=[manner.artist], kinds=[ItemKind.ARTWORK]),
             sort="good",
-            seed=day,
-            limit=40,
-            proposing=True,
+            limit=400,
         )
-        for work in works:
-            if work.id in taken:
-                continue
-            made = work.medium.lower()
-            if manner.made and not any(word in made for word in manner.made):
-                continue
-            return work
-        return None
+
+        def made(work: Item) -> bool:
+            medium = work.medium.lower()
+            return not manner.made or any(word in medium for word in manner.made)
+
+        titled = [w for w in works if any(t in w.title.lower() for t in manner.titles)]
+        pick = next((w for w in titled if made(w)), None) or next(iter(titled), None)
+        pick = pick or next((w for w in works if made(w)), None)
+        if pick is not None:
+            self._found[manner.name] = pick.id
+        return pick
