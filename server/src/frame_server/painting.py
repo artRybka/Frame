@@ -16,8 +16,16 @@ cent); Nano Banana 2.1 then paints the photo with the photo, the work and
 those words (:data:`PROMPT`), at 2K in the photo's shape (about 0.06 USD,
 some 20 s). Tried on 15.12: 7 of 7 painted, far nearer the work's manner
 than the photo and the work alone; a Vermeer once added people, hence the
-rule against it. No painting at night, in batches (16:57 UTC). Its cost is
-the image model's, under its day's limit (``gemini_daily_limit_usd``).
+rule against it. On 16.12 ("Sam efekt - musimy jeszcze popracować …
+Poćwicz na kilku portretach i zdjęciach") 8 portraits and a beach at
+sunset, painted twice: a close detail of the work went with it
+(:func:`detail`), and words that a face stays the person's and is made as
+the rest, that it is a real work and no digital illustration, and that the
+photo's light stays (a sunset had become a day). No painting at night,
+in batches (16:57 UTC). Its cost is the image model's, under its day's
+limit (``gemini_daily_limit_usd``). His own four photos the same evening:
+flat manners (a Lautrec poster) made a caricature of him, bald and
+cartoon-like, hence the words on proportions.
 
 The sheet's suggestions (:meth:`Paintings.styles`): three works that look
 like the photo (``PlaylistRules.like``, by style) and three of other,
@@ -79,22 +87,33 @@ BRIEF = (
 )
 
 PROMPT = (
-    "Image 1 is a photograph. Image 2 is the style reference: {who}.\n"
+    "Image 1 is a photograph. Image 2 is the style reference: {who}. Image 3 is a close "
+    "detail of image 2 at full size, to show its marks and surface.\n"
     "Repaint the photograph as a new, original work by the same hand, in exactly the "
     "manner of image 2.\n"
     "The manner to apply: {brief}\n"
     "How to translate the photograph:\n"
-    "- Every surface must be built from this artist's own marks and technique. Nothing "
-    "photographic may remain: no lens blur or bokeh, no sensor noise, no smooth digital "
-    "gradients, no fine photographic texture, no HDR look.\n"
-    "- Recolour the whole scene with the reference's palette and colour harmony, and light "
-    "it the way this artist lights a scene, keeping the time of day believable.\n"
-    "- Keep the photograph's composition, framing, horizon, subjects, poses and their "
-    "recognisable features; simplify small details exactly as this artist would.\n"
+    "- The result must look like a real, physical work made with this artist's own "
+    "materials and tools, photographed flat: never a digital illustration, vector art, a "
+    "cartoon, or a filter laid over a photograph.\n"
+    "- Every surface is built from this artist's own marks, at the size they have in image "
+    "3 relative to the whole picture. Nothing photographic may remain: no lens blur or "
+    "bokeh, no sensor noise, no smooth digital gradients, no fine photographic texture.\n"
+    "- Faces and people: each person stays recognisably themselves (the same face shape, "
+    "eyes, nose, mouth, expression, age, skin tone and hair), as this artist would have "
+    "painted them from life, with the head, features and hair in the photograph's own "
+    "proportions (no caricature, nothing enlarged or made cuter); and a face is made in "
+    "exactly the same technique as the rest, "
+    "never smoother, sharper or more photographic than it.\n"
+    "- Keep the photograph's light: its time of day, where the light comes from and its "
+    "mood (a sunset stays a sunset). Paint that light with the reference's palette, colour "
+    "harmony and way of modelling light and shadow.\n"
+    "- Keep the photograph's composition, framing, horizon, subjects and poses; simplify "
+    "small details exactly as this artist would.\n"
     "- Do not add or remove any people, animals or objects: exactly what the photograph "
     "shows, no more and no less.\n"
-    "- Image 2 is only a guide to style: copy none of its objects, figures, faces or "
-    "motifs.\n"
+    "- Images 2 and 3 are only a guide to style: copy none of their objects, figures, faces "
+    "or motifs.\n"
     "- Show the work as freshly made: no ageing, no craquelure, no yellowed varnish, no "
     "damage.\n"
     "- The result is the work's surface alone, edge to edge: no frame, wall, border, text, "
@@ -210,6 +229,18 @@ def _sent(img: Image.Image) -> Image.Image:
     return small
 
 
+def detail(img: Image.Image) -> Image.Image:
+    """A third of the work's shorter side, at full size, about its middle a
+    little above (where a portrait's face is): its marks as they are, for
+    the model to paint at their size (16.12: Seurat's dots went over a face
+    left photographic without it)."""
+    work = img.convert("RGB")
+    side = max(1, min(work.size) // 3)
+    x = work.width // 2 - side // 2
+    y = max(0, min(work.height - side, int(work.height * 0.4) - side // 2))
+    return _sent(work.crop((x, y, x + side, y + side)))
+
+
 def _jpeg(img: Image.Image) -> bytes:
     out = io.BytesIO()
     img.convert("RGB").save(out, "JPEG", quality=95)
@@ -307,7 +338,11 @@ class Paintings:
             shape = aspect(*photo.size)
             try:
                 img, usd = self.painter.paint(
-                    KIND, prompt, [_sent(photo), _sent(reference)], SIZE, aspect=shape
+                    KIND,
+                    prompt,
+                    [_sent(photo), _sent(reference), detail(reference)],
+                    SIZE,
+                    aspect=shape,
                 )
             except NotDrawn as err:
                 # Google's own word (``image_recitation``, a safety one):
