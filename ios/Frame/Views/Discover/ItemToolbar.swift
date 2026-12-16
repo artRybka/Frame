@@ -18,7 +18,7 @@ struct ItemToolbar: ToolbarContent {
     @Binding var findingCopies: Bool
     /// The long side of the picture shown now, when the server has told it.
     var pictureSide: Int? = nil
-    /// "Namaluj…" (Mateusz 2026-12-15): a photo painted by Google's model
+    /// "Namaluj…" (Mateusz 2026-12-15): a photo painted by an image model
     /// after a work of the catalogue; first in "…".
     var paint: (() -> Void)? = nil
     /// "Restaurator Pro" (Mateusz 2026-11-26): Google's model through its
@@ -84,9 +84,9 @@ struct ItemToolbar: ToolbarContent {
                     Button(action: paint) {
                         Label {
                             Text(bound: "Namaluj…")
-                            Text(bound: "Według dzieła, modelem Google")
+                            Text(bound: "Zdjęcie jak obraz wybranego dzieła")
                         } icon: {
-                            PaintedMark.image
+                            PaintedMark.menuImage
                         }
                     }
                     Divider()

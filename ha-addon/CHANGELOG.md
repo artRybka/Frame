@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.145.610
+
+- „Namaluj” po pierwszej próbie: większa ikona palety, kafelek „Zdjęcie” pokazuje zdjęcie, pod przyciskiem liczba malowań na dziś bez kwot i bez nazwy modelu.
+- „Pasuje do zdjęcia” szuka po wyglądzie samego zdjęcia; „Inne style” to po jednym stylu dziennie z trzech rodzin (pędzel i kolor, linia i płaska plama, światło i cień), wzór z techniką stylu.
+- Wyszukiwanie w arkuszu stronami jak Szukaj (120 dzieł na stronę).
+- Nowy prompt malowania ze zbliżeniem wzoru: prawdziwe dzieło, twarz zostaje tą osobą, światło zdjęcia zostaje.
+
 ## 1.145.609
 
 - Spis Paris Musées: po zepsutym dziele czyta dalej małymi stronami,

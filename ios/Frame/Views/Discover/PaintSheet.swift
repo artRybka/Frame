@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// "Namaluj…" (Mateusz 2026-12-15): a photo from the roll or an iCloud
-/// album painted by Google's model after a work of the catalogue. The sheet
+/// album painted by an image model after a work of the catalogue. The sheet
 /// offers three works like the photo and three of other, characteristic
 /// manners ("Zamiast ulubionych pokazuj 3 różne, charakterystyczne
 /// style"), and a search; always "swobodnie", with no choice. The painting
@@ -20,6 +20,8 @@ struct PaintSheet: View {
     @State private var text = ""
     @State private var found: [ItemSummary] = []
     @State private var searching = false
+    @State private var foundQuery: LibraryQuery?
+    @State private var foundTotal = 0
     @State private var painting = false
     @State private var trouble: String?
     @FocusState private var typing: Bool
@@ -71,7 +73,7 @@ struct PaintSheet: View {
     /// The photo and the work it is painted after, side by side.
     private var pair: some View {
         HStack(spacing: 12) {
-            framed(ref: .thumb(item.paintedPhoto ?? item.id), label: "Zdjęcie")
+            framed(ref: .thumb(Self.photo(of: item)), label: "Zdjęcie")
             Image(systemName: "arrow.right")
                 .font(.footnote.weight(.semibold))
                 .foregroundStyle(Theme.inkSoft)
@@ -152,7 +154,13 @@ struct PaintSheet: View {
                 .font(.footnote)
                 .foregroundStyle(Theme.inkSoft)
         } else {
-            section("Wyniki", works: found, captions: nil)
+            section(foundTotal > found.count ? "Wyniki" : "Wyniki: \(found.count)", works: found, captions: nil)
+            if found.count < foundTotal {
+                ProgressView()
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 20)
+                    .task(id: found.count) { await more() }
+            }
         }
     }
 
@@ -207,7 +215,8 @@ struct PaintSheet: View {
         .accessibilityAddTraits(picked ? .isSelected : [])
     }
 
-    /// "Namaluj", with what it costs and what is left of the day.
+    /// "Namaluj", with how many photos are left of the day (never money, nor
+    /// whose model: Mateusz 2026-12-16).
     private var paintButton: some View {
         VStack(spacing: 6) {
             Button {
@@ -218,7 +227,7 @@ struct PaintSheet: View {
                         ProgressView().tint(Theme.paper)
                         Text(bound: "Maluję…")
                     } else {
-                        GroupMark(kind: PaintedMark.kind, side: 16)
+                        GroupMark(kind: PaintedMark.kind, side: 22)
                         Text(bound: "Namaluj")
                     }
                 }
@@ -226,9 +235,11 @@ struct PaintSheet: View {
             }
             .buttonStyle(PrimaryButtonStyle())
             .disabled(chosen == nil || painting || styles?.enabled == false || spent)
-            Text(bound: note)
-                .font(.caption)
-                .foregroundStyle(Theme.inkSoft)
+            if !note.isEmpty {
+                Text(bound: note)
+                    .font(.caption)
+                    .foregroundStyle(Theme.inkSoft)
+            }
         }
         .padding(.horizontal, Theme.gutter)
         .padding(.vertical, 10)
@@ -236,23 +247,36 @@ struct PaintSheet: View {
     }
 
     private var note: String {
-        if painting { return "Model Google maluje, zwykle 20–40 sekund" }
-        guard let styles else { return "Model Google" }
-        if !styles.enabled { return "Potrzebny klucz Google w Konfiguracji" }
-        if spent { return "Limit na dziś wykorzystany. Kolejne jutro." }
-        let cost = Self.usd(styles.usd)
-        // A member's or guest's own day (Konfiguracja → Domownicy); the
-        // owner's is the image model's dollars.
-        if let left = paintsLeft { return "ok. \(cost) · na dziś zostało \(left)" }
-        return "ok. \(cost) · zostało \(Self.usd(styles.left)) na dziś"
+        if painting { return "Maluję, zwykle 20–40 sekund" }
+        guard let styles else { return "" }
+        if !styles.enabled { return "Malowanie jest teraz niedostępne" }
+        if spent { return "Na dziś to już wszystkie malowania. Kolejne jutro." }
+        guard let left = paintsLeft else { return "" }
+        return "Na dziś zostało \(Self.paintings(left))"
     }
 
-    /// Photos this person may still have painted today (nil: no limit).
-    private var paintsLeft: Int? { styles?.paintsLeft ?? model.me?.paintLeft }
+    /// Photos this person may still have painted today (nil: no limit). A
+    /// member's or guest's own day (Konfiguracja → Domownicy); the owner's
+    /// is what is left of the image model's day, counted in paintings.
+    private var paintsLeft: Int? {
+        if let own = styles?.paintsLeft ?? model.me?.paintLeft { return own }
+        guard let styles, styles.usd > 0 else { return nil }
+        return Int((styles.left / styles.usd).rounded(.down))
+    }
     private var spent: Bool { paintsLeft == 0 }
 
-    static func usd(_ value: Double) -> String {
-        value.formatted(.number.precision(.fractionLength(2)).locale(Locale(identifier: "pl_PL"))) + " USD"
+    /// The photo itself: its kept copy once painted, else the work's own
+    /// picture (the server says "" for a photo never painted).
+    static func photo(of item: Item) -> String {
+        guard let kept = item.paintedPhoto, !kept.isEmpty else { return item.id }
+        return kept
+    }
+
+    static func paintings(_ count: Int) -> String {
+        let tens = count % 100, ones = count % 10
+        if count == 1 { return "1 malowanie" }
+        if (2...4).contains(ones) && !(12...14).contains(tens) { return "\(count) malowania" }
+        return "\(count) malowań"
     }
 
     // MARK: Asking
@@ -265,10 +289,14 @@ struct PaintSheet: View {
         }
     }
 
+    /// The catalogue as Szukaj asks it, in its pages (Mateusz 2026-12-16:
+    /// "przy szukaj musisz pokazywać więcej wyszukań … Może zwykle szukaj?").
     private func search() async {
         let words = text.trimmingCharacters(in: .whitespaces)
         guard !words.isEmpty else {
             found = []
+            foundQuery = nil
+            foundTotal = 0
             return
         }
         try? await Task.sleep(for: .milliseconds(350))
@@ -278,12 +306,33 @@ struct PaintSheet: View {
         var rules = PlaylistRules()
         rules.query = words
         rules.kinds = [.artwork]
+        let query = LibraryQuery(rules: rules, limit: WorkSearch.catalogueStep)
         do {
-            let page = try await model.backend.items(LibraryQuery(rules: rules, sort: "relevance", limit: 30))
+            let page = try await model.backend.items(query)
             guard !Task.isCancelled else { return }
             found = page.items
+            foundTotal = page.total
+            foundQuery = query
         } catch {
             if !error.isCancellation { found = [] }
+        }
+    }
+
+    /// The next page, once the last tile of this one is in sight.
+    private func more() async {
+        guard !searching, var query = foundQuery, found.count < foundTotal else { return }
+        searching = true
+        defer { searching = false }
+        query.offset = found.count
+        do {
+            let page = try await model.backend.items(query)
+            guard query.text == foundQuery?.text else { return }
+            let known = Set(found.map(\.id))
+            let new = page.items.filter { !known.contains($0.id) }
+            if new.isEmpty { foundTotal = found.count }
+            found += new
+        } catch {
+            if !error.isCancellation { foundTotal = found.count }
         }
     }
 
@@ -300,11 +349,11 @@ struct PaintSheet: View {
         } catch let BackendError.http(status, _) where status == 429 {
             if model.me?.paintLeft != nil { model.me?.paintLeft = 0 }
             styles?.paintsLeft = 0
-            trouble = "Limit „Namaluj” na dziś wykorzystany. Kolejne jutro."
+            trouble = "Na dziś to już wszystkie malowania. Kolejne jutro."
         } catch let BackendError.http(status, _) where status == 422 {
-            trouble = "Google nie namalował zdjęcia według tego dzieła. Wybierz inny wzór."
+            trouble = "Nie udało się namalować według tego dzieła. Wybierz inny wzór."
         } catch let BackendError.http(status, _) where status == 409 {
-            trouble = "Na dziś limit modelu Google jest wykorzystany albo brakuje klucza w Konfiguracji."
+            trouble = "Malowanie jest dziś niedostępne. Spróbuj jutro."
         } catch {
             if !error.isCancellation { trouble = "Nie udało się namalować. Spróbuj ponownie." }
         }
@@ -331,7 +380,7 @@ struct PaintVersions: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 10) {
                     version(
-                        ref: .thumb(item.paintedPhoto ?? item.id), url: "", label: "Zdjęcie", painting: nil
+                        ref: .thumb(PaintSheet.photo(of: item)), url: "", label: "Zdjęcie", painting: nil
                     )
                     ForEach(paintings) { painting in
                         version(
