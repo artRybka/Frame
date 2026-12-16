@@ -15,6 +15,7 @@ museum. Every two months the whole list is read again.
 from __future__ import annotations
 
 import logging
+import time
 from collections.abc import Callable, Iterator
 from functools import lru_cache
 from pathlib import Path
@@ -54,6 +55,8 @@ TYPES = ("Peinture", "Arts graphiques", "Dessin", "Estampe", "Affiche")
 _token_value = [""]
 #: How many times the page after a work failed, by the work's id.
 _failed: dict[str, int] = {}
+#: The works a page now (0: :data:`PAGE`), and how many pages were read at it.
+_step: list[int] = [0, 0]
 
 
 def _query(after: str, limit: int, fields: str = "") -> str:
@@ -106,16 +109,8 @@ def _api() -> str:
     return ParisMusees.api
 
 
-def _around(http: httpx.Client, key: str, after: str) -> tuple[dict[str, Any], str]:
-    """The page after ``after`` as it can be had: a small one, a work alone,
-    or, where that work alone fails, the work's id to pass it over."""
-    for limit in (SMALL, 1):
-        try:
-            return _ask(http, key, after, limit), ""
-        except (httpx.HTTPStatusError, httpx.TimeoutException, ValueError) as err:
-            if not _broken(err):
-                raise
-            log.info("%s: %d after work %s failed: %s", KEY, limit, after, err)
+def _skip(http: httpx.Client, key: str, after: str) -> tuple[dict[str, Any], str]:
+    """The work after ``after`` that fails alone, passed over by its id."""
     found = _ask(http, key, after, 1, IDS)
     ids = [str(e.get("entityId") or "") for e in found.get("entities") or [] if isinstance(e, dict)]
     if not ids or not ids[0].isdigit():
@@ -130,20 +125,31 @@ def pages(http: httpx.Client, since: str = "", token: str = "") -> Iterator[Page
     key = _token_value[0]
     if not key:
         raise RuntimeError("Paris Musées: no token")
-    small = 0
     while True:
+        limit = _step[0] or PAGE
         passed = ""
-        if _failed.get(token, 0) >= BROKEN_AFTER:
-            found, passed = _around(http, key, token)
-            small = SMALL_FOR
-        else:
-            try:
-                found = _ask(http, key, token, SMALL if small else PAGE)
-            except (httpx.HTTPStatusError, httpx.TimeoutException, ValueError) as err:
-                if _broken(err):
-                    _failed[token] = _failed.get(token, 0) + 1
+        try:
+            found = _ask(http, key, token, limit)
+        except (httpx.HTTPStatusError, httpx.TimeoutException, ValueError) as err:
+            if not _broken(err):
                 raise
-            small = max(small - 1, 0)
+            if limit == PAGE and _failed.get(token, 0) + 1 < BROKEN_AFTER:
+                # Once may be the API's moment: waited for (``PagedIndex``).
+                _failed[token] = _failed.get(token, 0) + 1
+                raise
+            log.info("%s: %d after work %s failed: %s", KEY, limit, token, err)
+            if limit > 1:
+                # Smaller pages at once, kept for a while: on 2026-12-16
+                # broken works lay close together, and going back to whole
+                # pages after each one passed over read 34 works a day.
+                _step[:] = [SMALL if limit > SMALL else 1, 0]
+                time.sleep(PAUSE)
+                continue
+            found, passed = _skip(http, key, token)
+        else:
+            _step[1] += 1
+            if _step[0] and _step[1] >= SMALL_FOR:
+                _step[:] = [0 if _step[0] >= SMALL else SMALL, 0]
         _failed.pop(token, None)
         records = [e for e in found.get("entities") or [] if isinstance(e, dict)]
         ids = [int(e["entityId"]) for e in records if str(e.get("entityId") or "").isdigit()]

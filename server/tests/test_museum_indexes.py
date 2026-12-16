@@ -320,9 +320,11 @@ def test_a_work_the_api_cannot_give_is_passed_over(
     monkeypatch.setattr(paris_index, "PAGE", 3)
     monkeypatch.setattr(paris_index, "SMALL", 2)
     monkeypatch.setattr(paris_index, "_failed", {})
+    monkeypatch.setattr(paris_index, "_step", [0, 0])
+    monkeypatch.setattr(paris_index, "PAUSE", 0.0)
     monkeypatch.setattr(hosts.guard, "resting", lambda host: 0.0)
     works = [_paris_work(n) for n in (3, 5, 7, 9, 11, 13, 15)]
-    broken = 9
+    broken = {9, 11}  # close together, as on 2026-12-16
     asked: list[tuple[int, int, bool]] = []
 
     def answer(request: httpx.Request) -> httpx.Response:
@@ -333,7 +335,7 @@ def test_a_work_the_api_cannot_give_is_passed_over(
         asked.append((after, limit, ids_only))
         left = [w for w in works if int(w["entityId"]) > after]
         page = left[:limit]
-        if not ids_only and any(int(w["entityId"]) == broken for w in page):
+        if not ids_only and any(int(w["entityId"]) in broken for w in page):
             if after % 2:
                 return httpx.Response(502)
             return httpx.Response(200, json={"errors": [{"message": "Internal server error"}]})
@@ -345,10 +347,13 @@ def test_a_work_the_api_cannot_give_is_passed_over(
 
     paris_index._token_value[0] = "t"
     http = httpx.Client(transport=httpx.MockTransport(answer))
-    for _ in range(4):
+    # One failure is waited for, the second goes to small pages; then
+    # every broken work is passed over within the same reading.
+    reads = 0
+    while paris_index.local_index(tmp_path) is None and reads < 3:
         paris_index.INDEX.read(tmp_path, lambda: True, lambda s: True, seconds=600, http=http)
-        if paris_index.local_index(tmp_path) is not None:
-            break
+        reads += 1
+    assert reads <= 2
     index = paris_index.local_index(tmp_path)
     assert index is not None
     from frame_server.library.paged_index import Store
@@ -358,6 +363,6 @@ def test_a_work_the_api_cannot_give_is_passed_over(
         kept = {int(r[0]) for r in store.db.execute("SELECT id FROM works")}
     finally:
         store.close()
-    assert kept == {3, 5, 7, 11, 13, 15}
+    assert kept == {3, 5, 7, 13, 15}
     # Small pages, then the work alone, then only its id were asked for.
     assert (7, 2, False) in asked and (7, 1, False) in asked and (7, 1, True) in asked
