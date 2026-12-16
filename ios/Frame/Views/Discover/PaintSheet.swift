@@ -20,6 +20,8 @@ struct PaintSheet: View {
     @State private var text = ""
     @State private var found: [ItemSummary] = []
     @State private var searching = false
+    @State private var foundQuery: LibraryQuery?
+    @State private var foundTotal = 0
     @State private var painting = false
     @State private var trouble: String?
     @FocusState private var typing: Bool
@@ -152,7 +154,13 @@ struct PaintSheet: View {
                 .font(.footnote)
                 .foregroundStyle(Theme.inkSoft)
         } else {
-            section("Wyniki", works: found, captions: nil)
+            section(foundTotal > found.count ? "Wyniki" : "Wyniki: \(found.count)", works: found, captions: nil)
+            if found.count < foundTotal {
+                ProgressView()
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 20)
+                    .task(id: found.count) { await more() }
+            }
         }
     }
 
@@ -281,10 +289,14 @@ struct PaintSheet: View {
         }
     }
 
+    /// The catalogue as Szukaj asks it, in its pages (Mateusz 2026-12-16:
+    /// "przy szukaj musisz pokazywać więcej wyszukań … Może zwykle szukaj?").
     private func search() async {
         let words = text.trimmingCharacters(in: .whitespaces)
         guard !words.isEmpty else {
             found = []
+            foundQuery = nil
+            foundTotal = 0
             return
         }
         try? await Task.sleep(for: .milliseconds(350))
@@ -294,12 +306,33 @@ struct PaintSheet: View {
         var rules = PlaylistRules()
         rules.query = words
         rules.kinds = [.artwork]
+        let query = LibraryQuery(rules: rules, limit: WorkSearch.catalogueStep)
         do {
-            let page = try await model.backend.items(LibraryQuery(rules: rules, sort: "relevance", limit: 30))
+            let page = try await model.backend.items(query)
             guard !Task.isCancelled else { return }
             found = page.items
+            foundTotal = page.total
+            foundQuery = query
         } catch {
             if !error.isCancellation { found = [] }
+        }
+    }
+
+    /// The next page, once the last tile of this one is in sight.
+    private func more() async {
+        guard !searching, var query = foundQuery, found.count < foundTotal else { return }
+        searching = true
+        defer { searching = false }
+        query.offset = found.count
+        do {
+            let page = try await model.backend.items(query)
+            guard query.text == foundQuery?.text else { return }
+            let known = Set(found.map(\.id))
+            let new = page.items.filter { !known.contains($0.id) }
+            if new.isEmpty { foundTotal = found.count }
+            found += new
+        } catch {
+            if !error.isCancellation { foundTotal = found.count }
         }
     }
 
