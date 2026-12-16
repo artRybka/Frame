@@ -99,6 +99,29 @@ final class SubjectFocusTests: XCTestCase {
         XCTAssertEqual(point.y, 0.2 + 0.7 * SubjectFocus.headInFigure, accuracy: 0.001)
     }
 
+    /// Collings's "Frost Fair on the Thames" (yale:ycba-322): Claude's point
+    /// in the empty sky, the figures Vision found on the Mac on the ice
+    /// below it. The band goes to the nearest of them.
+    func testAPointFarFromEveryFigureGoesToTheNearest() {
+        let figures = [
+            CGRect(x: 0.348, y: 0.672, width: 0.048, height: 0.215),
+            CGRect(x: 0.524, y: 0.683, width: 0.063, height: 0.256),
+            CGRect(x: 0.940, y: 0.695, width: 0.053, height: 0.271),
+            CGRect(x: 0.831, y: 0.681, width: 0.076, height: 0.244),
+        ]
+        let point = SubjectFocus.near(UnitPoint(x: 0.441, y: 0.344), faces: [], people: figures)
+        XCTAssertEqual(point.x, figures[0].midX, accuracy: 0.001)
+        XCTAssertEqual(point.y, figures[0].midY, accuracy: 0.001)
+    }
+
+    /// A figure within reach of the point, though not under it: the point
+    /// is Claude's (a motif beside the people), kept.
+    func testAFigureWithinReachKeepsThePoint() {
+        let figure = CGRect(x: 0.5, y: 0.5, width: 0.1, height: 0.3)
+        let point = SubjectFocus.near(UnitPoint(x: 0.4, y: 0.6), faces: [], people: [figure])
+        XCTAssertEqual(point, UnitPoint(x: 0.4, y: 0.6))
+    }
+
     func testNothingFoundKeepsThePoint() {
         XCTAssertEqual(SubjectFocus.near(UnitPoint(x: 0.3, y: 0.6), faces: [], people: []), UnitPoint(x: 0.3, y: 0.6))
     }

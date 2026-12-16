@@ -40,7 +40,8 @@ actor SubjectFocus {
     /// With `near` (where Claude said the picture is about, the study of
     /// the day): the face by that point, Vision's boxes being exact where
     /// Claude's point is only roughly right (Homer's "Autumn" cut under
-    /// the lady's chin, Mateusz 2026-11-23); no face there, the point.
+    /// the lady's chin, Mateusz 2026-11-23); no face there, the point,
+    /// unless it is far from every figure found (`near`).
     ///
     /// `subject`: the one thing the picture is of, for a cut much tighter
     /// than the picture (Galeria, Mateusz 2026-11-23: "Staraj się kadrować
@@ -393,8 +394,17 @@ actor SubjectFocus {
     static let headInFigure: CGFloat = 0.1
 
     /// The face nearest `point` within `faceReach`; else, `point` inside a
-    /// figure, its head (a face turned away, too small for Vision); else
-    /// `point` itself. Boxes are fractions with the origin top-left.
+    /// figure, its head (a face turned away, too small for Vision); else,
+    /// with figures found but none of them within `faceReach`, the middle
+    /// of the one nearest it; else `point` itself. Boxes are fractions
+    /// with the origin top-left.
+    ///
+    /// Claude's point can miss the scene by far: on Collings's "Frost Fair
+    /// on the Thames" it lay in the empty sky a third of the way down, the
+    /// people on the ice two thirds down, and the band showed sky and
+    /// mast tops (Mateusz 2026-12-16: "Coś jest nie w porządku z
+    /// kadrowaniem studium dnia"). People Vision finds are what such a
+    /// picture is about; a point far from all of them is not.
     static func near(_ point: UnitPoint, faces: [CGRect], people: [CGRect]) -> UnitPoint {
         func distance(_ box: CGRect) -> CGFloat {
             hypot(box.midX - point.x, box.midY - point.y)
@@ -405,6 +415,9 @@ actor SubjectFocus {
         let inside = people.filter { $0.contains(CGPoint(x: point.x, y: point.y)) }
         if let figure = inside.min(by: { $0.width * $0.height < $1.width * $1.height }) {
             return UnitPoint(x: figure.midX, y: figure.minY + figure.height * headInFigure)
+        }
+        if let nearest = people.min(by: { distance($0) < distance($1) }), distance(nearest) > faceReach {
+            return UnitPoint(x: nearest.midX, y: nearest.midY)
         }
         return point
     }
