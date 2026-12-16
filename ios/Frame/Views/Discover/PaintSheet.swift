@@ -2,9 +2,10 @@ import SwiftUI
 
 /// "Namaluj…" (Mateusz 2026-12-15): a photo from the roll or an iCloud
 /// album painted by an image model after a work of the catalogue. The sheet
-/// offers three works like the photo and three of other, characteristic
-/// manners ("Zamiast ulubionych pokazuj 3 różne, charakterystyczne
-/// style"), and a search; always "swobodnie", with no choice. The painting
+/// offers nine styles, always the same, each by one work (Mateusz
+/// 2026-12-16: "pokaż 9 stałych propozycji odmiennych i
+/// charakterystycznych"), and under them a search for another work; always
+/// "swobodnie", with no choice. The painting
 /// comes back as a version of the photo, with the palette's mark
 /// (`PaintedMark`), switched in the card's "Wersje".
 struct PaintSheet: View {
@@ -34,11 +35,14 @@ struct PaintSheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     pair
+                    // The field keeps its place in the view, so typing keeps it
+                    // focused as the styles give way to the results.
+                    if text.trimmingCharacters(in: .whitespaces).isEmpty {
+                        suggestions
+                    }
                     searchField
                     if !text.trimmingCharacters(in: .whitespaces).isEmpty {
                         results
-                    } else {
-                        suggestions
                     }
                     if let trouble {
                         Text(bound: trouble)
@@ -113,7 +117,7 @@ struct PaintSheet: View {
     private var searchField: some View {
         HStack(spacing: 8) {
             Image(systemName: "magnifyingglass").foregroundStyle(Theme.inkSoft)
-            TextField("Szukaj dzieła lub artysty", text: $text)
+            TextField("Inny wzór: szukaj dzieła lub artysty", text: $text)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
                 .submitLabel(.search)
@@ -131,11 +135,8 @@ struct PaintSheet: View {
 
     @ViewBuilder private var suggestions: some View {
         if let styles {
-            if !styles.alike.isEmpty {
-                section("Pasuje do zdjęcia", works: styles.alike, captions: nil)
-            }
             if !styles.other.isEmpty {
-                section("Inne style", works: styles.other, captions: styles.manners)
+                section("Styl", works: styles.other, captions: styles.manners)
             }
         } else if loadFailed {
             Text(bound: "Nie udało się wczytać propozycji. Wyszukaj dzieło powyżej.")
@@ -283,7 +284,10 @@ struct PaintSheet: View {
 
     private func loadStyles() async {
         do {
-            styles = try await model.backend.paintStyles(itemID: item.id)
+            let offered = try await model.backend.paintStyles(itemID: item.id)
+            styles = offered
+            // The first style at hand: one tap paints (his sketch of 16.12).
+            if chosen == nil { chosen = offered.other.first }
         } catch {
             if !error.isCancellation { loadFailed = true }
         }

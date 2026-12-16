@@ -482,7 +482,6 @@ class FrameService:
         self.restorer.look_of = self._look_of_picture
         self.restorer.look_kept = self.seen.index.vector
         self.looks = Looks(self.library, self.images, self.seen, settings.data_dir / "looks")
-        self.paintings.looks = self.looks
         # A new picture laid first over the works nearest it by look, and
         # the pairs very near that its thumbnail left open judged at once
         # (Mateusz 2026-12-01, card "A+B: naprawa i sito odcisku").

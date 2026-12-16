@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.145.611
+
+- „Namaluj”: zamiast „Pasuje do zdjęcia” i „Inne style” siatka dziewięciu stałych, wyraźnie różnych stylów (światłocień, impresjonizm, gęsty pędzel, puentylizm, ekspresjonizm, złoto i ornament, drzeworyt japoński, plakat, rycina), każdy z charakterystycznym dziełem z katalogu; pod siatką „Inny wzór” do szukania dzieła lub artysty.
+
 ## 1.145.610
 
 - „Namaluj” po pierwszej próbie: większa ikona palety, kafelek „Zdjęcie” pokazuje zdjęcie, pod przyciskiem liczba malowań na dziś bez kwot i bez nazwy modelu.
