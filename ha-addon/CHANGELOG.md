@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.145.609
+
+- Spis Paris Musées: po zepsutym dziele czyta dalej małymi stronami,
+  zamiast wracać do pełnych i stawać na następnym (w dobę przybyło
+  tylko 34 dzieła).
+
 ## 1.145.608
 
 - „Namaluj”: zdjęcie z rolki albo albumu iCloud malowane modelem Google według wybranego dzieła z katalogu (menu „…” karty dzieła, znaczek palety na namalowanych), z dziennym limitem na osobę jak w Restauracji. Serwer + aplikacja.
