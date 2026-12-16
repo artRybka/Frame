@@ -1411,6 +1411,16 @@ enum PaintedMark {
         drawn = made.renderingMode(.template)
         return drawn ?? made
     }
+    private static var menuDrawn: Image?
+    /// The palette at a menu's own size (Mateusz 2026-12-16: the 12 points
+    /// in "…" were "Za mała ikonka").
+    static var menuImage: Image {
+        if let menuDrawn { return menuDrawn }
+        let made = GroupMark.picture(kind: kind, side: 22).map { Image(uiImage: $0) }
+            ?? Image(systemName: "paintpalette")
+        menuDrawn = made.renderingMode(.template)
+        return menuDrawn ?? made
+    }
     static let spoken = "namalowane według dzieła"
 }
 
