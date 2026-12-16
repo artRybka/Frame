@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.145.612
+
+- Kafelek „Studium dnia” nie pokazuje już pustego nieba, gdy opis wskazał miejsce daleko od ludzi na obrazie: pas idzie do najbliższej postaci, którą znajdzie telefon.
+
 ## 1.145.611
 
 - „Namaluj”: zamiast „Pasuje do zdjęcia” i „Inne style” siatka dziewięciu stałych, wyraźnie różnych stylów (światłocień, impresjonizm, gęsty pędzel, puentylizm, ekspresjonizm, złoto i ornament, drzeworyt japoński, plakat, rycina), każdy z charakterystycznym dziełem z katalogu; pod siatką „Inny wzór” do szukania dzieła lub artysty.
