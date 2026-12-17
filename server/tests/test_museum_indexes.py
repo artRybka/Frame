@@ -366,3 +366,38 @@ def test_a_work_the_api_cannot_give_is_passed_over(
     assert kept == {3, 5, 7, 13, 15}
     # Small pages, then the work alone, then only its id were asked for.
     assert (7, 2, False) in asked and (7, 1, False) in asked and (7, 1, True) in asked
+
+
+def test_an_error_in_an_answer_is_waited_for_like_a_failed_page(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Paris Musées 2026-12-16: an "Internal server error" in a 200 answer
+    # ended the reading for an hour.
+    from frame_server.library import hosts, paged_index
+
+    monkeypatch.setattr(paris_index, "PAGE", 2)
+    monkeypatch.setattr(paris_index, "_failed", {})
+    monkeypatch.setattr(paris_index, "_step", [0, 0])
+    monkeypatch.setattr(hosts.guard, "resting", lambda host: 0.0)
+    works = [_paris_work(3), _paris_work(7)]
+    failed = [True]
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        if failed[0]:
+            failed[0] = False
+            return httpx.Response(200, json={"errors": [{"message": "Internal server error"}]})
+        query = json.loads(request.content)["query"]
+        after = int(query.split('operator: GREATER_THAN, value: "')[1].split('"')[0])
+        page = [w for w in works if int(w["entityId"]) > after]
+        return httpx.Response(
+            200, json={"data": {"nodeQuery": {"count": len(page), "entities": page}}}
+        )
+
+    waited: list[float] = []
+    paris_index._token_value[0] = "t"
+    http = httpx.Client(transport=httpx.MockTransport(answer))
+    read = paris_index.INDEX.read(
+        tmp_path, lambda: True, lambda s: waited.append(s) or True, seconds=600, http=http
+    )
+    assert read == 1 and waited[0] == paged_index.FAILED_WAIT + 1.0
+    assert paris_index.local_index(tmp_path) is not None

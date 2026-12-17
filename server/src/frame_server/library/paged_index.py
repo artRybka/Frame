@@ -310,7 +310,15 @@ class PagedIndex:
                             if time.monotonic() >= until or not pause(self.pause) or not go():
                                 break
                         break
-                    except (Resting, httpx.TimeoutException, httpx.HTTPStatusError) as err:
+                    except (
+                        Resting,
+                        httpx.TimeoutException,
+                        httpx.HTTPStatusError,
+                        ValueError,
+                    ) as err:
+                        # ValueError: an API's own error in a 200 answer
+                        # (Paris Musées' "Internal server error", which
+                        # ended its reading for an hour, 2026-12-16).
                         # Its quota spent, it rests, or it failed for a while
                         # (Paris Musées' 502 of 2026-12-08 ended a night's
                         # reading at its first request).
@@ -319,7 +327,7 @@ class PagedIndex:
                         ):
                             raise
                         log.info("%s: %s", self.key, err)
-                        left = _rest_left(err)
+                        left = 0.0 if isinstance(err, ValueError) else _rest_left(err)
                         if left == 0 and not isinstance(err, Resting):
                             left = FAILED_WAIT
                         rests += 1
