@@ -1434,6 +1434,17 @@ final class AppModel {
         } catch { show(error) }
     }
 
+    /// "Następne" moved with a finger: the new order at once, the server's
+    /// after it (a picture of the playlist put before a pick becomes one).
+    func arrangeQueue(_ itemIDs: [String]) async {
+        do {
+            player = try await backend.arrangeQueue(itemIDs)
+        } catch {
+            show(error)
+            await refreshPlayer()
+        }
+    }
+
     /// "Pomiń" on a picture waiting in the queue; false if it failed.
     func skip(_ summary: ItemSummary) async -> Bool {
         do {

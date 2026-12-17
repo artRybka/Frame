@@ -229,11 +229,23 @@ async def previous_picture(svc: Svc) -> dict[str, Any]:
     "/player/queue/{item_id:item}", response_model=PlayerView, dependencies=[Depends(require_frame)]
 )
 async def dequeue(item_id: str, svc: Svc) -> PlayerView:
-    """Take back a work added with "Dodaj do kolejki"."""
+    """Take a work out of "Następne": a pick, or one of the rotation."""
     svc.player.dequeue(item_id)
     svc.background(svc.player.render_ahead())
     # Read in a thread, as "Teraz" asks for it (``player``): the works'
     # Polish titles and the playlist's count wait for the library's locks.
+    return await run_in_threadpool(_player_view, svc)
+
+
+class QueueOrder(BaseModel):
+    item_ids: list[str]
+
+
+@router.put("/player/queue", response_model=PlayerView, dependencies=[Depends(require_frame)])
+async def arrange(order: QueueOrder, svc: Svc) -> PlayerView:
+    """The pictures of "Następne" in the order moved to with a finger."""
+    svc.player.arrange(order.item_ids)
+    svc.background(svc.player.render_ahead())
     return await run_in_threadpool(_player_view, svc)
 
 

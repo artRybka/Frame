@@ -467,9 +467,9 @@ struct NowView: View {
             aboutTheFrame
         }
         if !upcoming.isEmpty {
-            Strip(
-                title: "Następne", items: upcoming,
-                queued: Set(player?.queued ?? []), nextQueued: player?.queued?.first
+            QueueRow(
+                items: upcoming, queued: Set(player?.queued ?? []), nextQueued: player?.queued?.first,
+                open: { path.append($0) }
             )
         }
         if !history.isEmpty {
@@ -1589,37 +1589,7 @@ struct Strip: View {
                 HStack(alignment: .top, spacing: 14) {
                     ForEach(items) { item in
                         NavigationLink(value: item.id) {
-                            VStack(alignment: .leading, spacing: 6) {
-                                ArtImage(
-                                    ref: .thumb(item.id),
-                                    placeholder: item.placeholderColor,
-                                    maxPixel: 400,
-                                    // Like Odkrywaj's tiles: a portrait is
-                                    // cropped around the face, not through
-                                    // the middle.
-                                    subjectFocus: Self.cropsSubject(item)
-                                )
-                                    .frame(width: Self.tile.width, height: Self.tile.height)
-                                    .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
-                                    .shadow(color: .black.opacity(0.12), radius: 6, y: 4)
-                                Text(bound: item.shownTitle)
-                                    .font(.serif(13, weight: .medium))
-                                    .foregroundStyle(Theme.ink)
-                                    .lineLimit(2)
-                                    .frame(width: 120, alignment: .leading)
-                                // In the queue: said under the title, as under
-                                // the frame's preview, not on the picture.
-                                if queued.contains(item.id) {
-                                    Text(bound: item.id == nextQueued ? "Następny w kolejce" : "W kolejce")
-                                        .font(.caption2)
-                                        .foregroundStyle(Theme.vermilion)
-                                        .frame(width: 120, alignment: .leading)
-                                } else if let mark = marks[item.id], let when = When.past(mark.at) {
-                                    ShownMarkLabel(mark: mark, when: when)
-                                        .font(.caption2)
-                                        .frame(width: 120, alignment: .leading)
-                                }
-                            }
+                            StripTile(item: item, queued: queued, nextQueued: nextQueued, marks: marks)
                         }
                         .buttonStyle(.plain)
                         // The card opened from here starts with this tile's
@@ -1638,6 +1608,49 @@ struct Strip: View {
                 .padding(.vertical, 4)
             }
             .scrollClipDisabled()
+        }
+    }
+}
+
+/// A picture of a strip on Teraz with its title, and whether it waits in
+/// the queue or who put it on the frame.
+struct StripTile: View {
+    let item: ItemSummary
+    var queued: Set<String> = []
+    var nextQueued: String?
+    var marks: [String: ShownMark] = [:]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            ArtImage(
+                ref: .thumb(item.id),
+                placeholder: item.placeholderColor,
+                maxPixel: 400,
+                // Like Odkrywaj's tiles: a portrait is
+                // cropped around the face, not through
+                // the middle.
+                subjectFocus: Strip.cropsSubject(item)
+            )
+                .frame(width: Strip.tile.width, height: Strip.tile.height)
+                .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
+                .shadow(color: .black.opacity(0.12), radius: 6, y: 4)
+            Text(bound: item.shownTitle)
+                .font(.serif(13, weight: .medium))
+                .foregroundStyle(Theme.ink)
+                .lineLimit(2)
+                .frame(width: 120, alignment: .leading)
+            // In the queue: said under the title, as under
+            // the frame's preview, not on the picture.
+            if queued.contains(item.id) {
+                Text(bound: item.id == nextQueued ? "Następny w kolejce" : "W kolejce")
+                    .font(.caption2)
+                    .foregroundStyle(Theme.vermilion)
+                    .frame(width: 120, alignment: .leading)
+            } else if let mark = marks[item.id], let when = When.past(mark.at) {
+                ShownMarkLabel(mark: mark, when: when)
+                    .font(.caption2)
+                    .frame(width: 120, alignment: .leading)
+            }
         }
     }
 }

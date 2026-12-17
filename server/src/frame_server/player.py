@@ -618,11 +618,39 @@ class Player:
         self.library.set_state(key, saved.id)
 
     def dequeue(self, item_id: str) -> None:
-        """Take back a pick added with ``queue_next``."""
+        """Taken out of "Następne" ("Usuń z kolejki"): a pick added with
+        ``queue_next`` is taken back, one of the rotation leaves this round
+        (it comes again when the rotation is drawn anew). Only picks could
+        be taken out before, so a playlist's picture held in "Następne"
+        had no "Usuń z kolejki" (Mateusz 2026-12-17)."""
         state = self.state
-        if item_id in state.requested:
+        if item_id in state.requested or item_id in state.queue:
             state.requested = [i for i in state.requested if i != item_id]
+            state.queue = [i for i in state.queue if i != item_id]
             self._save_state(state)
+
+    def arrange(self, item_ids: list[str]) -> None:
+        """The pictures of "Następne" in the order the owner moved them to
+        with a finger (Mateusz 2026-12-17, as the cards in Playlisty). The
+        picks (``requested``) and the rotation (``queue``) are one line
+        here: the works named go first, in their order, the rest after them
+        as they were. The line stays the same picture for picture, and so it
+        is cut again where the last pick now stands: a picture of the
+        rotation put before a pick becomes a pick ("W kolejce"), as it was
+        set there by hand, and a pick never goes back to the rotation."""
+        state = self.state
+        line = [*state.requested, *state.queue]
+        named = list(dict.fromkeys(i for i in item_ids if i in line))
+        if not named:
+            return
+        order = [*named, *(i for i in line if i not in set(named))]
+        asked = set(state.requested)
+        cut = max((n + 1 for n, i in enumerate(order) if i in asked), default=0)
+        requested, queue = order[:cut], order[cut:]
+        if requested == state.requested and queue == state.queue:
+            return
+        state.requested, state.queue = requested, queue
+        self._save_state(state)
 
     def skip(self, item_id: str) -> None:
         """The owner skips ("Pomiń") a picture waiting its turn: a pick

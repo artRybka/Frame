@@ -835,6 +835,48 @@ async def test_skipped_work_waits_for_the_rest_of_the_round(service) -> None:
     player.skip("nope:1")  # not queued: nothing happens
 
 
+async def test_any_work_in_the_line_can_be_taken_out(service) -> None:
+    for n in range(1, 5):
+        _add(service, n, (40 * n, 40, 200), "Ala")
+    player = service.player
+    await player.next()
+    ahead = [i.id for i in player.upcoming(8)]
+
+    # One of the rotation leaves this round, not only a pick.
+    player.dequeue(ahead[1])
+    assert [i.id for i in player.upcoming(8)] == [ahead[0], ahead[2]]
+    player.queue_next(ahead[2])
+    player.dequeue(ahead[2])
+    assert player.state.requested == [] and ahead[2] not in player.state.queue
+
+
+async def test_the_line_takes_the_order_it_was_moved_to(service) -> None:
+    for n in range(1, 6):
+        _add(service, n, (40 * n, 40, 200), "Ala")
+    player = service.player
+    await player.next()
+    a, b, c, d = (i.id for i in player.upcoming(8))
+
+    # Within the rotation: it stays the rotation.
+    player.arrange([c, a, b, d])
+    assert player.state.queue == [c, a, b, d] and player.state.requested == []
+
+    # A pick moved behind works of the rotation: they come before it, as
+    # picks too, so the order holds.
+    player.queue_next(d)  # d, c, a, b
+    player.arrange([c, a, d, b])
+    assert player.state.requested == [c, a, d]
+    assert player.state.queue == [b]
+    assert [i.id for i in player.upcoming(8)] == [c, a, d, b]
+
+    # Only some named (the rest keep their order after them), unknown ones
+    # left out, nothing named: nothing changes.
+    player.arrange([b, "nope:1"])
+    assert player.state.requested == [b, c, a, d]
+    player.arrange(["nope:1"])
+    assert player.state.requested == [b, c, a, d]
+
+
 async def test_queued_work_waits_while_its_original_is_unavailable(service) -> None:
     cached = _artwork(service, 1, cached=True)
     missing = _artwork(service, 2, cached=False)
@@ -912,6 +954,9 @@ def test_api_adds_a_work_to_the_queue(service) -> None:
         assert view["upcoming"][0]["id"] == a.id
         view = client.post(f"/api/player/skip/{a.id}").json()
         assert view["upcoming"][-1]["id"] == a.id
+        line = [i["id"] for i in view["upcoming"]]
+        view = client.put("/api/player/queue", json={"item_ids": line[::-1]}).json()
+        assert [i["id"] for i in view["upcoming"]] == line[::-1]
         assert client.post("/api/player/next").status_code == 202
 
 
