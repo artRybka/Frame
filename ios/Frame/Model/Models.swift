@@ -2617,6 +2617,9 @@ struct PaintStyles: Codable, Hashable, Sendable {
     var manners: [String]
     /// Photos this person may still have painted today (nil: no limit).
     var paintsLeft: Int? = nil
+    /// Where each of `other` is looked at closer on its tile (x, y, as
+    /// fractions of the square).
+    var focus: [[Double]]? = nil
 }
 
 struct ProOrder: Codable, Hashable, Sendable {

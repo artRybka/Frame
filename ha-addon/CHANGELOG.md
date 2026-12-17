@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.145.613
+
+- „Namaluj”: Munch jako wzór w kolorze (najpierw dzieło w technice stylu, potem po tytule), a każdy z 9 kafelków stylów pokazuje powiększony, charakterystyczny fragment dzieła.
+
 ## 1.145.612
 
 - Kafelek „Studium dnia” nie pokazuje już pustego nieba, gdy opis wskazał miejsce daleko od ludzi na obrazie: pas idzie do najbliższej postaci, którą znajdzie telefon.

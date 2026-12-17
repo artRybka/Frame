@@ -227,6 +227,29 @@ def test_the_sheet_offers_the_nine_styles(app: Any) -> None:
     assert found["manners"] == [m.name for m in MANNERS]
     # Each style by its own work, the one its title names.
     assert [w["title"] for w in found["other"]] == [m.titles[0].title() for m in MANNERS]
+    assert found["focus"] == [list(m.focus) for m in MANNERS]
+
+
+def test_a_style_s_technique_goes_before_its_title(app: Any) -> None:
+    """Munch's Scream as a lithograph is no expressionist colour (16.12)."""
+    _client, service, _painter = app
+    for n, (title, medium) in enumerate((("The Scream", "lithograph"), ("Melancholy", "oil"))):
+        service.library.upsert(
+            Item(
+                id=f"aic:{9500 + n}",
+                kind=ItemKind.ARTWORK,
+                source="aic",
+                source_id=str(9500 + n),
+                title=title,
+                artist="Edvard Munch",
+                medium=medium,
+                image_url=OWN,
+                thumb_url=OWN_THUMB,
+            )
+        )
+    munch = next(m for m in MANNERS if m.artist == "Edvard Munch")
+    found = service.paintings._work(munch)
+    assert found is not None and found.title == "Melancholy"
 
 
 def test_the_photo_s_shape() -> None:

@@ -136,7 +136,7 @@ struct PaintSheet: View {
     @ViewBuilder private var suggestions: some View {
         if let styles {
             if !styles.other.isEmpty {
-                section("Styl", works: styles.other, captions: styles.manners)
+                section("Styl", works: styles.other, captions: styles.manners, focus: styles.focus)
             }
         } else if loadFailed {
             Text(bound: "Nie udało się wczytać propozycji. Wyszukaj dzieło powyżej.")
@@ -165,18 +165,28 @@ struct PaintSheet: View {
         }
     }
 
-    private func section(_ title: String, works: [ItemSummary], captions: [String]?) -> some View {
+    private func section(
+        _ title: String, works: [ItemSummary], captions: [String]?, focus: [[Double]]? = nil
+    ) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             Eyebrow(title)
             LazyVGrid(columns: columns, alignment: .leading, spacing: 12) {
                 ForEach(Array(works.enumerated()), id: \.element.id) { index, work in
-                    tile(work, caption: captions.flatMap { index < $0.count ? $0[index] : nil })
+                    tile(
+                        work,
+                        caption: captions.flatMap { index < $0.count ? $0[index] : nil },
+                        closer: focus.flatMap { index < $0.count && $0[index].count == 2 ? $0[index] : nil }
+                    )
                 }
             }
         }
     }
 
-    private func tile(_ work: ItemSummary, caption: String?) -> some View {
+    /// How much closer a style's tile looks at its work (Mateusz 2026-12-16:
+    /// "Wszystkie ikony znacznie powiększony kadr").
+    static let closer: CGFloat = 2.2
+
+    private func tile(_ work: ItemSummary, caption: String?, closer point: [Double]? = nil) -> some View {
         let picked = chosen?.id == work.id
         return Button {
             typing = false
@@ -186,7 +196,15 @@ struct PaintSheet: View {
             VStack(alignment: .leading, spacing: 4) {
                 Color.clear
                     .aspectRatio(1, contentMode: .fit)
-                    .overlay { ArtImage(ref: .thumb(work.id), placeholder: Theme.mat, maxPixel: 300) }
+                    .overlay {
+                        if let point {
+                            // A detail: its marks are the style.
+                            ArtImage(ref: .image(work.id), placeholder: Theme.mat, maxPixel: 900)
+                                .scaleEffect(Self.closer, anchor: UnitPoint(x: point[0], y: point[1]))
+                        } else {
+                            ArtImage(ref: .thumb(work.id), placeholder: Theme.mat, maxPixel: 300)
+                        }
+                    }
                     .clipShape(RoundedRectangle(cornerRadius: 8))
                     .overlay {
                         RoundedRectangle(cornerRadius: 8)
