@@ -212,6 +212,15 @@ struct CardsGrid: UIViewRepresentable {
             source = UICollectionViewDiffableDataSource(collectionView: view) { view, index, card in
                 view.dequeueConfiguredReusableCell(using: registration, for: index, item: card)
             }
+            // The data source moves the card itself where it was put down:
+            // moved again by hand once UIKit had made room for it, the
+            // neighbour flew off a place too far and came back (2026-12-17,
+            // as in "Następne", `QueueStrip`).
+            source?.reorderingHandlers.canReorderItem = { $0.movable != nil }
+            source?.reorderingHandlers.didReorder = { [weak self] transaction in
+                let cards = transaction.finalSnapshot.itemIdentifiers.compactMap(\.movable)
+                DispatchQueue.main.async { self?.grid?.arranged(cards) }
+            }
         }
 
         /// The cards as the page has them: moved ones go to their places
@@ -362,11 +371,14 @@ struct CardsGrid: UIViewRepresentable {
         }
 
         func collectionView(_ view: UICollectionView, performDropWith coordinator: UICollectionViewDropCoordinator) {
-            guard let source, let dropped = coordinator.items.first, let from = dropped.sourceIndexPath,
-                  let moving = source.itemIdentifier(for: from)
+            // Where the card is now: the data source may have moved it.
+            guard let source, let dropped = coordinator.items.first,
+                  let moving = dropped.dragItem.localObject as? GridCard,
+                  let from = source.indexPath(for: moving)
             else { return }
             let to = clamped(coordinator.destinationIndexPath ?? from, in: view)
             var snapshot = source.snapshot()
+            var moved = false
             if to != from, let target = source.itemIdentifier(for: to), target != moving {
                 if to.item > from.item {
                     snapshot.moveItem(moving, afterItem: target)
@@ -374,8 +386,10 @@ struct CardsGrid: UIViewRepresentable {
                     snapshot.moveItem(moving, beforeItem: target)
                 }
                 source.apply(snapshot, animatingDifferences: false)
+                moved = true
             }
             coordinator.drop(dropped.dragItem, toItemAt: to)
+            guard moved else { return }
             let cards = snapshot.itemIdentifiers.compactMap(\.movable)
             DispatchQueue.main.async { [weak self] in self?.grid?.arranged(cards) }
         }
