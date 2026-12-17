@@ -12,7 +12,7 @@ from frame_server.imaging import PRESETS
 from frame_server.imaging.color import linear_to_oklab
 from frame_server.imaging.interest import InterestMap, detect_faces
 from frame_server.imaging.layout import (
-    DESCRIPTION_MIN_MARGIN,
+    DESCRIPTION_MARGIN,
     WHOLE,
     Crop,
     Fit,
@@ -66,64 +66,100 @@ def test_crop_box_zoom_and_clamping() -> None:
     assert (x0, y1) == (0, 1000) and x1 == pytest.approx(500)
 
 
-def test_description_layout_sides() -> None:
-    plan = plan_layout((800, 1200), CANVAS, Fit.DESCRIPTION, margin=0.05)
-    main, close_up = plan.windows
-    assert main.role == "picture" and main.rect == (0, 0, 960, 1440)
-    assert close_up.role == "detail" and close_up.rect[0] > 960  # beside the picture
-    assert plan.text_rect is not None and plan.text_rect[1] > close_up.rect[1] + close_up.rect[3]
-    # The portrait frame and a landscape picture: picture on top, the rest side by side.
-    plan = plan_layout((1500, 600), (1440, 2560), Fit.DESCRIPTION)
-    main, close_up = plan.windows
-    assert main.rect == (0, 0, 1440, 576) and close_up.rect[1] > 576
-    assert plan.text_rect is not None and plan.text_rect[1] == close_up.rect[1]
+U = round(1440 * DESCRIPTION_MARGIN)  # the fixed margin round text and close-ups
 
 
-@pytest.mark.parametrize("canvas", [CANVAS, (1440, 2560)])
-def test_description_without_room_makes_the_picture_smaller(canvas) -> None:
-    size = (canvas[0] * 9, canvas[1] * 9)  # the frame's own shape: no room beside it
-    plan = plan_layout(size, canvas, Fit.DESCRIPTION, margin=0.05, caption=True)
+def _within(rect, canvas) -> bool:
+    x, y, w, h = rect
+    return x >= U and y >= U and x + w <= canvas[0] - U and y + h <= canvas[1] - U
+
+
+@pytest.mark.parametrize(
+    ("size", "layout"),
+    [
+        ((3550, 1000), "below"),  # a folding screen: text and three close-ups below
+        ((1290, 1000), "beside"),  # a street a little wider than square: a strip at its right
+        ((1000, 1000), "centred"),  # square: close-ups | the work | the text
+        ((530, 1000), "centred"),
+        ((330, 1000), "narrow"),  # a scroll: a close-up each side, the text below the right one
+    ],
+)
+def test_description_shows_the_whole_work_edge_to_edge(size, layout) -> None:
+    """Mateusz 2026-12-17: the whole work as large as the frame allows,
+    no passe-partout round it; the margin is round the text and close-ups."""
+    plan = plan_layout(size, CANVAS, Fit.DESCRIPTION, margin=0.2, text_height=lambda w: 400)
     assert plan.fit == Fit.DESCRIPTION
-    main, first = plan.windows
+    main, *close_ups = plan.windows
     x, y, w, h = main.rect
-    assert x > 0 and y > 0 and w < canvas[0] and h < canvas[1]  # in a mat window now
-    assert abs(w / h - size[0] / size[1]) < 0.01  # the whole picture
-    beside = first.rect
-    rest = plan.text_rect
-    assert rest is not None
-    # The close-up and the text line up with the picture.
-    if beside[0] > x + w:  # a column at the right
-        assert beside[1] == y and rest[1] + rest[3] == y + h
-    else:  # a row below
-        assert beside[0] == x and rest[0] + rest[2] == x + w
-    assert min(beside[2], beside[3]) >= 0.2 * min(canvas)
+    assert main.crop == WHOLE and main.box == pytest.approx(whole(size))
+    assert (y, h) == (0, 1440) if layout != "below" else (x, w) == (0, 2560)
+    assert abs(w / h - size[0] / size[1]) < 0.01
+    assert close_ups and all(c.role == "detail" for c in close_ups)
+    assert all(min(c.rect[2:]) >= 300 for c in close_ups)
+    for rect in [c.rect for c in close_ups] + [t.rect for t in plan.texts]:
+        assert _within(rect, CANVAS)
+    if layout == "below":
+        assert len(close_ups) == 3 and plan.texts[0].rect[2] == 620
+        assert all(c.rect[3] == 1440 - h - 2 * U for c in close_ups)  # the strip's height
+    elif layout == "beside":
+        assert x == 0 and len(close_ups) == 2
+        text = plan.texts[0].rect
+        assert text[1] > close_ups[1].rect[1] and text[1] + text[3] == 1440 - U  # at the foot
+    elif layout == "centred":
+        assert x == (2560 - w) // 2
+        assert all(c.rect[0] + c.rect[2] < x for c in close_ups)  # at its left
+        assert plan.texts[0].rect[0] > x + w  # the text at its right
+    else:
+        left, right = close_ups
+        assert left.rect[0] + left.rect[2] < x < x + w < right.rect[0]
+        assert plan.texts[0].rect[1] > right.rect[1] + right.rect[3]
 
 
-def test_description_gives_the_picture_priority() -> None:
-    canvas = (1440, 2560)
-    # A little wider than tall-and-narrow: across the frame, as close to its
-    # sides as to its top; the close-up and the text below get the rest.
-    plan = plan_layout((750, 1000), canvas, Fit.DESCRIPTION, margin=0.04)
-    (x, y, w, _), (_, ry, _, rh) = (window.rect for window in plan.windows)
-    assert x == y and w == canvas[0] - 2 * x and ry + rh == canvas[1] - y
-    # Narrower (Monet's Rue Montorgueil): about as wide, a low row kept below.
-    plan = plan_layout((617, 1000), canvas, Fit.DESCRIPTION, margin=0.04)
-    (x, y, _, _), (_, _, _, rh) = (window.rect for window in plan.windows)
-    assert x < 1.3 * y and 0.2 * canvas[0] <= rh < 0.12 * canvas[1]
+def test_description_turns_text_in_a_narrow_column() -> None:
+    # Square: the columns beside it are under 480 px, so the text is turned.
+    plan = plan_layout((1000, 1000), CANVAS, Fit.DESCRIPTION, text_height=lambda w: 400)
+    (text,) = plan.texts
+    assert text.turned and not text.brief and text.rect[2] < 480
+    # A poppy field (1.54): only a strip beside it, the whole text turned in it.
+    plan = plan_layout((1540, 1000), CANVAS, Fit.DESCRIPTION, text_height=lambda w: 400)
+    assert len(plan.windows) == 1 and plan.texts[0].turned
 
 
-def test_description_mat_narrows_down_to_5_mm() -> None:
-    """Every step of the app's slider shows on the frame, from 5 mm up."""
-    canvas = (1440, 2560)
-    at = {
-        mm: plan_layout((750, 1000), canvas, Fit.DESCRIPTION, margin=mm / 391.68)
-        for mm in (5, 10, 15)
-    }
-    tops = {mm: plan.windows[0].rect[1] for mm, plan in at.items()}
-    assert tops[5] < tops[10] < tops[15]
-    assert tops[5] == round(1440 * DESCRIPTION_MIN_MARGIN) == 18  # 5 mm at 0.272 mm a pixel
-    # Narrower than that is not drawn: the close-up and the text keep apart.
-    assert plan_layout((750, 1000), canvas, Fit.DESCRIPTION, margin=0).windows == at[5].windows
+@pytest.mark.parametrize(
+    ("size", "canvas", "kind"),
+    [
+        ((1690, 1000), CANVAS, "strip"),  # Monet's haystacks: cut 3.8 % for a turned caption
+        ((2000, 1000), CANVAS, "strip"),  # Heade's harbour: cut 4 % for a caption below
+        ((530, 1000), (1440, 2560), "card"),  # Sargent on the portrait frame: fills it
+    ],
+)
+def test_description_of_nearly_the_frames_shape(size, canvas, kind) -> None:
+    plan = plan_layout(size, canvas, Fit.DESCRIPTION, text_height=lambda w: 400)
+    (main,) = plan.windows
+    x0, y0, x1, y1 = main.box
+    shown = (x1 - x0) * (y1 - y0) / (size[0] * size[1])
+    assert 0.92 < shown < 1  # trimmed a little, never much
+    if kind == "card":
+        assert main.rect == (0, 0, *canvas) and plan.card_at is not None and not plan.texts
+    else:
+        (text,) = plan.texts
+        assert text.brief and plan.card_at is None
+        assert text.turned == (size[0] / size[1] < 16 / 9)
+
+
+def test_description_has_no_margin_of_its_own() -> None:
+    """The owner's passe-partout width does not change "Opis" (2026-12-17)."""
+    at = [plan_layout((750, 1000), CANVAS, Fit.DESCRIPTION, margin=m) for m in (0, 0.05, 0.2)]
+    assert at[0].windows == at[1].windows == at[2].windows
+    assert at[0].texts == at[1].texts == at[2].texts
+
+
+def test_description_keeps_the_owners_close_ups() -> None:
+    first, second = Crop(x=0.2, y=0.3, zoom=2), Crop(x=0.8, y=0.7, zoom=2.5)
+    size = (3550, 1000)  # three close-ups
+    plan = plan_layout(size, CANVAS, Fit.DESCRIPTION, detail=first, more=[second])
+    crops = [w.crop for w in plan.windows[1:]]
+    assert crops[:2] == [first, second] and len(crops) == 3
 
 
 def test_fit_crop_takes_any_shape() -> None:
@@ -195,16 +231,15 @@ def test_picture_mat_and_its_lettering() -> None:
 
 def test_description_layout() -> None:
     plan = plan_layout((800, 1200), CANVAS, Fit.DESCRIPTION, caption=True)
-    main, close_up = plan.windows
+    main, close_up, *_ = plan.windows
     assert plan.fit == Fit.DESCRIPTION and (main.role, close_up.role) == ("picture", "detail")
     assert plan.caption_at is None  # the text says it all
-    assert plan.text_rect is not None and plan.text_rect[1] > close_up.rect[1] + close_up.rect[3]
     assert main.crop == WHOLE and main.box == pytest.approx(whole((800, 1200)))
 
 
 def enlargement(plan) -> float:
     """How much larger the close-up shows the picture than the main window."""
-    main, close_up = plan.windows
+    main, close_up, *_ = plan.windows
     scale = [w.rect[2] / (w.box[2] - w.box[0]) for w in (main, close_up)]
     return scale[1] / scale[0]
 
@@ -215,7 +250,7 @@ def enlargement(plan) -> float:
         ((800, 1200), CANVAS),  # a small source: the pixels would allow little zoom
         ((8000, 12000), CANVAS),  # a large one
         ((1500, 600), (1440, 2560)),
-        ((2400, 1500), (1440, 2560)),  # little room: the picture is smaller
+        ((2400, 1500), (1440, 2560)),
     ],
 )
 def test_automatic_close_up_is_at_least_much_larger(size, canvas) -> None:
@@ -240,7 +275,7 @@ def test_description_picture_can_be_cropped() -> None:
     crop = Crop(x=0.3, y=0.4, zoom=2.0)
     plan = plan_layout((800, 1200), CANVAS, Fit.DESCRIPTION, picture_crop=crop)
     main = plan.windows[0]
-    assert main.crop == crop and main.rect == (0, 0, 960, 1440)  # same window, same shape
+    assert main.crop == crop and main.rect == (800, 0, 960, 1440)  # same window, same shape
     x0, y0, x1, y1 = main.box
     assert x1 - x0 == pytest.approx(400) and y1 - y0 == pytest.approx(600)
     assert (x0 + x1) / 2 == pytest.approx(0.3 * 800) and (y0 + y1) / 2 == pytest.approx(480)
@@ -417,9 +452,13 @@ def test_framing_api(service) -> None:
         settings["art"]["fit"] = "description"
         client.put("/api/settings", json=settings)
         view = client.get(url, params={"orientation": "portrait"}).json()
-        assert view["fit"] == "description" and len(view["windows"]) == 2
-        picture, close_up = view["windows"]
-        assert (picture["role"], close_up["role"]) == ("picture", "detail")
+        assert view["fit"] == "description" and len(view["windows"]) == 3
+        picture, close_up, further = view["windows"]
+        assert (picture["role"], close_up["role"], further["role"]) == (
+            "picture",
+            "detail",
+            "detail",
+        )
         # Only the close-up (apps that could not crop the picture yet).
         one = {"orientation": "portrait", "crops": [crop]}
         saved = client.put(url, json=one).json()
@@ -436,6 +475,10 @@ def test_framing_api(service) -> None:
         assert saved["windows"][0]["crop"]["zoom"] == 1.6
         stored = svc.library.get(item.id).framing["portrait"]
         assert stored.picture == Crop(**moved) and stored.detail == Crop(**crop)
+        # Every close-up the app shows can be placed.
+        second = {"x": 0.3, "y": 0.3, "zoom": 2.0}
+        client.put(url, json={"orientation": "portrait", "crops": [moved, crop, second]})
+        assert svc.library.get(item.id).framing["portrait"].more == [Crop(**second)]
         render_settings = svc.player.render_settings(
             svc.library.get(item.id),
             svc.player.settings.model_copy(update={"orientation": Orientation.PORTRAIT}),

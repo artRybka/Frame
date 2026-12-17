@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import math
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
@@ -131,11 +132,6 @@ def edge_color(img: Image.Image) -> tuple[int, int, int]:
 
 AUTO_CROP_TOLERANCE = 0.12  # aspect mismatch AUTO still fills
 DESCRIPTION_ROOM = 0.35  # canvas share beside the picture from which AUTO adds a description
-BESIDE_SHARE = 0.33  # DESCRIPTION: the picture spans the canvas when this share is left beside it
-# DESCRIPTION, the picture in a mat window: it takes all it can, the close-up
-# and the text keep at least this much of the canvas's short side.
-ROW_MIN = 0.2  # a row below the picture
-COLUMN_MIN = 0.4  # a column beside it: the text needs the width
 DETAIL_ZOOM = 3.0  # the close-up, if the source has the pixels
 DETAIL_MAX_UPSCALE = 1.6  # enlarge source pixels at most this much, unless...
 DETAIL_MIN_ENLARGEMENT = 1.8  # ...the close-up would be less than this times the picture
@@ -153,10 +149,26 @@ def mm(millimetres: float) -> float:
     return millimetres / (PANEL_HEIGHT * PIXEL_PITCH_MM)
 
 
-# DESCRIPTION: the narrowest passe-partout, 5 mm (the app's slider starts there).
-DESCRIPTION_MIN_MARGIN = mm(5)
+#: DESCRIPTION ("Opis", Mateusz 2026-12-17): the whole work touches two
+#: opposite edges of the screen, with no passe-partout round it; one fixed
+#: margin, never the owner's to change, goes round the text and the
+#: close-ups only: from the screen's edge, from the work and between them.
+DESCRIPTION_MARGIN = mm(13)
+# Sizes on the canvas's 1440 px short side (scaled with it):
+TEXT_COLUMN = 620  # the text's column
+TEXT_LEAST = 480  # upright text at least this wide; narrower, it is turned
+STRIP_LEAST = 120  # the narrowest strip a turned caption goes in
+DETAIL_LEAST = 300  # a close-up's short side
+NARROW_SIDES = 850  # beside a very narrow work, centred: a close-up each side
+#: A work of nearly the frame's own shape is cut by at most about this much
+#: (the smaller of the two cuts, which never exceeds 8 %) rather than
+#: leaving thin bands: to open a strip for a turned caption, or to fill the
+#: screen with the caption on a card.
+TRIM_MOST = 0.07
 
 Rect = tuple[int, int, int, int]  # x, y, w, h
+#: DESCRIPTION: the height the text needs at a width (0: there is no text).
+TextHeight = Callable[[int], int]
 # Picks crops automatically: (window aspect, one zoom per crop) -> crops,
 # each showing something away from the ones before it.
 AutoCrop = Callable[[float, Sequence[float]], list[Crop]]
@@ -177,12 +189,21 @@ class Window:
 
 
 @dataclass(frozen=True)
+class Lettering:
+    """DESCRIPTION: where the text goes and how."""
+
+    rect: Rect
+    turned: bool = False  # a quarter turn, read from the bottom up
+    brief: bool = False  # the title and one credit line, no text below
+
+
+@dataclass(frozen=True)
 class Plan:
     fit: Fit  # resolved: FIT, FILL, DESCRIPTION or MULTI
     canvas: tuple[int, int]
     windows: list[Window]
     caption_at: tuple[int, int, int] | None = None  # right x, top y, max width
-    text_rect: Rect | None = None  # DESCRIPTION: where the text is printed on the mat
+    texts: tuple[Lettering, ...] = ()  # DESCRIPTION: where the text is printed on the mat
     # FILL: the caption on a white card on the picture, at its bottom right:
     # the card's right x, bottom y and widest width.
     card_at: tuple[int, int, int] | None = None
@@ -243,22 +264,26 @@ def plan_layout(
     picture_crop: Crop | None = None,
     fit_crop: Crop | None = None,
     auto: AutoCrop | None = None,
+    more: Sequence[Crop] = (),
+    text_height: TextHeight | None = None,
 ) -> Plan:
     """Where the picture, its close-up and its text go on the canvas.
 
-    ``crop`` (FILL), ``detail`` and ``picture_crop`` (DESCRIPTION) and
-    ``fit_crop`` (FIT) are corrections saved by the user; without them
-    ``auto`` (the interest analysis) picks the crops, or they are centred,
-    and FIT and DESCRIPTION show the whole picture.
+    ``crop`` (FILL), ``detail``, ``more`` and ``picture_crop``
+    (DESCRIPTION) and ``fit_crop`` (FIT) are corrections saved by the user;
+    without them ``auto`` (the interest analysis) picks the crops, or they
+    are centred, and FIT and DESCRIPTION show the whole picture.
+    DESCRIPTION has no margin of its own choosing and places its text by
+    ``text_height``.
     """
     picture_crop, fit_crop = _untrimmed(picture_crop), _untrimmed(fit_crop)
     resolved = resolve_fit(size, canvas, fit)  # MULTI with one picture: as FIT
     if resolved == Fit.FILL:
         return _plan_fill(size, canvas, caption, crop, auto)
     if resolved == Fit.DESCRIPTION:
-        planned = _plan_description(size, canvas, margin, detail, picture_crop, auto)
-        if planned is not None:
-            return planned
+        details = [detail, *more] if detail is not None else list(more)
+        measure = text_height or (lambda _: 0)
+        return _plan_description(size, canvas, details, picture_crop, auto, measure)
     return _plan_fit(size, canvas, margin, caption, fit_crop)
 
 
@@ -352,81 +377,192 @@ def detail_zoom(size: tuple[int, int], aspect: float, window_width: int, picture
 def _plan_description(
     size: tuple[int, int],
     canvas: tuple[int, int],
-    margin: float,
-    detail: Crop | None,
+    details: Sequence[Crop],
     picture_crop: Crop | None,
     auto: AutoCrop | None,
-) -> Plan | None:
-    """The picture, a close-up beside it, and the text printed on the mat.
+    text_height: TextHeight,
+) -> Plan:
+    """The whole work, its close-ups and its text (Mateusz 2026-12-17).
 
-    The picture goes at the left with the rest stacked beside it, or on top
-    with the rest side by side, whichever shows it larger. It spans the full
-    height (or width) when that leaves the rest at least ``BESIDE_SHARE`` of
-    the canvas; otherwise it sits in a mat window, as large as the margins
-    and ``ROW_MIN`` (``COLUMN_MIN``) allow, and the close-up and the text,
-    aligned with it, get the rest. ``picture_crop`` moves and zooms
-    the picture in its window; the window keeps the picture's shape.
+    The work spans the canvas's height (or width) from edge to edge; the
+    close-ups and the text share the rest within one fixed margin:
+
+    - a very narrow work is centred, a tall close-up at its left and one at
+      its right with the text below it;
+    - a narrower one is centred too, close-ups stacked at its left and the
+      text at its right (turned where the column is narrow);
+    - one a little wider than square goes at the left, two close-ups and
+      the text below them in the strip at its right;
+    - a wide one goes at the top, the text and up to three close-ups the
+      strip's full height below it;
+    - one of nearly the frame's own shape keeps only a caption, in a strip
+      a slight cut opens, or on a card on the work filling the screen.
+
+    ``details`` are the close-ups the owner placed, the first first; the
+    others are chosen apart from them. ``picture_crop`` moves and zooms the
+    work in its window, which keeps its shape.
     """
-    options = [
-        planned
-        for side in (True, False)
-        if (planned := _beside(size, canvas, margin, side)) is not None
-    ]
-    if not options:
-        return None
-    main, (close_rect, text_rect) = max(options, key=lambda o: o[0][2] * o[0][3])
+    (iw, ih), (cw, ch) = size, canvas
+    short = min(cw, ch)
+
+    def px(v: int) -> int:
+        return round(v * short / 1440)
+
+    u = round(short * DESCRIPTION_MARGIN)
+    ratio = iw / ih
+    texts: list[Lettering] = []
+    rects: list[Rect] = []
+    if ratio <= cw / ch:  # the full height
+        pw = min(cw, round(ch * ratio))
+        x0 = (cw - pw) // 2
+        side = x0 - 2 * u  # beside the work, centred, within the margins
+        h = ch - 2 * u
+        strip = cw - pw - 2 * u  # beside it at the left
+        if side > px(NARROW_SIDES):
+            main = (x0, 0, pw, ch)
+            right = x0 + pw + u
+            th = min(text_height(side), h - px(DETAIL_LEAST) - u)
+            rects.append((u, u, side, h))
+            if th > 0:
+                rects.append((right, u, side, h - th - u))
+                texts.append(Lettering((right, u + h - th, side, th)))
+            else:
+                rects.append((right, u, side, h))
+        elif side >= px(DETAIL_LEAST):
+            main = (x0, 0, pw, ch)
+            n, dh, _ = _shared(h, side, u, px(DETAIL_LEAST))
+            rects += [(u, u + k * (dh + u), side, dh) for k in range(n)]
+            column = (x0 + pw + u, u, side, h)
+            texts.append(Lettering(column, turned=side < px(TEXT_LEAST)))
+        elif strip >= px(TEXT_LEAST):
+            main = (0, 0, pw, ch)
+            x = pw + u
+            th = text_height(strip)
+            room = h - th - u if th else h
+            n = 2 if (room - u) // 2 >= px(DETAIL_LEAST) else 1 if room >= px(DETAIL_LEAST) else 0
+            dh = (room - (n - 1) * u) // n if n else 0
+            rects += [(x, u + k * (dh + u), strip, dh) for k in range(n)]
+            if th:
+                at = u + h - th if n else u
+                texts.append(Lettering((x, at, strip, h - at + u)))
+        elif strip >= px(STRIP_LEAST):
+            main = (0, 0, pw, ch)
+            caption = strip < px(2 * STRIP_LEAST)  # too narrow for more
+            texts.append(Lettering((pw + u, u, strip, h), turned=True, brief=caption))
+        else:
+            return _nearly_its_shape(size, canvas, picture_crop, u, px(STRIP_LEAST))
+    else:  # the full width
+        ph = min(ch, round(cw / ratio))
+        h = ch - ph - 2 * u
+        if h < px(STRIP_LEAST):
+            return _nearly_its_shape(size, canvas, picture_crop, u, px(STRIP_LEAST))
+        main = (0, 0, cw, ph)
+        y, w = ph + u, cw - 2 * u
+        if h < px(DETAIL_LEAST):
+            texts.append(Lettering((u, y, w, h), brief=h < px(2 * STRIP_LEAST)))
+        else:
+            tw = min(px(TEXT_COLUMN), w)
+            rest = w - tw - u
+            x = u + tw + u
+            n, dw, across = _shared(rest, h, u, px(DETAIL_LEAST), row=True)
+            m, dh, down = _shared(h, rest, u, px(DETAIL_LEAST))
+            if down > across:  # a tall strip (the portrait frame): stacked
+                rects += [(x, y + k * (dh + u), rest, dh) for k in range(m)]
+            else:
+                rects += [(x + k * (dw + u), y, dw, h) for k in range(n)]
+            texts.append(Lettering((u, y, tw if rects else w, h)))
     if picture_crop is None:
         shown, box = WHOLE, whole(size)
     else:
         shown, box = picture_crop, crop_box(size, main[2] / main[3], picture_crop)
-    aspect = close_rect[2] / close_rect[3]
-    if detail is None:
-        zoom = detail_zoom(size, aspect, close_rect[2], main[2] / (box[2] - box[0]))
-        detail = _auto(auto, aspect, [zoom])[0]
-    windows = [
-        Window(main, box, "picture", shown),
-        Window(close_rect, crop_box(size, aspect, detail), "detail", detail),
+    windows = [Window(main, box, "picture", shown)]
+    windows += _close_ups(size, rects, main[2] / (box[2] - box[0]), details, auto)
+    return Plan(Fit.DESCRIPTION, canvas, windows, texts=tuple(texts))
+
+
+def _shared(
+    length: int, breadth: int, gap: int, least: int, *, row: bool = False
+) -> tuple[int, int, float]:
+    """How many close-ups (up to three) share a column (``row``: a row)
+    ``length`` long and ``breadth`` across, the length of each and how good
+    their shape is: the nearest a gentle upright or square one. Stacked, one
+    more only where it is clearly nearer; side by side, as many as keep it."""
+    best = (0, 0, -1.0)
+    for n in (1, 2, 3):
+        each = (length - (n - 1) * gap) // n
+        if each < least:
+            break
+        good = _good_shape(each / breadth if row else breadth / each)
+        if best[0] == 0 or (
+            good > best[2] + 0.05 if not row else good > 0 and good >= best[2] - 0.05
+        ):
+            best = (n, each, max(good, best[2]) if row else good)
+    return best
+
+
+def _good_shape(aspect: float) -> float:
+    """1 for a close-up between 3:4 and 7:5, less the further outside."""
+    log = math.log(aspect)
+    off = max(math.log(0.75) - log, log - math.log(1.4), 0.0)
+    return max(0.0, 1 - off / 0.8)
+
+
+def _close_ups(
+    size: tuple[int, int],
+    rects: Sequence[Rect],
+    picture: float,
+    details: Sequence[Crop],
+    auto: AutoCrop | None,
+) -> list[Window]:
+    """The close-ups' windows: the owner's, then the interest analysis's,
+    each away from the ones before (by the first window's shape; each
+    keeps its centre and zoom in its own)."""
+    if not rects:
+        return []
+    aspect = rects[0][2] / rects[0][3]
+    zoom = detail_zoom(size, aspect, rects[0][2], picture)
+    chosen = list(details[: len(rects)])
+    if len(chosen) < len(rects):
+        found = _auto(auto, aspect, [zoom] * len(rects))
+        chosen += found[len(chosen) :]
+    return [
+        Window(rect, crop_box(size, rect[2] / rect[3], crop), "detail", crop)
+        for rect, crop in zip(rects, chosen, strict=True)
     ]
-    return Plan(Fit.DESCRIPTION, canvas, windows, None, text_rect)
 
 
-def _beside(
-    size: tuple[int, int], canvas: tuple[int, int], margin: float, side: bool
-) -> tuple[Rect, list[Rect]] | None:
-    """One arrangement: (picture, [close-up, text])."""
+def _nearly_its_shape(
+    size: tuple[int, int],
+    canvas: tuple[int, int],
+    picture_crop: Crop | None,
+    u: int,
+    least: int,
+) -> Plan:
+    """A work of about the frame's shape: cut a little to open a strip for
+    a turned caption (beside it) or a short one (below), or, where that
+    would cut more, filling the screen with the caption on a card."""
     (iw, ih), (cw, ch) = size, canvas
-    m = round(min(cw, ch) * max(margin, DESCRIPTION_MIN_MARGIN))
-    main: Rect
-    if side:  # picture at the left; the rest stacked in a column at the right
-        full_w = round(ch * iw / ih)
-        if cw - full_w >= cw * BESIDE_SHARE:
-            main = (0, 0, full_w, ch)
-            col = (full_w + m, m, cw - full_w - 2 * m, ch - 2 * m)
+    ratio = iw / ih
+    beside = ratio <= cw / ch
+    need = least + 2 * u
+    opened_ratio = (cw - need) / ch if beside else cw / (ch - need)
+    opened = 1 - min(ratio, opened_ratio) / max(ratio, opened_ratio)
+    filled = 1 - min(ratio, cw / ch) / max(ratio, cw / ch)
+    chosen = picture_crop or Crop()
+    shown = picture_crop or WHOLE
+    if opened < filled:
+        if beside:
+            main = (0, 0, cw - need, ch)
+            text = Lettering((cw - need + u, u, least, ch - 2 * u), turned=True, brief=True)
         else:
-            avail_h = ch - 2 * m
-            w, h = _fitted(iw / ih, cw - 3 * m - round(min(cw, ch) * COLUMN_MIN), avail_h)
-            col_w = cw - 3 * m - w  # all the rest
-            x, y = m, m + (avail_h - h) // 2
-            main, col = (x, y, w, h), (x + w + m, y, col_w, h)
-        cx, cy, colw, colh = col
-        win_h = (colh - m) // 2
-        rects = [(cx, cy, colw, win_h), (cx, cy + win_h + m, colw, colh - win_h - m)]
-    else:  # picture on top; the rest side by side in a row below
-        full_h = round(cw * ih / iw)
-        if ch - full_h >= ch * BESIDE_SHARE:
-            main = (0, 0, cw, full_h)
-            row = (m, full_h + m, cw - 2 * m, ch - full_h - 2 * m)
-        else:
-            w, h = _fitted(iw / ih, cw - 2 * m, ch - 3 * m - round(min(cw, ch) * ROW_MIN))
-            row_h = ch - 3 * m - h  # all the rest
-            x, y = (cw - w) // 2, m
-            main, row = (x, y, w, h), (x, y + h + m, w, row_h)
-        rx, ry, roww, rowh = row
-        win_w = (roww - m) // 2
-        rects = [(rx, ry, win_w, rowh), (rx + win_w + m, ry, roww - win_w - m, rowh)]
-    if min(rects[0][2], rects[0][3]) < 0.12 * min(cw, ch):
-        return None
-    return main, rects
+            main = (0, 0, cw, ch - need)
+            text = Lettering((u, ch - need + u, cw - 2 * u, least), brief=True)
+        window = Window(main, crop_box(size, main[2] / main[3], chosen), "picture", shown)
+        return Plan(Fit.DESCRIPTION, canvas, [window], texts=(text,))
+    window = Window((0, 0, cw, ch), crop_box(size, cw / ch, chosen), "picture", shown)
+    pad = round(min(cw, ch) * CARD_INSET)
+    card = (cw - pad, ch - pad, round(cw * CARD_MAX_WIDTH))
+    return Plan(Fit.DESCRIPTION, canvas, [window], card_at=card)
 
 
 def compose_plan(
