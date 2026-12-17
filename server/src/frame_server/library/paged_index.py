@@ -46,6 +46,11 @@ RESTS_WAITED = 3
 FAILED_WAIT = 120.0
 
 
+class AnswerError(ValueError):
+    """An API's own error said in an answer that came (a 200): waited for
+    as a failed page is, not the end of the reading."""
+
+
 @dataclass
 class Page:
     """One answer of the source: records kept, ids taken back, and where
@@ -314,9 +319,9 @@ class PagedIndex:
                         Resting,
                         httpx.TimeoutException,
                         httpx.HTTPStatusError,
-                        ValueError,
+                        AnswerError,
                     ) as err:
-                        # ValueError: an API's own error in a 200 answer
+                        # AnswerError: an API's own error in a 200 answer
                         # (Paris Musées' "Internal server error", which
                         # ended its reading for an hour, 2026-12-16).
                         # Its quota spent, it rests, or it failed for a while
@@ -327,7 +332,7 @@ class PagedIndex:
                         ):
                             raise
                         log.info("%s: %s", self.key, err)
-                        left = 0.0 if isinstance(err, ValueError) else _rest_left(err)
+                        left = 0.0 if isinstance(err, AnswerError) else _rest_left(err)
                         if left == 0 and not isinstance(err, Resting):
                             left = FAILED_WAIT
                         rests += 1

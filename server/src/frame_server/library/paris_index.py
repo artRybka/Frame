@@ -24,7 +24,7 @@ from typing import TYPE_CHECKING, Any
 import httpx
 
 from .dumps import DumpIndex, Entry, item_texts, kind_order
-from .paged_index import Page, PagedIndex
+from .paged_index import AnswerError, Page, PagedIndex
 
 if TYPE_CHECKING:
     from .paris import ParisMusees
@@ -99,7 +99,7 @@ def _ask(http: httpx.Client, key: str, after: str, limit: int, fields: str = "")
     resp.raise_for_status()
     body = resp.json()
     if body.get("errors"):
-        raise ValueError(f"Paris Musées: {body['errors'][0].get('message')}")
+        raise AnswerError(f"Paris Musées: {body['errors'][0].get('message')}")
     return (body.get("data") or {}).get("nodeQuery") or {}
 
 
