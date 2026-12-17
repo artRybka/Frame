@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.145.615
+
+- Kolejka „Następne”: usuwasz z niej każde dzieło, menu przytrzymania dotyczy kolejki, a kolejność zmieniasz przeciągnięciem. Karty w Playlistach nie odskakują już po upuszczeniu.
+
 ## 1.145.614
 
 - Noc: nowe dzieła 5 h 30 min (było 6 h), żeby porządki (sędzia
