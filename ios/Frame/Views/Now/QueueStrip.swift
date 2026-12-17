@@ -62,6 +62,10 @@ struct QueueStrip: UIViewRepresentable {
         private var source: UICollectionViewDiffableDataSource<Int, String>?
         private var drawn: Int?
         private var measured: (revision: Int, height: CGFloat)?
+        /// A picture being put down: the row is not drawn anew until it
+        /// lies in its place, then as Teraz has it by then.
+        private var settling = false
+        private var waiting: (ids: [String], revision: Int)?
 
         func attach(_ view: UICollectionView) {
             self.view = view
@@ -85,8 +89,12 @@ struct QueueStrip: UIViewRepresentable {
             let height = cells.values.map { UIHostingController(rootView: $0).sizeThatFits(in: fit).height }.max()
                 ?? Strip.tile.height
             let found = max(height, Strip.tile.height).rounded(.up)
+            let changed = measured?.height != found
             measured = (revision, found)
-            view?.collectionViewLayout.invalidateLayout()
+            // Only a new height lays the row out again: done for every new
+            // order, it moved the tiles while one was still being put down
+            // (the neighbour jumped a place too far and back).
+            if changed { view?.collectionViewLayout.invalidateLayout() }
             return found
         }
 
@@ -94,7 +102,12 @@ struct QueueStrip: UIViewRepresentable {
         /// places, every one drawn anew when what it shows changed. Not
         /// while one is in the finger.
         func show(_ ids: [String], revision: Int) {
-            guard let source, let view, !view.hasActiveDrag, !view.hasActiveDrop else { return }
+            guard let source, let view else { return }
+            guard !view.hasActiveDrag, !view.hasActiveDrop, !settling else {
+                waiting = (ids, revision)
+                return
+            }
+            waiting = nil
             let shown = source.snapshot().itemIdentifiers
             guard shown != ids || drawn != revision else { return }
             var snapshot = NSDiffableDataSourceSnapshot<Int, String>()
@@ -159,6 +172,13 @@ struct QueueStrip: UIViewRepresentable {
 
         // MARK: Moving a picture
 
+        /// The picture put down lies in its place: the row as Teraz has it now.
+        private func settled() {
+            guard settling else { return }
+            settling = false
+            if let waiting { show(waiting.ids, revision: waiting.revision) }
+        }
+
         func collectionView(
             _ view: UICollectionView, itemsForBeginning session: UIDragSession, at index: IndexPath
         ) -> [UIDragItem] {
@@ -221,7 +241,12 @@ struct QueueStrip: UIViewRepresentable {
                 source.apply(snapshot, animatingDifferences: false)
                 moved = true
             }
-            coordinator.drop(dropped.dragItem, toItemAt: to)
+            settling = true
+            coordinator.drop(dropped.dragItem, toItemAt: to).addCompletion { [weak self] _ in
+                MainActor.assumeIsolated { self?.settled() }
+            }
+            // Should the put-down's end never be told.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in self?.settled() }
             guard moved else { return }
             let ids = snapshot.itemIdentifiers
             DispatchQueue.main.async { [weak self] in self?.strip?.arranged(ids) }
@@ -305,13 +330,13 @@ struct QueueRow: View {
             ) { _ in
                 Task { await model.dequeue(itemID: item.id) }
             }
-            if !queued.contains(item.id) { removal.subtitle = "Z playlisty wróci w następnej rundzie" }
+            if !queued.contains(item.id) { removal.subtitle = "Z playlisty wróci w następnej rundzie".bound }
             queue.append(removal)
         }
         let work = workItems(item)
         if queue.isEmpty { return UIMenu(children: work) }
         let dzielo = UIMenu(title: "Dzieło", image: UIImage(systemName: "photo"), children: work)
-        dzielo.subtitle = "Ulubione, playlista, podobne"
+        dzielo.subtitle = "Ulubione, playlista, podobne".bound
         return UIMenu(children: [
             UIMenu(options: .displayInline, children: queue),
             UIMenu(options: .displayInline, children: [dzielo]),
