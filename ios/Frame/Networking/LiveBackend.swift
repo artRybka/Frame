@@ -295,6 +295,10 @@ struct LiveBackend: FrameBackend {
         try await send("/api/player/skip/\(escape(itemID))", method: "POST")
     }
 
+    func arrangeQueue(_ itemIDs: [String]) async throws -> PlayerView {
+        try await send("/api/player/queue", method: "PUT", body: ["item_ids": itemIDs])
+    }
+
     func framing(itemID: String, orientation: String, automatic: Bool) async throws -> FramingView {
         var query = [URLQueryItem(name: "orientation", value: orientation)]
         if automatic { query.append(URLQueryItem(name: "automatic", value: "true")) }

@@ -140,8 +140,11 @@ protocol FrameBackend: Sendable {
     /// "Dodaj do kolejki": the work goes on the frame at the next change,
     /// before the rest of the queue (a museum work joins the library).
     func queueNext(itemID: String) async throws
-    /// Takes back a work added with `queueNext`.
+    /// "Usuń z kolejki": a work added with `queueNext` is taken back, one
+    /// of the playlist leaves this round.
     func dequeue(itemID: String) async throws -> PlayerView
+    /// "Następne" in the order its pictures were moved to with a finger.
+    func arrangeQueue(_ itemIDs: [String]) async throws -> PlayerView
     /// "Pomiń": a picture waiting in the queue is not shown this round.
     func skip(itemID: String) async throws -> PlayerView
 

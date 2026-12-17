@@ -1085,9 +1085,20 @@ actor DemoBackend: FrameBackend {
     }
 
     func dequeue(itemID: String) async throws -> PlayerView {
-        if queued.contains(itemID) {
-            queued.removeAll { $0 == itemID }
-            queue.removeAll { $0 == itemID }
+        queued.removeAll { $0 == itemID }
+        queue.removeAll { $0 == itemID }
+        return try await player()
+    }
+
+    /// As the server's `Player.arrange`: the line cut again after the last
+    /// pick, so whatever was put before one is a pick too.
+    func arrangeQueue(_ itemIDs: [String]) async throws -> PlayerView {
+        var named: [String] = []
+        for id in itemIDs where queue.contains(id) && !named.contains(id) { named.append(id) }
+        if !named.isEmpty {
+            queue = named + queue.filter { !named.contains($0) }
+            let cut = queue.lastIndex { queued.contains($0) }.map { $0 + 1 } ?? 0
+            queued = Array(queue.prefix(cut))
         }
         return try await player()
     }
