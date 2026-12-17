@@ -122,7 +122,7 @@ def test_a_photo_painted_after_a_work_is_a_version_of_it(app: Any) -> None:
     prompt, size, shape, pictures = painter.painted[0]
     assert (size, shape, pictures) == ("2K", "3:2", 3)  # photo, work, its detail
     assert "Thick impasto strokes" in prompt and "Camille Corot" in prompt
-    assert "Do not add or remove any people" in prompt
+    assert "nothing added (no extra people, animals" in prompt
     assert _shown(service, photo.id)[0] < 100  # the painting (the negative) is shown
 
     stored = service.library.get(photo.id)
