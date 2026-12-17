@@ -80,6 +80,15 @@ struct QueueStrip: UIViewRepresentable {
             source = UICollectionViewDiffableDataSource(collectionView: view) { view, index, id in
                 view.dequeueConfiguredReusableCell(using: registration, for: index, item: id)
             }
+            // The data source moves the picture itself where it was put
+            // down: moved again by hand once UIKit had made room for it, the
+            // neighbours went a place too far and came back (a third of a
+            // second, either way).
+            source?.reorderingHandlers.canReorderItem = { [weak self] id in self?.strip?.menus[id] != nil }
+            source?.reorderingHandlers.didReorder = { [weak self] transaction in
+                let ids = transaction.finalSnapshot.itemIdentifiers
+                DispatchQueue.main.async { self?.strip?.arranged(ids) }
+            }
         }
 
         /// The tallest tile (a title on two lines, the line under it).
@@ -225,13 +234,17 @@ struct QueueStrip: UIViewRepresentable {
         }
 
         func collectionView(_ view: UICollectionView, performDropWith coordinator: UICollectionViewDropCoordinator) {
-            guard let source, let dropped = coordinator.items.first, let from = dropped.sourceIndexPath,
-                  let moving = source.itemIdentifier(for: from)
+            // Where the picture is now: the data source may have moved it.
+            guard let source, let dropped = coordinator.items.first,
+                  let moving = dropped.dragItem.localObject as? String,
+                  let from = source.indexPath(for: moving)
             else { return }
             let count = source.snapshot().numberOfItems
             let to = IndexPath(item: min(coordinator.destinationIndexPath?.item ?? from.item, max(count - 1, 0)), section: 0)
             var snapshot = source.snapshot()
             var moved = false
+            // Already where it was put down when the data source moved it
+            // (`reorderingHandlers`, `didReorder` tells Teraz): only put down.
             if to != from, let target = source.itemIdentifier(for: to), target != moving {
                 if to.item > from.item {
                     snapshot.moveItem(moving, afterItem: target)
