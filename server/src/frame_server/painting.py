@@ -25,7 +25,12 @@ photo's light stays (a sunset had become a day). No painting at night,
 in batches (16:57 UTC). Its cost is the image model's, under its day's
 limit (``gemini_daily_limit_usd``). His own four photos the same evening:
 flat manners (a Lautrec poster) made a caricature of him, bald and
-cartoon-like, hence the words on proportions.
+cartoon-like, hence the words on proportions. 17.12 ("»Namaluj« nie może
+odbiegać tak bardzo od zdjęcia"): his kayak by Hokusai had gained a dog
+and lost its colours. The prompt asks the same picture now, traced
+(layout, what is there, the colours of things, the light), with only the
+making changed; tried on five photos by NB 2.1 and NB 3, the latter
+staying a filtered photograph.
 
 The sheet's suggestions (:meth:`Paintings.styles`): nine styles, always
 the same, each by one work (:data:`MANNERS`; 16.12 22:42 UTC), in place of
@@ -83,37 +88,32 @@ BRIEF = (
 )
 
 PROMPT = (
-    "Image 1 is a photograph. Image 2 is the style reference: {who}. Image 3 is a close "
-    "detail of image 2 at full size, to show its marks and surface.\n"
-    "Repaint the photograph as a new, original work by the same hand, in exactly the "
-    "manner of image 2.\n"
-    "The manner to apply: {brief}\n"
-    "How to translate the photograph:\n"
-    "- The result must look like a real, physical work made with this artist's own "
-    "materials and tools, photographed flat: never a digital illustration, vector art, a "
-    "cartoon, or a filter laid over a photograph.\n"
-    "- Every surface is built from this artist's own marks, at the size they have in image "
-    "3 relative to the whole picture. Nothing photographic may remain: no lens blur or "
-    "bokeh, no sensor noise, no smooth digital gradients, no fine photographic texture.\n"
-    "- Faces and people: each person stays recognisably themselves (the same face shape, "
-    "eyes, nose, mouth, expression, age, skin tone and hair), as this artist would have "
-    "painted them from life, with the head, features and hair in the photograph's own "
-    "proportions (no caricature, nothing enlarged or made cuter); and a face is made in "
-    "exactly the same technique as the rest, "
-    "never smoother, sharper or more photographic than it.\n"
-    "- Keep the photograph's light: its time of day, where the light comes from and its "
-    "mood (a sunset stays a sunset). Paint that light with the reference's palette, colour "
-    "harmony and way of modelling light and shadow.\n"
-    "- Keep the photograph's composition, framing, horizon, subjects and poses; simplify "
-    "small details exactly as this artist would.\n"
-    "- Do not add or remove any people, animals or objects: exactly what the photograph "
-    "shows, no more and no less.\n"
-    "- Images 2 and 3 are only a guide to style: copy none of their objects, figures, faces "
-    "or motifs.\n"
-    "- Show the work as freshly made: no ageing, no craquelure, no yellowed varnish, no "
-    "damage.\n"
-    "- The result is the work's surface alone, edge to edge: no frame, wall, border, text, "
-    "seal or signature."
+    "Image 1 is a photograph. Image 2 is a work by {who}; image 3 is a close detail of it, "
+    "at full size, showing its marks and surface.\n"
+    "Make image 1 look as if this artist had made it, in the technique of images 2 and 3, "
+    "while it stays the same picture: someone who knows the photograph must recognise every "
+    "part of it at once.\n"
+    "The technique to use: {brief}\n"
+    "What must stay exactly as in the photograph:\n"
+    "- The framing and the layout: every person, animal, object, tree, building, boat, horizon "
+    "and edge in the same place, at the same size, in the same shape and pose. Trace the "
+    "photograph's drawing; do not recompose, move, enlarge, crop or tidy anything.\n"
+    "- What is there: nothing added (no extra people, animals, boats, birds, plants, objects "
+    "or patterns) and nothing left out.\n"
+    "- The colours of things: a red kayak stays red, green leaves stay green, a person's "
+    "clothes and hair keep their colours. Only nudge the colours towards the artist's "
+    "palette; never repaint a thing in another colour.\n"
+    "- The light: the time of day, where the light comes from, the bright and the dark "
+    "areas.\n"
+    "- People: each one stays recognisably themselves, in the photograph's proportions, "
+    "with no caricature.\n"
+    "What changes: only how it is made. Every surface is built from this artist's own marks "
+    "(brushstrokes, dots, lines, flat areas or engraved hatching, at the size they have in "
+    "image 3 relative to the whole), so that it reads as a real, physical work made with "
+    "this artist's materials, photographed flat: not a digital illustration, cartoon or "
+    "filter, and nothing photographic left (no lens blur, bokeh or noise).\n"
+    "Images 2 and 3 only show the technique: take none of their objects, figures, motifs or "
+    "composition. No frame, border, text, seal or signature; no ageing or craquelure."
 )
 
 
