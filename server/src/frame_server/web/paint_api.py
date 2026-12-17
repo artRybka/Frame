@@ -38,6 +38,8 @@ class PaintStyles(BaseModel):
     alike: list[ItemSummary]
     other: list[ItemSummary]
     manners: list[str]
+    #: Where each of ``other`` is looked at closer on its tile (x, y).
+    focus: list[tuple[float, float]] = []
 
 
 class PaintAsk(BaseModel):
@@ -71,6 +73,7 @@ async def paint_styles(item_id: str, svc: Svc, user: CurrentUser) -> PaintStyles
         alike=[ItemSummary.of(w) for w in found.alike],
         other=[ItemSummary.of(w) for w in found.other],
         manners=found.manners,
+        focus=found.focus,
         paints_left=svc.users.paint_left(user, local.today()),
     )
 

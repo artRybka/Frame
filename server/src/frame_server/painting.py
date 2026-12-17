@@ -38,7 +38,7 @@ import io
 import logging
 import math
 import threading
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
 from PIL import Image
@@ -128,6 +128,9 @@ class Manner:
     artist: str
     titles: tuple[str, ...]
     made: tuple[str, ...] = ()
+    #: Where its tile is looked at closer, as fractions of the square
+    #: thumbnail (16.12: "Wszystkie ikony znacznie powiększony kadr").
+    focus: tuple[float, float] = (0.5, 0.5)
 
 
 #: A painting in oil, as the museums write it.
@@ -138,36 +141,44 @@ OIL = ("oil", "olej")
 #: stałych propozycji odmiennych i charakterystycznych"; the nine of his
 #: sketch chosen 22:48, each tried on his own portrait).
 MANNERS: tuple[Manner, ...] = (
-    Manner("Światłocień", "Rembrandt", ("self-portrait", "autoportret", "zelfportret"), OIL),
+    Manner("Światłocień", "Rembrandt", ("self-portrait", "autoportret"), OIL, (0.5, 0.3)),
     Manner(
         "Impresjonizm",
         "Claude Monet",
         ("cliff walk", "spacer po klifie", "promenade sur la falaise", "pourville"),
         OIL,
     ),
+    Manner("Gęsty pędzel", "Vincent van Gogh", ("self-portrait", "autoportret"), OIL, (0.5, 0.4)),
+    Manner("Puentylizm", "Georges Seurat", ("grande jatte",), OIL, (0.5, 0.6)),
+    # The painted Scream, not its lithograph (16.12: his tile was black and white).
     Manner(
-        "Gęsty pędzel", "Vincent van Gogh", ("self-portrait", "autoportret", "zelfportret"), OIL
+        "Ekspresjonizm",
+        "Edvard Munch",
+        ("scream", "krzyk", "skrik"),
+        ("tempera", "oil", "olej", "pastel", "crayon", "kredk"),
+        (0.5, 0.55),
     ),
-    Manner("Puentylizm", "Georges Seurat", ("grande jatte",), OIL),
-    Manner("Ekspresjonizm", "Edvard Munch", ("scream", "krzyk", "skrik")),
-    Manner("Złoto i ornament", "Gustav Klimt", ("kiss", "pocałunek", "kuss")),
+    Manner("Złoto i ornament", "Gustav Klimt", ("kiss", "pocałunek", "kuss"), (), (0.55, 0.3)),
     Manner(
         "Drzeworyt japoński",
         "Katsushika Hokusai",
         ("great wave", "wielka fala", "kanagawa"),
         ("woodblock", "woodcut", "drzeworyt"),
+        (0.35, 0.35),
     ),
     Manner(
         "Plakat",
         "Henri de Toulouse-Lautrec",
         ("divan japonais",),
         ("lithograph", "poster", "litograf", "plakat"),
+        (0.55, 0.3),
     ),
     Manner(
         "Rycina",
         "Albrecht Dürer",
         ("adam and eve", "adam i ewa", "adam und eva"),
         ("engraving", "miedzioryt", "rycina"),
+        (0.5, 0.4),
     ),
 )
 
@@ -189,6 +200,7 @@ class Styles:
     alike: list[Item]
     other: list[Item]
     manners: list[str]
+    focus: list[tuple[float, float]] = field(default_factory=list)
 
 
 def _now() -> str:
@@ -400,13 +412,15 @@ class Paintings:
         catalogue has one; ``item`` is the photo, which none of them is."""
         works: list[Item] = []
         names: list[str] = []
+        focus: list[tuple[float, float]] = []
         for manner in MANNERS:
             work = self._work(manner)
             if work is None or work.id == item.id:
                 continue
             works.append(work)
             names.append(manner.name)
-        return Styles(alike=[], other=works, manners=names)
+            focus.append(manner.focus)
+        return Styles(alike=[], other=works, manners=names, focus=focus)
 
     def _work(self, manner: Manner) -> Item | None:
         """The work that shows ``manner``: its own by title, else the
@@ -428,8 +442,10 @@ class Paintings:
             return not manner.made or any(word in medium for word in manner.made)
 
         titled = [w for w in works if any(t in w.title.lower() for t in manner.titles)]
-        pick = next((w for w in titled if made(w)), None) or next(iter(titled), None)
-        pick = pick or next((w for w in works if made(w)), None)
+        # The technique before the title: a lithograph of the Scream is no
+        # Munch in colour.
+        pick = next((w for w in titled if made(w)), None)
+        pick = pick or next((w for w in works if made(w)), None) or next(iter(titled), None)
         if pick is not None:
             self._found[manner.name] = pick.id
         return pick
