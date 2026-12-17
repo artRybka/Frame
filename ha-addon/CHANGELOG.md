@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.145.616
+
+- „Namaluj” trzyma się zdjęcia: ten sam kadr i rozmieszczenie, nic dodanego ani ujętego, barwy rzeczy zostają, ze wzoru bierze tylko sposób malowania.
+
 ## 1.145.615
 
 - Kolejka „Następne”: usuwasz z niej każde dzieło, menu przytrzymania dotyczy kolejki, a kolejność zmieniasz przeciągnięciem. Karty w Playlistach nie odskakują już po upuszczeniu.
