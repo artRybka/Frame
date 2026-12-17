@@ -91,7 +91,11 @@ TIDYING = "duplicates"
 #: Six hours of the seven since 2026-12-10 07:46 UTC ("Tak. Wykorzystajmy
 #: ten czas."): the night of 0:00 to 7:00 was over at 4:01, all the rest
 #: done in its last sixteen minutes after 654 new works.
-CATALOGUE_FOR = 360 * 60.0
+#: Five and a half since 2026-12-17: at six, a batch running over and a
+#: restart left the night's last half hour (:data:`KEPT_FOR`) alone after
+#: it, and the steps between (twins judge, sharper copies, printed…) waited
+#: two nights.
+CATALOGUE_FOR = 330 * 60.0
 #: The classics' share of the night (classics.py), at most.
 CLASSICS_FOR = 20 * 60.0
 #: Sharper copies are looked for, at night, for this many next pictures.
@@ -1204,7 +1208,7 @@ def tasks(service: FrameService) -> list[NightTask]:
         # measured: before anything is brought in; listed with the picture.
         NightTask("tidy", tidy, "Porządki w plikach", group=cat, stage=BEFORE, shown=PICTURE),
         # 1. The classics first (classics.py, Mateusz 2026-11-29), then the
-        # draws, 6 h of a 7 h night at most (2026-12-10); nothing is drawn by day
+        # draws, 5 h 30 min of a 7 h night at most (2026-12-17); nothing is drawn by day
         # (2026-11-30).
         NightTask(
             "classics",

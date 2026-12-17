@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.145.614
+
+- Noc: nowe dzieła 5 h 30 min (było 6 h), żeby porządki (sędzia
+  powtórek, ostrzejsze kopie, raster druku…) nie czekały kolejnych nocy.
+- Spis Paris Musées: błąd w odpowiedzi muzeum jest przeczekiwany jak
+  502, zamiast kończyć czytanie na godzinę.
+
 ## 1.145.613
 
 - „Namaluj”: Munch jako wzór w kolorze (najpierw dzieło w technice stylu, potem po tytule), a każdy z 9 kafelków stylów pokazuje powiększony, charakterystyczny fragment dzieła.
