@@ -43,11 +43,13 @@ import io
 import logging
 import math
 import threading
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
 from PIL import Image
 
+from .ai.client import AiUnavailable
 from .ai.gemini import MODEL, TEXT, NotDrawn, Painter
 from .imaging.layout import load_image
 from .library import Item, ItemKind
@@ -259,8 +261,20 @@ class Paintings:
     """Paints photos after works and switches their versions."""
 
     def __init__(
-        self, library: Library, images: ImageCache, sharper: Sharper, painter: Painter
+        self,
+        library: Library,
+        images: ImageCache,
+        sharper: Sharper,
+        painter: Painter,
+        *,
+        ahead: bool = False,
     ) -> None:
+        #: Whether the sheet's opening has the styles' manners told and
+        #: their pictures fetched behind it (:meth:`_ready`), so a tap
+        #: waits only for the painting (Mateusz 2026-12-18: "Ekran »maluje«
+        #: po wybraniu też wisi długo bez sensu").
+        self.ahead = ahead
+        self._readying: set[str] = set()
         self.library = library
         self.images = images
         self.sharper = sharper
@@ -332,9 +346,13 @@ class Paintings:
             raise NotPainted("not_photo", f"{item.id} is not a photo from the phone or iCloud")
         self.painter.check_budget()
         with self._lock(item.id):
-            photo = self.photo(item)
-            manner = self.brief(work)
-            reference = load_image(self.images.ensure_image(work, urgent=True))
+            # The manner is told while the pictures are read: the first
+            # painting after a work waits for the longer of the two only.
+            with ThreadPoolExecutor(1) as pool:
+                told = pool.submit(self.brief, work)
+                photo = self.photo(item)
+                reference = load_image(self.images.ensure_image(work, urgent=True))
+                manner = told.result()
             prompt = PROMPT.format(who=who(work), brief=manner)
             shape = aspect(*photo.size)
             try:
@@ -420,7 +438,34 @@ class Paintings:
             works.append(work)
             names.append(manner.name)
             focus.append(manner.focus)
+        if self.ahead:
+            self._ready(works)
         return Styles(alike=[], other=works, manners=names, focus=focus)
+
+    def _ready(self, works: list[Item]) -> None:
+        """Each style's manner told and its picture at hand, behind the
+        sheet, once per work this run (a kept brief costs nothing)."""
+        new = [w for w in works if w.id not in self._readying]
+        if not new:
+            return
+        self._readying.update(w.id for w in new)
+
+        def run() -> None:
+            try:
+                if not self.painter.enabled():
+                    raise AiUnavailable("no key")
+                self.painter.check_budget()
+            except AiUnavailable:  # no key or no day left: asked at the tap
+                self._readying.difference_update(w.id for w in new)
+                return
+            for work in new:
+                try:
+                    self.brief(work)
+                except Exception as err:  # a later tap asks again
+                    self._readying.discard(work.id)
+                    log.info("Namaluj: manner of %s not told ahead: %s", work.id, err)
+
+        threading.Thread(target=run, name="namaluj ahead", daemon=True).start()
 
     def _work(self, manner: Manner) -> Item | None:
         """The work that shows ``manner``: its own by title, else the

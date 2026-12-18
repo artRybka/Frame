@@ -35,6 +35,9 @@ struct ItemDetailView: View {
     @State private var findingCopies = false
     /// "Namaluj…": the sheet of works to paint the photo after.
     @State private var paintingPhoto = false
+    /// The work the photo is being painted after now ("Namaluj": painted
+    /// behind the card, shown in "Wersje" while it is).
+    @State private var paintingAfter: ItemSummary?
     /// The picture shown now as its source gave it (width, height), once
     /// the server has told.
     @State private var pictureSize: (Int, Int)?
@@ -380,7 +383,7 @@ struct ItemDetailView: View {
             if let item { CopiesSheet(item: item) { copyPicked($0) } }
         }
         .sheet(isPresented: $paintingPhoto) {
-            if let item { PaintSheet(item: item) { versionShown($0, painted: true) } }
+            if let item { PaintSheet(item: item) { paint(after: $0) } }
         }
     }
 
@@ -457,7 +460,7 @@ struct ItemDetailView: View {
                 model: model, item: item, changed: { self.item = $0 },
                 addingToPlaylist: $showingPlaylists, savingPhoto: $savingPhoto,
                 findingCopies: $findingCopies, pictureSide: offer.pictureSide,
-                paint: Self.paintable(item) ? { paintingPhoto = true } : nil,
+                paint: Self.paintable(item) && paintingAfter == nil ? { paintingPhoto = true } : nil,
                 // A pick lets go of what the open menu held: its own
                 // change shows at the next opening (Mateusz 2026-11-26:
                 // "Menu odświeża się dopiero gdy wyjdę i wrócę do karty";
@@ -507,6 +510,35 @@ struct ItemDetailView: View {
     /// iCloud album.
     static func paintable(_ item: Item) -> Bool {
         item.kind == .photo && (item.source == "upload" || item.source == "icloud")
+    }
+
+    /// The photo painted after `work`, behind the card: the sheet is gone at
+    /// the tap, "Wersje" shows the painting on its way, and the card turns
+    /// to it when it comes (Mateusz 2026-12-18: "Ekran »maluje« po wybraniu
+    /// też wisi długo bez sensu"). One at a time.
+    private func paint(after work: ItemSummary) {
+        guard paintingAfter == nil else { return }
+        let id = itemID
+        withAnimation(.snappy) { paintingAfter = work }
+        Task {
+            defer { withAnimation(.snappy) { paintingAfter = nil } }
+            do {
+                let updated = try await model.backend.paint(itemID: id, after: work.id)
+                if let left = model.me?.paintLeft { model.me?.paintLeft = max(0, left - 1) }
+                versionShown(updated, painted: true)
+            } catch let BackendError.http(status, _) where status == 429 {
+                if model.me?.paintLeft != nil { model.me?.paintLeft = 0 }
+                model.notices.warn("Na dziś to już wszystkie malowania", "Kolejne jutro.")
+            } catch let BackendError.http(status, _) where status == 422 {
+                model.notices.warn(
+                    "Nie udało się namalować", "Według tego dzieła się nie da. Wybierz inny wzór."
+                )
+            } catch let BackendError.http(status, _) where status == 409 {
+                model.notices.warn("Malowanie jest dziś niedostępne", "Spróbuj jutro.")
+            } catch {
+                if !error.isCancellation { model.notices.fail("Nie udało się namalować", "Spróbuj ponownie.") }
+            }
+        }
     }
 
     /// A painting of the photo, or the photo again, shown on the card
@@ -667,8 +699,8 @@ struct ItemDetailView: View {
             }
             actions(item)
             // A painted photo's versions ("Namaluj", variant A).
-            if Self.paintable(item), !(item.paintings ?? []).isEmpty {
-                PaintVersions(item: item) { versionShown($0, painted: false) }
+            if Self.paintable(item), !(item.paintings ?? []).isEmpty || paintingAfter != nil {
+                PaintVersions(item: item, changed: { versionShown($0, painted: false) }, pending: paintingAfter)
                     .id("versions")
             }
             if !item.colors.isEmpty { palette(item).id("palette") }
