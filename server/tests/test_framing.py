@@ -115,6 +115,20 @@ def test_description_shows_the_whole_work_edge_to_edge(size, layout) -> None:
         assert plan.texts[0].rect[1] > right.rect[1] + right.rect[3]
 
 
+def test_description_on_the_portrait_frame_puts_close_ups_side_by_side() -> None:
+    """A wide work on the portrait frame: two close-ups under it, the text
+    under them, the group centred in the strip (Mateusz 2026-12-18, "A")."""
+    canvas = (1440, 2560)
+    plan = plan_layout((2000, 1000), canvas, Fit.DESCRIPTION, text_height=lambda w: 300)
+    main, left, right = plan.windows
+    (text,) = plan.texts
+    assert main.rect == (0, 0, 1440, 720)
+    assert left.rect[1] == right.rect[1] and left.rect[0] + left.rect[2] < right.rect[0]
+    assert text.rect[1] > left.rect[1] + left.rect[3] and text.rect[2] == 1440 - 2 * U
+    above, below = left.rect[1] - 720, 2560 - (text.rect[1] + text.rect[3])
+    assert abs(above - below) <= 1  # centred
+
+
 def test_description_turns_text_in_a_narrow_column() -> None:
     # Square: the columns beside it are under 480 px, so the text is turned.
     plan = plan_layout((1000, 1000), CANVAS, Fit.DESCRIPTION, text_height=lambda w: 400)

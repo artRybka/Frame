@@ -317,13 +317,18 @@ enum DemoFraming {
                 let tw = min(px(620), w)
                 let rest = w - tw - u, x = u + tw + u
                 let (n, dw, across) = shared(rest, h, u, px(300), row: true)
-                let (m, dh, down) = shared(h, rest, u, px(300))
-                if down > across {
-                    rects += (0 ..< m).map { CGRect(x: x, y: y + CGFloat($0) * (dh + u), width: rest, height: dh) }
+                let (_, _, down) = shared(h, rest, u, px(300))
+                let pair = ((w - u) / 2).rounded(.down), th = textHeight(w)
+                let pairH = min((pair * 4 / 3).rounded(), th > 0 ? h - th - u : h)
+                if down > across, pairH >= px(300) {
+                    // A tall strip (the portrait frame): two close-ups side by side, the text under them.
+                    let top = y + ((h - pairH - (th > 0 ? u + th : 0)) / 2).rounded(.down)
+                    rects += (0 ..< 2).map { CGRect(x: u + CGFloat($0) * (pair + u), y: top, width: pair, height: pairH) }
+                    if th > 0 { texts.append(Lettering(rect: CGRect(x: u, y: top + pairH + u, width: w, height: th))) }
                 } else {
                     rects += (0 ..< n).map { CGRect(x: x + CGFloat($0) * (dw + u), y: y, width: dw, height: h) }
+                    texts.append(Lettering(rect: CGRect(x: u, y: y, width: rects.isEmpty ? w : tw, height: h)))
                 }
-                texts.append(Lettering(rect: CGRect(x: u, y: y, width: rects.isEmpty ? w : tw, height: h)))
             }
         }
         let shown = crops?.picture ?? wholeCrop

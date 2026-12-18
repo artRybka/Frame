@@ -394,7 +394,8 @@ def _plan_description(
     - one a little wider than square goes at the left, two close-ups and
       the text below them in the strip at its right;
     - a wide one goes at the top, the text and up to three close-ups the
-      strip's full height below it;
+      strip's full height below it; where the strip is tall (the portrait
+      frame), two close-ups side by side and the text under them;
     - one of nearly the frame's own shape keeps only a caption, in a strip
       a slight cut opens, or on a card on the work filling the screen.
 
@@ -465,12 +466,21 @@ def _plan_description(
             rest = w - tw - u
             x = u + tw + u
             n, dw, across = _shared(rest, h, u, px(DETAIL_LEAST), row=True)
-            m, dh, down = _shared(h, rest, u, px(DETAIL_LEAST))
-            if down > across:  # a tall strip (the portrait frame): stacked
-                rects += [(x, y + k * (dh + u), rest, dh) for k in range(m)]
+            _, _, down = _shared(h, rest, u, px(DETAIL_LEAST))
+            pair = (w - u) // 2
+            th = text_height(w)
+            ph2 = min(round(pair * 4 / 3), h - th - u if th else h)
+            if down > across and ph2 >= px(DETAIL_LEAST):
+                # A tall strip (the portrait frame): two close-ups side by side
+                # under the work and the text under them, the group centred in
+                # the strip (Mateusz 2026-12-18, "A").
+                top = y + (h - (ph2 + (u + th if th else 0))) // 2
+                rects += [(u + k * (pair + u), top, pair, ph2) for k in range(2)]
+                if th:
+                    texts.append(Lettering((u, top + ph2 + u, w, th)))
             else:
                 rects += [(x + k * (dw + u), y, dw, h) for k in range(n)]
-            texts.append(Lettering((u, y, tw if rects else w, h)))
+                texts.append(Lettering((u, y, tw if rects else w, h)))
     if picture_crop is None:
         shown, box = WHOLE, whole(size)
     else:
