@@ -146,6 +146,9 @@ struct GalleryView: View {
     /// kept its pages from being laid out at all on the simulator, black
     /// with "not there" in the log, 2026-12-12).
     private var choosing: Bool { GalleryAsk.shared.up }
+    /// Of whole works, the one shown has its ground (its glow told): the
+    /// card Galeria comes in on waits for that too.
+    private var grounded: Bool { !framed || shown.map { grounds.lies[$0.id] != nil } ?? false }
     /// Galeria shows a work and nothing is over it: the time to ask. Not
     /// at the app's start under whatever opened it (a notification's page
     /// on another tab, an invitation's sheet, which a cover up already
@@ -722,7 +725,7 @@ struct GalleryView: View {
             if now, GalleryMode.asks(demo: model.backend.isDemo) { GalleryAsk.shared.up = true }
         }
         // Its work on the screen: the card it comes in on may rise.
-        .onChange(of: begun && windowShown && readyPage == shown?.id, initial: true) { _, now in
+        .onChange(of: begun && windowShown && readyPage == shown?.id && grounded, initial: true) { _, now in
             GalleryEntry.ready = now
             GalleryLog.note(
                 "entry ready \(now): begun \(begun), window \(windowShown), shown \(shown?.id ?? "-"), ready page \(readyPage ?? "-")"
@@ -2849,7 +2852,7 @@ struct GalleryPage: View {
             } else {
                 // In the grid it is to be there at once, under its tile; over
                 // its tile's own picture, too.
-                withAnimation(still || thumb != nil || !waited ? nil : .easeOut(duration: 0.3)) { thumb = image }
+                withAnimation(still || thumb != nil || !waited || GalleryEntry.covering ? nil : .easeOut(duration: 0.3)) { thumb = image }
             }
         }
         guard !Task.isCancelled,
@@ -2863,7 +2866,7 @@ struct GalleryPage: View {
         guard let under = thumb else {
             _ = await cutPoint(of: image, key: ImageLoader.pictureKey(fullRequest), anew: false)
             guard !Task.isCancelled else { return }
-            withAnimation(.easeOut(duration: 0.3)) { full = image }
+            withAnimation(GalleryEntry.covering ? nil : .easeOut(duration: 0.3)) { full = image }
             return
         }
         guard Self.same(under.size, image.size) else {
