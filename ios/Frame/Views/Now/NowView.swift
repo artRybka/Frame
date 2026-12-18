@@ -468,7 +468,7 @@ struct NowView: View {
         }
         if !upcoming.isEmpty {
             QueueRow(
-                items: upcoming, queued: Set(player?.queued ?? []), nextQueued: player?.queued?.first,
+                items: upcoming, queued: Set(player?.queued ?? []),
                 open: { path.append($0) }
             )
         }

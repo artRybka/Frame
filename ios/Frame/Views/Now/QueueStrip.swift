@@ -73,7 +73,13 @@ struct QueueStrip: UIViewRepresentable {
                 cell.backgroundConfiguration = .clear()
                 cell.configurationUpdateHandler = { cell, _ in cell.backgroundConfiguration = .clear() }
                 guard let content = self?.strip?.cells[id] else { return }
-                cell.contentConfiguration = UIHostingConfiguration { content }
+                // From the cell's top: a title on one line was put in the
+                // middle of a cell as tall as the tallest tile, its picture
+                // lower than the others' (Mateusz 2026-12-18: "Wyrównaj to
+                // górnej linii").
+                cell.contentConfiguration = UIHostingConfiguration {
+                    content.frame(maxHeight: .infinity, alignment: .top)
+                }
                     .margins(.all, 0)
                     .background { Color.clear }
             }
@@ -276,7 +282,6 @@ struct QueueRow: View {
     @Environment(AppModel.self) private var model
     let items: [ItemSummary]
     var queued: Set<String> = []
-    var nextQueued: String?
     let open: (String) -> Void
 
     var body: some View {
@@ -295,7 +300,9 @@ struct QueueRow: View {
         var cells: [String: AnyView] = [:]
         for item in items {
             cells[item.id] = AnyView(
-                StripTile(item: item, queued: queued, nextQueued: nextQueued)
+                // No "Następny w kolejce": "W kolejce" alike (Mateusz
+                // 2026-12-18 22:15 UTC: "Bez dopisku »następny w kolejce«").
+                StripTile(item: item, queued: queued)
                     // The card opened from here starts with this tile's
                     // (Polish) title.
                     .onAppear { ItemPeeks.remember(item, thumb: .thumb(item.id)) }
@@ -310,7 +317,6 @@ struct QueueRow: View {
         hasher.combine(items.map(\.id))
         hasher.combine(items.map(\.shownTitle))
         hasher.combine(queued)
-        hasher.combine(nextQueued)
         return hasher.finalize()
     }
 
