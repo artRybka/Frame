@@ -5,6 +5,7 @@ photo itself never lost (Mateusz 2026-12-15)."""
 from __future__ import annotations
 
 import io
+import time
 from collections.abc import Iterator, Sequence
 from pathlib import Path
 from typing import Any
@@ -202,7 +203,7 @@ def test_what_is_not_painted(app: Any) -> None:
 
 
 def test_the_sheet_offers_the_nine_styles(app: Any) -> None:
-    client, service, _painter = app
+    client, service, painter = app
     photo = _photo(service)
     for n, manner in enumerate(MANNERS):
         for k, title in enumerate(("Another work", manner.titles[0].title())):
@@ -228,6 +229,20 @@ def test_the_sheet_offers_the_nine_styles(app: Any) -> None:
     # Each style by its own work, the one its title names.
     assert [w["title"] for w in found["other"]] == [m.titles[0].title() for m in MANNERS]
     assert found["focus"] == [list(m.focus) for m in MANNERS]
+    # Each manner told behind the sheet, so a tap waits for the painting
+    # alone (18.12), and once.
+    _wait(lambda: len(painter.described) == len(MANNERS))
+    client.get(f"/api/library/items/{photo.id}/paint/styles")
+    time.sleep(0.2)
+    assert len(painter.described) == len(MANNERS)
+
+
+def _wait(done: Any, seconds: float = 10) -> bool:
+    end = time.monotonic() + seconds
+    while not done():
+        assert time.monotonic() < end, "not done in time"
+        time.sleep(0.05)
+    return True
 
 
 def test_a_style_s_technique_goes_before_its_title(app: Any) -> None:

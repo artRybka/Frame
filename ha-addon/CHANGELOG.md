@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.145.618
+
+- „Namaluj” bez czekania: cały kafelek stylu reaguje na stuknięcie, wybrane dzieło widać nad przyciskiem, a malowanie idzie w tle karty z kafelkiem „Maluję…” w Wersjach. Style przygotowują się już przy otwarciu arkusza.
+
 ## 1.145.617
 
 - Nowy tryb „Opis” na ramce: całe dzieło od krawędzi do krawędzi, stały margines 13 mm tylko wokół tekstu i detali; bez suwaka szerokości przy Opisie, a w ramce pionowej szerokie dzieła mają dwa detale pod sobą.
