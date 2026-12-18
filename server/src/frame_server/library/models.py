@@ -557,6 +557,12 @@ class Item(BaseModel):
     #: A photo sent once from the camera roll: shown with its own look, on
     #: its own or from the queue, and never part of a list or a rotation.
     look: Look | None = None
+    #: How this work is laid out on the frame in place of the settings'
+    #: (``Player.presentation``), chosen on its tile in Teraz's "Następne"
+    #: and "Ostatnio na ramce" (Mateusz 2026-12-18: "w menu po
+    #: przytrzymaniu można dodać opcję zmiany trybu dla wybranego dzieła");
+    #: None: as the settings frame it. Of ``ITEM_FITS`` for its kind.
+    fit: Fit | None = None
     #: A sharper copy of the picture from another source, shown in place of
     #: the work's own.
     sharper: SharperCopy | None = None
@@ -903,6 +909,8 @@ class ItemSummary(BaseModel):
     #: ``Item.added_at``: Szukaj's "Nowe w katalogu" puts a day's header
     #: over the works that came in on it.
     added_at: str = ""
+    #: ``Item.fit``: its own way on the frame, None as the settings say.
+    fit: Fit | None = None
 
     @classmethod
     def of(cls, item: Item) -> ItemSummary:

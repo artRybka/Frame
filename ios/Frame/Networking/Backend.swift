@@ -145,6 +145,9 @@ protocol FrameBackend: Sendable {
     func dequeue(itemID: String) async throws -> PlayerView
     /// "Następne" in the order its pictures were moved to with a finger.
     func arrangeQueue(_ itemIDs: [String]) async throws -> PlayerView
+    /// The work's own way on the frame (`ItemSummary.fit`); nil: as the
+    /// settings say.
+    func setFit(itemID: String, fit: String?) async throws
     /// "Pomiń": a picture waiting in the queue is not shown this round.
     func skip(itemID: String) async throws -> PlayerView
 

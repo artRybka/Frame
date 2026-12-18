@@ -537,15 +537,22 @@ actor DemoBackend: FrameBackend {
         }.min()
         return PlayerView(
             playlist: playlist, current: nowShowing,
-            upcoming: queue.prefix(8).compactMap { id in items.first { $0.id == id }?.summary },
+            upcoming: queue.prefix(8).compactMap { id in items.first { $0.id == id }.map(fitted) },
             queued: queued,
-            history: history.suffix(8).reversed().compactMap { id in items.first { $0.id == id }?.summary },
+            history: history.suffix(8).reversed().compactMap { id in items.first { $0.id == id }.map(fitted) },
             hold: holdValue,
             lastChangeAt: ISO8601DateFormatter().string(from: .now.addingTimeInterval(-5400)),
             nextChangeAt: next.map { ISO8601DateFormatter().string(from: $0) },
             busy: runElapsed.map { $0 < 5 } ?? false, lastError: nil, progress: try await progress(),
             historyMarks: demoMarks()
         )
+    }
+
+    /// The work's summary with its own way on the frame (`setFit`).
+    private func fitted(_ item: Item) -> ItemSummary {
+        var summary = item.summary
+        summary.fit = shared.fits[item.id]
+        return summary
     }
 
     /// Who put the pictures of "Ostatnio na ramce" there: the schedule at
@@ -1088,6 +1095,10 @@ actor DemoBackend: FrameBackend {
         queued.removeAll { $0 == itemID }
         queue.removeAll { $0 == itemID }
         return try await player()
+    }
+
+    func setFit(itemID: String, fit: String?) async throws {
+        shared.fits[itemID] = fit
     }
 
     /// As the server's `Player.arrange`: the line cut again after the last
@@ -2937,7 +2948,11 @@ actor DemoBackend: FrameBackend {
     }
 
     private nonisolated func framed(_ id: String, _ settings: FrameSettings? = nil, trying: FramingCrops? = nil) -> URL? {
-        let settings = settings ?? shared.current
+        var settings = settings ?? shared.current
+        if let fit = shared.fits[id] {  // its own way (`setFit`), as the server's `Player.presentation`
+            settings.art.fit = fit
+            if fit != "description" { settings.photo.fit = fit }
+        }
         var chosen = crops(id, settings.orientation)
         if let trying {  // as the server: the crops given replace the saved ones
             let saved = chosen ?? FramingCrops()
@@ -3001,6 +3016,13 @@ private final class FramingState: @unchecked Sendable {
     private var value = FrameSettings.defaults
     private var shownValue = FrameSettings.defaults
     private var corrections: [String: [String: DemoFraming.Crops]] = [:]
+    private var fitsValue: [String: String] = [:]
+
+    /// Item id -> its own way on the frame (`setFit`).
+    var fits: [String: String] {
+        get { lock.withLock { fitsValue } }
+        set { lock.withLock { fitsValue = newValue } }
+    }
 
     var current: FrameSettings {
         get { lock.withLock { value } }

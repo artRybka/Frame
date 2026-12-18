@@ -278,6 +278,18 @@ class Hold(BaseModel):
         return self.forever or (self.until is not None and datetime.fromisoformat(self.until) > now)
 
 
+#: The ways a work may be laid out on the frame by itself (``Item.fit``):
+#: a work in a passe-partout, over the whole frame or with its description;
+#: a photo in a passe-partout or over the whole frame (a board of several
+#: is the settings' to choose, ``PHOTO_FITS``).
+ART_FITS = (Fit.FIT, Fit.FILL, Fit.DESCRIPTION)
+PHOTO_ITEM_FITS = (Fit.FIT, Fit.FILL)
+
+
+def item_fits(item: Item) -> tuple[Fit, ...]:
+    return PHOTO_ITEM_FITS if item.kind == ItemKind.PHOTO or item.look is not None else ART_FITS
+
+
 class PlayerState(BaseModel):
     current_item_id: str | None = None
     current_group: list[str] = Field(default_factory=list)  # MULTI: the other photos shown
@@ -887,8 +899,13 @@ class Player:
         if item.look is not None:
             look = item.look
             update = {"fit": look.fit, "mat": look.mat, "margin": look.margin}
-            return settings.photo.model_copy(update=update | {"preset": AUTO, "label": False})
-        return settings.photo if item.kind == ItemKind.PHOTO else settings.art
+            pres = settings.photo.model_copy(update=update | {"preset": AUTO, "label": False})
+        else:
+            pres = settings.photo if item.kind == ItemKind.PHOTO else settings.art
+        # Its own way, chosen on its tile in Teraz (``Item.fit``).
+        if item.fit is not None and item.fit in item_fits(item) and item.fit != pres.fit:
+            pres = pres.model_copy(update={"fit": item.fit})
+        return pres
 
     @classmethod
     def multi(cls, item: Item, settings: FrameSettings) -> bool:

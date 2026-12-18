@@ -12,6 +12,8 @@ import UIKit
 /// before it did with its clipping off.
 struct QueueStrip: UIViewRepresentable {
     let ids: [String]
+    /// A picture's size: the frame's shape (`StripTile.size`).
+    let tile: CGSize
     let cells: [String: AnyView]
     /// Changes when what the tiles show does: only then they are drawn anew.
     let revision: Int
@@ -21,7 +23,6 @@ struct QueueStrip: UIViewRepresentable {
     let arranged: ([String]) -> Void
 
     static let spacing: CGFloat = 14
-    static let radius: CGFloat = 5
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
@@ -73,7 +74,13 @@ struct QueueStrip: UIViewRepresentable {
                 cell.backgroundConfiguration = .clear()
                 cell.configurationUpdateHandler = { cell, _ in cell.backgroundConfiguration = .clear() }
                 guard let content = self?.strip?.cells[id] else { return }
-                cell.contentConfiguration = UIHostingConfiguration { content }
+                // From the cell's top: a title on one line was put in the
+                // middle of a cell as tall as the tallest tile, its picture
+                // lower than the others' (Mateusz 2026-12-18: "Wyrównaj to
+                // górnej linii").
+                cell.contentConfiguration = UIHostingConfiguration {
+                    content.frame(maxHeight: .infinity, alignment: .top)
+                }
                     .margins(.all, 0)
                     .background { Color.clear }
             }
@@ -94,10 +101,11 @@ struct QueueStrip: UIViewRepresentable {
         /// The tallest tile (a title on two lines, the line under it).
         func tileHeight(_ cells: [String: AnyView], revision: Int) -> CGFloat {
             if let measured, measured.revision == revision { return measured.height }
-            let fit = CGSize(width: Strip.tile.width, height: CGFloat.greatestFiniteMagnitude)
+            let tile = strip?.tile ?? StripTile.size(nil)
+            let fit = CGSize(width: tile.width, height: CGFloat.greatestFiniteMagnitude)
             let height = cells.values.map { UIHostingController(rootView: $0).sizeThatFits(in: fit).height }.max()
-                ?? Strip.tile.height
-            let found = max(height, Strip.tile.height).rounded(.up)
+                ?? tile.height
+            let found = max(height, tile.height).rounded(.up)
             let changed = measured?.height != found
             measured = (revision, found)
             // Only a new height lays the row out again: done for every new
@@ -131,7 +139,8 @@ struct QueueStrip: UIViewRepresentable {
         func collectionView(
             _ view: UICollectionView, layout: UICollectionViewLayout, sizeForItemAt index: IndexPath
         ) -> CGSize {
-            CGSize(width: Strip.tile.width, height: measured?.height ?? Strip.tile.height)
+            let tile = strip?.tile ?? StripTile.size(nil)
+            return CGSize(width: tile.width, height: measured?.height ?? tile.height)
         }
 
         // MARK: Tap and hold
@@ -171,12 +180,14 @@ struct QueueStrip: UIViewRepresentable {
             guard let cell = view.cellForItem(at: index) else { return nil }
             let parameters = UIPreviewParameters()
             parameters.backgroundColor = .clear
-            parameters.visiblePath = Self.picture
+            parameters.visiblePath = picture
             return UITargetedPreview(view: cell, parameters: parameters)
         }
 
-        private static var picture: UIBezierPath {
-            UIBezierPath(roundedRect: CGRect(origin: .zero, size: Strip.tile), cornerRadius: QueueStrip.radius)
+        private var picture: UIBezierPath {
+            UIBezierPath(
+                roundedRect: CGRect(origin: .zero, size: strip?.tile ?? StripTile.size(nil)), cornerRadius: StripTile.radius
+            )
         }
 
         // MARK: Moving a picture
@@ -202,7 +213,7 @@ struct QueueStrip: UIViewRepresentable {
         ) -> UIDragPreviewParameters? {
             let parameters = UIDragPreviewParameters()
             parameters.backgroundColor = .clear
-            parameters.visiblePath = Self.picture
+            parameters.visiblePath = picture
             return parameters
         }
 
@@ -229,7 +240,7 @@ struct QueueStrip: UIViewRepresentable {
         ) -> UIDragPreviewParameters? {
             let parameters = UIDragPreviewParameters()
             parameters.backgroundColor = .clear
-            parameters.visiblePath = Self.picture
+            parameters.visiblePath = picture
             return parameters
         }
 
@@ -276,14 +287,13 @@ struct QueueRow: View {
     @Environment(AppModel.self) private var model
     let items: [ItemSummary]
     var queued: Set<String> = []
-    var nextQueued: String?
     let open: (String) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Eyebrow("Następne")
             QueueStrip(
-                ids: items.map(\.id), cells: cells, revision: revision, menus: menus, open: open,
+                ids: items.map(\.id), tile: tile, cells: cells, revision: revision, menus: menus, open: open,
                 arranged: { ids in Task { await model.arrangeQueue(ids) } }
             )
             // To the screen's edges, as the strip with its clipping off.
@@ -295,7 +305,9 @@ struct QueueRow: View {
         var cells: [String: AnyView] = [:]
         for item in items {
             cells[item.id] = AnyView(
-                StripTile(item: item, queued: queued, nextQueued: nextQueued)
+                // No "Następny w kolejce": "W kolejce" alike (Mateusz
+                // 2026-12-18 22:15 UTC: "Bez dopisku »następny w kolejce«").
+                StripTile(item: item, tile: tile, queued: queued)
                     // The card opened from here starts with this tile's
                     // (Polish) title.
                     .onAppear { ItemPeeks.remember(item, thumb: .thumb(item.id)) }
@@ -305,12 +317,16 @@ struct QueueRow: View {
         return cells
     }
 
+    private var tile: CGSize { StripTile.size(model.settings) }
+
     private var revision: Int {
         var hasher = Hasher()
         hasher.combine(items.map(\.id))
+        // A preview drawn anew: its way on the frame, the frame's settings.
+        hasher.combine(items.map(\.fit))
+        hasher.combine(model.settings)
         hasher.combine(items.map(\.shownTitle))
         hasher.combine(queued)
-        hasher.combine(nextQueued)
         return hasher.finalize()
     }
 
@@ -344,6 +360,7 @@ struct QueueRow: View {
                 Task { await model.dequeue(itemID: item.id) }
             }
             if !queued.contains(item.id) { removal.subtitle = "Z playlisty wróci w następnej rundzie".bound }
+            queue.append(fitMenu(item))
             queue.append(removal)
         }
         let work = workItems(item)
@@ -354,6 +371,22 @@ struct QueueRow: View {
             UIMenu(options: .displayInline, children: queue),
             UIMenu(options: .displayInline, children: [dzielo]),
         ])
+    }
+
+    /// "Tryb wyświetlania": the work's own way on the frame, or as the
+    /// settings say (Mateusz 2026-12-18), the way chosen now ticked.
+    private func fitMenu(_ item: ItemSummary) -> UIMenu {
+        let settingsFit = (item.kind == .photo ? model.settings?.photo.fit : model.settings?.art.fit) ?? "fit"
+        func choice(_ title: String, _ fit: String?) -> UIAction {
+            UIAction(title: title, state: item.fit == fit ? .on : .off) { _ in
+                Task { await model.setFit(item, fit) }
+            }
+        }
+        let choices = [choice("Jak w ustawieniach (\(FrameFit.name(settingsFit)))", nil)]
+            + FrameFit.options(for: item).map { choice(FrameFit.name($0), $0) }
+        let menu = UIMenu(title: "Tryb wyświetlania", image: UIImage(systemName: "rectangle.3.group"), children: choices)
+        menu.subtitle = FrameFit.name(item.fit ?? settingsFit)
+        return menu
     }
 
     private func workItems(_ item: ItemSummary) -> [UIMenuElement] {
