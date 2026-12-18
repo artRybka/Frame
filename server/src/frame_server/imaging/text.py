@@ -16,7 +16,7 @@ from pydantic import BaseModel, Field
 
 from .breaks import NBSP, bound
 from .caption import Font, fit_text, font
-from .layout import Rect
+from .layout import Lettering, Rect
 
 MAX_BODY = 900  # characters worth considering; the space decides the rest
 # Sizes and gaps as fractions of the canvas's short side; the body text is
@@ -100,10 +100,45 @@ def whole_sentences(draw: ImageDraw.ImageDraw, text: str, fnt: Font, width: int,
     return " ".join(text.split())[:MAX_BODY]  # not even one sentence fits: ellipsis
 
 
-def text_block_mask(canvas: tuple[int, int], rect: Rect, block: TextBlock) -> np.ndarray:
+def brief(block: TextBlock) -> TextBlock:
+    """The title and the credit on one line, no text below: a caption."""
+    meta = " · ".join(m for m in block.meta if m)
+    return TextBlock(title=block.title, meta=[meta] if meta else [])
+
+
+def lettering_mask(canvas: tuple[int, int], lettering: Lettering, block: TextBlock) -> np.ndarray:
+    """``block`` where ``lettering`` puts it: upright, or turned a quarter to
+    read from the bottom up, in full or as a caption."""
+    shown = brief(block) if lettering.brief else block
+    if not lettering.turned:
+        return text_block_mask(canvas, lettering.rect, shown)
     cw, ch = canvas
+    x, y, w, h = lettering.rect
+    # Lines along the strip's length; the sizes stay the canvas's.
+    upright = _block(min(cw, ch), (h, w), (0, 0, h, w), shown)
+    mask = np.zeros((ch, cw), dtype=bool)
+    mask[y : y + h, x : x + w] = np.rot90(upright, k=1)  # its top at the left
+    return mask
+
+
+def text_height(canvas: tuple[int, int], width: int, block: TextBlock) -> int:
+    """How tall ``block`` is at ``width`` with room for all of it (to the
+    canvas's height), its last line's descent included."""
+    short, tall = min(canvas), max(canvas)
+    mask = _block(short, (width, tall), (0, 0, width, tall), block)
+    rows = np.flatnonzero(mask.any(axis=1))
+    return int(rows[-1]) + 1 + round(short * 0.012) if rows.size else 0
+
+
+def text_block_mask(canvas: tuple[int, int], rect: Rect, block: TextBlock) -> np.ndarray:
+    return _block(min(canvas), canvas, rect, block)
+
+
+def _block(short: int, size: tuple[int, int], rect: Rect, block: TextBlock) -> np.ndarray:
+    """The block's mask on an image of ``size``, its letters sized by the
+    canvas's ``short`` side."""
+    cw, ch = size
     x, y, w, h = rect
-    short = min(cw, ch)
     w = min(w, round(short * MEASURE))
     title_font = font(round(short * TITLE_SIZE), "serif-bold")
     meta_font = font(round(short * META_SIZE), "sans")

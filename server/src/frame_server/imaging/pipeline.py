@@ -50,7 +50,7 @@ from .mat import (
     shade_pictures,
 )
 from .palette import EM32DX, Palette
-from .text import TextBlock, text_block_mask
+from .text import TextBlock, brief, lettering_mask, text_height
 from .tone import ToneSettings, grade_for_panel, map_to_panel
 
 
@@ -64,6 +64,9 @@ class LayoutSettings(BaseModel):
     margin: float = Field(0.0, ge=0, le=0.3, description="Passe-partout, fraction of short side")
     crop: Crop | None = Field(None, description="FILL: part of the picture shown (else automatic)")
     detail: Crop | None = Field(None, description="DESCRIPTION: the close-up (else automatic)")
+    more: list[Crop] = Field(
+        default_factory=list, description="DESCRIPTION: further close-ups (else automatic)"
+    )
     picture_crop: Crop | None = Field(
         None, description="DESCRIPTION: the part of the picture in its window (else all of it)"
     )
@@ -208,11 +211,14 @@ def board_rgb(imgs: Sequence[Image.Image], mat: str) -> tuple[int, int, int]:
     return tuple(int(v) for v in linear_to_u8(tint))  # type: ignore[return-value]
 
 
-def plan_for(img: Image.Image, layout: LayoutSettings, caption: bool) -> Plan:
+def plan_for(
+    img: Image.Image, layout: LayoutSettings, caption: bool, text: TextBlock | None = None
+) -> Plan:
     """Where things go; the picture is analysed only if a crop must be chosen."""
+    canvas = canvas_size(layout.orientation)
     return plan_layout(
         img.size,
-        canvas_size(layout.orientation),
+        canvas,
         layout.fit,
         margin=layout.margin,
         caption=caption,
@@ -221,6 +227,8 @@ def plan_for(img: Image.Image, layout: LayoutSettings, caption: bool) -> Plan:
         picture_crop=layout.picture_crop,
         fit_crop=layout.fit_crop,
         auto=_interest_picker(img),
+        more=layout.more,
+        text_height=(lambda width: text_height(canvas, width, text)) if text else None,
     )
 
 
@@ -288,10 +296,11 @@ def _preview_image(source: Source, several: bool) -> Image.Image:
 def _compose_one(
     img: Image.Image, s: RenderSettings, fast: bool = False
 ) -> tuple[FloatArray, Plan]:
-    plan = plan_for(img, s.layout, caption=bool(s.caption))
+    plan = plan_for(img, s.layout, caption=bool(s.caption), text=s.text)
     linear = compose_plan(img, plan, mat_color=_mat_rgb(img, s.layout.mat), fast=fast)
-    if s.caption and plan.card_at is not None:
-        shade_card(linear, plan.canvas, plan.card_at, s.caption)
+    card = _card_text(plan, s)
+    if card and plan.card_at is not None:
+        shade_card(linear, plan.canvas, plan.card_at, card)
     return linear, plan
 
 
@@ -422,8 +431,9 @@ def _marks(
     ]
     ink = pal.white_index() if dark_board else pal.black_index()
     marks += [(ink, mask) for mask in _letters(plan, s)]
-    if s.caption and plan.card_at is not None:  # FILL: a white card on the picture
-        card, letters = card_masks(plan.canvas, plan.card_at, s.caption)
+    caption = _card_text(plan, s)
+    if caption and plan.card_at is not None:  # a white card on the picture
+        card, letters = card_masks(plan.canvas, plan.card_at, caption)
         marks += [(pal.white_index(), card), (pal.black_index(), letters)]
     return marks
 
@@ -433,6 +443,16 @@ def _letters(plan: Plan, s: RenderSettings) -> list[np.ndarray]:
     letters = []
     if s.caption and plan.caption_at is not None:
         letters.append(caption_mask(plan.canvas, plan.caption_at, s.caption))
-    if s.text and plan.text_rect is not None:
-        letters.append(text_block_mask(plan.canvas, plan.text_rect, s.text))
+    if s.text:
+        letters += [lettering_mask(plan.canvas, each, s.text) for each in plan.texts]
     return letters
+
+
+def _card_text(plan: Plan, s: RenderSettings) -> str | None:
+    """The caption on a card on the picture: FILL's, or DESCRIPTION's of a
+    work filling the screen (its title and credit on one line)."""
+    if plan.fit != Fit.DESCRIPTION:
+        return s.caption
+    if not s.text:
+        return s.caption
+    return " · ".join(p for p in (s.text.title, *brief(s.text).meta) if p) or None

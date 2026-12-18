@@ -1051,6 +1051,7 @@ class Player:
         if framing is not None:
             base.layout.crop = framing.fill
             base.layout.detail = framing.detail
+            base.layout.more = list(framing.more)
             base.layout.picture_crop = framing.picture
             base.layout.fit_crop = framing.fit
         polish = self.polish(item, settings)
