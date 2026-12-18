@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.145.620
+
+- Teraz: „Następne” i „Ostatnio na ramce” pokazują dzieła tak, jak wyglądają na ramce, a po przytrzymaniu zmienisz tryb wyświetlania wybranego dzieła (Passe-partout, Wypełnij, Opis). Kafelki „Następne” wyrównane do góry.
+
 ## 1.145.619
 
 - Galeria: pierwsze wejście z innej karty bez przygaszonej karty w blokach, dzieło pokazuje się od razu.
