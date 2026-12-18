@@ -161,6 +161,7 @@ class Framing(BaseModel):
 
     fill: Crop | None = None  # FILL: the part shown
     detail: Crop | None = None  # DESCRIPTION: its close-up
+    more: list[Crop] = Field(default_factory=list)  # DESCRIPTION: its further close-ups
     picture: Crop | None = None  # DESCRIPTION: the part of the picture shown
     fit: Crop | None = None  # FIT: the part shown and the window's shape
 

@@ -1574,7 +1574,9 @@ def _trial_settings(
         if framing:
             orientation = frame_settings.orientation.value
             saved = item.framing.get(orientation) or Framing()
-            trial = Framing.model_validate_json(framing).model_dump(exclude_none=True)
+            trial = Framing.model_validate_json(framing).model_dump(
+                exclude_none=True, exclude_unset=True
+            )
             tried = Framing.model_validate(saved.model_dump() | trial)
             item = item.model_copy(update={"framing": {**item.framing, orientation: tried}})
     except ValidationError as err:
@@ -1818,8 +1820,9 @@ class FramingView(BaseModel):
 
 class FramingUpdate(BaseModel):
     orientation: Orientation
-    # One for FILL and FIT; DESCRIPTION: the picture's and the close-up's,
-    # or only the close-up's (apps from before the picture could be cropped).
+    # One for FILL and FIT; DESCRIPTION: the picture's and its close-ups'
+    # (one to three), or only the close-up's (apps from before the picture
+    # could be cropped).
     crops: list[Crop]
 
 
@@ -1830,13 +1833,20 @@ def _framing_plan(
     render_settings = svc.player.render_settings(item, settings)
     if automatic:  # as if nothing had been saved
         layout = render_settings.layout.model_copy(
-            update={"crop": None, "detail": None, "picture_crop": None, "fit_crop": None}
+            update={
+                "crop": None,
+                "detail": None,
+                "more": [],
+                "picture_crop": None,
+                "fit_crop": None,
+            }
         )
         render_settings = render_settings.model_copy(update={"layout": layout})
     img = load_image(svc.images.ensure_image(item))
     if svc.player.multi(item, settings):  # each photo cropped automatically to its window
         return Plan(Fit.MULTI, canvas_size(orientation), []), img.size, render_settings
-    plan = plan_for(img, render_settings.layout, caption=bool(render_settings.caption))
+    caption = bool(render_settings.caption)
+    plan = plan_for(img, render_settings.layout, caption, render_settings.text)
     return plan, img.size, render_settings
 
 
@@ -1857,7 +1867,7 @@ def _framing_view(
     saved = item.framing.get(orientation.value) or Framing()
     custom = not automatic and {
         Fit.FILL: saved.fill is not None,
-        Fit.DESCRIPTION: saved.detail is not None or saved.picture is not None,
+        Fit.DESCRIPTION: saved.detail is not None or saved.picture is not None or bool(saved.more),
         Fit.FIT: saved.fit is not None,
     }.get(plan.fit, False)
     area = None
@@ -1914,8 +1924,9 @@ async def put_framing(item_id: str, update: FramingUpdate, svc: Svc) -> FramingV
     framing = item.framing.get(update.orientation.value, Framing()).model_copy()
     if current.fit == Fit.FILL and len(update.crops) == 1:
         framing.fill = update.crops[0]
-    elif current.fit == Fit.DESCRIPTION and len(update.crops) == 2:
-        picture, framing.detail = update.crops
+    elif current.fit == Fit.DESCRIPTION and len(update.crops) >= 2:
+        picture, framing.detail, *more = update.crops
+        framing.more = more
         # The whole picture, untouched, stays automatic.
         framing.picture = None if _uncropped(picture) else picture
     elif current.fit == Fit.DESCRIPTION and len(update.crops) == 1:
@@ -1939,6 +1950,8 @@ async def reset_framing(item_id: str, svc: Svc, orientation: Orientation) -> Fra
         raise HTTPException(422, f"{current.fit.value}: nothing to reset")
     for field in fields[current.fit]:
         setattr(framing, field, None)
+    if current.fit == Fit.DESCRIPTION:
+        framing.more = []
     empty = framing == Framing()
     item = _save_framing(svc, item, orientation, None if empty else framing)
     return await _plan_and_view(svc, item, orientation)

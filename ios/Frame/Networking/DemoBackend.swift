@@ -1143,7 +1143,7 @@ actor DemoBackend: FrameBackend {
             ? Self.unit(DemoFraming.fitArea(canvas, margin: pres.margin, caption: pres.label), canvas) : nil
         let isCustom = switch plan.fit {
         case "fill": custom?.fill != nil
-        case "description": custom?.detail != nil || custom?.picture != nil
+        case "description": custom?.detail != nil || custom?.picture != nil || custom?.more != nil
         case "fit": custom?.fit != nil
         default: false
         }
@@ -1167,9 +1167,10 @@ actor DemoBackend: FrameBackend {
         var saved = shared.crops[itemID]?[orientation] ?? DemoFraming.Crops()
         switch (current.fit, crops.count) {
         case ("fill", 1): saved.fill = crops[0]
-        case ("description", 2):
+        case ("description", 2...):
             saved.picture = crops[0] == DemoFraming.wholeCrop ? nil : crops[0]
             saved.detail = crops[1]
+            saved.more = crops.count > 2 ? Array(crops[2...]) : nil
         case ("description", 1): saved.detail = crops[0]
         case ("fit", 1): saved.fit = crops[0]
         default: throw BackendError.http(status: 422, body: "")
@@ -1189,6 +1190,7 @@ actor DemoBackend: FrameBackend {
         case "description":
             saved.detail = nil
             saved.picture = nil
+            saved.more = nil
         default: saved.fit = nil
         }
         shared.crops[itemID, default: [:]][orientation] = saved
@@ -2956,7 +2958,8 @@ actor DemoBackend: FrameBackend {
             let saved = chosen ?? FramingCrops()
             chosen = FramingCrops(
                 fill: trying.fill ?? saved.fill, detail: trying.detail ?? saved.detail,
-                picture: trying.picture ?? saved.picture, fit: trying.fit ?? saved.fit
+                picture: trying.picture ?? saved.picture, fit: trying.fit ?? saved.fit,
+                more: trying.more ?? saved.more
             )
         }
         return (arts[id] ?? shared.uploads[id]).flatMap {
