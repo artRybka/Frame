@@ -38,7 +38,7 @@ enum GalleryEntry {
     static let pageScale: CGFloat = 0.94
     static let pageDark: CGFloat = 0.75
     /// The longest the card waits for Galeria's work.
-    static let patience: Duration = .milliseconds(1200)
+    static let patience: Duration = .milliseconds(2000)
     /// How long the page takes to step back, and the card to rise: short,
     /// the way in is a step and not a show (Mateusz 2026-12-04: "Wejście w
     /// moduł Galeria - jest trochę za wolne", the animation itself; it took
