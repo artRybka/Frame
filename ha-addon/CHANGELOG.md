@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.145.617
+
+- Nowy tryb „Opis” na ramce: całe dzieło od krawędzi do krawędzi, stały margines 13 mm tylko wokół tekstu i detali; bez suwaka szerokości przy Opisie, a w ramce pionowej szerokie dzieła mają dwa detale pod sobą.
+
 ## 1.145.616
 
 - „Namaluj” trzyma się zdjęcia: ten sam kadr i rozmieszczenie, nic dodanego ani ujętego, barwy rzeczy zostają, ze wzoru bierze tylko sposób malowania.

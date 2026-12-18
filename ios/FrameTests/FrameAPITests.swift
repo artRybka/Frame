@@ -1621,7 +1621,9 @@ final class FrameAPITests: XCTestCase {
         let id = try XCTUnwrap(current?.item?.id)  // a tall woodblock print: a description
         let view = try await demo.framing(itemID: id, orientation: "landscape")
         XCTAssertEqual(view.fit, "description")
-        XCTAssertEqual(view.windows.map(\.role), ["picture", "detail"])
+        XCTAssertEqual(view.windows.first?.role, "picture")
+        XCTAssertGreaterThanOrEqual(view.windows.count, 2)
+        XCTAssertTrue(view.windows.dropFirst().allSatisfy { $0.role == "detail" })
         XCTAssertFalse(view.windows.contains(where: \.custom))
 
         var crops = view.windows.map(\.crop)
@@ -1729,14 +1731,17 @@ final class FrameAPITests: XCTestCase {
         XCTAssertEqual(wide.windows[0].rect.width, 1280, accuracy: 0.5)
         let tall = DemoFraming.plan(CGSize(width: 800, height: 1200), canvas: canvas, presentation: auto, caption: true, crops: nil)
         XCTAssertEqual(tall.fit, "description")
-        XCTAssertEqual(tall.windows.map(\.role), ["picture", "detail"])
-        XCTAssertEqual(tall.windows[0].rect, CGRect(x: 0, y: 0, width: 480, height: 720))
+        XCTAssertEqual(tall.windows.first?.role, "picture")
+        XCTAssertTrue(tall.windows.dropFirst().allSatisfy { $0.role == "detail" })
+        // The whole work from edge to edge, centred, no passe-partout round it.
+        XCTAssertEqual(tall.windows[0].rect, CGRect(x: 400, y: 0, width: 480, height: 720))
         XCTAssertNil(tall.captionAt)
         // The whole picture, to its edges: nothing hidden behind the mat.
         XCTAssertEqual(tall.windows[0].box.minX, 0, accuracy: 0.5)
         XCTAssertEqual(framed.windows[0].box.maxY, 1200, accuracy: 0.5)
-        // "Opis": the text below the close-up, which is at least 1.8× the picture.
-        XCTAssertGreaterThan(tall.textRect?.minY ?? 0, tall.windows[1].rect.maxY)
+        // "Opis": close-ups at its left, the text at its right; a close-up at least 1.8× the picture.
+        XCTAssertLessThan(tall.windows[1].rect.maxX, tall.windows[0].rect.minX)
+        XCTAssertGreaterThan(tall.texts.first?.rect.minX ?? 0, tall.windows[0].rect.maxX)
         let scale = tall.windows.map { $0.rect.width / $0.box.width }
         XCTAssertGreaterThanOrEqual(scale[1] / scale[0], 1.8 - 1e-6)
         // The picture moved and zoomed in its window, which keeps its shape.
@@ -1752,22 +1757,26 @@ final class FrameAPITests: XCTestCase {
     func testDescriptionCropsFromTheDraft() {
         let both = FramingCrops(mode: "description", crops: [Crop(zoom: 2), Crop(x: 0.2, zoom: 3)])
         XCTAssertEqual(both, FramingCrops(detail: Crop(x: 0.2, zoom: 3), picture: Crop(zoom: 2)))
+        let three = FramingCrops(mode: "description", crops: [Crop(zoom: 2), Crop(x: 0.2, zoom: 3), Crop(x: 0.8, zoom: 3)])
+        XCTAssertEqual(three.more, [Crop(x: 0.8, zoom: 3)])
         XCTAssertEqual(FramingCrops(mode: "description", crops: [Crop(zoom: 3)]), FramingCrops(detail: Crop(zoom: 3)))
     }
 
     func testChosenModesAlwaysApply() {
         let canvas = DemoFraming.canvas("landscape")
-        // A 16:9 picture on the 16:9 frame: no room beside it, so it gets smaller.
-        for fit in ["description"] {
-            let pres = Presentation(preset: "painting", fit: fit, margin: 0.05, label: true)
-            let plan = DemoFraming.plan(CGSize(width: 1600, height: 900), canvas: canvas, presentation: pres, caption: true, crops: nil)
-            XCTAssertEqual(plan.fit, fit)
-            let main = plan.windows[0].rect
-            XCTAssertGreaterThan(main.minX, 0)
-            XCTAssertLessThan(main.width, canvas.width)
-            XCTAssertEqual(main.width / main.height, 16.0 / 9.0, accuracy: 0.01)
-            XCTAssertEqual(plan.windows[1].rect.minY, main.minY)  // aligned with the picture
-        }
+        // A 16:9 picture in "Opis" on the 16:9 frame: it fills the screen,
+        // its caption on a card (Mateusz 2026-12-17: no thin bands).
+        let pres = Presentation(preset: "painting", fit: "description", margin: 0.05, label: true)
+        let plan = DemoFraming.plan(CGSize(width: 1600, height: 900), canvas: canvas, presentation: pres, caption: true, crops: nil)
+        XCTAssertEqual(plan.fit, "description")
+        XCTAssertEqual(plan.windows[0].rect, CGRect(origin: .zero, size: canvas))
+        XCTAssertNotNil(plan.cardAt)
+        XCTAssertTrue(plan.texts.isEmpty)
+        // Nearly its shape (Monet's haystacks, 1.69): a slight cut opens a strip for a turned caption.
+        let stacks = DemoFraming.plan(CGSize(width: 1690, height: 1000), canvas: canvas, presentation: pres, caption: true, crops: nil)
+        XCTAssertEqual(stacks.windows.count, 1)
+        XCTAssertEqual(stacks.texts.first?.turned, true)
+        XCTAssertEqual(stacks.texts.first?.brief, true)
     }
 
     func testPassePartoutCropTakesAnyShape() {

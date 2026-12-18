@@ -23,6 +23,10 @@ log = logging.getLogger(__name__)
 
 MAP_SIZE = 192  # long side of the analysis map
 FACE_INPUT = 640  # long side of the image the face detector sees
+#: A close-up (a crop closer than the whole) keeps off the picture's outer
+#: part: a museum's photograph has the frame, the mount or the wall there
+#: (his parawan in "Opis", 2026-12-17: close-ups of its frame's edge).
+EDGE_INSET = 0.1
 FACE_WEIGHT = 6.0  # a face pixel counts as much as this many average-detail pixels
 MODEL = Path(__file__).parent / "models" / "face_detection_yunet_2023mar.onnx"
 
@@ -105,6 +109,7 @@ class InterestMap:
             s = np.pad(interest.cumsum(0).cumsum(1), ((1, 0), (1, 0)))
             scores = (s[bh:, bw:] - s[:-bh, bw:] - s[bh:, :-bw] + s[:-bh, :-bw]) / (bw * bh)
             ys, xs = np.mgrid[0 : scores.shape[0], 0 : scores.shape[1]]
+            edge = _off_edges(scores.shape, (bw, bh), (mw, mh)) if zoom > 1 else None
             blocked = np.zeros(scores.shape, dtype=bool)
             for spacing in (0.5, 0.25, 0.0):
                 blocked[:] = False
@@ -116,10 +121,12 @@ class InterestMap:
                         & (ys < top + h + gy)
                         & (ys + bh > top - gy)
                     )
+                if edge is not None:
+                    blocked |= edge
                 if not blocked.all():
                     break
             else:
-                blocked[:] = False  # nowhere apart: overlap rather than fail
+                blocked[:] = edge if edge is not None else False  # overlap rather than fail
             best = int(np.argmax(np.where(blocked, -np.inf, scores)))
             top, left = (int(v) for v in np.unravel_index(best, scores.shape))
             taken.append((left, top, bw, bh))
@@ -129,6 +136,26 @@ class InterestMap:
 
     def auto(self, aspect: float, zooms: Sequence[float]) -> list[Crop]:
         return self.pick(aspect, zooms)
+
+
+def _off_edges(
+    shape: tuple[int, int], window: tuple[int, int], size: tuple[int, int]
+) -> np.ndarray:
+    """Where a window's top left may not be: within ``EDGE_INSET`` of the
+    picture's edges, or, where the window is too large for that, anywhere
+    but the middle."""
+    (rows, cols), (bw, bh), (mw, mh) = shape, window, size
+    blocked = np.ones(shape, dtype=bool)
+
+    def allowed(length: int, extent: int, count: int) -> slice:
+        pad = round(EDGE_INSET * length)
+        first, last = pad, length - pad - extent
+        if last < first:  # too large to keep off both: centred
+            first = last = (length - extent) // 2
+        return slice(max(0, min(first, count - 1)), max(0, min(last, count - 1)) + 1)
+
+    blocked[allowed(mh, bh, rows), allowed(mw, bw, cols)] = False
+    return blocked
 
 
 @lru_cache(maxsize=96)
