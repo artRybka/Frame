@@ -1559,49 +1559,35 @@ struct PhotoFacts: View {
     }
 }
 
-/// Horizontal row of small pictures; a long press queues one next, or
-/// takes back one added with "Dodaj do kolejki" (marked in the corner).
+/// "Ostatnio na ramce": a row of the pictures as the frame showed them (its
+/// shape, the way each is laid out on it; Mateusz 2026-12-18: "pokazuj
+/// zarówno następne jak i poprzednie jako wizualizacje tego jak wyglądają
+/// na ramce"). Held, a picture offers "Dodaj do kolejki", its own way on
+/// the frame ("Tryb wyświetlania") and the work's options (`WorkMenu`).
 struct Strip: View {
     @Environment(AppModel.self) private var model
     let title: String
     let items: [ItemSummary]
-    var queued: Set<String> = []
-    /// The queue's first: "Następny w kolejce"; the rest "W kolejce".
-    var nextQueued: String?
-    /// Who put each picture on the frame, and when ("Ostatnio na ramce").
+    /// Who put each picture on the frame, and when.
     var marks: [String: ShownMark] = [:]
 
-    static let tile = CGSize(width: 120, height: 92)
-
-    /// The tile cuts off enough of the work for the crop to matter: not
-    /// the same shape within a tenth, or a shape not known yet.
-    static func cropsSubject(_ item: ItemSummary) -> Bool {
-        let known = ((item.width ?? 0) > 0 && (item.height ?? 0) > 0) || (item.aspect ?? 0) > 0
-        guard known else { return true }
-        let ratio = item.aspectRatio / (tile.width / tile.height)
-        return ratio < 0.9 || ratio > 1.1
-    }
-
     var body: some View {
+        let tile = StripTile.size(model.settings)
         VStack(alignment: .leading, spacing: 12) {
             Eyebrow(title)
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(alignment: .top, spacing: 14) {
                     ForEach(items) { item in
                         NavigationLink(value: item.id) {
-                            StripTile(item: item, queued: queued, nextQueued: nextQueued, marks: marks)
+                            StripTile(item: item, tile: tile, marks: marks)
                         }
                         .buttonStyle(.plain)
                         // The card opened from here starts with this tile's
                         // (Polish) title.
                         .onAppear { ItemPeeks.remember(item, thumb: .thumb(item.id)) }
                         .contextMenu {
-                            if queued.contains(item.id) {
-                                Button("Usuń z kolejki", systemImage: "minus.circle", role: .destructive) {
-                                    Task { await model.dequeue(itemID: item.id) }
-                                }
-                            }
-                            WorkMenu(item: item, queue: !queued.contains(item.id))
+                            if !model.isGuest { FitMenu(item: item) }
+                            WorkMenu(item: item)
                         }
                     }
                 }
@@ -1612,44 +1598,92 @@ struct Strip: View {
     }
 }
 
-/// A picture of a strip on Teraz with its title, and whether it waits in
-/// the queue or who put it on the frame.
-struct StripTile: View {
+/// "Tryb wyświetlania" of a picture held on Teraz: its own way on the
+/// frame, or as the settings say (`AppModel.setFit`).
+struct FitMenu: View {
+    @Environment(AppModel.self) private var model
     let item: ItemSummary
+
+    var body: some View {
+        Menu {
+            choice("Jak w ustawieniach (\(FrameFit.name(settingsFit)))", nil)
+            ForEach(FrameFit.options(for: item), id: \.self) { fit in
+                choice(FrameFit.name(fit), fit)
+            }
+        } label: {
+            Label("Tryb wyświetlania", systemImage: "rectangle.3.group")
+            Text(bound: FrameFit.name(item.fit ?? settingsFit))
+        }
+    }
+
+    /// The way chosen now with a tick, the others plain.
+    private func choice(_ title: String, _ fit: String?) -> some View {
+        Button {
+            Task { await model.setFit(item, fit) }
+        } label: {
+            if item.fit == fit {
+                Label(title, systemImage: "checkmark")
+            } else {
+                Text(title)
+            }
+        }
+    }
+
+    private var settingsFit: String {
+        (item.kind == .photo ? model.settings?.photo.fit : model.settings?.art.fit) ?? "fit"
+    }
+}
+
+/// A picture of a row on Teraz as the frame shows it (`ImageRef.framePreview`:
+/// the frame's shape, the work laid out its way, the mat, the description),
+/// with its title, and whether it waits in the queue or who put it on the
+/// frame.
+struct StripTile: View {
+    @Environment(AppModel.self) private var model
+    let item: ItemSummary
+    let tile: CGSize
     var queued: Set<String> = []
-    var nextQueued: String?
     var marks: [String: ShownMark] = [:]
+
+    /// The frame's shape, upright or on its side: about as much room as the
+    /// tiles before (120 × 92).
+    static func size(_ settings: FrameSettings?) -> CGSize {
+        settings?.orientation == "portrait" ? CGSize(width: 96, height: 170) : CGSize(width: 168, height: 94.5)
+    }
+
+    static let radius: CGFloat = 3
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             ArtImage(
-                ref: .thumb(item.id),
+                ref: .framePreview(item.id, settings: model.settings),
                 placeholder: item.placeholderColor,
-                maxPixel: 400,
-                // Like Odkrywaj's tiles: a portrait is
-                // cropped around the face, not through
-                // the middle.
-                subjectFocus: Strip.cropsSubject(item)
+                maxPixel: 500
             )
-                .frame(width: Strip.tile.width, height: Strip.tile.height)
-                .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
+                .frame(width: tile.width, height: tile.height)
+                .clipShape(RoundedRectangle(cornerRadius: Self.radius, style: .continuous))
+                // The frame's edge, as round the frame on top of Teraz.
+                .overlay {
+                    RoundedRectangle(cornerRadius: Self.radius, style: .continuous)
+                        .strokeBorder(Theme.ink.opacity(0.12), lineWidth: 0.5)
+                }
                 .shadow(color: .black.opacity(0.12), radius: 6, y: 4)
             Text(bound: item.shownTitle)
                 .font(.serif(13, weight: .medium))
                 .foregroundStyle(Theme.ink)
                 .lineLimit(2)
-                .frame(width: 120, alignment: .leading)
-            // In the queue: said under the title, as under
-            // the frame's preview, not on the picture.
+                .frame(width: tile.width, alignment: .leading)
+            // In the queue: said under the title, as under the frame's
+            // preview, not on the picture.
             if queued.contains(item.id) {
-                Text(bound: item.id == nextQueued ? "Następny w kolejce" : "W kolejce")
+                Text(bound: "W kolejce")
                     .font(.caption2)
                     .foregroundStyle(Theme.vermilion)
-                    .frame(width: 120, alignment: .leading)
+                    .frame(width: tile.width, alignment: .leading)
             } else if let mark = marks[item.id], let when = When.past(mark.at) {
                 ShownMarkLabel(mark: mark, when: when)
                     .font(.caption2)
-                    .frame(width: 120, alignment: .leading)
+                    .frame(width: tile.width, alignment: .leading)
             }
         }
     }

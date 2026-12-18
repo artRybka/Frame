@@ -77,7 +77,7 @@ from ..library.search import keep_shown
 from ..library.verdict import Place, against
 from ..library.viewer import viewer_id
 from ..library.zoom import zooms
-from ..player import hold_from
+from ..player import hold_from, item_fits
 from ..schedule import FrameSettings
 from ..service import FrameService
 from ..users import User
@@ -1965,6 +1965,32 @@ def _save_framing(
     player = svc.player
     if player.state.current_item_id == item.id and player.settings.orientation == orientation:
         svc.background(player.restyle())  # show the new crop now
+    return updated
+
+
+class FitRequest(BaseModel):
+    #: None: as the settings frame it.
+    fit: Fit | None = None
+
+
+@router.put(
+    "/library/items/{item_id:item}/fit", response_model=Item, dependencies=[Depends(require_frame)]
+)
+async def set_item_fit(item_id: str, request: FitRequest, svc: Svc) -> Item:
+    """The work's own way on the frame (``Item.fit``), chosen on its tile in
+    Teraz: "Passe-partout", "Wypełnij", "Opis", or as the settings say."""
+    item = await _work(svc, item_id, save=True)
+    if request.fit is not None and request.fit not in item_fits(item):
+        raise HTTPException(422, f"{request.fit} is not a way to show this work")
+    updated = await run_in_threadpool(svc.library.update, item.id, fit=request.fit)
+    if updated is None:
+        raise HTTPException(404, f"no item {item_id}")
+    player = svc.player
+    if updated.fit != item.fit:
+        if player.state.current_item_id == item.id:
+            svc.background(player.restyle())  # on the frame now: shown the new way
+        else:
+            svc.background(player.render_ahead())  # next, perhaps: drawn again ahead
     return updated
 
 

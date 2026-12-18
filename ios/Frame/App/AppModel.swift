@@ -1445,6 +1445,23 @@ final class AppModel {
         }
     }
 
+    /// The work's own way on the frame, chosen on its tile in Teraz (nil:
+    /// as the settings say). Its previews kept from before are dropped, as
+    /// after a crop (`applyFraming`), and Teraz asked anew.
+    func setFit(_ item: ItemSummary, _ fit: String?) async {
+        do {
+            try await backend.setFit(itemID: item.id, fit: fit)
+        } catch {
+            show(error)
+            return
+        }
+        let previews: [ImageRef] = [.framePreview(item.id, settings: settings), .framePreview(item.id)]
+        ImageLoader.reframed(item.id, requests: previews.compactMap { backend.request(for: $0) })
+        await refreshPlayer()
+        let how = fit.map(FrameFit.name) ?? "jak w ustawieniach"
+        notices.done("„\(item.shownTitle)”: \(how)")
+    }
+
     /// "Pomiń" on a picture waiting in the queue; false if it failed.
     func skip(_ summary: ItemSummary) async -> Bool {
         do {

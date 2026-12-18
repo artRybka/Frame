@@ -1189,3 +1189,35 @@ def test_app_gets_the_thumbnail_when_the_original_is_refused(service) -> None:
         preview = client.get(f"/api/library/items/{item.id}/preview")
         assert preview.status_code == 200 and preview.headers["cache-control"] == "no-store"
         assert not list((svc.images.thumbs.parent / "previews").glob(f"{item.file_stem}-*"))
+
+
+def test_a_work_keeps_its_own_way_on_the_frame(service) -> None:
+    """Chosen on its tile in Teraz (``Item.fit``): in place of the settings',
+    only of the ways its kind has."""
+    from frame_server.imaging.layout import Fit
+    from frame_server.web import create_app
+
+    app = create_app(service.settings)
+    svc = app.state.service
+    work = _add(svc, 1, (200, 40, 40), "Ala")
+    player = svc.player
+    settings = player.settings
+    assert player.presentation(work, settings).fit == settings.art.fit
+
+    with TestClient(app) as client:
+        answer = client.put(f"/api/library/items/{work.id}/fit", json={"fit": "description"})
+        assert answer.status_code == 200 and answer.json()["fit"] == "description"
+        work = svc.library.get(work.id)
+        assert player.presentation(work, settings).fit == Fit.DESCRIPTION
+        assert player.render_settings(work, settings).layout.fit == Fit.DESCRIPTION
+        # The summary says it, for the tile's menu.
+        view = client.get("/api/player").json()
+        shown = [i for i in [*view["upcoming"], *view["history"]] if i["id"] == work.id]
+        assert all(i["fit"] == "description" for i in shown)
+
+        # A board of photos is no way for one work; back to the settings'.
+        board = client.put(f"/api/library/items/{work.id}/fit", json={"fit": "multi"})
+        assert board.status_code == 422
+        answer = client.put(f"/api/library/items/{work.id}/fit", json={"fit": None})
+        assert answer.json()["fit"] is None
+        assert player.presentation(svc.library.get(work.id), settings).fit == settings.art.fit

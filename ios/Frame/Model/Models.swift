@@ -835,6 +835,9 @@ struct ItemSummary: Codable, Identifiable, Hashable, Sendable {
     /// `Item.addedAt`: the day's header in Szukaj's "Nowe w katalogu". Nil
     /// from a server before 1.145.501.
     var addedAt: String? = nil
+    /// `Item.fit`: its own way on the frame ("fit", "fill", "description"),
+    /// chosen on its tile in Teraz; nil as the settings say.
+    var fit: String? = nil
 
     var isCropped: Bool { cropped == true }
     var isCleaned: Bool { !(cleaned ?? "").isEmpty }
@@ -4278,4 +4281,23 @@ struct PushTestRequest: Codable, Sendable {
 struct PushTestResult: Codable, Hashable, Sendable {
     let ok: Bool
     let error: String?
+}
+
+
+/// The ways a work can be laid out on the frame by itself (server:
+/// `player.item_fits`), chosen on its tile in Teraz (Mateusz 2026-12-18).
+enum FrameFit {
+    static func name(_ fit: String) -> String {
+        switch fit {
+        case "fill": "Wypełnij"
+        case "description": "Opis"
+        case "multi": "Multi"
+        default: "Passe-partout"
+        }
+    }
+
+    /// A photo: a passe-partout or the whole frame; a work also "Opis".
+    static func options(for item: ItemSummary) -> [String] {
+        item.kind == .photo ? ["fit", "fill"] : ["fit", "fill", "description"]
+    }
 }
