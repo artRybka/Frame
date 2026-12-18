@@ -2654,9 +2654,10 @@ enum Panel {
 
     static func margin(mm: Double) -> Double { mm / shortSideMillimetres }
 
-    /// "Opis": the narrowest passe-partout (server: layout.DESCRIPTION_MIN_MARGIN).
-    static let descriptionMinMillimetres = 5.0
-    static let descriptionMinMargin = margin(mm: descriptionMinMillimetres)
+    /// "Opis": the one margin round its text and close-ups, never the
+    /// owner's to change (server: layout.DESCRIPTION_MARGIN).
+    static let descriptionMillimetres = 13.0
+    static let descriptionMargin = margin(mm: descriptionMillimetres)
 
     /// Photos: the passe-partout they start with, and Multi's narrowest
     /// (server: schedule.Settings.photo, grids.MIN_MARGIN).
@@ -4171,25 +4172,28 @@ struct FramingCrops: Codable, Hashable, Sendable {
     var detail: Crop?  // "description": its close-up
     var picture: Crop?  // "description": the part of the picture shown
     var fit: Crop?  // "fit": the part shown and the window's shape
+    var more: [Crop]?  // "description": its further close-ups
 
     /// `crops` as edited in a framing view of resolved mode `mode`.
     init(mode: String, crops: [Crop]) {
         switch mode {
         case "fill": fill = crops.first
-        case "description" where crops.count == 2:  // the picture, then its close-up
+        case "description" where crops.count >= 2:  // the picture, then its close-ups
             picture = crops[0]
             detail = crops[1]
+            if crops.count > 2 { more = Array(crops[2...]) }
         case "description": detail = crops.first
         case "fit": fit = crops.first
         default: break
         }
     }
 
-    init(fill: Crop? = nil, detail: Crop? = nil, picture: Crop? = nil, fit: Crop? = nil) {
+    init(fill: Crop? = nil, detail: Crop? = nil, picture: Crop? = nil, fit: Crop? = nil, more: [Crop]? = nil) {
         self.fill = fill
         self.detail = detail
         self.picture = picture
         self.fit = fit
+        self.more = more
     }
 }
 

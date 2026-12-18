@@ -7,13 +7,15 @@ import SwiftUI
 /// charakterystycznych"), and under them a search for another work; always
 /// "swobodnie", with no choice. The painting
 /// comes back as a version of the photo, with the palette's mark
-/// (`PaintedMark`), switched in the card's "Wersje".
+/// (`PaintedMark`), switched in the card's "Wersje". A tap on "Namaluj"
+/// closes the sheet at once and the card paints behind it (Mateusz
+/// 2026-12-18: "Ekran »maluje« po wybraniu też wisi długo bez sensu").
 struct PaintSheet: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     let item: Item
-    /// Told the photo as the server keeps it, painted.
-    let painted: (Item) -> Void
+    /// Told the work to paint the photo after; the card does it.
+    let start: (ItemSummary) -> Void
 
     @State private var styles: PaintStyles?
     @State private var loadFailed = false
@@ -23,8 +25,6 @@ struct PaintSheet: View {
     @State private var searching = false
     @State private var foundQuery: LibraryQuery?
     @State private var foundTotal = 0
-    @State private var painting = false
-    @State private var trouble: String?
     @FocusState private var typing: Bool
 
     private let columns = [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10),
@@ -44,11 +44,6 @@ struct PaintSheet: View {
                     if !text.trimmingCharacters(in: .whitespaces).isEmpty {
                         results
                     }
-                    if let trouble {
-                        Text(bound: trouble)
-                            .font(.footnote)
-                            .foregroundStyle(Theme.vermilion)
-                    }
                 }
                 .padding(.horizontal, Theme.gutter)
                 .padding(.top, 8)
@@ -63,11 +58,9 @@ struct PaintSheet: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Zamknij", systemImage: "xmark") { dismiss() }
-                        .disabled(painting)
                 }
             }
         }
-        .interactiveDismissDisabled(painting)
         .task { await loadStyles() }
         .task(id: text) { await search() }
     }
@@ -190,7 +183,6 @@ struct PaintSheet: View {
         let picked = chosen?.id == work.id
         return Button {
             typing = false
-            trouble = nil
             withAnimation(.snappy) { chosen = picked ? nil : work }
         } label: {
             VStack(alignment: .leading, spacing: 4) {
@@ -199,8 +191,11 @@ struct PaintSheet: View {
                     .overlay {
                         if let point {
                             // A detail: its marks are the style.
+                            // Drawn larger than its tile: never in the way of
+                            // a neighbour's tap.
                             ArtImage(ref: .image(work.id), placeholder: Theme.mat, maxPixel: 900)
                                 .scaleEffect(Self.closer, anchor: UnitPoint(x: point[0], y: point[1]))
+                                .allowsHitTesting(false)
                         } else {
                             ArtImage(ref: .thumb(work.id), placeholder: Theme.mat, maxPixel: 300)
                         }
@@ -229,31 +224,57 @@ struct PaintSheet: View {
                         .lineLimit(1)
                 }
             }
+            // The whole tile takes the tap: its picture is no hit (a clear
+            // colour under an image that only takes a retry), so only the
+            // caption did (Mateusz 2026-12-18: "Musze dłużej przytrzymać
+            // ikonkę?").
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(picked ? .isSelected : [])
     }
 
-    /// "Namaluj", with how many photos are left of the day (never money, nor
-    /// whose model: Mateusz 2026-12-16).
+    /// The work chosen and "Namaluj", with how many photos are left of the
+    /// day (never money, nor whose model: Mateusz 2026-12-16). The choice
+    /// is said here too: a tap in the results far down left the pair out
+    /// of sight (18.12).
     private var paintButton: some View {
-        VStack(spacing: 6) {
+        VStack(spacing: 8) {
+            if let chosen {
+                HStack(spacing: 10) {
+                    Color.clear
+                        .frame(width: 34, height: 34)
+                        .overlay { ArtImage(ref: .thumb(chosen.id), placeholder: Theme.mat, maxPixel: 120) }
+                        .clipShape(RoundedRectangle(cornerRadius: 6))
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(bound: "Według: \(chosen.shownTitle)")
+                            .font(.footnote.weight(.semibold))
+                            .foregroundStyle(Theme.ink)
+                        if !chosen.artist.isEmpty {
+                            Text(bound: Names.artist(chosen.artist))
+                                .font(.caption)
+                                .foregroundStyle(Theme.inkSoft)
+                        }
+                    }
+                    .lineLimit(1)
+                    Spacer(minLength: 0)
+                }
+                .transition(.opacity)
+                .id(chosen.id)
+            }
             Button {
-                Task { await paint() }
+                guard let chosen else { return }
+                start(chosen)
+                dismiss()
             } label: {
                 HStack(spacing: 8) {
-                    if painting {
-                        ProgressView().tint(Theme.paper)
-                        Text(bound: "Maluję…")
-                    } else {
-                        GroupMark(kind: PaintedMark.kind, side: 22)
-                        Text(bound: "Namaluj")
-                    }
+                    GroupMark(kind: PaintedMark.kind, side: 22)
+                    Text(bound: "Namaluj")
                 }
                 .frame(maxWidth: .infinity)
             }
             .buttonStyle(PrimaryButtonStyle())
-            .disabled(chosen == nil || painting || styles?.enabled == false || spent)
+            .disabled(chosen == nil || styles?.enabled == false || spent)
             if !note.isEmpty {
                 Text(bound: note)
                     .font(.caption)
@@ -266,7 +287,6 @@ struct PaintSheet: View {
     }
 
     private var note: String {
-        if painting { return "Maluję, zwykle 20–40 sekund" }
         guard let styles else { return "" }
         if !styles.enabled { return "Malowanie jest teraz niedostępne" }
         if spent { return "Na dziś to już wszystkie malowania. Kolejne jutro." }
@@ -357,29 +377,6 @@ struct PaintSheet: View {
             if !error.isCancellation { foundTotal = found.count }
         }
     }
-
-    private func paint() async {
-        guard let chosen else { return }
-        painting = true
-        trouble = nil
-        defer { painting = false }
-        do {
-            let updated = try await model.backend.paint(itemID: item.id, after: chosen.id)
-            if let left = model.me?.paintLeft { model.me?.paintLeft = max(0, left - 1) }
-            painted(updated)
-            dismiss()
-        } catch let BackendError.http(status, _) where status == 429 {
-            if model.me?.paintLeft != nil { model.me?.paintLeft = 0 }
-            styles?.paintsLeft = 0
-            trouble = "Na dziś to już wszystkie malowania. Kolejne jutro."
-        } catch let BackendError.http(status, _) where status == 422 {
-            trouble = "Nie udało się namalować według tego dzieła. Wybierz inny wzór."
-        } catch let BackendError.http(status, _) where status == 409 {
-            trouble = "Malowanie jest dziś niedostępne. Spróbuj jutro."
-        } catch {
-            if !error.isCancellation { trouble = "Nie udało się namalować. Spróbuj ponownie." }
-        }
-    }
 }
 
 /// The card's "Wersje" of a painted photo (variant A, Mateusz 2026-12-15):
@@ -390,6 +387,8 @@ struct PaintVersions: View {
     let item: Item
     /// Told the photo as the server keeps it now.
     let changed: (Item) -> Void
+    /// The work the photo is being painted after now, if it is.
+    var pending: ItemSummary?
     @State private var busy: String?
     @State private var dropping: Painting?
 
@@ -411,10 +410,32 @@ struct PaintVersions: View {
                             painting: painting
                         )
                     }
+                    if let pending { coming(pending) }
                 }
             }
             .scrollClipDisabled()
         }
+    }
+
+    /// The painting on its way: its work under a veil, "Maluję…".
+    private func coming(_ work: ItemSummary) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Color.clear
+                .frame(width: 84, height: 84)
+                .overlay { ArtImage(ref: .thumb(work.id), placeholder: Theme.mat, maxPixel: 260) }
+                .overlay { Color.black.opacity(0.35) }
+                .overlay { ProgressView().tint(.white) }
+                .clipShape(RoundedRectangle(cornerRadius: 8))
+            HStack(spacing: 3) {
+                PaintedMark.image.foregroundStyle(Theme.inkSoft)
+                Text(bound: "Maluję…").lineLimit(1)
+            }
+            .font(.caption2)
+            .foregroundStyle(Theme.inkSoft)
+            .frame(width: 84, alignment: .leading)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Maluję według: \(work.shownTitle)")
     }
 
     private func version(ref: ImageRef, url: String, label: String, painting: Painting?) -> some View {
@@ -443,6 +464,7 @@ struct PaintVersions: View {
                 .foregroundStyle(on ? Theme.ink : Theme.inkSoft)
                 .frame(width: 84, alignment: .leading)
             }
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .disabled(busy != nil)
