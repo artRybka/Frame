@@ -506,6 +506,8 @@ final class GalleryProbeTests: XCTestCase {
             let app = XCUIApplication()
             app.launchArguments = [
                 "-demo", "YES", "-screen", screen, "-galleryLog", "\(Self.folder)/gallery-way-in-\(name).log",
+                // In the dark, as his phone is.
+                "-AppleInterfaceStyle", "Dark",
             ] + extra
             app.launch()
             sleep(5)

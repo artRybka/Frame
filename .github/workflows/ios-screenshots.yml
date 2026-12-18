@@ -372,7 +372,7 @@ jobs:
       # while the screen is filmed; the film, what the app did and when and
       # a screenshot of each step come back with the screenshots.
       - name: Gallery probe
-        if: contains(inputs.only, 'gallery-probe') || contains(inputs.only, 'gallery-turn')
+        if: contains(inputs.only, 'gallery-probe') || contains(inputs.only, 'gallery-turn') || contains(inputs.only, 'gallery-wayin')
         env:
           UDID: ${{ steps.sim.outputs.udid }}
           ONLY: ${{ inputs.only }}
@@ -381,6 +381,8 @@ jobs:
           # `gallery-turn` alone: only the phone turned (testTheTurns).
           parts="testTheWaysBetweenTheTwoViews testTheSweepByItself testAThumbnailOfAnotherShape testTheSwipeOutToDiscover testTheTurns testTheWholeWorksWays testTheWholeWorksTurns testTheWholeWorksJoke testTheWholeWorksHints testTheChoice"
           if [[ "$ONLY" == *gallery-turn* && "$ONLY" != *gallery-probe* ]]; then parts="testTheTurns"; fi
+          # `gallery-wayin` alone: only the first way in from another tab.
+          if [[ "$ONLY" == *gallery-wayin* && "$ONLY" != *gallery-probe* ]]; then parts="testTheFirstWayIn"; fi
           xcodebuild build-for-testing -project Frame.xcodeproj -scheme FramePull \
             -destination "id=$UDID" -derivedDataPath build \
             CODE_SIGNING_ALLOWED=NO | tail -5
