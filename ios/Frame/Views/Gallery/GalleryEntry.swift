@@ -18,6 +18,14 @@ enum GalleryEntry {
     static var ready = false
     /// Galeria was left in its grid, which has the tab bar.
     static var inGrid = false
+    /// Galeria is made under the page left and no one sees it yet: what
+    /// comes in it comes at once, with nothing fading in. The card is a
+    /// picture of it taken a moment after its work is there, and a
+    /// thumbnail then a third of its way in, on a ground whose glow had
+    /// just begun, rose as a dim work on blocks of grey and was put right
+    /// only as the rise ended (Mateusz 2026-12-18, his phone's film: "Gdy
+    /// wchodzę do galerii za pierwszym razem, to coś sypie się widok").
+    static var covering = false
 
     /// The card's start: this much of the screen, this share of the
     /// screen down (from below its foot: it comes up where the bar went
@@ -30,7 +38,7 @@ enum GalleryEntry {
     static let pageScale: CGFloat = 0.94
     static let pageDark: CGFloat = 0.75
     /// The longest the card waits for Galeria's work.
-    static let patience: Duration = .milliseconds(900)
+    static let patience: Duration = .milliseconds(2000)
     /// How long the page takes to step back, and the card to rise: short,
     /// the way in is a step and not a show (Mateusz 2026-12-04: "Wejście w
     /// moduł Galeria - jest trochę za wolne", the animation itself; it took
@@ -93,6 +101,7 @@ enum GalleryEntry {
         window.addSubview(back)
         if let bar { window.addSubview(bar) }
         let start = ContinuousClock.now
+        covering = true
         // Galeria ready already at the tap (chosen before, or warmed): its
         // pages lie at the work, and the card need not wait for them.
         let readyAtTap = ready
@@ -130,6 +139,7 @@ enum GalleryEntry {
             let soonest = start + least
             if ContinuousClock.now < soonest { try? await Task.sleep(until: soonest, clock: .continuous) }
             GalleryLog.note("entry: the card rises\(ready ? "" : ", its work not shown yet")")
+            covering = false
             // The card: a picture of the app as it lies under the page, so
             // the app itself never moves. Moved, its safe area changed on
             // the way and the work and its caption sprang up some points
@@ -188,6 +198,7 @@ enum GalleryEntry {
 
     private static func finish() {
         playing = false
+        covering = false
         GalleryLog.note("entry: done")
     }
 

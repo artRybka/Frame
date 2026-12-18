@@ -251,13 +251,13 @@ struct FramedGroundLayer: View {
     private func own(_ work: RemoteItem) -> some View {
         ZStack {
             paper(GalleryPage.ground(of: work, light: scheme == .light), ground.lies[work.id]?.tone)
-                .animation(.easeOut(duration: 0.35), value: ground.lies[work.id]?.tone != nil)
+                .animation(GalleryEntry.covering ? nil : .easeOut(duration: 0.35), value: ground.lies[work.id]?.tone != nil)
             // Told a moment after its page is laid: it comes in, never
             // all at once in the middle of a swipe.
             if let lie = ground.lies[work.id] {
                 Glow(edges: lie.edges, size: lie.size, offset: lie.offset, spread: Glow.far)
                     .opacity(scheme == .light ? Self.paperGlow : 1)
-                    .transition(.opacity.animation(.easeOut(duration: 0.35)))
+                    .transition(GalleryEntry.covering ? AnyTransition.identity : AnyTransition.opacity.animation(.easeOut(duration: 0.35)))
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)

@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.145.619
+
+- Galeria: pierwsze wejście z innej karty bez przygaszonej karty w blokach, dzieło pokazuje się od razu.
+
 ## 1.145.618
 
 - „Namaluj” bez czekania: cały kafelek stylu reaguje na stuknięcie, wybrane dzieło widać nad przyciskiem, a malowanie idzie w tle karty z kafelkiem „Maluję…” w Wersjach. Style przygotowują się już przy otwarciu arkusza.

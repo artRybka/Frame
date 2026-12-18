@@ -491,6 +491,44 @@ final class GalleryProbeTests: XCTestCase {
         XCTAssertFalse(app.buttons["Gotowe"].exists)
     }
 
+    /// The way into Galeria from another tab, the first time after the
+    /// app's start (Mateusz 2026-12-18: "Gdy wchodzę do galerii za
+    /// pierwszym razem, to coś sypie się widok"): from Odkrywaj and from
+    /// a work's card, cut works and whole ones. Looked at on film.
+    @MainActor
+    func testTheFirstWayIn() throws {
+        try? FileManager.default.createDirectory(atPath: Self.folder, withIntermediateDirectories: true)
+        let runs: [(String, String, [String])] = [
+            ("cut", "discover", []), ("whole", "discover", ["-gallery.whole", "YES"]),
+            ("card-cut", "detail", []), ("card-whole", "detail", ["-gallery.whole", "YES"]),
+        ]
+        for (name, screen, extra) in runs {
+            let app = XCUIApplication()
+            app.launchArguments = [
+                "-demo", "YES", "-screen", screen, "-galleryLog", "\(Self.folder)/gallery-way-in-\(name).log",
+                // In the dark, as his phone is.
+                "-AppleInterfaceStyle", "Dark",
+            ] + extra
+            app.launch()
+            sleep(5)
+            mark(app, "way in \(name): before")
+            shot("way-in-\(name)-01-before")
+            app.tabBars.buttons["Galeria"].tap()
+            mark(app, "way in \(name): tapped")
+            sleep(3)
+            shot("way-in-\(name)-02-gallery")
+            // And a second time, Galeria made already.
+            app.swipeLeft()
+            sleep(2)
+            if app.tabBars.buttons["Galeria"].exists {
+                app.tabBars.buttons["Galeria"].tap()
+                mark(app, "way in \(name): tapped again")
+            }
+            sleep(3)
+            app.terminate()
+        }
+    }
+
     /// The same run of swipes made by the app itself (`-gallerySweep`),
     /// each a quarter of a second: the test's finger waits for the app to
     /// rest between swipes and may be too slow for a quick run.
