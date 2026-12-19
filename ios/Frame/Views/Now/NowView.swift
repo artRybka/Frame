@@ -1660,6 +1660,11 @@ struct StripTile: View {
                 placeholder: item.placeholderColor,
                 maxPixel: 500
             )
+                // Its own way on the frame changed (the hold's "Tryb
+                // wyświetlania"): the same address, so the preview is had
+                // anew only by a new view (Mateusz 2026-12-19: the old one
+                // stayed).
+                .id(item.fit ?? "")
                 .frame(width: tile.width, height: tile.height)
                 .clipShape(RoundedRectangle(cornerRadius: Self.radius, style: .continuous))
                 // The frame's edge, as round the frame on top of Teraz.
