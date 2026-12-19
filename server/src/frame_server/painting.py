@@ -95,7 +95,14 @@ ASPECTS = ("1:1", "2:3", "3:2", "3:4", "4:3", "4:5", "5:4", "9:16", "16:9", "21:
 #: About what one painting costs.
 USD = 0.06
 #: All the image model is told (19.12 18:32 UTC), with the photo and the work.
-PROMPT = "Paint what is in image 1 (a photograph) in exactly the way image 2 is painted: {who}."
+#: 18:42: "w pocałunku one nie wyglądają jak zdjęcie. A u nas - tak.": the
+#: faces and hands are said to be painted as the work's are.
+PROMPT = (
+    "Paint what is in image 1 (a photograph) in exactly the way image 2 is painted: {who}. "
+    "A real painting on canvas: the faces and hands are painted with the same brush, paint "
+    "and simplification as the faces in image 2, recognisably the same people but not "
+    "photographic."
+)
 
 
 @dataclass(frozen=True)

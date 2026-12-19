@@ -123,7 +123,7 @@ def test_a_photo_painted_after_a_work_is_a_version_of_it(app: Any) -> None:
     prompt, size, shape, pictures = painter.painted[0]
     assert (size, shape, pictures) == ("2K", "3:2", 2)
     assert prompt.startswith("Paint what is in image 1 (a photograph) in exactly the way")
-    assert "Camille Corot" in prompt
+    assert "Camille Corot" in prompt and "not photographic" in prompt
     assert painter.described == []
     assert item["paintings"][0]["idea"] == ""
     assert item["paintings"][0]["usd"] == pytest.approx(0.058)
