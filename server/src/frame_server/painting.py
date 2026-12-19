@@ -44,7 +44,9 @@ and the image model's words; the picture may be recomposed, its clutter
 left out, its place simplified, but nothing is added and the people stay
 themselves ("Odejmowanie jest ok", "postacie muszą być podobniejsze"):
 the plan finds their heads and each goes to the image model as a close-up
-of its own (:func:`faces`). Nano Banana 2.1, one version ("Google 2.1. Bez
+of its own (:func:`faces`). The manner is image 2's own, the card only
+the artist's in general (16:48: his van Gogh by the Tarascon road came
+out a swirling pastiche of the 1887 card). Nano Banana 2.1, one version ("Google 2.1. Bez
 2 wersji."). Tried on 19 of his photos with 15 artists, 2–3 rounds.
 
 The sheet's suggestions (:meth:`Paintings.styles`): nine styles, always
@@ -116,8 +118,14 @@ BRIEF = (
 
 PLAN = """You are a painter, a great one: {who}. A client has brought you a photograph \
 (image 1) and asks you for a painting of it in your own manner. Image 2 is one of your \
-works, image 3 a close detail of its surface. How you paint:
+works, image 3 a close detail of its surface. What you know of your manner in general:
 {card}
+
+But this picture is to be painted as image 2 is painted, the very work the client chose: \
+first study images 2 and 3 hard and tell yourself exactly how THIS work is made (its \
+drawing, how much is flat and how much is in strokes, the size and kind of its marks, its \
+palette, its light, how finished it is). Where image 2 differs from the notes above, image 2 \
+wins; never fall back on a famous cliche of your manner that image 2 does not show.
 
 Do not trace the photograph and do not filter it; the photograph is only your sitter and \
 your motif, as a sketch made on the spot would be. Make the strongest picture you can, the \
@@ -138,7 +146,10 @@ own face shape, nose, eyes, mouth, age, skin and hair, drawn from image 1 (a fri
 know them at once; never a generic face from image 2); what makes the photograph that \
 photograph stays its heart (e.g. the striped beach chair round two people, the boat on the \
 river, the embrace): you change how it is painted, not what it is of. Image 2 is only a \
-sample of your hand: do not repeat its composition, poses, figures or motifs (if it is your \
+sample of your hand: take nothing of its subject (no trees, fields, roads, sky, buildings, \
+shadows, figures or objects of image 2: the setting is the photograph's, simplified); \
+clothes keep their own colours, only tuned to your palette; do not repeat its \
+composition, poses, figures or motifs (if it is your \
 famous picture, the new one must be a different picture, as your other works were). No \
 text, letters, signature, frame or border.
 
@@ -159,7 +170,8 @@ Answer in JSON:
  "idea": "<2-3 sentences in Polish, first person, for the owner of the photograph: what \
 you are painting and why>",
  "aspect": "<one of {aspects}>",
- "prompt": "<instruction for the image model, English, 220-360 words, including the \
+ "prompt": "<instruction for the image model, English, 220-360 words, starting \
+with the exact manner of image 2 as you studied it, including the \
 likeness notes for each person, concrete and visual: describe the finished painting part by \
 part: format and composition, each person (where, how big, pose, how the face is painted), \
 what the background becomes, palette with paint names, light, marks and surface. Say image \
@@ -236,14 +248,21 @@ CARDS: dict[tuple[str, ...], str] = {
         "(ladies with parasols, top hats, monkeys, sailing boats) unless the photograph has "
         "them. Matte, chalky surface, no outlines, no blending."
     ),
+    # His van Gogh is "The Painter on the Road to Tarascon" (19.12): the
+    # card of the 1887 self-portraits ("never empty, dashes or swirls")
+    # made every van Gogh an AI pastiche of Starry Night.
     ("van gogh", "gogh"): (
-        "Paris and Arles 1887-1889. Every part, the face too, built of thick, short, parallel "
-        "strokes of pure colour with visible ridges of paint, the strokes following the form "
-        "(round a cheek, along a fold, radiating round a head). Complementary colours set "
-        "against each other: ultramarine and cobalt with orange and chrome yellow, emerald "
-        "with vermilion; outlines in dark blue. Background never empty: a rhythm of dashes or "
-        "swirls in one or two colours. Emotion over accuracy: slightly tilted drawing, intense "
-        "gaze, colours stronger than nature."
+        "Arles, 1888. A real painter's canvas, not a pastiche of The Starry Night: no "
+        "swirls, no spiral sky, no strokes filling every area. Drawing naive and a little "
+        "awkward, figures stiff and simple, faces made of a few blunt patches of colour (an "
+        "ochre plane, a red mouth, a green shadow), not polished likenesses. Big flat areas: a "
+        "sky in one even turquoise or pale green-blue scrubbed thin so the canvas weave shows; "
+        "ground in flat bands. Thick dabs only where they matter: short separate dashes and "
+        "dots on the ground and the leaves; a few dark blue contour lines here and there, "
+        "broken, never round every shape. Strong summer light, hard shadows as flat blue-black "
+        "shapes. Palette limited and earthy round a few pure notes: chrome yellow, ochre, "
+        "viridian, turquoise, red-brown, Prussian blue. Small canvas, painted quickly on the "
+        "spot, unfinished in places."
     ),
     ("monet",): (
         "Impressionist plein-air oil of the 1880s. Light and air are the subject: a "
