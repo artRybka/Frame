@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.145.623
+
+- „Namaluj” od początku: model obrazu dostaje samo zdjęcie, dzieło i jedno zdanie, by namalować to, co na zdjęciu, tak jak namalowane jest dzieło (twarze malowane jak na dziele). Bez zamysłu, kart stylu i zbliżeń twarzy.
+
 ## 1.145.622
 
 - „Namaluj” jak malarz: najpierw zamysł obrazu (pomysł na kompozycję, światło i twarze według sposobu pracy artysty), potem malowanie ze zbliżeniami twarzy; zamysł po polsku widać pod „Wersjami”.
