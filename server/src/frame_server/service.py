@@ -470,7 +470,7 @@ class FrameService:
         # Photos painted after a work of the catalogue ("Namaluj", Mateusz
         # 2026-12-15): a version of the photo, by Google's model.
         self.paintings = Paintings(
-            self.library, self.images, self.sharper, self.painter, ahead=True
+            self.library, self.images, self.sharper, self.painter, claude=self.claude, ahead=True
         )
         # How a work was painted, when a technical study of it was found.
         self.stages = PaintingStages(self.library, self.claude, self.web_facts, self.ai_config)

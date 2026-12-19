@@ -451,6 +451,9 @@ struct Painting: Codable, Hashable, Sendable, Identifiable {
     var usd: Double
     var width: Int
     var height: Int
+    /// The painter's idea of the picture, in Polish (Mateusz 2026-12-19:
+    /// "Brakuje planu, pomysłu i zamysłu"); none before.
+    var idea: String?
 
     var id: String { url }
 }
