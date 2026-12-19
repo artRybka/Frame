@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.145.621
+
+- Po zmianie trybu wyświetlania w menu kafelka Teraz od razu pokazuje nowy podgląd.
+
 ## 1.145.620
 
 - Teraz: „Następne” i „Ostatnio na ramce” pokazują dzieła tak, jak wyglądają na ramce, a po przytrzymaniu zmienisz tryb wyświetlania wybranego dzieła (Passe-partout, Wypełnij, Opis). Kafelki „Następne” wyrównane do góry.
