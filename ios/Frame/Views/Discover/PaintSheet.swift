@@ -414,6 +414,14 @@ struct PaintVersions: View {
                 }
             }
             .scrollClipDisabled()
+            if let idea = paintings.first(where: { $0.url == shown })?.idea, !idea.isEmpty {
+                // What the painter meant by it (19.12), under the versions.
+                Text(bound: idea)
+                    .font(.footnote)
+                    .italic()
+                    .foregroundStyle(Theme.inkSoft)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
     }
 

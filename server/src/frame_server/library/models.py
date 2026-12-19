@@ -301,6 +301,9 @@ class Painting(BaseModel):
     usd: float = 0.0
     width: int = 0
     height: int = 0
+    #: The painter's idea of the picture, told to the owner in Polish
+    #: under "Wersje" (19.12: ``painting.PLAN``); "" before.
+    idea: str = ""
 
 
 #: The outlines of a work (``Cut.shape``).

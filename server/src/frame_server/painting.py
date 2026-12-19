@@ -13,7 +13,7 @@ Always "swobodnie", with no choice (16:56 UTC): two questions. The text
 model (:data:`~frame_server.ai.gemini.TEXT`) first writes how the work is
 made, never what it shows (:data:`BRIEF`, kept per work, a fraction of a
 cent); Nano Banana 2.1 then paints the photo with the photo, the work and
-those words (:data:`PROMPT`), at 2K in the photo's shape (about 0.06 USD,
+those words, at 2K in the photo's shape (about 0.06 USD,
 some 20 s). Tried on 15.12: 7 of 7 painted, far nearer the work's manner
 than the photo and the work alone; a Vermeer once added people, hence the
 rule against it. On 16.12 ("Sam efekt - musimy jeszcze popracować …
@@ -32,6 +32,21 @@ and lost its colours. The prompt asks the same picture now, traced
 making changed; tried on five photos by NB 2.1 and NB 3, the latter
 staying a filtered photograph.
 
+19.12 ("Jest bardzo maszynowo. Brakuje planu, pomysłu i zamysłu … Tak
+jakby malował go malarz. Widząc i czując."): the photo is no longer traced.
+A painter's plan comes first (:data:`PLAN`): the artist's own way of painting in words
+written by hand (:data:`CARDS`; the text model's :data:`BRIEF` for an
+artist without one), thought by Claude (Opus, some 0.05–0.10 USD; 19.12
+14:55 UTC: "Myślenie w Claude a nie Gemini"; tried by Gemini 3.1 Pro),
+three ideas for the picture and the strongest
+chosen, told to the owner in Polish (``Painting.idea``, under "Wersje"),
+and the image model's words; the picture may be recomposed, its clutter
+left out, its place simplified, but nothing is added and the people stay
+themselves ("Odejmowanie jest ok", "postacie muszą być podobniejsze"):
+the plan finds their heads and each goes to the image model as a close-up
+of its own (:func:`faces`). Nano Banana 2.1, one version ("Google 2.1. Bez
+2 wersji."). Tried on 19 of his photos with 15 artists, 2–3 rounds.
+
 The sheet's suggestions (:meth:`Paintings.styles`): nine styles, always
 the same, each by one work (:data:`MANNERS`; 16.12 22:42 UTC), in place of
 the photo's look-alikes and three other styles a day (15.12–16.12).
@@ -43,13 +58,15 @@ import io
 import logging
 import math
 import threading
+from base64 import standard_b64encode
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from typing import Any
 
 from PIL import Image
 
-from .ai.client import AiUnavailable
+from .ai.client import OPUS, AiUnavailable, Claude, request
 from .ai.gemini import MODEL, TEXT, NotDrawn, Painter
 from .imaging.layout import load_image
 from .library import Item, ItemKind
@@ -74,8 +91,16 @@ SENT = 1536
 SIZE = "2K"
 #: The shapes Google paints in (width:height).
 ASPECTS = ("1:1", "2:3", "3:2", "3:4", "4:3", "4:5", "5:4", "9:16", "16:9", "21:9")
-#: About what one painting costs, for the sheet's button (15.12: 0.058).
-USD = 0.06
+#: About what one painting costs, the plan with it (19.12).
+USD = 0.15
+#: The model that thinks the painting out, and how hard.
+PLANNER = OPUS
+PLAN_EFFORT = "medium"
+PLAN_TOKENS = 12000
+#: The most faces sent as close-ups, and the margin round each head.
+FACES = 4
+FACE_MARGIN = 0.25
+FACE_SIDE = 768
 
 BRIEF = (
     "This is {who}. Write a style brief a painter could follow to repaint a completely "
@@ -89,34 +114,234 @@ BRIEF = (
     "110 words, one paragraph, no title, no names of works."
 )
 
-PROMPT = (
-    "Image 1 is a photograph. Image 2 is a work by {who}; image 3 is a close detail of it, "
-    "at full size, showing its marks and surface.\n"
-    "Make image 1 look as if this artist had made it, in the technique of images 2 and 3, "
-    "while it stays the same picture: someone who knows the photograph must recognise every "
-    "part of it at once.\n"
-    "The technique to use: {brief}\n"
-    "What must stay exactly as in the photograph:\n"
-    "- The framing and the layout: every person, animal, object, tree, building, boat, horizon "
-    "and edge in the same place, at the same size, in the same shape and pose. Trace the "
-    "photograph's drawing; do not recompose, move, enlarge, crop or tidy anything.\n"
-    "- What is there: nothing added (no extra people, animals, boats, birds, plants, objects "
-    "or patterns) and nothing left out.\n"
-    "- The colours of things: a red kayak stays red, green leaves stay green, a person's "
-    "clothes and hair keep their colours. Only nudge the colours towards the artist's "
-    "palette; never repaint a thing in another colour.\n"
-    "- The light: the time of day, where the light comes from, the bright and the dark "
-    "areas.\n"
-    "- People: each one stays recognisably themselves, in the photograph's proportions, "
-    "with no caricature.\n"
-    "What changes: only how it is made. Every surface is built from this artist's own marks "
-    "(brushstrokes, dots, lines, flat areas or engraved hatching, at the size they have in "
-    "image 3 relative to the whole), so that it reads as a real, physical work made with "
-    "this artist's materials, photographed flat: not a digital illustration, cartoon or "
-    "filter, and nothing photographic left (no lens blur, bokeh or noise).\n"
-    "Images 2 and 3 only show the technique: take none of their objects, figures, motifs or "
-    "composition. No frame, border, text, seal or signature; no ageing or craquelure."
+PLAN = """You are a painter, a great one: {who}. A client has brought you a photograph \
+(image 1) and asks you for a painting of it in your own manner. Image 2 is one of your \
+works, image 3 a close detail of its surface. How you paint:
+{card}
+
+Do not trace the photograph and do not filter it; the photograph is only your sitter and \
+your motif, as a sketch made on the spot would be. Make the strongest picture you can, the \
+kind that hangs beside your works in a museum. You are free to: change the format and \
+framing, crop hard or widen, simplify or leave out clutter (bags, bottles, logos, wires, \
+cars, signs, background objects), move or enlarge things, simplify the background into your \
+own kind of space, change the light and the time of day, set the people in your own kind of \
+pose, change the colours of things to your palette. The place stays the place it is (a \
+station stays a station, a forest a forest): never move it to another, recognisable place. \
+Paint the faces and hands in your manner (your marks and your colour), never as a \
+photograph; likeness through the essentials: the shape of the head, the features, age, \
+hair, beard, glasses, the expression, how the people hold each other.
+
+Never add anything that is not in the photograph: no new people, animals, boats, buildings, \
+objects or figures (leaving things out is fine). Keep: every person who is clearly in the \
+photograph is in the painting, large enough to be known, and recognisably themselves: their \
+own face shape, nose, eyes, mouth, age, skin and hair, drawn from image 1 (a friend must \
+know them at once; never a generic face from image 2); what makes the photograph that \
+photograph stays its heart (e.g. the striped beach chair round two people, the boat on the \
+river, the embrace): you change how it is painted, not what it is of. Image 2 is only a \
+sample of your hand: do not repeat its composition, poses, figures or motifs (if it is your \
+famous picture, the new one must be a different picture, as your other works were). No \
+text, letters, signature, frame or border.
+
+First look hard at the people: for each, note what makes them themselves (head and face \
+shape, eyes, nose, mouth, brows, age, hair, beard, glasses, build, expression); these notes \
+go into the prompt so the painter keeps the likeness even when the pose, the framing or the \
+setting change. Then think of three different ideas for the picture (what it is about, how \
+it is composed: e.g. a close double portrait, a scene in your own kind of space, a symbolic \
+composition) and choose the strongest, the one most your own and most moving; a portrait \
+may be recomposed (closer, another pose that fits them) as long as the people are \
+unmistakably themselves.
+
+Answer in JSON:
+{{"faces": [[ymin, xmin, ymax, xmax], ...] (the box of each person's head in image 1, \
+0-1000, with hair, one per person who is clearly there),
+ "people": "<the likeness notes, English>",
+ "ideas": ["<idea 1>", "<idea 2>", "<idea 3>"],
+ "idea": "<2-3 sentences in Polish, first person, for the owner of the photograph: what \
+you are painting and why>",
+ "aspect": "<one of {aspects}>",
+ "prompt": "<instruction for the image model, English, 220-360 words, including the \
+likeness notes for each person, concrete and visual: describe the finished painting part by \
+part: format and composition, each person (where, how big, pose, how the face is painted), \
+what the background becomes, palette with paint names, light, marks and surface. Say image \
+1 shows the people and the motif only, images 2 and 3 the manner only. End with: a real \
+physical artwork in this medium, photographed flat, not a digital illustration or photo \
+filter, no text, no frame.>"}}"""
+
+#: The plan's shape (Claude's structured answer).
+PLAN_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "faces": {"type": "array", "items": {"type": "array", "items": {"type": "number"}}},
+        "people": {"type": "string"},
+        "ideas": {"type": "array", "items": {"type": "string"}},
+        "idea": {"type": "string"},
+        "aspect": {"type": "string", "enum": list(ASPECTS)},
+        "prompt": {"type": "string"},
+    },
+    "required": ["faces", "people", "ideas", "idea", "aspect", "prompt"],
+    "additionalProperties": False,
+}
+SYSTEM = (
+    "You are a great painter thinking out a new picture from a client's photograph, in "
+    "your own manner. You answer only in the JSON asked for."
 )
+
+#: Said after the plan's words when the faces go with them (:func:`faces`).
+FACES_NOTE = (
+    " Images 4 to {last} are close-ups of the faces in image 1: each person must be "
+    "unmistakably the same person, with exactly these features and proportions (face shape, "
+    "eyes, nose, mouth, brows, age, hair, beard, glasses), translated into the painter's "
+    "manner, not copied as a photograph."
+)
+#: Said after the plan's words always.
+NOTHING_ADDED = " Do not add any person, animal or object that is not in image 1."
+
+#: How each artist painted, written by hand (19.12: the text model's brief
+#: of one work said too little), by words of the artist's name as the
+#: catalogue writes it. An artist not here is told by :data:`BRIEF`.
+CARDS: dict[tuple[str, ...], str] = {
+    ("klimt",): (
+        "Golden period (1905-1909). Faces and hands: the only modelled parts, but painted, "
+        "never photographic: smooth matt oil, pale porcelain skin with soft pinks and a faint "
+        "green in the shadows, eyelids lowered or a calm gaze, hair as a dark flat mass with a "
+        "few curls. Bodies and clothes: flattened and fused into one ornamental mantle that "
+        "hides the body's volume: men in black, white and gold rectangles, women in circles, "
+        "spirals and small flowers in red, violet, blue and green. Ground: raised gold and "
+        "silver leaf with a dusting of tiny gold flecks; often a flowering meadow at the foot, "
+        "a halo-like gold aura round the figures. Space is flat, like an icon or a mosaic; no "
+        "perspective, no landscape depth, no photographic light. Square or near-square format, "
+        "figures large, close together, tender. Invent the composition from the people's own "
+        "pose in the photograph; never repeat The Kiss (no kneeling couple, no cliff, no kiss) "
+        "unless the photograph shows that."
+    ),
+    ("toulouse-lautrec", "lautrec"): (
+        "Colour lithograph posters and his oils on cardboard. Drawing first: a quick, nervous "
+        "brush line in dark olive, Prussian blue or black, thick and thin, catching a pose and "
+        "a character in a few strokes; faces in a handful of sharp lines, slightly caricatural "
+        "but kind, a big flat hat or hair mass. Colour: 3 to 5 flat inks (mustard yellow, olive "
+        "green, vermilion, black, a pale pink) laid in big shapes that do not fill the drawing "
+        "exactly; crachis (fine spattered dots) for half-tones; much bare cream paper or brown "
+        "card left showing. Composition: bold diagonals, figures cut by the edge, strong "
+        "silhouettes, a big empty or flat area, Japanese-print economy; background reduced to "
+        "a few lines. Loose, quick, alive, unfinished at the edges."
+    ),
+    ("seurat",): (
+        "Pointillism. The whole surface, faces included, built of small separate round-ish "
+        "dabs of pure unmixed colour, all of one size (about 1/150 of the picture's width), "
+        "placed side by side so they mix in the eye: greens with orange and yellow where the "
+        "sun falls, violet and ultramarine in the shade, complementary dots at every edge. "
+        "Forms simplified to calm geometric silhouettes, almost frozen, in profile or front "
+        "view; long horizontal cast shadows; a still, timeless Sunday afternoon light. A thin "
+        "border of darker dots may frame the picture. Never add the Grande Jatte's own figures "
+        "(ladies with parasols, top hats, monkeys, sailing boats) unless the photograph has "
+        "them. Matte, chalky surface, no outlines, no blending."
+    ),
+    ("van gogh", "gogh"): (
+        "Paris and Arles 1887-1889. Every part, the face too, built of thick, short, parallel "
+        "strokes of pure colour with visible ridges of paint, the strokes following the form "
+        "(round a cheek, along a fold, radiating round a head). Complementary colours set "
+        "against each other: ultramarine and cobalt with orange and chrome yellow, emerald "
+        "with vermilion; outlines in dark blue. Background never empty: a rhythm of dashes or "
+        "swirls in one or two colours. Emotion over accuracy: slightly tilted drawing, intense "
+        "gaze, colours stronger than nature."
+    ),
+    ("monet",): (
+        "Impressionist plein-air oil of the 1880s. Light and air are the subject: a "
+        "high-keyed palette (lead white, cobalt, cerulean, viridian, chrome yellow, rose "
+        "madder), no black, coloured shadows (violet, blue). Quick broken strokes, short commas "
+        "and dabs, wet into wet, different for water, foliage, sky; forms dissolve at the "
+        "edges; reflections broken into horizontal strokes. Composition free and casual, often "
+        "a high horizon or a sweeping diagonal, things simplified to masses of colour. Visible "
+        "canvas between strokes, lively unfinished touch."
+    ),
+    ("rembrandt",): (
+        "Late portraits. Deep warm brown-black ground; one light from the upper left falling "
+        "on the face and hands, everything else sinking into shadow (chiaroscuro). Face built "
+        "in thick, rough, crusty impasto of ochres, lead white and vermilion, scraped and "
+        "dragged, with soft glazed shadows; eyes moist and searching; hands summary. Clothes "
+        "almost lost in the dark, a few loose strokes. Background bare, earth colours only "
+        "(umber, ochre, bone black). Psychological, quiet; three-quarter length or bust, "
+        "figure close to us."
+    ),
+    ("munch",): (
+        "Expressionism of the 1890s (The Scream). Emotion bends everything: long undulating "
+        "bands of colour sweep through the sky, the water, the ground and even the figures, "
+        "lines converge with a strong, dizzy perspective. Colour symbolic and strong: blood "
+        "orange and red skies, cobalt and ultramarine, sickly greens, black. Thin, scrubbed "
+        "tempera and oil on raw cardboard showing through, crayon lines, unfinished patches. "
+        "Figures simplified, a lonely, anxious mood, faces still the sitters'."
+    ),
+    ("hokusai",): (
+        "Ukiyo-e colour woodblock print (1830s). Crisp black keyblock outlines of even weight; "
+        "flat areas of colour from separate blocks: Prussian blue in two or three tints, pale "
+        "indigo, buff, a touch of pink; bokashi gradations in sky and water; the wood grain and "
+        "paper fibre visible. Water drawn as stylised lines, curling claws of foam, patterned "
+        "ripples; trees and clouds simplified to emblematic shapes. Composition bold and "
+        "asymmetrical, strong diagonals and cut-off forms, a big empty sky. People drawn in a "
+        "few lines."
+    ),
+    ("dürer", "durer"): (
+        "Copper engraving (1500s). Only black lines on white paper: all tone made by hatching "
+        "and cross-hatching, swelling and tapering lines following the form, dots and flicks in "
+        "the lightest parts; no colour. Precise, dense, sculptural drawing of every texture "
+        "(hair, fur, bark, cloth folds), a dark, densely hatched background making the figures "
+        "stand out; plate mark and paper visible. Serious, monumental, Northern Renaissance."
+    ),
+    ("cassatt",): (
+        "1890s oil. Intimate, close, everyday tenderness: people pressed together, seen from "
+        "slightly above, cropped close like a Japanese print or a snapshot. Flesh modelled "
+        "softly with warm pinks and cool greys, the faces most finished; clothes, patterned "
+        "fabrics and background left in loose, quick, visible strokes, sometimes almost "
+        "sketchy. Strong flat patterns (stripes, florals) against the soft bodies. Light even "
+        "and daylit, no dramatic shadow. Unsentimental, observed, calm. No outlines."
+    ),
+    ("hopper",): (
+        "Oil, 1920s-1950s. Stillness and solitude in modern places: stations, corridors, "
+        "offices, diners. Simplified architecture in big flat planes, long straight edges, "
+        "raking light that lays hard geometric shapes of sun and shadow across walls and "
+        "floors. Figures quiet, simplified, a little stiff, never caricatured. Smooth matte "
+        "paint with only a little brush texture; muted greens, ochres, rusty reds, cool "
+        "blue-greys, one warm light. Empty space is part of the subject. Leave out clutter, "
+        "signage text and crowds."
+    ),
+    ("modigliani",): (
+        "Oil, 1915-1919. Portraits: the figure fills the canvas, elongated neck and face, long "
+        "oval head, small mouth, simple almond eyes (sometimes without pupils), long nose, "
+        "sloping shoulders. Calm frontal or three-quarter pose, hands resting. Warm terracotta "
+        "and ochre flesh painted in thin, scumbled layers with a dark contour line; background "
+        "in flat dull blues, browns or reds, a door or wall at most. Elongate, but the sitter "
+        "must stay recognisable: keep their hair, glasses, beard, clothes colours."
+    ),
+    ("cézanne", "cezanne"): (
+        "1880s oil. Nature built from patches of colour: parallel, diagonal, constructive "
+        "brushstrokes laid side by side, each a small flat plane. Trees, ground and rocks as "
+        "solid simplified volumes, blue contours that break and repeat. Palette of ochres, "
+        "greens, slate blues, warm earth; light everywhere, no deep black. Space slightly "
+        "tilted and compressed, forms made firm and geometric. Figures simple, solid, calm."
+    ),
+    ("gauguin",): (
+        "Tahiti, 1890s oil. Flat areas of saturated, unnatural colour (pink ground, violet "
+        "shadow, orange, deep green, ultramarine) bounded by dark flowing contours "
+        "(cloisonnism). Figures heavy, still, monumental, simplified faces that stay the "
+        "sitters'. Little modelling, no linear perspective, decorative rhythms of leaves and "
+        "ground. Matte, dry paint on coarse canvas."
+    ),
+    ("renoir",): (
+        "1880s oil. Light filtering through leaves onto people: feathery, soft, quick "
+        "brushstrokes, everything glowing and slightly blurred, warm pinks and creamy whites, "
+        "blue-green shade, no black. Faces soft and luminous, cheeks flushed, still the "
+        "sitter. Joyful, warm, intimate."
+    ),
+}
+
+
+def card(work: Item) -> str | None:
+    """How the artist of ``work`` painted, from :data:`CARDS`; None for
+    an artist without a card."""
+    artist = (work.artist or "").lower()
+    if not artist:
+        return None
+    return next((said for names, said in CARDS.items() if any(n in artist for n in names)), None)
 
 
 @dataclass(frozen=True)
@@ -245,6 +470,76 @@ def detail(img: Image.Image) -> Image.Image:
     return _sent(work.crop((x, y, x + side, y + side)))
 
 
+@dataclass(frozen=True)
+class Plan:
+    """The painter's plan (:data:`PLAN`): the image model's words, the
+    picture's shape, the idea told to the owner, the heads in the photo
+    (fractions: left, top, right, bottom) and what it cost."""
+
+    prompt: str
+    aspect: str
+    idea: str
+    heads: list[tuple[float, float, float, float]]
+    usd: float
+
+
+def plan_of(raw: dict[str, Any] | None, usd: float, fallback: str) -> Plan:
+    """The plan in the planner's answer ``raw``; ``fallback`` the shape
+    where it names none of :data:`ASPECTS`. Raises ValueError for an
+    answer that is no plan."""
+    if not raw:
+        raise ValueError("no plan")
+    prompt = str(raw.get("prompt") or "").strip()
+    if not prompt:
+        raise ValueError("the plan has no prompt")
+    shape = str(raw.get("aspect") or "").strip()
+    heads: list[tuple[float, float, float, float]] = []
+    for box in raw.get("faces") or []:
+        try:
+            top, left, bottom, right = (min(max(float(v) / 1000, 0.0), 1.0) for v in box)
+        except (TypeError, ValueError):
+            continue
+        if right > left and bottom > top:
+            heads.append((left, top, right, bottom))
+    return Plan(
+        prompt=prompt,
+        aspect=shape if shape in ASPECTS else fallback,
+        idea=str(raw.get("idea") or "").strip(),
+        heads=heads[:FACES],
+        usd=usd,
+    )
+
+
+def _block(img: Image.Image) -> dict[str, Any]:
+    out = io.BytesIO()
+    img.convert("RGB").save(out, "JPEG", quality=90)
+    data = standard_b64encode(out.getvalue()).decode("ascii")
+    return {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": data}}
+
+
+def faces(photo: Image.Image, heads: list[tuple[float, float, float, float]]) -> list[Image.Image]:
+    """Each head of ``heads`` cut from ``photo`` with a margin round it, for
+    the image model to keep the people themselves (19.12: "dla portretów
+    postacie muszą być podobniejsze"; tried: clearly nearer)."""
+    img = photo.convert("RGB")
+    w, h = img.size
+    out: list[Image.Image] = []
+    for left, top, right, bottom in heads:
+        mx, my = (right - left) * FACE_MARGIN, (bottom - top) * FACE_MARGIN
+        box = (
+            max(0, int((left - mx) * w)),
+            max(0, int((top - my) * h)),
+            min(w, int((right + mx) * w)),
+            min(h, int((bottom + my) * h)),
+        )
+        if box[2] - box[0] < 8 or box[3] - box[1] < 8:
+            continue
+        face = img.crop(box)
+        face.thumbnail((FACE_SIDE, FACE_SIDE), Image.Resampling.LANCZOS)
+        out.append(face)
+    return out
+
+
 def _jpeg(img: Image.Image) -> bytes:
     out = io.BytesIO()
     img.convert("RGB").save(out, "JPEG", quality=95)
@@ -267,8 +562,11 @@ class Paintings:
         sharper: Sharper,
         painter: Painter,
         *,
+        claude: Claude | None = None,
         ahead: bool = False,
     ) -> None:
+        #: Who thinks the painting out (:meth:`plan`).
+        self.claude = claude
         #: Whether the sheet's opening has the styles' manners told and
         #: their pictures fetched behind it (:meth:`_ready`), so a tap
         #: waits only for the painting (Mateusz 2026-12-18: "Ekran »maluje«
@@ -285,8 +583,11 @@ class Paintings:
         self._guard = threading.Lock()
 
     def enabled(self) -> bool:
-        """Whether there is Google's key to paint with."""
-        return self.painter.enabled()
+        """Whether there are Google's key to paint with and Anthropic's to
+        think with."""
+        return (
+            self.painter.enabled() and self.claude is not None and bool(self.claude.config.api_key)
+        )
 
     def _lock(self, item_id: str) -> threading.Lock:
         with self._guard:
@@ -322,6 +623,39 @@ class Paintings:
         log.info("manner of %s for Namaluj (%.4f USD): %s", work.id, usd, said[:120])
         return said
 
+    def plan(self, work: Item, manner: str, sent: list[Image.Image], shape: str) -> Plan:
+        """The painter's plan for the photo and ``work`` (``sent``: the
+        photo, the work and its detail), thought by Claude, asked once more
+        when its answer is no plan. Raises :class:`AiUnavailable` (no
+        Anthropic key, its month's limit) and :class:`NotDrawn`."""
+        if self.claude is None:
+            raise AiUnavailable("no Anthropic API key")
+        words = PLAN.format(who=who(work), card=manner, aspects=", ".join(ASPECTS))
+        params = request(
+            model=PLANNER,
+            system=SYSTEM,
+            content=[{"type": "text", "text": words}, *(_block(p) for p in sent)],
+            schema=PLAN_SCHEMA,
+            max_tokens=PLAN_TOKENS,
+            effort=PLAN_EFFORT,
+        )
+        spent = 0.0
+        for attempt in range(2):
+            answer = self.claude.ask(KIND, params)
+            spent += answer.cost_usd
+            if answer.refused:
+                raise NotDrawn("Claude would not plan this painting", "refusal")
+            try:
+                plan = plan_of(answer.data, round(spent, 4), shape)
+            except ValueError as err:
+                log.info("Namaluj: plan for %s unread: %s", work.id, err)
+                if attempt:
+                    raise NotDrawn(f"the plan could not be read: {err}") from err
+                continue
+            log.info("Namaluj plan after %s (%.4f USD): %s", work.id, spent, plan.idea[:160])
+            return plan
+        raise NotDrawn("the plan could not be read")
+
     def photo(self, item: Item) -> Image.Image:
         """The photo as it came: kept among the owner's copies before it is
         first painted (``Item.painted_photo``), read from there after."""
@@ -345,23 +679,30 @@ class Paintings:
         if not paintable(item):
             raise NotPainted("not_photo", f"{item.id} is not a photo from the phone or iCloud")
         self.painter.check_budget()
+        if self.claude is not None:
+            self.claude.check_budget()
         with self._lock(item.id):
-            # The manner is told while the pictures are read: the first
-            # painting after a work waits for the longer of the two only.
+            # The manner (a card, else told once per work) while the
+            # pictures are read.
+            written = card(work)
             with ThreadPoolExecutor(1) as pool:
-                told = pool.submit(self.brief, work)
+                told = pool.submit(self.brief, work) if written is None else None
                 photo = self.photo(item)
                 reference = load_image(self.images.ensure_image(work, urgent=True))
-                manner = told.result()
-            prompt = PROMPT.format(who=who(work), brief=manner)
-            shape = aspect(*photo.size)
+                manner = told.result() if told is not None else written or ""
+            sent = [_sent(photo), _sent(reference), detail(reference)]
             try:
+                plan = self.plan(work, manner, sent, aspect(*photo.size))
+                heads = faces(photo, plan.heads)
+                prompt = plan.prompt
+                if heads:
+                    prompt += FACES_NOTE.format(last=3 + len(heads))
                 img, usd = self.painter.paint(
                     KIND,
-                    prompt,
-                    [_sent(photo), _sent(reference), detail(reference)],
+                    prompt + NOTHING_ADDED,
+                    [*sent, *heads],
                     SIZE,
-                    aspect=shape,
+                    aspect=plan.aspect,
                 )
             except NotDrawn as err:
                 # Google's own word (``image_recitation``, a safety one):
@@ -369,6 +710,8 @@ class Paintings:
                 code = "refused" if err.code else "failed"
                 log.info("Namaluj %s after %s not painted: %s %s", item.id, work.id, err.code, err)
                 raise NotPainted(code, str(err)) from err
+            usd = round(usd + plan.usd, 4)
+            shape = plan.aspect
             origin = f"Namalowane według: {work.artist or work.title}"
             updated = self.sharper.bring(item, _jpeg(img), origin, painted=work.id)
             assert updated.sharper is not None
@@ -381,6 +724,7 @@ class Paintings:
                 usd=usd,
                 width=img.width,
                 height=img.height,
+                idea=plan.idea,
             )
             stored = self.library.get(item.id) or updated
             kept = [*stored.paintings, painting]
@@ -445,7 +789,7 @@ class Paintings:
     def _ready(self, works: list[Item]) -> None:
         """Each style's manner told and its picture at hand, behind the
         sheet, once per work this run (a kept brief costs nothing)."""
-        new = [w for w in works if w.id not in self._readying]
+        new = [w for w in works if w.id not in self._readying and card(w) is None]
         if not new:
             return
         self._readying.update(w.id for w in new)

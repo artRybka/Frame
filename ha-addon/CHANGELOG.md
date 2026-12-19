@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.145.622
+
+- „Namaluj” jak malarz: najpierw zamysł obrazu (pomysł na kompozycję, światło i twarze według sposobu pracy artysty), potem malowanie ze zbliżeniami twarzy; zamysł po polsku widać pod „Wersjami”.
+
 ## 1.145.621
 
 - Po zmianie trybu wyświetlania w menu kafelka Teraz od razu pokazuje nowy podgląd.
