@@ -17,12 +17,14 @@ After a sleep with the Wi-Fi off the panel boots cold and the launcher
 mostly does not start the app: the server does, over MDC. A cold boot
 alone leaves the screen as it is, while the app at every start drew its
 picture again (~40 s of blinking). So for such a sleep the app sets the
-alarms for every economy check up to the next change at once, and at a
-check with nothing new the server does not start it: the panel just goes
-back to sleep by itself, unredrawn. At the last of those alarms it always
-starts the app, which sets the next ones (and Tizen's alarm for it, so
-it starts by itself, PLAN 2.6j). Its new page is white, so at every start
-the server has it draw its picture again (``redraw``).
+alarms for every economy check up to the next change at once. Left alone
+at a check with nothing new the panel draws Samsung's loading screen by
+itself and goes back to sleep in the middle of it (2026-12-20: the picture
+gone, a dim screen with the loading dots), so the server starts the app at
+every check too (``CHECK_REDRAWS``). At the last of those alarms the app
+sets the next ones (and Tizen's alarm for it, so it starts by itself, PLAN
+2.6j). Its new page is white, so at every start the server has it draw its
+picture again (``redraw``).
 
 With ``base_screen_resolution`` "always" in its config.xml the app's page is
 2560x1440, so it gets the very picture the Mobile source shows (passthrough
@@ -98,8 +100,10 @@ KICK_EVERY = timedelta(minutes=2)
 # 12.5 minutes after the button). Its question is the moment the panel can
 # take a start: the app asks ~10 s later instead of ``KICK_AFTER`` after the
 # alarm (nights of 2026-11-04/05: ~80 s lost at every change). An alarm
-# counts this long before its time.
-RING_EARLY = timedelta(minutes=2)
+# counts this long before its time: the panel's clock still ran 152 s and
+# 256 s fast at the checks of 2026-12-20 (13:57:45 for 14:00), which two
+# minutes took for the button.
+RING_EARLY = timedelta(minutes=5)
 # An economy check with nothing new: left alone the panel stays up ~5.5 min
 # with the Wi-Fi on (app.js AUTO_SLEEP, the panel refuses shorter) and goes
 # back to sleep without redrawing.
@@ -119,6 +123,14 @@ EMPTY_SLEEP_AFTER = timedelta(seconds=15)
 # the page again, 0:59:00 and 0:59:40-1:00:10 on the camera at the 01:00
 # change), and the MDC sleep ~35 s after the alarm cuts into that.
 EMPTY_SLEEP = False
+# Left alone at an economy check with nothing new, the panel drew Samsung's
+# loading screen by itself some 4 min after it woke and went to sleep ~5.5
+# min after it woke, in the middle of it (2026-12-20, 16:00 and 18:00 local:
+# a flat yellow, then a dim brown-grey screen with the loading dots, the
+# picture gone). So the app is started at every check of a sleep with the
+# Wi-Fi off, as at a change: it draws the picture again and puts the panel
+# to sleep itself, which never cut a refresh short on the camera.
+CHECK_REDRAWS = True
 EMPTY_CHECK_FOR = timedelta(minutes=3)
 # Woken by its alarm this long before a change (the alarm rings 20-40 s
 # early, the panel's clock ran 138 s fast on 2026-11-06): the change is
@@ -170,7 +182,7 @@ REST_MAX = timedelta(days=3)
 # the rest (alarms cannot be cancelled, E16), or this soon after it was put
 # to sleep (the launcher restarts it at goToSleep now and then), puts it back
 # to sleep; any other one is the button, which ends the rest.
-STRAY_BEFORE = timedelta(minutes=2)
+STRAY_BEFORE = RING_EARLY
 STRAY_AFTER = timedelta(minutes=12)
 REST_SETTLE = timedelta(minutes=5)
 # After the button's cold boot (any sleep with the Wi-Fi off: a rest, the
@@ -1458,9 +1470,9 @@ class PanelApp:
     def _rung(self, now: datetime) -> datetime | None:
         """The last alarm at or before ``now``, when the app has to run for
         it: the last one set (the app sets the next ones), or there is
-        something new to show or another power mode to switch to. At any
-        other (an empty check) the server puts the panel back to sleep over
-        MDC (``_sleep_empty_check``) without redrawing the screen."""
+        something new to show or another power mode to switch to, and at
+        every check of a sleep with the Wi-Fi off (``CHECK_REDRAWS``). At any
+        other (an empty check in the network) the panel is left alone."""
         state = self.state
         alarms = [a for a in _alarms(state) if a <= now]
         if not alarms:
@@ -1478,6 +1490,8 @@ class PanelApp:
             return wake  # a screenshot ordered from the iOS app
         if self._plan_changed(wake):
             return wake  # it sets the alarms of the new plan
+        if CHECK_REDRAWS and not state.standby:
+            return wake  # left alone the panel cuts its own loading screen short
         return None
 
     def _plan_changed(self, wake: datetime) -> bool:

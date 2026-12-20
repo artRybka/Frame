@@ -531,9 +531,12 @@ def _ms(text: str) -> int:
     return int(_at(text).timestamp() * 1000)
 
 
-async def test_a_check_with_nothing_new_leaves_the_panel_asleep(
+async def test_every_check_of_a_sleep_without_the_wifi_starts_the_app(
     tmp_path: Path, server_ssl: ssl.SSLContext
 ) -> None:
+    """Left alone at a check with nothing new, the panel drew Samsung's
+    loading screen and slept in the middle of it (2026-12-20): the app is
+    started at every check, draws the picture again and puts it to sleep."""
     panel = FakePanel(server_ssl)
     await panel.start()
     try:
@@ -561,30 +564,44 @@ async def test_a_check_with_nothing_new_leaves_the_panel_asleep(
             _ms("2026-10-28T19:00"),
         ]
 
-        # Nothing new at 14:00: the app is not started, the cold-booted panel
-        # goes back to sleep by itself and no wake is missed.
+        # Nothing new at 14:00: started all the same.
         await service.power.tick(_at("2026-10-28T14:01:10"))
-        await service.power.tick(_at("2026-10-28T14:10"))
-        assert panel.received == []
+        assert panel.received == START
         assert app.state.missed_wake is None
-        assert app.wakes_at(_at("2026-10-28T14:10")) == _at("2026-10-28T16:00")
 
-        # A new picture while it sleeps: started at the next check.
+        # A new picture while it sleeps: started at the next check too.
         service.store.publish(b"png", "png", title="Słoneczniki")
         await service.power.tick(_at("2026-10-28T16:01:10"))
-        assert panel.received == START
+        assert panel.received == START * 2
         new = service.store.current()
         assert new is not None
         app.report("shown", {"file_id": new.file_id})
         assert app.state.shown == new.file_id
-
-        # Shown: 18:00 is left alone, the last alarm (19:00) never is.
-        await service.power.tick(_at("2026-10-28T18:01:10"))
-        assert panel.received == START
-        await service.power.tick(_at("2026-10-28T19:01:10"))
-        assert panel.received == START * 2
     finally:
         await panel.stop()
+
+
+def test_an_alarm_ringing_minutes_early_is_no_button(tmp_path: Path) -> None:
+    """The panel's clock ran 135 s fast (2026-12-20 13:57:45 for 14:00): the
+    launcher's question is that alarm's, not the button's."""
+    service = _service(tmp_path)
+    service.player.save_settings(
+        FrameSettings(
+            change_times=["07:00", "19:00"],
+            power_mode="economy",
+            check_every_hours=2,
+            quiet_start=None,
+        )
+    )
+    _next_change(service, _at("2026-10-28T19:00"))
+    app = service.app
+    content = service.store.current()
+    assert content is not None
+    app.answer(BATTERY.model_copy(update={"shown": content.file_id}), now=_at("2026-10-28T12:00"))
+    app.state.slept_at = _at("2026-10-28T12:00").isoformat()
+    early = _at("2026-10-28T13:57:45")
+    assert not app._button_wake(early)
+    assert app._rung(early + panel_app_module.RING_EARLY) == _at("2026-10-28T14:00")
 
 
 def test_the_app_says_what_it_shows(tmp_path: Path) -> None:
@@ -984,8 +1001,7 @@ async def test_the_button_is_looked_for_in_any_sleep_without_wifi(
 ) -> None:
     """After the button the launcher seldom starts the app: in the economy
     mode and asleep by itself without the Wi-Fi the server looks for the
-    panel too, but not around an alarm (a check with nothing new is left
-    alone)."""
+    panel too, but not around an alarm (a check starts the app anyway)."""
     panel = FakePanel(server_ssl)
     await panel.start()
     try:
@@ -1007,7 +1023,9 @@ async def test_the_button_is_looked_for_in_any_sleep_without_wifi(
         await service.power.tick(_at("2026-10-28T12:03"))
         assert panel.received == []  # just put to sleep
         await service.power.tick(_at("2026-10-28T14:05"))
-        assert panel.received == []  # the 14:00 check
+        assert panel.received == START  # the 14:00 check: it redraws
+        panel.received.clear()
+        app.answer(hello, now=_at("2026-10-28T14:06"))  # and sleeps again
         # Answering MDC although nothing rang: the button.
         await service.power.tick(_at("2026-10-28T15:00"))
         assert panel.received == START
@@ -1601,6 +1619,7 @@ async def test_the_launchers_question_starts_the_app_at_once(
         service = _service(tmp_path, panel.port)
         service.app.empty_sleep_after = 0
         monkeypatch.setattr(panel_app_module, "EMPTY_SLEEP", True)
+        monkeypatch.setattr(panel_app_module, "CHECK_REDRAWS", False)
         service.player.save_settings(
             FrameSettings(
                 change_times=["07:00", "19:00"],
@@ -1770,6 +1789,7 @@ async def test_an_empty_check_sleeps_over_mdc_at_once(
         service = _service(tmp_path, panel.port)
         service.app.empty_sleep_after = 0
         monkeypatch.setattr(panel_app_module, "EMPTY_SLEEP", True)
+        monkeypatch.setattr(panel_app_module, "CHECK_REDRAWS", False)
         service.player.save_settings(
             FrameSettings(
                 change_times=["07:00", "19:00"],
@@ -1827,6 +1847,7 @@ async def test_an_alarm_lost_after_an_empty_checks_sleep_stops_it(
         service = _service(tmp_path, panel.port)
         service.app.empty_sleep_after = 0
         monkeypatch.setattr(panel_app_module, "EMPTY_SLEEP", True)
+        monkeypatch.setattr(panel_app_module, "CHECK_REDRAWS", False)
         service.player.save_settings(
             FrameSettings(
                 change_times=["07:00", "19:00"],
@@ -1874,6 +1895,7 @@ async def test_an_empty_check_on_the_charger_stays_up(
         service = _service(tmp_path, panel.port)
         service.app.empty_sleep_after = 0
         monkeypatch.setattr(panel_app_module, "EMPTY_SLEEP", True)
+        monkeypatch.setattr(panel_app_module, "CHECK_REDRAWS", False)
         service.player.save_settings(
             FrameSettings(
                 change_times=["07:00", "19:00"],
@@ -1900,7 +1922,10 @@ async def test_an_empty_check_on_the_charger_stays_up(
 
 @pytest.mark.parametrize("refresh_on", [None, "first", "failed"])
 async def test_an_empty_check_with_a_refresh_is_left_alone(
-    tmp_path: Path, server_ssl: ssl.SSLContext, refresh_on: str | None
+    tmp_path: Path,
+    server_ssl: ssl.SSLContext,
+    refresh_on: str | None,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """2026-11-05 21:00: put to sleep over MDC 16 s after the launcher's
     question, the panel lost its picture (flat yellow, a faint ghost): the
@@ -1912,6 +1937,7 @@ async def test_an_empty_check_with_a_refresh_is_left_alone(
     try:
         service = _service(tmp_path, panel.port)
         service.app.empty_sleep_after = 0
+        monkeypatch.setattr(panel_app_module, "CHECK_REDRAWS", False)
         service.player.save_settings(
             FrameSettings(
                 change_times=["07:00", "19:00"],
