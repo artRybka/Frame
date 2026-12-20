@@ -287,7 +287,7 @@ struct ExtraFramePage: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .contextMenu { WorkMenu(item: item) }
+                .contextMenu { WorkMenu(item: item, beside: view.id) }
             } else {
                 Eyebrow("Na ramce")
                 Text(bound: view.currentWhat == "chart" ? "Plansza barw" : "Jeszcze nic")

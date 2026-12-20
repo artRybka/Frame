@@ -52,6 +52,8 @@ final class ExtraFramesMenuTests: XCTestCase {
                 app.buttons["Pokaż teraz na ramce „Kuchnia”"].firstMatch.waitForExistence(timeout: 10),
                 "a work held in the frame's line does not offer its frame"
             )
+            XCTAssertFalse(app.buttons[Self.entry].exists, "the frame's own line offers its frame twice")
+            XCTAssertTrue(app.buttons["Dodaj do kolejki ramki głównej"].exists, "the main frame's line is not named there")
             sleep(1)
             shot("5-line-held")
             app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.08)).tap()

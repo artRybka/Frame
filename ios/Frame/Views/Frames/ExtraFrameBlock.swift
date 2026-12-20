@@ -79,7 +79,7 @@ struct ExtraFrameBlock: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .contextMenu { WorkMenu(item: item) }
+            .contextMenu { WorkMenu(item: item, beside: view.id) }
         } else {
             VStack(alignment: .leading, spacing: 4) {
                 Eyebrow("Na ramce")
@@ -167,9 +167,10 @@ struct ExtraFrameLine: View {
     /// over the card's border and on the page beside it.
     var bleed: CGFloat = 0
 
-    /// In the frame's block on Ramka.
+    /// In the frame's block on Ramka: of a width that leaves a part of the
+    /// next tile in sight at the card's edge (a sliver of it read as a smudge).
     static func small(_ view: ExtraFrameView) -> CGSize {
-        view.frame.upright ? CGSize(width: 70, height: 93.3) : CGSize(width: 100, height: 75)
+        view.frame.upright ? CGSize(width: 64, height: 85.3) : CGSize(width: 92, height: 69)
     }
 
     /// On the frame's own page.
@@ -198,7 +199,7 @@ struct ExtraFrameLine: View {
                                     }
                                     Divider()
                                 }
-                                WorkMenu(item: item)
+                                WorkMenu(item: item, beside: view.id)
                             }
                     }
                 }

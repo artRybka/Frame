@@ -509,11 +509,13 @@ struct TileHeart: View {
 struct QueueButton: View {
     @Environment(AppModel.self) private var model
     let itemID: String
+    /// Among a further frame's works: says whose line it is.
+    var named = false
 
     var body: some View {
         // A guest sends nothing to the frame.
         if !model.isGuest {
-            Button("Dodaj do kolejki", systemImage: QueueButton.symbol) {
+            Button(named ? "Dodaj do kolejki ramki głównej" : "Dodaj do kolejki", systemImage: QueueButton.symbol) {
                 Task { await model.queueNext(itemID: itemID) }
             }
         }
@@ -531,19 +533,23 @@ struct QueueButton: View {
 struct ExtraFramesMenu: View {
     @Environment(AppModel.self) private var model
     let itemID: String
+    /// The further frame whose own menu this is: it has its entry there
+    /// already (held in its line, the entry stood in the menu twice).
+    var except: String?
 
     static let symbol = "photo.on.rectangle"
 
     var body: some View {
+        let frames = model.extraFrames.filter { $0.id != except }
         // A guest sends nothing to a frame.
-        if !model.isGuest, !model.extraFrames.isEmpty {
-            if model.extraFrames.count == 1, let frame = model.extraFrames.first {
+        if !model.isGuest, !frames.isEmpty {
+            if frames.count == 1, let frame = frames.first {
                 Button("Pokaż na ramce „\(frame.frame.name)”", systemImage: Self.symbol) {
                     Task { await model.show(itemID: itemID, on: frame) }
                 }
             } else {
                 Menu {
-                    ForEach(model.extraFrames) { frame in
+                    ForEach(frames) { frame in
                         Button(frame.frame.name) {
                             Task { await model.show(itemID: itemID, on: frame) }
                         }
@@ -599,10 +605,13 @@ struct WorkMenu: View {
     @Environment(AppModel.self) private var model
     let item: ItemSummary
     var queue = true
+    /// The further frame among whose works the menu is: the main frame's
+    /// line is named, and that frame is not offered a second time.
+    var beside: String?
 
     var body: some View {
-        if queue { QueueButton(itemID: item.id) }
-        ExtraFramesMenu(itemID: item.id)
+        if queue { QueueButton(itemID: item.id, named: beside != nil) }
+        ExtraFramesMenu(itemID: item.id, except: beside)
         let on = model.liked(item)
         Button(
             on ? "Usuń z ulubionych" : "Dodaj do ulubionych",
