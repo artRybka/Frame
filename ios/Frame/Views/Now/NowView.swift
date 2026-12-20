@@ -422,9 +422,9 @@ struct NowView: View {
             GalleryLog.note("ramka: top inset \(top), on its side \(onSide)")
         }
         .refreshable { await Task { await model.refreshAll() }.value }
-        // CI screenshots: `-screen history` shows "Ostatnio na ramce",
-        // `-screen frames -demoFrames YES` the further frames' blocks.
-        .defaultScrollAnchor(["history", "frames"].contains(LaunchRoute.screen) ? .bottom : .top)
+        // CI screenshots: `-screen frames -demoFrames YES` shows the
+        // further frames' blocks.
+        .defaultScrollAnchor(LaunchRoute.screen == "frames" ? .bottom : .top)
         .scrollPosition($scroll)
         // Teraz tapped again in the tab bar: back to the picture on
         // the frame, at the top, like the "Teraz" button.
@@ -484,12 +484,11 @@ struct NowView: View {
             )
         }
         // The further frames, each in a block of its own under the main
-        // frame's line (Mateusz 2026-12-20).
+        // frame's line (Mateusz 2026-12-20). "Ostatnio na ramce" stood
+        // here until then ("Pozbądźmy się „ostatnio na ramce”"): what the
+        // frame showed before is still a swipe back on its picture.
         ForEach(model.extraFrames) { frame in
             ExtraFrameBlock(view: frame)
-        }
-        if !history.isEmpty {
-            Strip(title: "Ostatnio na ramce", items: history, marks: player?.historyMarks ?? [:])
         }
     }
 
@@ -1571,45 +1570,6 @@ struct PhotoFacts: View {
         )
         if let mark = marks?.first {
             place = [mark.locality ?? mark.name, mark.country].compactMap { $0 }.joined(separator: ", ")
-        }
-    }
-}
-
-/// "Ostatnio na ramce": a row of the pictures as the frame showed them (its
-/// shape, the way each is laid out on it; Mateusz 2026-12-18: "pokazuj
-/// zarówno następne jak i poprzednie jako wizualizacje tego jak wyglądają
-/// na ramce"). Held, a picture offers "Dodaj do kolejki", its own way on
-/// the frame ("Tryb wyświetlania") and the work's options (`WorkMenu`).
-struct Strip: View {
-    @Environment(AppModel.self) private var model
-    let title: String
-    let items: [ItemSummary]
-    /// Who put each picture on the frame, and when.
-    var marks: [String: ShownMark] = [:]
-
-    var body: some View {
-        let tile = StripTile.size(model.settings)
-        VStack(alignment: .leading, spacing: 12) {
-            Eyebrow(title)
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(alignment: .top, spacing: 14) {
-                    ForEach(items) { item in
-                        NavigationLink(value: item.id) {
-                            StripTile(item: item, tile: tile, marks: marks)
-                        }
-                        .buttonStyle(.plain)
-                        // The card opened from here starts with this tile's
-                        // (Polish) title.
-                        .onAppear { ItemPeeks.remember(item, thumb: .thumb(item.id)) }
-                        .contextMenu {
-                            if !model.isGuest { FitMenu(item: item) }
-                            WorkMenu(item: item)
-                        }
-                    }
-                }
-                .padding(.vertical, 4)
-            }
-            .scrollClipDisabled()
         }
     }
 }
