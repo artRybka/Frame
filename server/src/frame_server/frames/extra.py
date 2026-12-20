@@ -73,9 +73,13 @@ BACK_LATER = 300
 #: wake costs its batteries, and a playlist may stay empty for days.
 BACK_STEPS = (120, 300, 900, 3600)
 #: The firmware asks twice in one wake (his OpenPaper L's first picture,
-#: 2026-12-20: two questions 59 ms apart, EXPERIMENTS P1): a question
-#: this soon after the last is the same wake, told the same sleep and
-#: taken for no further step of `BACK_STEPS`.
+#: 2026-12-20: two questions 59 ms apart, EXPERIMENTS P1): of an
+#: ``http://`` address it first looks for a redirect (`getRedirect`, with
+#: the frame's headers and no ``If-None-Match``, the answer's body and
+#: its sleep not read), then asks for the picture. A question this soon
+#: after the last is the same wake, told the same sleep and taken for no
+#: further step of `BACK_STEPS`: before, the question that counts was
+#: always given the step after the one meant.
 TWICE = 10.0
 #: What a frame's wake takes besides its sleep: its start and its Wi-Fi,
 #: and the screen's change where it took a picture. Left out of what its
