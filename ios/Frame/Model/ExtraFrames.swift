@@ -135,6 +135,21 @@ struct ExtraFrameView: Codable, Hashable, Identifiable, Sendable {
         return .path("/api/frames/\(Self.escaped(frame.id))/picture?which=next&width=\(width)&v=\(Self.query(waitingPicture))")
     }
 
+    /// A work framed as this frame shows it, in its own colours: what the
+    /// crop screen lays its windows over (`ExtraFrameCrop`). `framing`:
+    /// cuts to try in place of the kept ones; `version` changes the
+    /// address, so a picture kept from before another cut is not shown.
+    func cutPreviewRef(itemID: String, framing: FramingCrops?, version: String, width: Int = 1000) -> ImageRef {
+        var path = "/api/frames/\(Self.escaped(frame.id))/framing/\(Self.escaped(itemID))/preview"
+            + "?width=\(width)&v=\(Self.query(version))"
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        if let framing, let data = try? encoder.encode(framing) {
+            path += "&framing=" + Self.query(String(decoding: data, as: UTF8.self))
+        }
+        return .path(path)
+    }
+
     private static func query(_ value: String) -> String {
         value.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? value
     }

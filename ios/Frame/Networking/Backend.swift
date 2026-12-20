@@ -467,6 +467,14 @@ protocol FrameBackend: Sendable {
     func readExtraFrameInks(id: String, token: String, charted: Bool) async throws -> InksRead
     /// Back to the inks as its maker measured them.
     func forgetExtraFrameInks(id: String) async throws -> ExtraFrameView
+    /// How a work is cut on a further frame's own canvas, as `framing`
+    /// says it for the main frame's (`automatic`: as it would be with no
+    /// cut of that frame's own; nothing changes).
+    func extraFrameFraming(id: String, itemID: String, automatic: Bool) async throws -> FramingView
+    /// The work's cut for frames of that one's shape kept: one crop, the
+    /// part shown over the whole frame or the passe-partout's window.
+    func saveExtraFrameFraming(id: String, itemID: String, crops: [Crop]) async throws -> FramingView
+    func resetExtraFrameFraming(id: String, itemID: String) async throws -> FramingView
     /// The newest server image next to the running one (Synology).
     func serverUpdate() async throws -> ServerUpdate
     /// The helper looks for a new image now.

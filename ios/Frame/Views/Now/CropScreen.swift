@@ -33,12 +33,18 @@ struct CropScreen: View {
     /// empty place for a frame before this screen was up). Until then the
     /// frame here lies on it casting no shadow, so the two don't darken.
     var onOpen: (() -> Void)?
+    /// The crop it would have with none saved, where that is not the main
+    /// frame's to say (a further frame's canvas, `ExtraFrameCrop`).
+    var automatic: (() async throws -> FramingView)?
+    /// What is said under the picture once the crop is changed, where the
+    /// frame it is cropped for is not the main one.
+    var savedHint: String?
 
     init(
         itemID: String, preview: ImageRef?, aspectRatio: CGFloat, placeholder: Color = Theme.mat,
         onFrame: Bool = false, draft: Binding<FramingDraft>, save: @escaping () async -> Bool, home: CGRect? = nil,
         previewLoaded: ImageRef? = nil, onOpen: (() -> Void)? = nil, onClose: (() -> Void)? = nil,
-        homeGrow: CGFloat = 1
+        homeGrow: CGFloat = 1, automatic: (() async throws -> FramingView)? = nil, savedHint: String? = nil
     ) {
         self.itemID = itemID
         self.preview = preview
@@ -50,6 +56,8 @@ struct CropScreen: View {
         self.home = home
         self.onOpen = onOpen
         self.onClose = onClose
+        self.automatic = automatic
+        self.savedHint = savedHint
         // The preview the parent shows already: the windows are up from
         // the first frame, not dropped in halfway through the flight with
         // "Wczytuję podgląd…" over it for a moment.
@@ -96,6 +104,10 @@ struct CropScreen: View {
 
     private var ready: Bool { draft.view?.windows.isEmpty == false }
 
+    /// Opened from no preview to fly out of: the frame comes and goes
+    /// with the page, not before it.
+    private var fades: Bool { home == nil && onOpen == nil }
+
     var body: some View {
         VStack(spacing: 14) {
             header
@@ -123,7 +135,7 @@ struct CropScreen: View {
                 // Cast after the turn, so it keeps falling down.
                 .frameShadow(away)
                 .modifier(AtHome(move: atHome ? homeMove(in: geo) : nil))
-                .opacity(gone ? 0 : 1)
+                .opacity(gone || fades && !shown ? 0 : 1)
                 .frame(width: geo.size.width, height: geo.size.height)
                 .overlay {
                     if loaded != preview, !closing {
@@ -185,6 +197,11 @@ struct CropScreen: View {
         }
         .presentationBackground(.clear)
         .onAppear { if original == nil { original = draft } }
+        .onChange(of: ready) { _, came in
+            // The crop came in under the open screen (`ExtraFrameCrop`):
+            // that, not the empty draft, is what "Anuluj" goes back to.
+            if came, original?.view == nil { original = draft }
+        }
         .onChange(of: preview, initial: true) { latest = preview }
         .task {
             // One frame on the preview first, so it is seen to come out of it.
@@ -250,6 +267,7 @@ struct CropScreen: View {
         guard draft.changed else {
             return "Przesuń obraz palcem albo rozsuń dwa palce, żeby go wykadrować."
         }
+        if let savedHint { return savedHint }
         return onFrame
             ? "Po zapisaniu ramka od razu pokaże nowy kadr."
             : "Zapisany kadr ramka pokaże, gdy obraz trafi na nią w tym ustawieniu."
@@ -317,7 +335,12 @@ struct CropScreen: View {
         guard let view = draft.view else { return }
         let key = draft.key
         do {
-            let auto = try await model.backend.framing(itemID: itemID, orientation: view.orientation, automatic: true)
+            let auto: FramingView
+            if let automatic {
+                auto = try await automatic()
+            } else {
+                auto = try await model.backend.framing(itemID: itemID, orientation: view.orientation, automatic: true)
+            }
             guard key == draft.key, auto.windows.count == draft.crops.count else { return }
             draft.automatic = auto.windows.map(\.crop)
             draft.crops = auto.windows.map(\.crop)

@@ -18,6 +18,8 @@ struct ExtraFramePage: View {
     @State private var showingInks = LaunchRoute.screen == "extra-inks"
     @State private var confirmingRemove = false
     @State private var saving = false
+    /// `-screen extra-crop` has opened the crop screen (CI screenshots).
+    @State private var routed = false
 
     private var view: ExtraFrameView? { model.extraFrame(id) }
 
@@ -69,6 +71,11 @@ struct ExtraFramePage: View {
             if model.isOwner, model.playlists.isEmpty { Task { await model.refreshPlaylists() } }
         }
         .onChange(of: view?.frame) { _, new in follow(new) }
+        .onChange(of: view?.current?.id, initial: true) { _, _ in
+            guard LaunchRoute.screen == "extra-crop", !routed, let view, let item = view.current else { return }
+            routed = true
+            model.extraCrop = ExtraCropAsk(frame: view, item: item)
+        }
         .sheet(isPresented: $showingInks) {
             if let view { ExtraFrameInksSheet(id: view.id) }
         }
@@ -126,6 +133,14 @@ struct ExtraFramePage: View {
         HStack(spacing: 18) {
             FramedArtwork(ref: view.pictureRef(width: 800), aspectRatio: view.aspect, placeholder: Theme.matWhite)
                 .frame(width: view.frame.upright ? 108 : 150)
+                // Tapped, the work on it is cropped for this frame's shape,
+                // as the main frame's preview on Ramka is.
+                .onTapGesture {
+                    guard !model.isGuest, let item = view.current else { return }
+                    CropScreen.present { model.extraCrop = ExtraCropAsk(frame: view, item: item) }
+                }
+                .accessibilityAddTraits(!model.isGuest && view.current != nil ? .isButton : [])
+                .accessibilityHint(Text(!model.isGuest && view.current != nil ? "Otwiera kadrowanie dla tej ramki" : ""))
             VStack(alignment: .leading, spacing: 4) {
                 Eyebrow(view.kindName)
                 Text(bound: view.frame.name)
@@ -287,7 +302,13 @@ struct ExtraFramePage: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .contextMenu { WorkMenu(item: item, beside: view.id) }
+                .contextMenu {
+                    if !model.isGuest {
+                        ExtraCropButton(frame: view, item: item)
+                        Divider()
+                    }
+                    WorkMenu(item: item, beside: view.id)
+                }
             } else {
                 Eyebrow("Na ramce")
                 Text(bound: view.currentWhat == "chart" ? "Plansza barw" : "Jeszcze nic")
@@ -308,6 +329,10 @@ struct ExtraFramePage: View {
                                 .buttonStyle(ActionButtonStyle(wide: false, compact: true))
                         }
                     } else if !view.upcoming.isEmpty || view.current != nil {
+                        if let item = view.current {
+                            ExtraCropButton(frame: view, item: item, title: "Kadruj")
+                                .buttonStyle(ActionButtonStyle(wide: false, compact: true))
+                        }
                         Button("Następne dzieło", systemImage: "forward.end") {
                             Task { await model.nextOnExtraFrame(view) }
                         }

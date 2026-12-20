@@ -413,15 +413,21 @@ enum DemoFraming {
     }
 
     /// File URL of the framed preview; rendered once per framing and cached.
-    static func framed(_ id: String, art: Art, settings: FrameSettings, crops: Crops?) -> URL? {
-        let pres = art.isPhoto ? settings.photo : settings.art
+    /// `canvas` and `presentation`: a further frame's (`DemoBackend.extraFramed`),
+    /// in place of the main frame's by `settings`.
+    static func framed(
+        _ id: String, art: Art, settings: FrameSettings, crops: Crops?,
+        canvas: CGSize? = nil, presentation: Presentation? = nil
+    ) -> URL? {
+        let pres = presentation ?? (art.isPhoto ? settings.photo : settings.art)
         let stem = stem(id)
         let board = switch pres.mat {
         case "picture": art.tint ?? matColor("cream")
         case "picture_dark": art.darkTint ?? deep(art.tint ?? matColor("cream"))
         default: matColor(pres.mat)
         }
-        let key = [settings.orientation, pres.key, art.caption, "\(art.text)", "\(board)", "\(String(describing: crops))"].joined(separator: "|")
+        let size = canvas ?? Self.canvas(settings.orientation)
+        let key = [settings.orientation, pres.key, art.caption, "\(art.text)", "\(board)", "\(String(describing: crops))", "\(size)"].joined(separator: "|")
         let directory = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("DemoFrames", isDirectory: true)
         let output = directory.appendingPathComponent("\(stem)-\(settings.orientation)-\(pres.fit)-\(fnv(key)).jpg")
@@ -430,7 +436,6 @@ enum DemoFraming {
         else { return nil }
         let white = isDark(board)
 
-        let size = canvas(settings.orientation)
         let pixels = CGSize(width: cgImage.width, height: cgImage.height)
         let layout = plan(
             pixels, canvas: size, presentation: pres, caption: pres.label && !art.caption.isEmpty, crops: crops, text: art.text
