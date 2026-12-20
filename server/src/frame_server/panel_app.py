@@ -19,12 +19,12 @@ alone leaves the screen as it is, while the app at every start drew its
 picture again (~40 s of blinking). So for such a sleep the app sets the
 alarms for every economy check up to the next change at once. Left alone
 at a check with nothing new the panel draws Samsung's loading screen by
-itself and goes back to sleep in the middle of it (2026-12-20: the picture
-gone, a dim screen with the loading dots), so the server starts the app at
-every check too (``CHECK_REDRAWS``). At the last of those alarms the app
-sets the next ones (and Tizen's alarm for it, so it starts by itself, PLAN
-2.6j). Its new page is white, so at every start the server has it draw its
-picture again (``redraw``).
+itself and went back to sleep in the middle of it (2026-12-20: the picture
+gone, a dim screen with the loading dots); starting the app at every check
+(``CHECK_REDRAWS``) would redraw the picture each time, and is off. At the
+last of those alarms the app sets the next ones (and Tizen's alarm for it,
+so it starts by itself, PLAN 2.6j). Its new page is white, so at every
+start the server has it draw its picture again (``redraw``).
 
 With ``base_screen_resolution`` "always" in its config.xml the app's page is
 2560x1440, so it gets the very picture the Mobile source shows (passthrough
@@ -127,10 +127,14 @@ EMPTY_SLEEP = False
 # loading screen by itself some 4 min after it woke and went to sleep ~5.5
 # min after it woke, in the middle of it (2026-12-20, 16:00 and 18:00 local:
 # a flat yellow, then a dim brown-grey screen with the loading dots, the
-# picture gone). So the app is started at every check of a sleep with the
-# Wi-Fi off, as at a change: it draws the picture again and puts the panel
-# to sleep itself, which never cut a refresh short on the camera.
-CHECK_REDRAWS = True
+# picture gone). Starting the app at every check of a sleep with the Wi-Fi
+# off, as at a change, would have it draw the picture again and put the
+# panel to sleep itself, which never cut a refresh short on the camera; but
+# a check with nothing new is not to touch the screen at all (Mateusz
+# 2026-12-20 19:28 UTC: "pobudki na sprawdzenie … nie powinny ruszać ekranu
+# jeżeli nie ma zmiany obrazu"), so it stays off and the checks are off in
+# his settings until a check is seen to leave the screen alone.
+CHECK_REDRAWS = False
 EMPTY_CHECK_FOR = timedelta(minutes=3)
 # Woken by its alarm this long before a change (the alarm rings 20-40 s
 # early, the panel's clock ran 138 s fast on 2026-11-06): the change is

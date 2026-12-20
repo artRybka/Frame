@@ -531,12 +531,9 @@ def _ms(text: str) -> int:
     return int(_at(text).timestamp() * 1000)
 
 
-async def test_every_check_of_a_sleep_without_the_wifi_starts_the_app(
+async def test_a_check_with_nothing_new_leaves_the_panel_asleep(
     tmp_path: Path, server_ssl: ssl.SSLContext
 ) -> None:
-    """Left alone at a check with nothing new, the panel drew Samsung's
-    loading screen and slept in the middle of it (2026-12-20): the app is
-    started at every check, draws the picture again and puts it to sleep."""
     panel = FakePanel(server_ssl)
     await panel.start()
     try:
@@ -564,19 +561,28 @@ async def test_every_check_of_a_sleep_without_the_wifi_starts_the_app(
             _ms("2026-10-28T19:00"),
         ]
 
-        # Nothing new at 14:00: started all the same.
+        # Nothing new at 14:00: the app is not started, the cold-booted panel
+        # goes back to sleep by itself and no wake is missed.
         await service.power.tick(_at("2026-10-28T14:01:10"))
-        assert panel.received == START
+        await service.power.tick(_at("2026-10-28T14:10"))
+        assert panel.received == []
         assert app.state.missed_wake is None
+        assert app.wakes_at(_at("2026-10-28T14:10")) == _at("2026-10-28T16:00")
 
-        # A new picture while it sleeps: started at the next check too.
+        # A new picture while it sleeps: started at the next check.
         service.store.publish(b"png", "png", title="Słoneczniki")
         await service.power.tick(_at("2026-10-28T16:01:10"))
-        assert panel.received == START * 2
+        assert panel.received == START
         new = service.store.current()
         assert new is not None
         app.report("shown", {"file_id": new.file_id})
         assert app.state.shown == new.file_id
+
+        # Shown: 18:00 is left alone, the last alarm (19:00) never is.
+        await service.power.tick(_at("2026-10-28T18:01:10"))
+        assert panel.received == START
+        await service.power.tick(_at("2026-10-28T19:01:10"))
+        assert panel.received == START * 2
     finally:
         await panel.stop()
 
@@ -601,16 +607,16 @@ def test_an_alarm_ringing_minutes_early_is_no_button(tmp_path: Path) -> None:
     app.state.slept_at = _at("2026-10-28T12:00").isoformat()
     early = _at("2026-10-28T13:57:45")
     assert not app._button_wake(early)
-    assert app._rung(early + panel_app_module.RING_EARLY) == _at("2026-10-28T14:00")
 
 
 async def test_an_alarm_of_an_older_plan_is_no_button(
-    tmp_path: Path, server_ssl: ssl.SSLContext
+    tmp_path: Path, server_ssl: ssl.SSLContext, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Alarms cannot be cancelled: the 20:00 check, out of the plan since the
     checks were turned off at 18:48, rang all the same (2026-12-20). It is
     no button, and the app is started at it so the panel does not cut its
-    own loading screen short."""
+    own loading screen short (with ``CHECK_REDRAWS``)."""
+    monkeypatch.setattr(panel_app_module, "CHECK_REDRAWS", True)
     panel = FakePanel(server_ssl)
     await panel.start()
     try:
@@ -1041,7 +1047,8 @@ async def test_the_button_is_looked_for_in_any_sleep_without_wifi(
 ) -> None:
     """After the button the launcher seldom starts the app: in the economy
     mode and asleep by itself without the Wi-Fi the server looks for the
-    panel too, but not around an alarm (a check starts the app anyway)."""
+    panel too, but not around an alarm (a check with nothing new is left
+    alone)."""
     panel = FakePanel(server_ssl)
     await panel.start()
     try:
@@ -1063,9 +1070,7 @@ async def test_the_button_is_looked_for_in_any_sleep_without_wifi(
         await service.power.tick(_at("2026-10-28T12:03"))
         assert panel.received == []  # just put to sleep
         await service.power.tick(_at("2026-10-28T14:05"))
-        assert panel.received == START  # the 14:00 check: it redraws
-        panel.received.clear()
-        app.answer(hello, now=_at("2026-10-28T14:06"))  # and sleeps again
+        assert panel.received == []  # the 14:00 check
         # Answering MDC although nothing rang: the button.
         await service.power.tick(_at("2026-10-28T15:00"))
         assert panel.received == START
