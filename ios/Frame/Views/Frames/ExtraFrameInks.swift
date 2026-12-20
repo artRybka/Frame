@@ -49,7 +49,7 @@ struct ExtraFrameInksSheet: View {
     private func now(_ view: ExtraFrameView) -> some View {
         Card {
             HStack(spacing: 14) {
-                InkDots(inks: view.inks, size: 26)
+                FrameInkDots(inks: view.inks, size: 26)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(bound: view.calibratedAt == nil ? "Farby producenta" : "Farby zmierzone")
                         .font(.headline)
@@ -122,7 +122,7 @@ struct ExtraFrameInksSheet: View {
         if let read {
             Divider()
             HStack(spacing: 14) {
-                InkDots(inks: read.inks, size: 26)
+                FrameInkDots(inks: read.inks, size: 26)
                 Text(bound: "Farby odczytane.")
                     .font(.headline)
                     .foregroundStyle(Theme.ink)

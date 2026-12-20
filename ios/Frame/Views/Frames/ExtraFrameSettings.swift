@@ -260,7 +260,7 @@ struct ExtraLookSection: View {
                 Divider()
                 Button(action: calibrate) {
                     HStack(spacing: 12) {
-                        InkDots(inks: view.inks)
+                        FrameInkDots(inks: view.inks)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(bound: "Kalibracja farb").foregroundStyle(Theme.ink)
                             Text(bound: view.calibratedAt == nil ? "farby producenta" : "farby zmierzone skanem")

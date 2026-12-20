@@ -219,7 +219,7 @@ struct ExtraFramePage: View {
     @ViewBuilder private func inksTile(_ view: ExtraFrameView) -> some View {
         let tile = StatusTile(title: "Farby", badge: model.isOwner ? TileBadge(systemImage: "chevron.right") : nil) {
             VStack(alignment: .leading, spacing: 8) {
-                InkDots(inks: view.inks)
+                FrameInkDots(inks: view.inks)
                 Text(bound: view.calibratedAt == nil ? "Producenta" : "Zmierzone")
                     .font(.headline)
                     .foregroundStyle(Theme.ink)
@@ -337,7 +337,7 @@ struct ExtraFramePage: View {
 }
 
 /// A frame's inks as round samples, overlapping a little.
-struct InkDots: View {
+struct FrameInkDots: View {
     let inks: [InkSwatch]
     var size: CGFloat = 18
 
