@@ -67,12 +67,26 @@ SOON = timedelta(minutes=20)
 BACK_FOR_IT = 120
 #: Its change was due and nothing was drawn: it tries again after this.
 BACK_LATER = 300
+#: A frame told to come back and given nothing new comes back after longer
+#: each time (seconds), and after the last at its own hours again: every
+#: wake costs its batteries, and a playlist may stay empty for days.
+BACK_STEPS = (120, 300, 900, 3600)
+#: What a frame's wake takes besides its sleep: its start and its Wi-Fi,
+#: and the screen's change where it took a picture. Left out of what its
+#: clock is learnt from.
+WAKE_TAKES = 8
+CHANGE_TAKES = 30
 #: Sleeps from which the frame's clock is learnt, and what is believed of it.
 CLOCK_FROM = 3600
 CLOCK_RANGE = (0.9, 1.1)
 #: Under this many millivolts the firmware no longer changes the picture
 #: (4.0 V); told of a little before.
 BATTERY_LOW = 4400
+#: The batteries' level for the app: none of it left where the firmware
+#: stops (four cells at 1.0 V), all of it at four fresh alkaline cells'
+#: 1.5 V. A rough measure: cells of another kind start lower.
+BATTERY_EMPTY = 4000
+BATTERY_FULL = 6000
 #: A frame is late once its wake is this long past, and its clock's leave.
 LATE = timedelta(minutes=30)
 LATE_SHARE = 0.06
@@ -159,14 +173,25 @@ class Calibration:
     def __init__(self, path: Path) -> None:
         self.path = path
 
-    def palette(self) -> Palette | None:
+    def palette(self, mixed: bool = False) -> Palette | None:
+        """The inks by their plain fields; ``mixed``: as they tell the
+        chart's mixed fields best, where that was read."""
         if not self.path.is_file():
             return None
         try:
-            return Palette.from_json(json.loads(self.path.read_text())["palette"])
+            kept = json.loads(self.path.read_text())
+            if mixed and kept.get("mixed"):
+                return Palette.from_json(kept["mixed"])
+            return Palette.from_json(kept["palette"])
         except (ValueError, KeyError, OSError) as err:
             log.warning("frame inks at %s unreadable: %s", self.path, err)
             return None
+
+    def has_mixed(self) -> bool:
+        try:
+            return bool(self.path.is_file() and json.loads(self.path.read_text()).get("mixed"))
+        except (ValueError, OSError):
+            return False
 
     def at(self) -> str | None:
         if not self.path.is_file():
@@ -185,6 +210,9 @@ class ExtraFrames:
         self.folder = data / "frames"
         self._lock = threading.RLock()  # the list and every frame's state
         self._drawing: dict[str, threading.Lock] = {}
+        #: Frames a picture to be shown at once is being drawn for: taken
+        #: off the line already, not waiting yet.
+        self._at_once: set[str] = set()
         self._frames: dict[str, ExtraFrame] | None = None
         self._states: dict[str, FrameState] = {}
 
@@ -228,7 +256,8 @@ class ExtraFrames:
         return self.kind(frame).canvas(frame.upright)
 
     def palette(self, frame: ExtraFrame) -> Palette:
-        return self._calibration(frame.id).palette() or self.kind(frame).palette
+        read = self._calibration(frame.id).palette(frame.inks_mixed)
+        return read or self.kind(frame).palette
 
     def _calibration(self, frame_id: str) -> Calibration:
         return Calibration(self._dir(frame_id) / "inks.json")
@@ -323,7 +352,7 @@ class ExtraFrames:
             self._load()[frame_id] = new
             self._save()
             state = self.state(frame_id)
-            looks = ("upright", "flipped", "art", "photo", "look")
+            looks = ("upright", "flipped", "art", "photo", "look", "inks_mixed")
             if any(getattr(old, k) != getattr(new, k) for k in looks):
                 self._again(new, state)
             elif (old.playlist_id, old.shuffle) != (new.playlist_id, new.shuffle):
@@ -468,6 +497,21 @@ class ExtraFrames:
             state = self.state(frame.id)
             if state.current is None or not self.file(frame.id, "current").is_file():
                 self._notice(frame)
+            if not any(name.lower().startswith("x-openpaper-") for name in headers):
+                # Not the frame (a browser, the maker's page trying the
+                # address): what the frame shows, and nothing changes.
+                shown = state.current
+                assert shown is not None
+                made = _parse(shown.drawn_at) or now
+                return Answer(
+                    frame_id=frame.id,
+                    status=200,
+                    path=self.file(frame.id, "current"),
+                    etag=shown.etag,
+                    modified=format_datetime(made.astimezone(UTC), usegmt=True),
+                    sleep=BACK_LATER,
+                    draw=False,
+                )
             seen = _seen(headers, now)
             self._learn_clock(frame, state, seen, now)
             self._change_if_due(frame, state, seen, now)
@@ -510,7 +554,10 @@ class ExtraFrames:
             return
         if state.slept < CLOCK_FROM:
             return
-        ratio = (now - slept_at).total_seconds() / state.slept
+        took = WAKE_TAKES
+        if state.seen is not None and state.seen.status == 200:
+            took += CHANGE_TAKES  # it changed its screen before it slept
+        ratio = ((now - slept_at).total_seconds() - took) / state.slept
         if not CLOCK_RANGE[0] <= ratio <= CLOCK_RANGE[1]:
             return  # a wake missed, or not the sleep it was sent
         learnt = 0.5 * state.clock + 0.5 * ratio
@@ -555,6 +602,7 @@ class ExtraFrames:
             state.history = [*state.history, current.item_id][-HISTORY_KEPT:]
         state.current = ahead.model_copy(update={"now": False, "taken_at": None})
         state.ahead = None
+        state.back = 0
         state.last_change_at = _iso(now)
         if ahead.item_id is not None and ahead.what == "work":
             state.shown[ahead.item_id] = _iso(now)
@@ -576,11 +624,26 @@ class ExtraFrames:
             wake = min(wake, check)
         seconds = (wake - now).total_seconds()
         current = state.current
-        coming = state.at_once is not None or state.chart or state.skip
-        if coming or (current is not None and current.what == "notice"):
-            seconds = min(seconds, BACK_FOR_IT)  # a picture is being drawn for it
-        elif seconds < BACK_LATER:
-            seconds = BACK_LATER  # its change was due and nothing was ready
+        coming = state.at_once is not None or state.chart or state.skip or frame.id in self._at_once
+        first = current is not None and current.what == "notice"
+        if coming or first or seconds < BACK_LATER:
+            # A picture is being drawn for it, or its change was due and
+            # nothing was ready: back soon, later each time.
+            if state.back < len(BACK_STEPS):
+                step = BACK_STEPS[state.back]
+                if not (coming or first):
+                    step = max(step, BACK_LATER)
+                seconds = min(seconds, step) if seconds >= BACK_LATER else step
+                state.back += 1
+            elif seconds < BACK_LATER:
+                # Nothing to show for an hour and more: this change is let go.
+                change = next_change(now, frame, tz)
+                state.next_change_at = _iso(change)
+                check = next_check(now + timedelta(seconds=SLEEP_LEAST), frame, tz)
+                wake = min(change, check) if check is not None else change
+                seconds = (wake - now).total_seconds()
+        else:
+            state.back = 0
         return int(min(max(seconds / state.clock, SLEEP_LEAST), SLEEP_MOST))
 
     # -- drawing ahead --------------------------------------------------------
@@ -764,6 +827,20 @@ class ExtraFrames:
                 self._keep(frame_id)
                 if item is None:
                     return False
+            if now:
+                self._at_once.add(frame_id)
+        try:
+            return self._drawn(frame, item, now, what, version)
+        finally:
+            with self._lock:
+                self._at_once.discard(frame_id)
+
+    def _drawn(
+        self, frame: ExtraFrame, item: Item | None, now: bool, what: str, version: int
+    ) -> bool | None:
+        """The picked work (or the chart) drawn and put to wait (the slow
+        half of :meth:`_draw_once`, outside the lock)."""
+        frame_id = frame.id
         try:
             if item is None:
                 palette = self.kind(frame).palette  # the chart is read against the maker's
@@ -777,7 +854,7 @@ class ExtraFrames:
                 "frame %s: %s could not be drawn: %s", frame.name, item.id if item else what, err
             )
             with self._lock:
-                self.state(frame_id).last_error = f"{title if item else what}: {err}"[:300]
+                self.state(frame_id).last_error = f"{item.title if item else what}: {err}"[:300]
                 self._keep(frame_id)
             return None if item is not None else False  # the next of the line
         data = made.file(self.kind(frame), frame.flipped)
@@ -852,22 +929,31 @@ class ExtraFrames:
             raise chart.ChartError(
                 "Wśród ostatnich skanów w Kolekcji prywatnej nie ma planszy barw tej ramki."
             )
+        bright = self._scan_bright(source)
         # The chart was drawn for the frame as it hung then: either way up.
         reading: chart.Reading | None = None
         error: chart.ChartError | None = None
         for upright in (frame.upright, not frame.upright):
             try:
                 name = f"{kind.id}-{frame.id}"
-                reading = chart.read(photo, kind.canvas(upright), kind.palette, name)
+                reading = chart.read(photo, kind.canvas(upright), kind.palette, name, bright)
                 break
             except chart.ChartError as err:
                 error = error or err
         if reading is None:
             raise error or chart.ChartError("Nie udało się odczytać planszy.")
+        if bright is None:
+            reading.warnings.append(
+                "Nie wiem, z jaką jasnością zrobiono ten skan: przyjąłem „światło karty” "
+                "(środek suwaka jasności). Jeśli suwak stał gdzie indziej, zeskanuj planszę "
+                "jeszcze raz i odczytaj farby od razu."
+            )
         kept = {
             "at": _iso(utcnow()),
             "item_id": source.id,
+            "bright": bright,
             "palette": reading.palette.to_json(),
+            "mixed": reading.mixed.to_json() if reading.mixed is not None else None,
             "plain": {name: list(rgb) for name, rgb in reading.plain.items()},
             "off": reading.off,
             "fitted": reading.fitted,
@@ -884,10 +970,32 @@ class ExtraFrames:
             frame.name,
             source.id,
             reading.off,
-            "all fields" if reading.fitted else "the plain fields",
+            "its mixed fields agree" if reading.fitted else "its mixed fields lie apart",
             ", ".join(f"{c.name} {c.perceived}" for c in reading.palette.colors),
         )
         return reading
+
+    def _scan_bright(self, item: Item) -> float | None:
+        """How light the phone made the scan ``item`` came of (0: as its
+        colour chart measured it), by the note kept with what the scan was
+        made of; None where there is none (a scan older than two weeks,
+        a photograph that was no scan)."""
+        try:
+            for scan in self.service.own_works.kept_sources():
+                if scan.get("item") != item.id:
+                    continue
+                note = scan.get("note")
+                note = note if isinstance(note, dict) else {}
+                inner = note.get("note")
+                inner = inner if isinstance(inner, dict) else {}
+                value = note.get("bright", inner.get("bright"))
+                if isinstance(value, int | float):
+                    return float(value)
+                if "balance" in note or "balance" in inner:
+                    return 0.0  # no colour chart beside it: nothing was lit
+        except Exception as err:
+            log.info("frame inks: the scan's note of %s unreadable: %s", item.id, err)
+        return None
 
     def _after_chart(self, frame: ExtraFrame, state: FrameState) -> None:
         """New inks: what waited is drawn again, and the work the chart
@@ -951,6 +1059,10 @@ class ExtraFrames:
             and not seen.usb
             and seen.battery_mv < BATTERY_LOW
         )
+        level = None
+        if seen is not None and seen.battery_mv is not None and not seen.usb:
+            share = (seen.battery_mv - BATTERY_EMPTY) / (BATTERY_FULL - BATTERY_EMPTY)
+            level = round(100 * min(max(share, 0.0), 1.0))
         return FrameView(
             frame=frame,
             kind_name=self.kind(frame).name,
@@ -963,6 +1075,7 @@ class ExtraFrames:
             taken_at=current.taken_at if current is not None else None,
             waiting=summary(waiting.item_id) if waiting is not None else None,
             waiting_what=waiting.what if waiting is not None else None,
+            waiting_picture=waiting.etag if waiting is not None else None,
             upcoming=upcoming,
             queued=[s.id for s in upcoming if s.id in asked],
             last_change_at=state.last_change_at,
@@ -971,7 +1084,9 @@ class ExtraFrames:
             seen=seen,
             missed=wake is not None and now > wake + leave,
             battery_low=low,
+            battery_level=level,
             calibrated_at=self._calibration(frame.id).at(),
+            inks_mixed_read=self._calibration(frame.id).has_mixed(),
             inks=[InkSwatch(name=c.name, rgb=c.perceived) for c in palette.colors],
             last_error=state.last_error,
         )

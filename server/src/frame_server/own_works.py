@@ -188,6 +188,8 @@ _SOURCE_FILE = re.compile(
 SOURCE_BYTES = 200 << 20
 #: …and the most scans they are kept of: the oldest go first.
 SOURCES_MOST = 40
+#: Beside what a scan was made of: the id of the work it became.
+SOURCE_WORK = "work.txt"
 #: The most a scan the phone made itself may be as a file
 #: (:meth:`OwnWorks.merged_by_phone`): a JPEG of 48 MP is some ten
 #: megabytes.
@@ -1538,9 +1540,16 @@ class OwnWorks:
                 for p in sorted(folder.iterdir())
                 if _SOURCE_FILE.match(p.name)
             }
-            found.append(
-                {"token": folder.name, "at": folder.stat().st_mtime, "note": note, "files": files}
-            )
+            scan = {
+                "token": folder.name,
+                "at": folder.stat().st_mtime,
+                "note": note,
+                "files": files,
+            }
+            with contextlib.suppress(OSError):
+                # The work the scan became (:meth:`_note_source`).
+                scan["item"] = (folder / SOURCE_WORK).read_text().strip()
+            found.append(scan)
         return sorted(found, key=lambda scan: float(scan["at"]), reverse=True)
 
     def source_file(self, token: str, name: str) -> Path:
@@ -1779,6 +1788,7 @@ class OwnWorks:
             else:
                 item, bend, bright = self._made(token, corners, by, shape, balance, bright, text)
             self._note_work(token, item, balance, bend, bright)
+            self._note_source(token, item)
             self._done(path)
         with self._aheads_guard:
             self._aheads.pop(token, None)
@@ -2061,6 +2071,23 @@ class OwnWorks:
             note.write_text(json.dumps(info))
         except (OSError, ValueError):
             pass  # no scan: one photograph, or it is gone
+
+    def _note_source(self, token: str, item: Item) -> None:
+        """Which work a scan became, beside what the phone made it of
+        (:meth:`kept_sources`): its note says how the scan was made (how
+        light, of how many photographs), and a further frame's inks are
+        read from a scan by that (:mod:`.frames.chart`)."""
+        import os
+
+        folder = self.sources / token
+        if not folder.is_dir():
+            return  # one photograph, or what it was made of has not come
+        try:
+            age = folder.stat()
+            (folder / SOURCE_WORK).write_text(item.id)
+            os.utime(folder, (age.st_atime, age.st_mtime))  # as old as its scan
+        except OSError:
+            pass
 
     def _noting(self, item: Item) -> tuple[dict[str, Any] | None, list[str]]:
         """The newest kept scan that noted the work, its photographs still

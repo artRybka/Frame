@@ -5,6 +5,8 @@ and that nothing of it touches the main frame."""
 from __future__ import annotations
 
 import io
+import json
+import shutil
 import struct
 from datetime import UTC, datetime, timedelta
 
@@ -16,8 +18,16 @@ from fastapi.testclient import TestClient
 from PIL import Image
 
 from frame_server.frames import ExtraFrame, FrameUpdate, NewFrame, bmp, chart, inked
-from frame_server.frames.extra import BACK_FOR_IT, SLEEP_LEAST, SLEEP_MOST, next_change, next_check
+from frame_server.frames.extra import (
+    BACK_FOR_IT,
+    BACK_STEPS,
+    SLEEP_LEAST,
+    SLEEP_MOST,
+    next_change,
+    next_check,
+)
 from frame_server.frames.kinds import INK_CODES, OPENPAPER_L
+from frame_server.imaging import brightness
 from frame_server.imaging.color import linear_to_u8
 from frame_server.imaging.layout import Orientation, canvas_size
 from frame_server.imaging.pipeline import LayoutSettings, plan_for
@@ -183,6 +193,26 @@ def test_the_inks_are_read_from_a_photograph_of_the_chart(upright: bool) -> None
         assert colour.device == PALETTE.colors[PALETTE.index(colour.name)].device
 
 
+def test_a_scan_made_darker_is_read_as_the_chart_measured_it() -> None:
+    canvas = KIND.canvas(False)
+    made = chart.draw(canvas, PALETTE)
+    true = PALETTE.perceived_linear().astype(np.float64)
+    photo = _photographed(made, true)
+    as_measured = chart.read(photo, canvas, PALETTE, "test")
+    # The phone shows a scan with deeper dark tones unless he moves the
+    # slider: the inks' black would be read darker than it is.
+    deeper = brightness.apply(photo, brightness.DEFAULT)
+    wrong = chart.read(deeper, canvas, PALETTE, "test")
+    black = PALETTE.index("black")
+    assert (
+        wrong.palette.colors[black].perceived[1]
+        < as_measured.palette.colors[black].perceived[1] - 4
+    )
+    right = chart.read(deeper, canvas, PALETTE, "test", brightness.DEFAULT)
+    for got, want in zip(right.palette.colors, as_measured.palette.colors, strict=True):
+        assert np.abs(np.array(got.perceived) - np.array(want.perceived)).max() <= 2
+
+
 def test_a_photograph_of_something_else_is_no_chart() -> None:
     photo = Image.open(io.BytesIO(jpeg_bytes((200, 180, 150), (1200, 900))))
     assert not chart.has_chart(photo)
@@ -323,6 +353,7 @@ def test_a_work_sent_from_the_app_waits_for_the_next_wake(service) -> None:
     assert state.queue[0] == was_next  # its turn is not lost
     view = service.frames.view(frame, NOON)
     assert view.waiting is not None and view.waiting.id == sent.id
+    assert view.waiting_picture == service.frames.state(frame.id).ahead.etag
     # Whatever the hour, and its changes stay where they were.
     got = _asks(service, frame, NOON + timedelta(hours=2), etag=first.etag)
     state = service.frames.state(frame.id)
@@ -346,6 +377,86 @@ def test_while_a_sent_work_is_drawn_the_frame_comes_back_soon(service) -> None:
     service.frames.show(frame.id, works[0].id)  # not drawn yet
     waits = _asks(service, frame, NOON + timedelta(minutes=5), etag=first.etag)
     assert waits.status == 304 and waits.sleep == BACK_FOR_IT and waits.draw
+
+
+def test_a_frame_that_asks_while_its_picture_is_drawn_comes_back_for_it(
+    service, monkeypatch
+) -> None:
+    works = _works(service)
+    frame = service.frames.add(NewFrame(name="Kuchnia"))
+    service.frames.draw(frame.id)
+    first = _asks(service, frame, NOON)
+    service.frames.draw(frame.id)
+    sent = next(w for w in works if w.id != service.frames.state(frame.id).current.item_id)
+    service.frames.show(frame.id, sent.id)
+    render, asked = service.frames.render, []
+
+    def slow(frame_, item):
+        # The frame wakes while the work sent to it is drawn: off its
+        # line already, not waiting yet.
+        asked.append(_asks(service, frame, NOON + timedelta(minutes=5), etag=first.etag))
+        return render(frame_, item)
+
+    monkeypatch.setattr(service.frames, "render", slow)
+    assert service.frames.draw(frame.id)
+    assert asked[0].status == 304 and asked[0].sleep == BACK_FOR_IT
+    got = _asks(service, frame, NOON + timedelta(minutes=8), etag=first.etag)
+    assert got.status == 200 and service.frames.state(frame.id).current.item_id == sent.id
+
+
+def test_a_frame_with_nothing_to_show_is_not_woken_for_nothing(service) -> None:
+    # No works at all: nothing can be drawn for it.
+    frame = service.frames.add(NewFrame(name="Kuchnia"))
+    assert not service.frames.draw(frame.id)
+    at, sleeps = NOON, []
+    for _ in range(6):
+        answer = _asks(service, frame, at, wakeup="timer")
+        sleeps.append(answer.sleep)
+        at += timedelta(seconds=answer.sleep)
+    # Back soon for its first picture, later each time, then at its hours.
+    assert sleeps[:4] == list(BACK_STEPS)
+    assert sleeps[4] > 3600 and sleeps[5] > 3600
+    # A work comes: shown when it next asks, and the count starts anew.
+    _works(service)
+    assert service.frames.draw(frame.id)
+    got = _asks(service, frame, at)
+    assert got.status == 200 and service.frames.state(frame.id).current.what == "work"
+    assert service.frames.state(frame.id).back == 0
+
+
+def test_a_change_with_nothing_ready_is_let_go_after_a_while(service, monkeypatch) -> None:
+    _works(service)
+    frame = service.frames.add(NewFrame(name="Kuchnia"))
+    service.frames.draw(frame.id)
+    first = _asks(service, frame, NOON)
+    # Its hour comes, and nothing was drawn for it.
+    at = datetime(2026, 12, 21, 6, 0, 30, tzinfo=UTC)
+    assert service.frames.state(frame.id).ahead is None
+    sleeps = []
+    for _ in range(5):
+        answer = _asks(service, frame, at, etag=first.etag)
+        assert answer.status == 304
+        sleeps.append(answer.sleep)
+        at += timedelta(seconds=answer.sleep)
+    assert sleeps[:4] == [300, 300, 900, 3600]
+    assert sleeps[4] > 3600  # till the next day's hour
+
+
+def test_a_question_that_is_not_the_frames_changes_nothing(service) -> None:
+    _works(service)
+    frame = service.frames.add(NewFrame(name="Kuchnia"))
+    service.frames.draw(frame.id)
+    first = _asks(service, frame, NOON)
+    service.frames.draw(frame.id)
+    before = service.frames.state(frame.id).model_copy(deep=True)
+    # A browser, the maker's page trying the address: the day after, when
+    # the frame's change is due.
+    looked = service.frames.answer(
+        frame.token, {"user-agent": "Mozilla/5.0"}, NOON + timedelta(days=1)
+    )
+    assert looked is not None and looked.status == 200 and looked.etag == first.etag
+    assert not looked.draw
+    assert service.frames.state(frame.id) == before
 
 
 def test_the_button_shows_the_next_work(service) -> None:
@@ -468,6 +579,7 @@ def test_what_the_app_sees_of_a_frame(service) -> None:
     assert view.seen.battery_mv == 4300 and view.seen.rssi == -61
     assert view.seen.firmware == "0.1.54" and view.seen.wakeup == "timer"
     assert view.battery_low  # the firmware stops changing pictures at 4.0 V
+    assert view.battery_level == 15  # none left at 4.0 V, all at 6.0 V
     assert not view.missed
     assert view.upcoming and view.upcoming[0].id == service.frames.state(frame.id).ahead.item_id
     assert [ink.name for ink in view.inks] == PALETTE.names
@@ -501,9 +613,26 @@ def test_its_inks_are_read_from_the_newest_scan_of_its_chart(service, tmp_path) 
     scan = service.importer.add_upload(out.getvalue(), kind=ItemKind.OWN, title="Skan ramki")
     reading = service.frames.read_inks(frame.id)
     assert reading.palette.name == f"openpaper-l-{frame.id}"
+    # What the phone made that scan of says how light it was made.
+    sources = service.own_works.sources / "0123456789abcdef01234567"
+    sources.mkdir(parents=True)
+    (sources / "sources.json").write_text(json.dumps({"note": {"bright": -0.33}}))
+    (sources / "work.txt").write_text(scan.id)
+    assert service.frames._scan_bright(scan) == -0.33
+    shutil.rmtree(sources)
     green = service.frames.palette(frame).colors[PALETTE.index("green")].perceived
     assert green[1] < PALETTE.colors[PALETTE.index("green")].perceived[1] - 5
-    assert service.frames.view(frame).calibrated_at is not None
+    view = service.frames.view(frame)
+    assert view.calibrated_at is not None and view.inks_mixed_read
+    # No note of how light that scan was made: said, and taken as measured.
+    assert any("jasno" in w for w in reading.warnings)
+    # The inks as the mixed fields tell them are his to try on the frame.
+    plain = service.frames.palette(frame)
+    assert service.frames.palette(frame) == reading.palette
+    mixed = service.frames.update(frame.id, FrameUpdate(inks_mixed=True))
+    assert service.frames.palette(mixed) == reading.mixed
+    service.frames.update(frame.id, FrameUpdate(inks_mixed=False))
+    assert service.frames.palette(service.frames.get(frame.id)) == plain
     # The work the chart took the place of comes back, drawn by the new inks.
     service.frames.draw(frame.id)
     state = service.frames.state(frame.id)

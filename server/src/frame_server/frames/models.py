@@ -58,7 +58,10 @@ class ExtraFrame(BaseModel):
     avoid_repeat_days: int = Field(14, ge=0, le=365)
     #: Hung upright (the panel's own way) or lying (a quarter turned).
     upright: bool = False
-    #: Hung the other way up than the maker means it.
+    #: The picture turned half a turn more: for a frame that shows it
+    #: upside down (its firmware turns the picture by how it hangs, and
+    #: a frame lying the other way than the maker's page means is not
+    #: turned right).
     flipped: bool = False
     art: Show = Field(default_factory=Show)
     photo: Show = Field(default_factory=lambda: Show(fit="fill"))
@@ -66,6 +69,10 @@ class ExtraFrame(BaseModel):
     #: shows the next work.
     button_next: bool = True
     look: InkLook = Field(default_factory=InkLook)
+    #: Its inks, once read from its chart, are gone by as they tell the
+    #: chart's mixed fields best; False: as its plain fields show them.
+    #: His to compare on the frame.
+    inks_mixed: bool = False
 
     @field_validator("change_times")
     @classmethod
@@ -103,6 +110,7 @@ class FrameUpdate(BaseModel):
     photo: Show | None = None
     button_next: bool | None = None
     look: InkLook | None = None
+    inks_mixed: bool | None = None
 
 
 class Drawn(BaseModel):
@@ -163,6 +171,8 @@ class FrameState(BaseModel):
     #: How long the frame's second is (its sleep as it turned out over the
     #: sleep sent), learnt from its timer wakes.
     clock: float = 1.0
+    #: How many times running the frame was told to come back soon.
+    back: int = 0
     last_error: str | None = None
     #: Raised by every change of how the frame's pictures are drawn: a
     #: drawing begun before it is thrown away.
@@ -192,6 +202,8 @@ class FrameView(BaseModel):
     #: A picture waiting for the frame to wake (sent from the app).
     waiting: ItemSummary | None = None
     waiting_what: str | None = None
+    #: Changes with the waiting picture, as ``picture`` does.
+    waiting_picture: str | None = None
     upcoming: list[ItemSummary] = Field(default_factory=list)
     #: Those of ``upcoming`` added from the app.
     queued: list[str] = Field(default_factory=list)
@@ -203,7 +215,13 @@ class FrameView(BaseModel):
     #: The frame did not ask when it was to (its batteries, its Wi-Fi).
     missed: bool = False
     battery_low: bool = False
+    #: Its batteries' level, 0-100 (a rough measure); None on its cable,
+    #: or before it said.
+    battery_level: int | None = None
     #: Its inks were read from a scan of its chart, and when.
     calibrated_at: str | None = None
+    #: The chart's mixed fields were read too (``ExtraFrame.inks_mixed``
+    #: has something to go by).
+    inks_mixed_read: bool = False
     inks: list[InkSwatch] = Field(default_factory=list)
     last_error: str | None = None

@@ -23,6 +23,7 @@ import cv2
 import numpy as np
 from PIL import Image
 
+from ..imaging import brightness
 from ..imaging.color import linear_to_u8, u8_to_linear
 from ..imaging.palette import RGB, Palette, PaletteColor
 from .inked import Inked
@@ -159,8 +160,11 @@ def draw(canvas: tuple[int, int], palette: Palette) -> Inked:
 class Reading:
     """What a photograph of the chart told."""
 
-    #: The inks as the dither is to go by them.
+    #: The inks as their plain fields show them.
     palette: Palette
+    #: The inks as they tell every field best (the mixed ones too); None
+    #: where the mixed fields lie too far from the plain ones to go by.
+    mixed: Palette | None
     #: The plain fields alone, as photographed (white at the reference level).
     plain: dict[str, RGB]
     #: How far the fields lie from the fitted inks' mixes (linear light, RMS).
@@ -217,11 +221,24 @@ def _level(lin: np.ndarray) -> np.ndarray:
     return np.asarray(lin @ np.array([0.2126, 0.7152, 0.0722], dtype=np.float32))
 
 
+def unlit(light: np.ndarray, bright: float) -> np.ndarray:
+    """``light`` (linear, … × 3) as it was before a scan's brightness made
+    it ``bright`` (:func:`..imaging.brightness.lit`, undone): a scan shown
+    with deeper dark tones is no measurement of the inks' black."""
+    table = brightness.curve(bright).astype(np.float64)
+    table = np.maximum.accumulate(table)
+    seen = np.clip(light @ brightness.LUMA.astype(np.float64), 0.0, 1.0)
+    was = np.interp(seen, table, np.linspace(0.0, 1.0, len(table)))
+    gain = np.where(seen > 1e-6, was / np.maximum(seen, 1e-6), 1.0)
+    return np.asarray(np.clip(light * gain[..., None], 0.0, 1.0), dtype=np.float32)
+
+
 def measure(
-    photo: Image.Image, canvas: tuple[int, int], palette: Palette
+    photo: Image.Image, canvas: tuple[int, int], palette: Palette, bright: float | None = None
 ) -> tuple[list[Field], np.ndarray, np.ndarray]:
     """The chart's fields, each one's colour in the photograph (linear
-    light) and its unevenness."""
+    light) and its unevenness. ``bright``: how light the scan was made
+    (:mod:`..imaging.brightness`), taken back out first."""
     rgb = np.asarray(photo.convert("RGB"))
     found = _found(rgb)
     if len(found) < 3:
@@ -231,6 +248,8 @@ def measure(
     # The photograph laid on the canvas, a pixel a pixel.
     flat = cv2.warpPerspective(rgb, way, (w, h), flags=cv2.INTER_AREA | cv2.WARP_INVERSE_MAP)
     lin = u8_to_linear(flat)
+    if bright is not None and abs(bright) > 0.005:
+        lin = unlit(lin.astype(np.float64), bright)
     all_fields = fields(canvas, palette)
     colours = np.zeros((len(all_fields), 3), dtype=np.float64)
     spread = np.zeros(len(all_fields), dtype=np.float64)
@@ -262,12 +281,19 @@ def _rgb(lin: np.ndarray) -> RGB:
     return r, g, b
 
 
-def read(photo: Image.Image, canvas: tuple[int, int], palette: Palette, name: str) -> Reading:
+def read(
+    photo: Image.Image,
+    canvas: tuple[int, int],
+    palette: Palette,
+    name: str,
+    bright: float | None = None,
+) -> Reading:
     """``palette``'s inks as ``photo`` of the chart on a frame of ``canvas``
     shows them. The photograph's exposure is taken out (the paper at the
     reference level), its colour kept: it is to be a scan in a colour
-    chart's colours."""
-    all_fields, colours, spread = measure(photo, canvas, palette)
+    chart's colours, ``bright`` how light that scan was made (taken back
+    out: None or 0, as the chart measured it)."""
+    all_fields, colours, spread = measure(photo, canvas, palette, bright)
     names = palette.names
     plain = {
         next(iter(f.shares)): colours[i]
@@ -313,20 +339,27 @@ def read(photo: Image.Image, canvas: tuple[int, int], palette: Palette, name: st
         [sum(s * inks[names.index(n)] for n, s in f.shares.items()) for f in all_fields]
     )
     off = float(np.sqrt(np.mean((rest[keep] - colours[keep]) ** 2)))
-    plain_inks = np.array([plain[n] for n in names])
+    plain_inks = np.clip(np.array([plain[n] for n in names]), 0.0, 1.0)
+    # The plain fields are the measurement; the inks that tell the mixed
+    # fields best are a second reading of them, his to compare on the frame
+    # (a chequer of single dots is not quite the dither's scatter).
     use_fit = float(np.abs(inks - plain_inks).max()) <= FIT_MOST
-    chosen = inks if use_fit else np.clip(plain_inks, 0.0, 1.0)
     if not use_fit:
         warnings.append("Pola mieszane odbiegają od czystych: przyjęto same czyste farby.")
-    return Reading(
-        palette=Palette(
+
+    def made(values: np.ndarray, source: str) -> Palette:
+        return Palette(
             name=name,
-            source="the frame's chart, scanned",
+            source=source,
             colors=tuple(
-                PaletteColor(c.name, c.device, _rgb(chosen[i]))
+                PaletteColor(c.name, c.device, _rgb(values[i]))
                 for i, c in enumerate(palette.colors)
             ),
-        ),
+        )
+
+    return Reading(
+        palette=made(plain_inks, "the frame's chart, scanned: its plain fields"),
+        mixed=made(inks, "the frame's chart, scanned: all its fields") if use_fit else None,
         plain={ink: _rgb(np.clip(value, 0.0, 1.0)) for ink, value in plain.items()},
         off=round(off, 4),
         fitted=use_fit,
