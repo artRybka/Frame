@@ -122,6 +122,41 @@ z nagłówkiem CORS, bo strona aplikacji ma pochodzenie `file://`):
 - Developer mode (w aplikacji Samsung E-Paper, IP komputera, restart) otwiera sdb na `:26101` (`sdb shell 0 getduid`, `tizen install`, `tizen run`). Odczyty `capability`: Tizen 8.0, profil `tv`, `can_launch: tv-samsung`, armv7.
 - **Samsung VXT** to chmurowy CMS Samsunga. Nie korzystamy z niego.
 
+## Kolejne ramki: paperlesspaper OpenPaper L (13,3″)
+
+Druga ramka Mateusza (2026-12-20), obok EM32DX. Panel Spectra 6 13,3″,
+natywnie 1200 × 1600 (pion; dwa sterowniki 600 × 1600), ESP32-C6, 4 × AA,
+0,169 mm na piksel. Pracuje na **firmware offline producenta**
+([paperlesspaper-firmware-offline](https://github.com/paperlesspaper/paperlesspaper-firmware-offline)),
+bez chmury: budzi się, pobiera jeden adres, rysuje, zasypia. Nie da się
+jej obudzić z sieci. Kod serwera: `server/src/frame_server/frames/`
+(nic w nim nie dotyka ramki Samsunga).
+
+| Co | Jak |
+|---|---|
+| Zapytanie ramki | `GET /op/<token>.bmp` (bez autoryzacji, poza `/panel/`; token jest sekretem ramki). Adres do 128 znaków, bez przekierowań, wpisany raz w ramce jako „Download URL”. Pola „Settings JSON URL” nie używamy. |
+| Nagłówki ramki | `X-OpenPaper-Battery-Millivolts`, `-USB-Connected`, `-Charging`, `-Firmware-Version`, `-Display` (`epd13`), `-Wakeup` (`timer` / `button` / `motion` / `reset`), `-WiFi-RSSI`, `-Orientation` (0–3), oraz `If-None-Match`. Zapytanie bez żadnego `X-OpenPaper-*` (przeglądarka, „Prüfen” na stronie producenta) serwer traktuje jako podgląd: nic nie zmienia w stanie ramki. |
+| Odpowiedź | `200` z BMP albo `304`; zawsze `ETag`, `Last-Modified` i `X-OpenPaper-Sleep-Seconds` (60–86400). Nagłówek snu ramka czyta tylko przy 200 i 304; przy błędzie pokazuje tekst błędu i śpi według własnego ustawienia. |
+| Obraz | BMP 4 bity na piksel, 1200 × 1600, **z ujemną wysokością (od góry)**, indeksy = kody farb panelu: 0 czerń, 1 błękit, 2 zieleń, 3 czerwień, 5 żółć, 6 biel. Tylko taki plik idzie 1:1; każdy inny (JPEG, inne wymiary, BMP od dołu) firmware sam przelicza prostą dyfuzją błędu wobec farb nominalnych. |
+| Dither | Po stronie serwera, pełny (`frames/inked.py`): wobec farb, jak je **widać** (zmierzonych z planszy barw albo domyślnych), zapis w kodach farb. Inaczej niż u Samsunga, który ditheruje sam. |
+| Orientacja | Ramka leżąca: serwer obraca obraz o ćwierć obrotu do natywnego pionu. Firmware ma autorotację z akcelerometru: `X-OpenPaper-Orientation` 0 i 2 to przeciwne boki, 1 i 3 też, a przy 2 i 3 obraca obraz o 180° (nigdy o 90°). „Obróć obraz o 180°” w aplikacji jest więc tylko ręczną poprawką. Kierunek ćwierć obrotu i to, która para oznacza pion, do potwierdzenia na urządzeniu (P2). |
+| Sen | Do następnej zmiany (albo „dodatkowej pobudki”), z poprawką na zegar ramki (uczony z kolejnych zapytań, 0,9–1,1). Obraz „na teraz”, który serwer dopiero rysuje: 120 s. Nic do pokazania: schodki 120, 300, 900, 3600 s. |
+| Przycisk | Duży przycisk z tyłu (reset). Jedno naciśnięcie: 30 s trybu ustawień (Bluetooth), potem zwykłe pobranie, razem około 1–1,5 min do obrazu. Dwa naciśnięcia (w ciągu 3 s): bez trybu ustawień i z pobraniem także niezmienionego obrazu. Pięć naciśnięć: ustawienia fabryczne. Ramka zgłasza `X-OpenPaper-Wakeup: button` (tak samo po wymianie baterii); serwer daje wtedy następne dzieło (`button_next`). |
+| Bateria | Poniżej 4,4 V aplikacja prosi o wymianę; poniżej 4,0 V firmware nie odświeża już obrazu. |
+| Skan planszy barw | Robiony wprost z „Kalibracja farb” na stronie ramki (Mateusz 2026-12-20 12:38 UTC: „Kalibrację barw w całości przeprowadź w karcie kalibracja farb. Pomiń dodawanie do galerii etc.”): telefon wysyła gotowy skan z `no_work` (serwer nie robi z niego obrazów dzieła), a `POST /api/frames/{id}/inks` z jego `token` czyta farby i zwalnia czekające zdjęcie. Skan nigdy nie jest dziełem ani nie trafia do Kolekcji prywatnej; kopia zostaje w folderze ramki (`chart-scan.jpg`, nieudany: `chart-scan-failed.jpg`), a źródła skanu dwa tygodnie w `scan-sources/<token>/`. Starsza aplikacja (bez `token`): odczyt z najnowszego skanu w Kolekcji prywatnej, który serwer potem z niej usuwa. |
+| „Prüfen” na stronie producenta | Nie używać przy naszym adresie: gdy przeglądarka nie pobierze obrazu wprost (a ze strony https nie pobierze http), strona wysyła adres do publicznych pośredników (corsproxy.io, allorigins), o ile host nie wygląda na prywatny. NAS ma adres z puli publicznej (192.100.…), więc token poszedłby w świat. Samo zapytanie przeglądarki, bez nagłówków `X-OpenPaper-*`, niczego w stanie ramki nie zmienia. |
+| Błąd pobrania | Ramka pokazuje raz tekst błędu i próbuje po 5 min, 15 min, 1 h, potem co swój interwał (co najmniej 1 h). Naciśnięcie przycisku zaczyna od nowa. |
+| Kalibracja farb | `POST /api/frames/{id}/chart` (plansza z polami farb i mieszanek, znaczniki ArUco), skan planszy aparatem skanu z kartą koloru, uruchamiany z tej samej karty, `POST /api/frames/{id}/inks` (`token` gotowego skanu, `charted`: czy telefon odczytał kartę koloru). Wyniki w `data/frames/<id>/inks.json`. |
+| Aplikacja | `/api/frames…` (lista, dodanie, ustawienia, „pokaż”, kolejka, „następne”, podgląd w farbach ramki). |
+
+Przed wgraniem firmware'u offline: kopia partycji z certyfikatami chmury
+producenta (strona producenta w Chrome, Firmware → USB-Kabel →
+„Zertifikate sichern”), żeby dało się wrócić do ich aplikacji. Strona czyta
+z prędkością 921600 i odczytu nie sprawdza; na macOS z tym modelem odczyt bywa
+zrywany (issue #29 firmware'u offline), przy 115200 działa. Kopię robić dwa razy
+i porównać pliki (262 144 bajty), a gdy strona zawodzi: `esptool --chip esp32c6
+--baud 115200 read_flash 0x3B0000 0x40000 plik.bin`.
+
 ## Źródła
 
 - [johanneswilm/ha-emdx](https://github.com/johanneswilm/ha-emdx): integracja HA, zweryfikowana na EM32DX z firmware S-RSEDWWC-1050.1.
@@ -129,3 +164,4 @@ z nagłówkiem CORS, bo strona aplikacji ma pochodzenie `file://`):
 - [Samsung Epaper API (Tizen)](https://developer.samsung.com/smarttv/develop/api-references/samsung-product-api-references/epaper-api.html?device=signage)
 - [CNX Software: EMDX, Tizen 8, 2560×1440](https://www.cnx-software.com/2025/04/09/samsung-32-emdx-color-e-paper-display-runs-tizen-8-0-offers-2560x1440-resolution-up-to-200-days-of-battery-life/)
 - [Samsung: 32" Color E-paper EM32DX](https://www.samsung.com/hk_en/business/smart-signage/e-paper/color-e-paper-emdx-a-lh32emdiagbxxk/)
+- [paperlesspaper-firmware-offline](https://github.com/paperlesspaper/paperlesspaper-firmware-offline): firmware offline OpenPaper (nagłówki, BMP, sen).

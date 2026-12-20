@@ -65,6 +65,9 @@ final class AppModel {
     @ObservationIgnored private var rememberedImageURL: String?
     var status: StatusView?
     var settings: FrameSettings?
+    /// The further frames (`ExtraFrames.swift`): none on a server that
+    /// knows none.
+    var extraFrames: [ExtraFrameView] = []
     /// How the server reaches the panel; nil before it is loaded or on an older server.
     var panelConfig: PanelConfig?
     /// The Frame app on the panel; loaded when Konfiguracja opens, nil on
@@ -413,6 +416,7 @@ final class AppModel {
         status = nil
         displayProgress = nil
         settings = nil
+        extraFrames = []
         panelConfig = nil
         panelApp = nil
         libraryStorage = nil
@@ -498,6 +502,7 @@ final class AppModel {
         if let found = await hidden.value { setHidden(found.items) }
         Task { await refreshOwnWorks() }
         self.panelConfig = await panelConfig.value
+        Task { await loadExtraFrames() }
         rememberNow()
         // The APNs token goes to the server on every start (registerPush).
         if !demoMode { Task { await PushCenter.shared.registerIfAllowed() } }

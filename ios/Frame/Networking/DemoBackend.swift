@@ -215,8 +215,8 @@ actor DemoBackend: FrameBackend {
         queue = (first.flatMap { $0.isEmpty ? nil : $0 } ?? loaded.items).map(\.id)
         currentID = queue.first
         if !queue.isEmpty { queue.removeFirst() }
-        if ["history", "history-back"].contains(LaunchRoute.screen) {
-            // CI screenshots: "Ostatnio na ramce" with pictures in it.
+        if LaunchRoute.screen == "history-back" {
+            // CI screenshots: pictures the frame showed before, to swipe back to.
             let earlier = loaded.items.map(\.id).filter { $0 != currentID && !queue.prefix(8).contains($0) }
             history = Array(earlier.prefix(4).reversed())
         }
@@ -2571,6 +2571,158 @@ actor DemoBackend: FrameBackend {
         return try await libraryStorage()
     }
 
+    // MARK: Further frames
+
+    /// `-demoFrames YES`: a further frame beside the main one (CI
+    /// screenshots of its block in "Ramka" and of its page); without it
+    /// the demo has none, as a server nobody added one to.
+    static let framesDemo = UserDefaults.standard.bool(forKey: "demoFrames")
+    private var extra: [ExtraFrame] = DemoBackend.framesDemo ? [DemoBackend.demoExtra(name: "Kuchnia")] : []
+    /// What each shows, what waits for it and its line, by its id.
+    private var extraShown: [String: String] = [:]
+    private var extraWaiting: [String: String] = [:]
+    private var extraAsked: [String: [String]] = [:]
+    private var extraChart: Set<String> = []
+    private var extraRead: Set<String> = []
+
+    private static func demoExtra(name: String, upright: Bool = false) -> ExtraFrame {
+        ExtraFrame(
+            id: "demo-\(UUID().uuidString.prefix(6).lowercased())", token: "demo", kind: "openpaper-l", name: name,
+            createdAt: ISO8601DateFormatter().string(from: .now), playlistId: nil, changeTimes: ["07:00"],
+            changeEveryDays: 1, checkEveryHours: 0, shuffle: true, avoidRepeatDays: 14, upright: upright,
+            flipped: false, art: ExtraShow(fit: "fit", mat: "white", margin: 0.05, label: false),
+            photo: ExtraShow(fit: "fill", mat: "white", margin: 0.05, label: false), buttonNext: true,
+            look: InkLook(), inksMixed: false
+        )
+    }
+
+    private func extraView(_ frame: ExtraFrame) -> ExtraFrameView {
+        let works = items.filter { $0.kind == .artwork }
+        // Its own line: the main frame's works from the other end.
+        let line = (extraAsked[frame.id] ?? []) + works.reversed().map(\.id).filter { $0 != currentID }
+        let shown = extraShown[frame.id] ?? line.first
+        let waiting = extraWaiting[frame.id]
+        let chart = extraChart.contains(frame.id)
+        let upcoming = line.filter { $0 != shown && $0 != waiting }.prefix(8)
+        let formatter = ISO8601DateFormatter()
+        let next = frame.changeTimes.compactMap { time -> Date? in
+            let parts = time.split(separator: ":").compactMap { Int($0) }
+            guard parts.count == 2 else { return nil }
+            return Calendar.current.nextDate(
+                after: .now, matching: DateComponents(hour: parts[0], minute: parts[1]), matchingPolicy: .nextTime
+            )
+        }.min()
+        let seen = ExtraSeen(
+            at: formatter.string(from: .now.addingTimeInterval(-3 * 3600)), status: 200, batteryMv: 5480, usb: false,
+            charging: false, firmware: "0.1.54", display: "epd13", wakeup: "timer", rssi: -58, orientation: 1
+        )
+        func summary(_ id: String?) -> ItemSummary? { id.flatMap { id in items.first { $0.id == id }?.summary } }
+        return ExtraFrameView(
+            frame: frame, kindName: "OpenPaper L", url: "http://192.168.1.20:8099/op/demo.bmp",
+            width: frame.upright ? 1200 : 1600, height: frame.upright ? 1600 : 1200, shortMm: 202.8,
+            current: chart ? nil : summary(shown), currentWhat: chart ? "chart" : "work", picture: chart ? nil : shown,
+            takenAt: formatter.string(from: .now.addingTimeInterval(-3 * 3600)),
+            waiting: summary(waiting), waitingWhat: waiting == nil ? nil : "work", waitingPicture: waiting,
+            upcoming: upcoming.compactMap { summary($0) }, queued: extraAsked[frame.id] ?? [],
+            lastChangeAt: formatter.string(from: .now.addingTimeInterval(-3 * 3600)),
+            nextChangeAt: next.map { formatter.string(from: $0) }, nextWakeAt: next.map { formatter.string(from: $0) },
+            seen: seen, missed: false, batteryLow: false, batteryLevel: 74,
+            calibratedAt: extraRead.contains(frame.id) ? formatter.string(from: .now) : nil,
+            inksMixedRead: extraRead.contains(frame.id),
+            inks: [
+                InkSwatch(name: "black", rgb: [33, 42, 57]), InkSwatch(name: "white", rgb: [192, 192, 197]),
+                InkSwatch(name: "yellow", rgb: [207, 191, 33]), InkSwatch(name: "red", rgb: [163, 33, 44]),
+                InkSwatch(name: "blue", rgb: [7, 87, 173]), InkSwatch(name: "green", rgb: [78, 107, 88]),
+            ],
+            lastError: nil
+        )
+    }
+
+    private func extraFrameNamed(_ id: String) throws -> ExtraFrame {
+        guard let frame = extra.first(where: { $0.id == id }) else { throw BackendError.notFound }
+        return frame
+    }
+
+    func extraFrames() async throws -> [ExtraFrameView] { extra.map(extraView) }
+
+    func extraFrame(id: String) async throws -> ExtraFrameView { extraView(try extraFrameNamed(id)) }
+
+    func addExtraFrame(_ new: NewExtraFrame) async throws -> ExtraFrameView {
+        var frame = Self.demoExtra(name: new.name, upright: new.upright)
+        frame.playlistId = new.playlistId
+        extra.append(frame)
+        return extraView(frame)
+    }
+
+    func updateExtraFrame(id: String, _ update: ExtraFrameUpdate) async throws -> ExtraFrameView {
+        guard let index = extra.firstIndex(where: { $0.id == id }) else { throw BackendError.notFound }
+        var frame = extra[index]
+        if let name = update.name { frame.name = name }
+        if let playlist = update.playlistId { frame.playlistId = playlist }
+        if update.suggestions == true { frame.playlistId = nil }
+        if let times = update.changeTimes { frame.changeTimes = Array(Set(times)).sorted() }
+        if let days = update.changeEveryDays { frame.changeEveryDays = days }
+        if let hours = update.checkEveryHours { frame.checkEveryHours = hours }
+        if let shuffle = update.shuffle { frame.shuffle = shuffle }
+        if let days = update.avoidRepeatDays { frame.avoidRepeatDays = days }
+        if let upright = update.upright { frame.upright = upright }
+        if let flipped = update.flipped { frame.flipped = flipped }
+        if let art = update.art { frame.art = art }
+        if let photo = update.photo { frame.photo = photo }
+        if let button = update.buttonNext { frame.buttonNext = button }
+        if let look = update.look { frame.look = look }
+        if let mixed = update.inksMixed { frame.inksMixed = mixed }
+        extra[index] = frame
+        return extraView(frame)
+    }
+
+    func removeExtraFrame(id: String) async throws {
+        extra.removeAll { $0.id == id }
+    }
+
+    func showOnExtraFrame(id: String, itemID: String, now: Bool) async throws -> ExtraFrameView {
+        let frame = try extraFrameNamed(id)
+        if now {
+            extraWaiting[id] = itemID
+        } else {
+            extraAsked[id] = [itemID] + (extraAsked[id] ?? []).filter { $0 != itemID }
+        }
+        return extraView(frame)
+    }
+
+    func unqueueOnExtraFrame(id: String, itemID: String) async throws -> ExtraFrameView {
+        let frame = try extraFrameNamed(id)
+        extraAsked[id]?.removeAll { $0 == itemID }
+        if extraWaiting[id] == itemID { extraWaiting[id] = nil }
+        return extraView(frame)
+    }
+
+    func nextOnExtraFrame(id: String) async throws -> ExtraFrameView {
+        let frame = try extraFrameNamed(id)
+        extraWaiting[id] = extraView(frame).upcoming.first?.id
+        return extraView(frame)
+    }
+
+    func extraFrameChart(id: String, on: Bool) async throws -> ExtraFrameView {
+        let frame = try extraFrameNamed(id)
+        if on { extraChart.insert(id) } else { extraChart.remove(id) }
+        return extraView(frame)
+    }
+
+    func readExtraFrameInks(id: String, token: String, charted: Bool) async throws -> InksRead {
+        let frame = try extraFrameNamed(id)
+        extraChart.remove(id)
+        extraRead.insert(id)
+        let view = extraView(frame)
+        return InksRead(frame: view, inks: view.inks, fitted: true, off: 0.012, warnings: [])
+    }
+
+    func forgetExtraFrameInks(id: String) async throws -> ExtraFrameView {
+        let frame = try extraFrameNamed(id)
+        extraRead.remove(id)
+        return extraView(frame)
+    }
+
     func serverUpdate() async throws -> ServerUpdate {
         let latest = "0.36.0"
         return ServerUpdate(
@@ -2938,6 +3090,10 @@ actor DemoBackend: FrameBackend {
             url = Self.sheet(path)
         case let .path(path) where path.hasPrefix("/demo/drawn/"):
             url = DemoStudies.drawnPart(path)
+        case let .path(path) where path.hasPrefix("/api/frames/"):
+            // A further frame's picture: the work named in "v" (`extraView`).
+            let id = URLComponents(string: path)?.queryItems?.first { $0.name == "v" }?.value ?? ""
+            url = Self.bundled(id) ?? imageURLs[id]?.image ?? imageURLs[id]?.thumb
         case let .path(path):
             // "/demo/<id>?<presentation key>"; the key only makes the path change.
             let id = String(path.dropFirst("/demo/".count).prefix { $0 != "?" })

@@ -7,7 +7,7 @@ import SwiftUI
 enum SettingsPage: String, Hashable, CaseIterable {
     case display, notifications, household
     case sources, tasks, ai, gemini, library
-    case frame, server, keys
+    case frame, frames, server, keys
     case diagnostics
 
     /// The list's blocks, from the everyday to what is set once.
@@ -30,7 +30,7 @@ enum SettingsPage: String, Hashable, CaseIterable {
             // 2026-11-17: one menu of tasks instead of "Claude" and
             // "Zadania nocne"); its page opens from there.
             case .art: [.sources, .tasks, .ai, .gemini, .library]
-            case .setup: [.frame, .server, .keys]
+            case .setup: [.frame, .frames, .server, .keys]
             case .tools: [.diagnostics]
             }
         }
@@ -57,6 +57,7 @@ enum SettingsPage: String, Hashable, CaseIterable {
         case .gemini: "Gemini"
         case .library: "Miejsce na serwerze"
         case .frame: "Ramka"
+        case .frames: "Kolejne ramki"
         case .server: "Serwer"
         case .keys: "Klucze i certyfikaty"
         case .diagnostics: "Diagnostyka"
@@ -74,6 +75,7 @@ enum SettingsPage: String, Hashable, CaseIterable {
         case .gemini: "paintbrush.pointed.fill"
         case .library: "internaldrive.fill"
         case .frame: "photo.artframe"
+        case .frames: "photo.on.rectangle"
         case .server: "server.rack"
         case .keys: "key.fill"
         case .diagnostics: "wrench.and.screwdriver.fill"
@@ -129,7 +131,10 @@ struct ConnectionSettingsView: View {
         if embedded {
             list.task { await load() }.task { await model.syncTailnet() }
         } else {
-            NavigationStack(path: $path) { list }
+            // Embedded, "Ramka" names a further frame's page itself.
+            NavigationStack(path: $path) {
+                list.navigationDestination(for: ExtraFrameRoute.self) { ExtraFramePage(id: $0.id) }
+            }
                 // On the stack, not the list: the list's tasks stop when a page
                 // opens over it (and never start when one opens right away).
                 .task { await load() }
@@ -374,6 +379,8 @@ private struct SettingsRow: View {
                 return ("Nowa wersja czeka", true)
             }
             return app.state.build.map { ("Aplikacja \($0)", false) }
+        case .frames:
+            return (model.extraFrames.isEmpty ? "Brak" : "\(model.extraFrames.count)", false)
         case .server:
             if model.demoMode { return ("Bez serwera", true) }
             switch model.connection {
@@ -522,6 +529,8 @@ struct SettingsPageView: View {
             } else if model.panelApp == nil {
                 waiting
             }
+        case .frames:
+            ExtraFramesSection()
         case .server:
             ServerSection()
             if !model.demoMode {

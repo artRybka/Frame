@@ -188,6 +188,15 @@ _SOURCE_FILE = re.compile(
 SOURCE_BYTES = 200 << 20
 #: …and the most scans they are kept of: the oldest go first.
 SOURCES_MOST = 40
+#: Beside what a scan was made of: the id of the work it became.
+SOURCE_WORK = "work.txt"
+#: Beside a waiting photograph the phone made whole, and then beside what
+#: that scan was made of: how light it was made (``bright``, or the
+#: ``balance`` set where no colour chart lay beside the work), as the
+#: phone said with the photograph itself. What the scan was made of
+#: follows in the background and may not have come when the work is added.
+MADE = ".made.json"
+SOURCE_MADE = "made.json"
 #: The most a scan the phone made itself may be as a file
 #: (:meth:`OwnWorks.merged_by_phone`): a JPEG of 48 MP is some ten
 #: megabytes.
@@ -390,6 +399,9 @@ class Finished(BaseModel):
     #: What the phone noted of making it (how long each part took, the
     #: chart it read, how many side photographs it laid over the first…).
     note: dict[str, Any] = Field(default_factory=dict, max_length=64)
+    #: The scan is of no work of his (a further frame's chart of inks,
+    #: :meth:`OwnWorks.given`): no work's pictures are made of it ahead.
+    no_work: bool = False
 
 
 class Hints(BaseModel):
@@ -621,6 +633,9 @@ class OwnWorks:
         )
         with contextlib.suppress(OSError):
             path.with_suffix(FOUND).write_text(seen_work.model_dump_json())
+        made = {k: finished.note[k] for k in ("bright", "balance") if k in finished.note}
+        with contextlib.suppress(OSError, TypeError, ValueError):
+            path.with_suffix(MADE).write_text(json.dumps(made))
         log.info(
             "own photograph %s: made whole on the phone (%d × %d, %s): %s",
             token,
@@ -1538,9 +1553,20 @@ class OwnWorks:
                 for p in sorted(folder.iterdir())
                 if _SOURCE_FILE.match(p.name)
             }
-            found.append(
-                {"token": folder.name, "at": folder.stat().st_mtime, "note": note, "files": files}
-            )
+            scan = {
+                "token": folder.name,
+                "at": folder.stat().st_mtime,
+                "note": note,
+                "files": files,
+            }
+            with contextlib.suppress(OSError):
+                # The work the scan became (:meth:`_note_source`).
+                scan["item"] = (folder / SOURCE_WORK).read_text().strip()
+            with contextlib.suppress(OSError, ValueError):
+                made = json.loads((folder / SOURCE_MADE).read_text())
+                if isinstance(made, dict):
+                    scan["made"] = made
+            found.append(scan)
         return sorted(found, key=lambda scan: float(scan["at"]), reverse=True)
 
     def source_file(self, token: str, name: str) -> Path:
@@ -1779,6 +1805,7 @@ class OwnWorks:
             else:
                 item, bend, bright = self._made(token, corners, by, shape, balance, bright, text)
             self._note_work(token, item, balance, bend, bright)
+            self._note_source(token, item)
             self._done(path)
         with self._aheads_guard:
             self._aheads.pop(token, None)
@@ -1930,6 +1957,29 @@ class OwnWorks:
         note.unlink(missing_ok=True)
         return item, bend, bright
 
+    def given(self, token: str, to: str) -> tuple[bytes, dict[str, Any]]:
+        """A waiting scan that is no work of his (a further frame's chart
+        of inks, scanned from its own page): its file and what the phone
+        said of its making (:data:`MADE`), and it waits no longer. Nothing
+        of his collection changes. What the phone made it of may still
+        follow it and is kept its two weeks, ``to`` noted where a scan's
+        work is."""
+        path = self.path(token)
+        data = path.read_bytes()
+        made: Any = {}
+        with contextlib.suppress(OSError, ValueError):
+            made = json.loads(path.with_suffix(MADE).read_text())
+        if not isinstance(made, dict):
+            made = {}
+        folder = self.sources / token
+        with contextlib.suppress(OSError):
+            folder.mkdir(parents=True, exist_ok=True)
+            (folder / SOURCE_WORK).write_text(to)
+            (folder / SOURCE_MADE).write_text(json.dumps(made))
+        self._ahead_dropped(token)
+        self._done(path)
+        return data, made
+
     def _ahead_dropped(self, token: str) -> None:
         """What :meth:`ahead` made of a waiting photograph is not its
         work's any more (it is taken again for a work he has, or
@@ -2061,6 +2111,30 @@ class OwnWorks:
             note.write_text(json.dumps(info))
         except (OSError, ValueError):
             pass  # no scan: one photograph, or it is gone
+
+    def _note_source(self, token: str, item: Item) -> None:
+        """Which work a scan became, beside what the phone made it of
+        (:meth:`kept_sources`), and how light the phone made it
+        (:data:`MADE`): a further frame's inks are read from a scan by
+        that (:mod:`.frames.chart`). A scan the phone made whole has its
+        folder from here on, whether what it was made of has come yet."""
+        import os
+
+        folder = self.sources / token
+        made = self.path(token).with_suffix(MADE)
+        if not folder.is_dir() and not made.is_file():
+            return  # one photograph: no scan
+        try:
+            new = not folder.is_dir()
+            folder.mkdir(parents=True, exist_ok=True)
+            age = folder.stat()
+            (folder / SOURCE_WORK).write_text(item.id)
+            if made.is_file():
+                (folder / SOURCE_MADE).write_text(made.read_text())
+            if not new:
+                os.utime(folder, (age.st_atime, age.st_mtime))  # as old as its scan
+        except OSError:
+            pass
 
     def _noting(self, item: Item) -> tuple[dict[str, Any] | None, list[str]]:
         """The newest kept scan that noted the work, its photographs still
@@ -2387,6 +2461,7 @@ class OwnWorks:
         path.with_suffix(LENS).unlink(missing_ok=True)
         path.with_suffix(STRAIGHT).unlink(missing_ok=True)
         path.with_suffix(AHEAD).unlink(missing_ok=True)
+        path.with_suffix(MADE).unlink(missing_ok=True)
 
     @staticmethod
     def _check(item: Item) -> None:

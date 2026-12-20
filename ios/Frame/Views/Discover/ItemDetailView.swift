@@ -2294,9 +2294,11 @@ struct ItemDetailView: View {
         }
         .buttonStyle(ActionButtonStyle(prominent: true))
         .labelButtonMenu {
-            ForEach(HoldSpec.allCases) { spec in
-                Button(spec.label) {
-                    Task { await show(spec) }
+            FramesHoldMenu(itemID: itemID) {
+                ForEach(HoldSpec.allCases) { spec in
+                    Button(spec.label) {
+                        Task { await show(spec) }
+                    }
                 }
             }
         }

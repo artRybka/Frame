@@ -509,17 +509,108 @@ struct TileHeart: View {
 struct QueueButton: View {
     @Environment(AppModel.self) private var model
     let itemID: String
+    /// Among a further frame's works: says whose line it is.
+    var named = false
 
     var body: some View {
         // A guest sends nothing to the frame.
         if !model.isGuest {
-            Button("Dodaj do kolejki", systemImage: QueueButton.symbol) {
+            Button(named ? "Dodaj do kolejki ramki głównej" : "Dodaj do kolejki", systemImage: QueueButton.symbol) {
                 Task { await model.queueNext(itemID: itemID) }
             }
         }
     }
 
     static let symbol = "text.line.first.and.arrowtriangle.forward"
+}
+
+/// "Pokaż na ramce „Kuchnia”" wherever a work is sent to the frame (a
+/// context menu, the menu under "Pokaż na ramce" held; Mateusz 2026-12-20:
+/// "w różnych miejscach aplikacji są odniesienia do pokazania dzieła na
+/// ramce. Jest tam też menu kontekstowe"): the work on a further frame
+/// when it next wakes. Nothing where there is no further frame; with
+/// several, they are a menu of their own.
+struct ExtraFramesMenu: View {
+    @Environment(AppModel.self) private var model
+    let itemID: String
+    /// The further frame whose own menu this is: it has its entry there
+    /// already (held in its line, the entry stood in the menu twice).
+    var except: String?
+
+    static let symbol = "photo.on.rectangle"
+
+    var body: some View {
+        let frames = model.extraFrames.filter { $0.id != except }
+        // A guest sends nothing to a frame.
+        if !model.isGuest, !frames.isEmpty {
+            if frames.count == 1, let frame = frames.first {
+                Button("Pokaż na ramce „\(frame.frame.name)”", systemImage: Self.symbol) {
+                    Task { await model.show(itemID: itemID, on: frame) }
+                }
+            } else {
+                Menu {
+                    ForEach(frames) { frame in
+                        Button(frame.frame.name) {
+                            Task { await model.show(itemID: itemID, on: frame) }
+                        }
+                    }
+                } label: {
+                    Label("Pokaż na innej ramce", systemImage: Self.symbol)
+                }
+            }
+        }
+    }
+
+    /// The same for a UIKit menu ("Następne" on Ramka).
+    @MainActor
+    static func elements(itemID: String, model: AppModel) -> [UIMenuElement] {
+        guard !model.isGuest, !model.extraFrames.isEmpty else { return [] }
+        let image = UIImage(systemName: symbol)
+        if model.extraFrames.count == 1, let frame = model.extraFrames.first {
+            return [UIAction(title: "Pokaż na ramce „\(frame.frame.name)”", image: image) { _ in
+                Task { await model.show(itemID: itemID, on: frame) }
+            }]
+        }
+        let actions = model.extraFrames.map { frame in
+            UIAction(title: frame.frame.name) { _ in Task { await model.show(itemID: itemID, on: frame) } }
+        }
+        return [UIMenu(title: "Pokaż na innej ramce", image: image, children: actions)]
+    }
+}
+
+/// The menu under "Pokaż na ramce" held: for how long on the main frame
+/// (`times`), and the further frames under a heading of their own. Under
+/// a line alone, the times read as the further frame's too. With no
+/// further frame the menu is as it was.
+struct FramesHoldMenu<Times: View>: View {
+    @Environment(AppModel.self) private var model
+    let itemID: String
+    @ViewBuilder let times: Times
+
+    var body: some View {
+        if model.isGuest || model.extraFrames.isEmpty {
+            times
+        } else {
+            Section("Ramka główna") { times }
+            Section("Kolejne ramki") { ExtraFramesMenu(itemID: itemID) }
+        }
+    }
+}
+
+/// `ExtraFramesMenu` under a hold of a button that sends a work to the
+/// main frame; nothing is added to the button where there is no further
+/// frame, so it is as it was.
+struct ExtraFramesHold: ViewModifier {
+    @Environment(AppModel.self) private var model
+    let itemID: String?
+
+    func body(content: Content) -> some View {
+        if let itemID, !model.isGuest, !model.extraFrames.isEmpty {
+            content.contextMenu { ExtraFramesMenu(itemID: itemID) }
+        } else {
+            content
+        }
+    }
 }
 
 /// What holding a work's tile offers, in every grid of works (Mateusz
@@ -533,9 +624,13 @@ struct WorkMenu: View {
     @Environment(AppModel.self) private var model
     let item: ItemSummary
     var queue = true
+    /// The further frame among whose works the menu is: the main frame's
+    /// line is named, and that frame is not offered a second time.
+    var beside: String?
 
     var body: some View {
-        if queue { QueueButton(itemID: item.id) }
+        if queue { QueueButton(itemID: item.id, named: beside != nil) }
+        ExtraFramesMenu(itemID: item.id, except: beside)
         let on = model.liked(item)
         Button(
             on ? "Usuń z ulubionych" : "Dodaj do ulubionych",

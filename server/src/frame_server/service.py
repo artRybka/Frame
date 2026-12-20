@@ -52,6 +52,7 @@ from .copies import Copies
 from .daily import Daily
 from .device import MdcClient, MdcConnectionError, MdcError, wol
 from .drawn import DrawnSheets
+from .frames import ExtraFrames
 from .holders import Holders
 from .imaging import Palette, RenderSettings, get_palette, render, render_multi
 from .imaging.cut import same_picture
@@ -294,6 +295,8 @@ class FrameService:
         self.progress.likely_asleep = lambda: self.status.sleeping
         self.app = PanelApp(self)
         self.player = Player(self)
+        # Further frames (OpenPaper): each a line of its own, nothing of this one's.
+        self.frames = ExtraFrames(self)
         # "Today" is the frame's day, not the container's clock's (local.py).
         local.follow(_zone_of(weakref.ref(self)))
         #: Originals of Favourites and manual/album playlists, always here.

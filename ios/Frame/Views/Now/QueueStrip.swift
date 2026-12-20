@@ -360,6 +360,7 @@ struct QueueRow: View {
                 Task { await model.dequeue(itemID: item.id) }
             }
             if !queued.contains(item.id) { removal.subtitle = "Z playlisty wróci w następnej rundzie".bound }
+            queue += ExtraFramesMenu.elements(itemID: item.id, model: model)
             queue.append(fitMenu(item))
             queue.append(removal)
         }

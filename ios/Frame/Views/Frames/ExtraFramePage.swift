@@ -1,0 +1,369 @@
+import SwiftUI
+
+/// A further frame's own page, built as the main frame's (`FrameTabView`):
+/// its picture and state, the four tiles (Bateria, Budzenie, Farby, Sieć),
+/// the work on it and its line, then how it plays and how its pictures
+/// are made. Its settings are the owner's.
+struct ExtraFramePage: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    let id: String
+
+    @State private var draft: ExtraFrame?
+    /// What `draft` was taken from.
+    @State private var base: ExtraFrame?
+    @State private var refreshing = false
+    @State private var renaming = false
+    @State private var newName = ""
+    @State private var showingInks = LaunchRoute.screen == "extra-inks"
+    @State private var confirmingRemove = false
+    @State private var saving = false
+
+    private var view: ExtraFrameView? { model.extraFrame(id) }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 28) {
+                if let view {
+                    hero(view)
+                    tiles(view)
+                    notices(view)
+                    onFrame(view)
+                    if !view.upcoming.isEmpty {
+                        ExtraFrameLine(view: view, tile: ExtraFrameLine.large(view))
+                    }
+                    if model.isOwner, draft != nil {
+                        ExtraScheduleSection(frame: binding)
+                        ExtraPresentationSection(frame: binding, shortMm: view.shortMm ?? 203)
+                        ExtraLookSection(frame: binding, view: view) { showingInks = true }
+                        ExtraAddressSection(view: view)
+                        remove(view)
+                    }
+                } else {
+                    ProgressView().frame(maxWidth: .infinity).padding(.top, 80)
+                }
+            }
+            .pageWidth()
+            .padding(.horizontal, Theme.gutter)
+            .padding(.bottom, 40)
+        }
+        .paperPage()
+        .navigationTitle("")
+        .serverLinkBadge()
+        .toolbar {
+            if let draft, let base, draft != base {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Zapisz") { save(draft, from: base) }
+                        .fontWeight(.semibold)
+                        .disabled(saving)
+                }
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cofnij") { self.draft = base }
+                }
+            }
+        }
+        .refreshable { await Task { await model.refreshExtraFrame(id) }.value }
+        .onAppear {
+            follow(view?.frame)
+            Task { await model.refreshExtraFrame(id) }
+            if model.isOwner, model.playlists.isEmpty { Task { await model.refreshPlaylists() } }
+        }
+        .onChange(of: view?.frame) { _, new in follow(new) }
+        .sheet(isPresented: $showingInks) {
+            if let view { ExtraFrameInksSheet(id: view.id) }
+        }
+        .alert("Nazwa ramki", isPresented: $renaming) {
+            TextField("Nazwa", text: $newName)
+                .textInputAutocapitalization(.sentences)
+            Button("Zapisz") { rename() }
+            Button("Anuluj", role: .cancel) {}
+        }
+    }
+
+    /// What changed on the server comes into the draft where he has not
+    /// changed it himself.
+    private func follow(_ frame: ExtraFrame?) {
+        guard let frame else { return }
+        if draft == nil || draft == base { draft = frame }
+        base = frame
+    }
+
+    private var binding: Binding<ExtraFrame> {
+        Binding(
+            get: { draft ?? base ?? view!.frame },
+            set: { draft = $0 }
+        )
+    }
+
+    private func save(_ draft: ExtraFrame, from base: ExtraFrame) {
+        saving = true
+        Task {
+            if await model.saveExtraFrame(base, as: draft), let kept = model.extraFrame(id)?.frame {
+                // As the server keeps it (times sorted).
+                self.draft = kept
+                self.base = kept
+            }
+            saving = false
+        }
+    }
+
+    private func rename() {
+        let name = newName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty, let frame = view?.frame, name != frame.name else { return }
+        var renamed = frame
+        renamed.name = String(name.prefix(40))
+        Task {
+            if await model.saveExtraFrame(frame, as: renamed), let kept = model.extraFrame(id)?.frame {
+                if draft == base { draft = kept } else { draft?.name = kept.name }
+                base = kept
+            }
+        }
+    }
+
+    // MARK: The frame
+
+    private func hero(_ view: ExtraFrameView) -> some View {
+        HStack(spacing: 18) {
+            FramedArtwork(ref: view.pictureRef(width: 800), aspectRatio: view.aspect, placeholder: Theme.matWhite)
+                .frame(width: view.frame.upright ? 108 : 150)
+            VStack(alignment: .leading, spacing: 4) {
+                Eyebrow(view.kindName)
+                Text(bound: view.frame.name)
+                    .font(.serif(26, weight: .semibold))
+                    .foregroundStyle(Theme.ink)
+                    .multilineTextAlignment(.leading)
+                    .pressHold(enabled: model.isOwner) {
+                        newName = view.frame.name
+                        renaming = true
+                    }
+                    .accessibilityAction(named: "Zmień nazwę") {
+                        if model.isOwner {
+                            newName = view.frame.name
+                            renaming = true
+                        }
+                    }
+                Text(bound: ExtraFrameState.sentence(view))
+                    .font(.subheadline)
+                    .foregroundStyle(ExtraFrameState.troubled(view) ? Theme.warn : Theme.inkSoft)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.top, 8)
+    }
+
+    private func tiles(_ view: ExtraFrameView) -> some View {
+        LazyVGrid(columns: [GridItem(.flexible(), spacing: 14), GridItem(.flexible(), spacing: 14)], spacing: 14) {
+            StatusTile(title: "Bateria") {
+                BatteryRing(
+                    level: view.seen?.usb == true ? nil : view.batteryLevel,
+                    charging: view.seen?.charging == true,
+                    note: ExtraFrameState.batteryNote(view)
+                )
+            }
+            StatusTile(title: "Budzenie") {
+                VStack(alignment: .leading, spacing: 6) {
+                    Image(systemName: view.missed ? "exclamationmark.triangle" : "moon.zzz")
+                        .font(.title2)
+                        .foregroundStyle(view.missed ? Theme.warn : Theme.inkSoft)
+                    Text(bound: wakeTitle(view)).font(.headline).foregroundStyle(Theme.ink)
+                    Text(bound: wakeNote(view)).font(.caption).foregroundStyle(Theme.inkSoft).lineLimit(3)
+                }
+            }
+            inksTile(view)
+            Button {
+                guard !refreshing else { return }
+                refreshing = true
+                Task {
+                    await model.refreshExtraFrame(id)
+                    refreshing = false
+                }
+            } label: {
+                StatusTile(title: "Sieć", badge: TileBadge(systemImage: "arrow.clockwise", working: refreshing)) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        if let arcs = ExtraFrameState.arcs(view.seen?.rssi) {
+                            WifiStrengthIcon(arcs: arcs, color: arcs > 1 ? Theme.good : Theme.warn)
+                        } else {
+                            Image(systemName: "wifi.slash").font(.title2).foregroundStyle(Theme.inkSoft)
+                        }
+                        Text(bound: ExtraFrameState.signal(view.seen?.rssi).capitalizedFirst)
+                            .font(.headline)
+                            .foregroundStyle(Theme.ink)
+                        if let seen = When.past(view.seen?.at) {
+                            Text(bound: "ostatnio \(seen)").font(.caption).foregroundStyle(Theme.inkSoft)
+                        }
+                    }
+                }
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint("Pyta serwer, co ramka ostatnio o sobie powiedziała")
+        }
+    }
+
+    private func wakeTitle(_ view: ExtraFrameView) -> String {
+        if view.seen == nil { return "Jeszcze nie pytała" }
+        if view.missed { return "Nie odezwała się" }
+        return When.schedule(view.nextWakeAt)?.capitalizedFirst ?? "Przyciskiem"
+    }
+
+    private func wakeNote(_ view: ExtraFrameView) -> String {
+        if view.seen == nil { return "wpisz w ramce jej adres, jest niżej" }
+        if view.missed {
+            let was = When.past(view.nextWakeAt).map { "miała \($0)" } ?? "o swojej porze"
+            return "\(was) · sprawdź baterie i Wi-Fi"
+        }
+        return "wcześniej: przycisk z tyłu ramki"
+    }
+
+    /// Farby: the frame's six inks as its pictures are made for them; for
+    /// the owner the way to their measuring.
+    @ViewBuilder private func inksTile(_ view: ExtraFrameView) -> some View {
+        let tile = StatusTile(title: "Farby", badge: model.isOwner ? TileBadge(systemImage: "chevron.right") : nil) {
+            VStack(alignment: .leading, spacing: 8) {
+                FrameInkDots(inks: view.inks)
+                Text(bound: view.calibratedAt == nil ? "Producenta" : "Zmierzone")
+                    .font(.headline)
+                    .foregroundStyle(Theme.ink)
+                Text(bound: view.calibratedAt == nil
+                    ? "skalibruj skanem planszy barw"
+                    : When.past(view.calibratedAt).map { "skan z \($0)" } ?? "ze skanu planszy barw")
+                    .font(.caption)
+                    .foregroundStyle(Theme.inkSoft)
+                    .lineLimit(2)
+            }
+        }
+        if model.isOwner {
+            Button { showingInks = true } label: { tile }
+                .buttonStyle(.plain)
+                .accessibilityHint("Otwiera kalibrację farb tej ramki")
+        } else {
+            tile
+        }
+    }
+
+    @ViewBuilder private func notices(_ view: ExtraFrameView) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if let error = view.lastError, !error.isEmpty {
+                NoticeRow(icon: "exclamationmark.triangle", color: Theme.warn, text: error)
+            }
+            if ExtraFrameState.empty(view) {
+                NoticeRow(
+                    icon: "battery.0percent", color: Theme.bad,
+                    text: "Baterie są zbyt słabe, żeby ramka zmieniła obraz. Wymień wszystkie cztery i naciśnij przycisk z tyłu."
+                )
+            } else if view.batteryLow {
+                NoticeRow(icon: "exclamationmark.triangle", color: Theme.warn, text: "Baterie słabną. Wymień je wkrótce, wszystkie cztery naraz.")
+            }
+            if let waiting = ExtraFrameState.waiting(view) {
+                NoticeRow(icon: "clock", color: Theme.inkSoft, text: "\(waiting). \(AppModel.extraWakeNote(view))")
+            } else if view.seen != nil {
+                NoticeRow(
+                    icon: "hand.tap", color: Theme.inkSoft,
+                    text: view.frame.buttonNext
+                        ? "Aby zmienić obraz wcześniej, naciśnij dwa razy przycisk z tyłu ramki. Następne dzieło pojawi się po niespełna minucie; po jednym naciśnięciu ramka czeka najpierw pół minuty na Bluetooth."
+                        : "Ramki nie da się obudzić z aplikacji: to, co jej wyślesz, pokaże przy najbliższej pobudce albo po naciśnięciu przycisku z tyłu."
+                )
+            }
+        }
+    }
+
+    /// The work on the frame and "Następne dzieło"; with its inks' chart
+    /// on it, the way back to the work.
+    @ViewBuilder private func onFrame(_ view: ExtraFrameView) -> some View {
+        Card {
+            if let item = view.current {
+                NavigationLink(value: item.id) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Eyebrow(When.past(view.takenAt).map { "Na ramce od \($0)" } ?? "Na ramce")
+                        Text(bound: item.shownTitle)
+                            .font(.serif(22, weight: .semibold))
+                            .foregroundStyle(Theme.ink)
+                            .multilineTextAlignment(.leading)
+                        let byline = ArtCard.byline(item)
+                        if !byline.isEmpty {
+                            Text(bound: byline).font(.subheadline).foregroundStyle(Theme.inkSoft)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .contextMenu { WorkMenu(item: item, beside: view.id) }
+            } else {
+                Eyebrow("Na ramce")
+                Text(bound: view.currentWhat == "chart" ? "Plansza barw" : "Jeszcze nic")
+                    .font(.serif(22, weight: .semibold))
+                    .foregroundStyle(Theme.ink)
+                if view.currentWhat != "chart" {
+                    Text(bound: "Pierwsze dzieło pojawi się, gdy ramka zapyta serwer o obraz.")
+                        .font(.subheadline)
+                        .foregroundStyle(Theme.inkSoft)
+                }
+            }
+            if !model.isGuest {
+                HStack {
+                    Spacer(minLength: 0)
+                    if view.currentWhat == "chart" || view.waitingWhat == "chart" {
+                        if model.isOwner {
+                            Button("Wróć do dzieł") { Task { await model.extraFrameChart(view, on: false) } }
+                                .buttonStyle(ActionButtonStyle(wide: false, compact: true))
+                        }
+                    } else if !view.upcoming.isEmpty || view.current != nil {
+                        Button("Następne dzieło", systemImage: "forward.end") {
+                            Task { await model.nextOnExtraFrame(view) }
+                        }
+                        .buttonStyle(ActionButtonStyle(wide: false, compact: true))
+                    }
+                }
+            }
+        }
+    }
+
+    private func remove(_ view: ExtraFrameView) -> some View {
+        Button("Usuń ramkę", systemImage: "trash", role: .destructive) { confirmingRemove = true }
+            .buttonStyle(SecondaryButtonStyle())
+            .confirmationDialog(
+                "Usunąć ramkę „\(view.frame.name)”?", isPresented: $confirmingRemove, titleVisibility: .visible
+            ) {
+                Button("Usuń ramkę", role: .destructive) {
+                    Task {
+                        if await model.removeExtraFrame(view.id) { dismiss() }
+                    }
+                }
+                Button("Anuluj", role: .cancel) {}
+            } message: {
+                Text(bound: "Serwer zapomni jej ustawienia, kolejkę i zmierzone farby. Sama ramka zostanie z ostatnim obrazem, a przy kolejnych pobudkach pokaże błąd pobierania i będzie próbować coraz rzadziej, dopóki nie dostanie nowego adresu.")
+            }
+    }
+}
+
+/// A frame's inks as round samples, overlapping a little.
+struct FrameInkDots: View {
+    let inks: [InkSwatch]
+    var size: CGFloat = 18
+
+    var body: some View {
+        HStack(spacing: -3) {
+            ForEach(inks, id: \.name) { ink in
+                Circle()
+                    .fill(Self.color(ink))
+                    .overlay(Circle().strokeBorder(Theme.card, lineWidth: 1.5))
+                    .frame(width: size, height: size)
+            }
+        }
+        .frame(height: 24, alignment: .leading)
+        .accessibilityHidden(true)
+    }
+
+    static func color(_ ink: InkSwatch) -> Color {
+        guard ink.rgb.count == 3 else { return Theme.mat }
+        return Color(red: Double(ink.rgb[0]) / 255, green: Double(ink.rgb[1]) / 255, blue: Double(ink.rgb[2]) / 255)
+    }
+}
+
+extension String {
+    /// "jutro, 07:00" as a tile's headline: "Jutro, 07:00".
+    var capitalizedFirst: String {
+        guard let first else { return self }
+        return first.uppercased() + dropFirst()
+    }
+}

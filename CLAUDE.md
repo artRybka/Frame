@@ -411,6 +411,31 @@ uv run mypy src
   The order in which the server proposes works (Odkrywaj's themes,
   Propozycje dnia) is `library/good.py` (`Library.query(sort="good",
   seed=day)`): a changed weight there changes what he sees, too.
+- Further frames (`frames/`, Mateusz 2026-12-20: an OpenPaper L beside
+  the Samsung, "raczej dodatek i uzupełnienie", more of them to be
+  added): each fetches its picture itself (`GET /op/<token>.bmp`, its
+  maker's offline firmware) and has its own settings, line and hours
+  (`ExtraFrames`, `data/frames.json`, `data/frames/<id>/`). Nothing there
+  writes the main frame's state: the main frame loses nothing by them.
+  Their pictures are dithered whole here (`frames/inked.py`), against the
+  frame's inks as seen (read from a scan of its chart, `frames/chart.py`,
+  or its maker's), written in the panel's ink codes as a 4-bit top-down
+  BMP of the panel's native size: anything else the firmware dithers
+  again its own way. A frame that asks without `X-OpenPaper-*` headers is
+  somebody looking: nothing of the frame's state changes. In the app each
+  has a block of its own on "Ramka" under the main frame's "Następne"
+  and a page built as the main frame's (`Views/Frames/`), and wherever a
+  work is sent to the frame a further one can be chosen
+  (`ExtraFramesMenu`). A frame's inks are measured wholly on its
+  "Kalibracja farb" (Mateusz 2026-12-20 12:38 UTC: "Kalibrację barw w
+  całości przeprowadź w karcie kalibracja farb. Pomiń dodawanie do
+  galerii etc."): the chart is scanned from there (`OwnWorkFlow`'s
+  `chart`: no description, no choice of how light, no pair with the
+  flash, the room's light not taken out), the finished scan goes with
+  `no_work` and is read by its token (`OwnWorks.given`,
+  `ExtraFrames.read_inks`): it is never a work of his nor in his
+  collection. What a device showed goes into
+  `docs/EXPERIMENTS.md` (P1…) and `docs/DEVICE_PROTOCOL.md`.
 - Museum requests go through `library/hosts.py` with the rules in
   `library/policy.py`. Search pages are kept on disk for days and survive
   releases: when you change how one museum's answers become `Item`s, raise

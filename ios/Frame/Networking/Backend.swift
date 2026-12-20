@@ -443,6 +443,30 @@ protocol FrameBackend: Sendable {
     func runItemWay(id: String) async throws -> ItemWay
     /// A limit equal to its default goes back to frame.env or the add-on options.
     func saveLibraryLimits(_ update: LibraryStorageUpdate) async throws -> LibraryStorage
+    /// The further frames (ones that fetch their picture themselves,
+    /// beside the main frame): none on a server that knows none.
+    func extraFrames() async throws -> [ExtraFrameView]
+    func extraFrame(id: String) async throws -> ExtraFrameView
+    /// "Dodaj ramkę" (the owner's).
+    func addExtraFrame(_ new: NewExtraFrame) async throws -> ExtraFrameView
+    func updateExtraFrame(id: String, _ update: ExtraFrameUpdate) async throws -> ExtraFrameView
+    func removeExtraFrame(id: String) async throws
+    /// A work on a further frame: at its next wake (`now`), or next in
+    /// its line at its change.
+    func showOnExtraFrame(id: String, itemID: String, now: Bool) async throws -> ExtraFrameView
+    func unqueueOnExtraFrame(id: String, itemID: String) async throws -> ExtraFrameView
+    /// The next work of its line at the frame's next wake.
+    func nextOnExtraFrame(id: String) async throws -> ExtraFrameView
+    /// Its inks' chart at its next wake (`on` false: back to the work).
+    func extraFrameChart(id: String, on: Bool) async throws -> ExtraFrameView
+    /// Its inks read from the scan of its chart the phone just sent
+    /// (`token`: the finished scan that waits, `sendOwnFinished`; it is
+    /// read and never becomes a work of his; `charted`: a colour chart
+    /// was read beside the frame). 422 with the reason where the chart
+    /// is not in it or cannot be read.
+    func readExtraFrameInks(id: String, token: String, charted: Bool) async throws -> InksRead
+    /// Back to the inks as its maker measured them.
+    func forgetExtraFrameInks(id: String) async throws -> ExtraFrameView
     /// The newest server image next to the running one (Synology).
     func serverUpdate() async throws -> ServerUpdate
     /// The helper looks for a new image now.

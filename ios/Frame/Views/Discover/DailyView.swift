@@ -1052,8 +1052,10 @@ struct DailyView: View {
         }
         .buttonStyle(ActionButtonStyle(prominent: true))
         .labelButtonMenu {
-            ForEach(HoldSpec.allCases) { spec in
-                Button(spec.label) { Task { await show(work, spec) } }
+            FramesHoldMenu(itemID: work.item.id) {
+                ForEach(HoldSpec.allCases) { spec in
+                    Button(spec.label) { Task { await show(work, spec) } }
+                }
             }
         }
         .disabled(sending)
@@ -1566,6 +1568,7 @@ struct DailyView: View {
                                 Button("Dodaj do kolejki", systemImage: QueueButton.symbol) {
                                     Task { await model.queueNext(itemID: part.id) }
                                 }
+                                ExtraFramesMenu(itemID: part.id)
                             }
                         }
                     }

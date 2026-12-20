@@ -1,0 +1,114 @@
+import XCTest
+@testable import Frame
+
+/// The further frames (`frames/` on the server): what it sends is read,
+/// and what the app sends back says only what changed.
+final class ExtraFrameTests: XCTestCase {
+    /// `FrameView` as the server writes it (2026-12-20).
+    private static let json = """
+    {"frame": {"id": "kuchnia", "token": "tok", "kind": "openpaper-l", "name": "Kuchnia",
+               "created_at": "2026-12-20T10:00:00Z", "playlist_id": null, "change_times": ["07:00"],
+               "change_every_days": 1, "check_every_hours": 0, "shuffle": true, "avoid_repeat_days": 14,
+               "upright": false, "flipped": false,
+               "art": {"fit": "fit", "mat": "white", "margin": 0.05, "label": false},
+               "photo": {"fit": "fill", "mat": "white", "margin": 0.05, "label": false},
+               "button_next": true, "look": {"lightness": 0.0, "contrast": 0.0, "saturation": 0.0},
+               "inks_mixed": false},
+     "kind_name": "paperlesspaper L (13,3″)", "url": "http://192.168.1.20:8099/op/tok.bmp",
+     "width": 1600, "height": 1200, "short_mm": 202.8, "current": null, "current_what": "notice", "picture": "a b/c",
+     "taken_at": null, "waiting": null, "waiting_what": null, "waiting_picture": null,
+     "upcoming": [], "queued": [], "last_change_at": null, "next_change_at": "2026-12-21T06:00:00Z",
+     "next_wake_at": null,
+     "seen": {"at": "2026-12-20T10:00:00Z", "status": 200, "battery_mv": 5480, "usb": false,
+              "charging": false, "firmware": "0.1.54", "display": "epd13", "wakeup": "button",
+              "rssi": -58, "orientation": 1},
+     "missed": false, "battery_low": false, "battery_level": 74, "calibrated_at": null,
+     "inks_mixed_read": false, "inks": [{"name": "black", "rgb": [33, 42, 57]}], "last_error": null}
+    """
+
+    private func view() throws -> ExtraFrameView {
+        try LiveBackend.decoder().decode(ExtraFrameView.self, from: Data(Self.json.utf8))
+    }
+
+    func testDecodesAFrameFromTheServer() throws {
+        let view = try view()
+        XCTAssertEqual(view.id, "kuchnia")
+        XCTAssertEqual(view.frame.changeTimes, ["07:00"])
+        XCTAssertEqual(view.frame.art.fit, "fit")
+        XCTAssertEqual(view.frame.inksMixed, false)
+        XCTAssertEqual(view.seen?.batteryMv, 5480)
+        XCTAssertEqual(view.batteryLevel, 74)
+        XCTAssertEqual(view.aspect, 4.0 / 3.0, accuracy: 0.001)
+        XCTAssertEqual(view.shortMm, 202.8)
+        XCTAssertNil(view.current)
+        XCTAssertEqual(view.inks.first?.rgb, [33, 42, 57])
+    }
+
+    /// A server before the inks' two ways and the waiting picture.
+    func testDecodesAFrameFromAnOlderServer() throws {
+        var object = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(Self.json.utf8)) as? [String: Any])
+        for key in ["inks_mixed_read", "battery_level", "waiting_picture", "waiting", "current", "short_mm"] { object[key] = nil }
+        var frame = try XCTUnwrap(object["frame"] as? [String: Any])
+        frame["inks_mixed"] = nil
+        object["frame"] = frame
+        let view = try LiveBackend.decoder().decode(
+            ExtraFrameView.self, from: JSONSerialization.data(withJSONObject: object)
+        )
+        XCTAssertNil(view.frame.inksMixed)
+        XCTAssertNil(view.batteryLevel)
+        XCTAssertNil(view.waitingRef())
+    }
+
+    /// The picture is asked for by what the frame shows, so a new one is
+    /// a new address.
+    func testThePictureIsAskedForByItsVersion() throws {
+        let view = try view()
+        guard case .path(let path)? = view.pictureRef(width: 600) else { return XCTFail("no picture") }
+        XCTAssertEqual(path, "/api/frames/kuchnia/picture?which=current&width=600&v=a%20b%2Fc")
+        XCTAssertNil(view.waitingRef())
+    }
+
+    func testAnUpdateSaysOnlyWhatChanged() throws {
+        let old = try view().frame
+        var new = old
+        new.changeTimes = ["07:00", "19:00"]
+        new.flipped = true
+        let sent = try JSONSerialization.jsonObject(
+            with: LiveBackend.encoder().encode(ExtraFrameUpdate.from(old, to: new))
+        ) as? [String: Any]
+        XCTAssertEqual(Set(sent?.keys.map { $0 } ?? []), ["change_times", "flipped"])
+        XCTAssertEqual(sent?["change_times"] as? [String], ["07:00", "19:00"])
+    }
+
+    /// "Propozycje dnia" in place of a playlist is said in words: a
+    /// playlist left out is "leave it" to the server.
+    func testBackToSuggestionsIsSaid() throws {
+        var old = try view().frame
+        old.playlistId = 7
+        var new = old
+        new.playlistId = nil
+        let update = ExtraFrameUpdate.from(old, to: new)
+        XCTAssertEqual(update.suggestions, true)
+        XCTAssertNil(update.playlistId)
+        new.playlistId = 9
+        XCTAssertNil(ExtraFrameUpdate.from(old, to: new).suggestions)
+        XCTAssertEqual(ExtraFrameUpdate.from(old, to: new).playlistId, 9)
+    }
+
+    func testWhatIsSaidOfAFrame() throws {
+        var view = try view()
+        XCTAssertEqual(ExtraFrameState.arcs(view.seen?.rssi), 3)
+        XCTAssertFalse(ExtraFrameState.troubled(view))
+        XCTAssertEqual(ExtraFrameState.batteryNote(view), "5,48 V")
+        XCTAssertNil(ExtraFrameState.waiting(view))
+        view.waitingWhat = "chart"
+        XCTAssertEqual(ExtraFrameState.waiting(view), "Czeka na pobudkę: plansza barw")
+        view.seen?.batteryMv = 3900
+        XCTAssertTrue(ExtraFrameState.empty(view))
+        XCTAssertEqual(ExtraFrameState.blockSentence(view), "Baterie wyczerpane")
+        view.seen?.usb = true
+        XCTAssertFalse(ExtraFrameState.empty(view))
+        view.seen = nil
+        XCTAssertEqual(ExtraFrameState.sentence(view), "Czeka na pierwsze połączenie")
+    }
+}

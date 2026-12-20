@@ -1,0 +1,88 @@
+import XCTest
+
+/// Wherever a work is sent to the frame, a further frame can be chosen
+/// (Mateusz 2026-12-20 10:49 UTC: "w różnych miejscach aplikacji są
+/// odniesienia do pokazania dzieła na ramce. Jest tam też menu
+/// kontekstowe."): "Pokaż na ramce" held on a work's card, and a held work
+/// in a frame's line on Ramka. Screenshots go to /tmp/frame-extra-menus/.
+final class ExtraFramesMenuTests: XCTestCase {
+    private static let folder = "/tmp/frame-extra-menus"
+    private static let entry = "Pokaż na ramce „Kuchnia”"
+
+    override func setUp() {
+        continueAfterFailure = true
+        try? FileManager.default.createDirectory(atPath: Self.folder, withIntermediateDirectories: true)
+    }
+
+    @MainActor
+    func testTheCardsButtonHeld() throws {
+        let app = launched("detail")
+        let show = app.buttons["Pokaż na ramce"].firstMatch
+        XCTAssertTrue(show.waitForExistence(timeout: 60), "no \"Pokaż na ramce\" on the work's card")
+        let window = app.windows.firstMatch
+        for _ in 0 ..< 6 where !show.isHittable || show.frame.maxY > window.frame.height - 140 {
+            window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6))
+                .press(forDuration: 0.05, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35)))
+            sleep(1)
+        }
+        sleep(2)
+        shot("1-card")
+        show.press(forDuration: 1.2)
+        let entry = app.buttons[Self.entry].firstMatch
+        XCTAssertTrue(entry.waitForExistence(timeout: 10), "the held button does not offer the further frame")
+        sleep(1)
+        shot("2-card-held")
+        entry.tap()
+        sleep(2)
+        shot("3-card-sent")
+    }
+
+    @MainActor
+    func testAWorkHeldOnRamka() throws {
+        let app = launched("frames")
+        let block = app.staticTexts["Kuchnia"].firstMatch
+        XCTAssertTrue(block.waitForExistence(timeout: 60), "no block of the further frame on Ramka")
+        sleep(4)
+        shot("4-ramka")
+        // A work in the further frame's own line.
+        let next = app.staticTexts["The Poet's Garden"].firstMatch
+        if next.waitForExistence(timeout: 10) {
+            next.press(forDuration: 1.2)
+            XCTAssertTrue(
+                app.buttons["Pokaż przy najbliższej pobudce"].firstMatch.waitForExistence(timeout: 10),
+                "a work held in the frame's line does not offer its frame"
+            )
+            XCTAssertFalse(app.buttons[Self.entry].exists, "the frame's own line offers its frame twice")
+            XCTAssertTrue(app.buttons["Dodaj do kolejki ramki głównej"].exists, "the main frame's line is not named there")
+            sleep(1)
+            shot("5-line-held")
+            app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.08)).tap()
+            sleep(2)
+        } else {
+            XCTFail("no work in the further frame's line")
+        }
+        // A work in the main frame's "Następne".
+        let window = app.windows.firstMatch
+        window.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.27)).press(forDuration: 1.2)
+        let entry = app.buttons[Self.entry].firstMatch
+        XCTAssertTrue(entry.waitForExistence(timeout: 10), "a work held in \"Następne\" does not offer the further frame")
+        sleep(1)
+        shot("6-next-held")
+    }
+
+    private func launched(_ screen: String) -> XCUIApplication {
+        let app = XCUIApplication()
+        app.launchArguments = ["-demo", "YES", "-demoFrames", "YES", "-screen", screen]
+        app.launch()
+        return app
+    }
+
+    private func shot(_ name: String) {
+        let screenshot = XCUIScreen.main.screenshot()
+        FileManager.default.createFile(atPath: "\(Self.folder)/\(name).png", contents: screenshot.pngRepresentation)
+        let attachment = XCTAttachment(screenshot: screenshot)
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+}
