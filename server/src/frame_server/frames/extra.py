@@ -18,6 +18,7 @@ import hashlib
 import io
 import json
 import logging
+import math
 import random
 import secrets
 import shutil
@@ -35,10 +36,11 @@ from PIL import Image
 
 from ..imaging import brightness
 from ..imaging.color import linear_to_u8
-from ..imaging.layout import Fit, Orientation, load_image, resize_linear, resolve_fit
+from ..imaging.layout import Crop, Fit, Orientation, Plan, load_image, resize_linear, resolve_fit
 from ..imaging.palette import Palette
-from ..imaging.pipeline import RenderSettings
+from ..imaging.pipeline import RenderSettings, plan_for
 from ..library import Item, ItemKind, ItemSummary, PlaylistRules, day_picks
+from ..library.models import Framing
 from . import bmp, chart, inked
 from .kinds import KINDS, Kind
 from .models import (
@@ -768,8 +770,12 @@ class ExtraFrames:
             line.append(on_main)
         return line
 
-    def settings_for(self, frame: ExtraFrame, item: Item, size: tuple[int, int]) -> RenderSettings:
-        """How ``item`` (a picture of ``size``) is drawn for the frame."""
+    def settings_for(
+        self, frame: ExtraFrame, item: Item, size: tuple[int, int], own: Framing | None = None
+    ) -> RenderSettings:
+        """How ``item`` (a picture of ``size``) is drawn for the frame.
+        ``own``: its cuts for the frame's shape to go by, not the kept ones
+        (a cut tried in the app; an empty one: as if none were kept)."""
         from ..player import caption_for
 
         player = self.service.player
@@ -788,12 +794,15 @@ class ExtraFrames:
         base.layout.mat = mat
         base.layout.margin = margin
         base.layout.orientation = orientation
-        # The cuts he set for the main frame, read only: the same point of
-        # the work on a canvas of another shape.
-        framing = item.framing.get(orientation.value)
-        if framing is not None:
-            base.layout.crop = framing.fill
-            base.layout.fit_crop = framing.fit
+        # His cut for a canvas of this shape (:func:`shape`); where he set
+        # none, the one he set for the main frame, read only: the same
+        # point of the work on a canvas of another shape.
+        if own is None:
+            own = item.framing.get(shape(canvas))
+        own = own or Framing()
+        main = item.framing.get(orientation.value) or Framing()
+        base.layout.crop = own.fill or main.fill
+        base.layout.fit_crop = own.fit or main.fit
         if label:
             base.caption = caption_for(item, self.service.pl_text.text(item), dated=False)
         base.tone = inked.tuned(base.tone, frame.look)
@@ -805,6 +814,81 @@ class ExtraFrames:
         img = load_image(path.read_bytes())
         settings = self.settings_for(frame, item, img.size)
         return inked.render(img, settings, self.canvas(frame), self.palette(frame))
+
+    # -- a work's cut for the frame's shape -----------------------------------
+
+    def framing(
+        self, frame: ExtraFrame, item: Item, own: Framing | None = None
+    ) -> tuple[Plan, tuple[int, int], RenderSettings]:
+        """Where ``item`` goes on the frame's canvas and which part of it
+        shows: the plan, the picture's size and how it is drawn (``own`` as
+        for :meth:`settings_for`). Slow where the cut is the server's to
+        choose: never on the event loop."""
+        img = load_image(self.service.images.ensure_image(item))
+        settings = self.settings_for(frame, item, img.size, own)
+        plan = plan_for(
+            img, settings.layout, bool(settings.caption), settings.text, self.canvas(frame)
+        )
+        return plan, img.size, settings
+
+    def cut(self, frame: ExtraFrame, item: Item, crop: Crop | None) -> Item:
+        """``item``'s cut for frames of this one's shape kept (None: back
+        to the cut chosen for it), in the way the frame shows it now: over
+        the whole frame or in a passe-partout. Whatever of it such a frame
+        shows or has waiting is drawn again (:meth:`draw` after this).
+        ValueError: nothing of it can be cut as the frame shows it."""
+        plan, _, _ = self.framing(frame, item)
+        field = {Fit.FILL: "fill", Fit.FIT: "fit"}.get(plan.fit)
+        if field is None:
+            raise ValueError(f"{plan.fit.value}: nothing to cut")
+        key = shape(self.canvas(frame))
+        kept = dict(item.framing)
+        own = kept.get(key, Framing()).model_copy(update={field: crop})
+        if own == Framing():
+            kept.pop(key, None)
+        else:
+            kept[key] = own
+        item = self.service.library.update(item.id, framing=kept) or item
+        with self._lock:
+            for other in self.all():
+                if shape(self.canvas(other)) == key:
+                    self._recut(other, item.id)
+        return item
+
+    def _recut(self, frame: ExtraFrame, item_id: str) -> None:
+        """``item_id`` was cut anew: what the frame shows of it is shown
+        again at its next call, what waits of it is drawn again in its
+        place."""
+        state = self.state(frame.id)
+        current, waiting = state.current, state.ahead
+        if current is not None and current.what == "work" and current.item_id == item_id:
+            self._again(frame, state)
+        elif waiting is not None and waiting.what == "work" and waiting.item_id == item_id:
+            state.version += 1
+            self._drop_ahead(frame.id, state, back=False)
+            if waiting.now and state.at_once is None:
+                state.at_once = item_id
+            elif item_id not in state.queue:
+                state.queue.insert(0, item_id)
+        else:
+            return
+        self._keep(frame.id)
+
+    def framed(
+        self, frame: ExtraFrame, item: Item, own: Framing | None = None, width: int | None = None
+    ) -> bytes:
+        """``item`` framed for the frame in its own colours, a JPEG
+        ``width`` pixels wide: what the app lays its cut's windows over.
+        Nothing is dithered and nothing kept."""
+        img = load_image(self.service.images.ensure_image(item))
+        settings = self.settings_for(frame, item, img.size, own)
+        made = Image.fromarray(inked.framed(img, settings, self.canvas(frame), self.palette(frame)))
+        if width is not None and width < made.width:
+            size = (width, max(1, round(made.height * width / made.width)))
+            made = Image.fromarray(linear_to_u8(resize_linear(made, size)))
+        out = io.BytesIO()
+        made.save(out, "JPEG", quality=88)
+        return out.getvalue()
 
     def draw(self, frame_id: str) -> bool:
         """The frame's next picture drawn and kept, unless one waits
@@ -1222,6 +1306,16 @@ class ExtraFrames:
         out = io.BytesIO()
         img.save(out, "JPEG", quality=88)
         return out.getvalue()
+
+
+def shape(canvas: tuple[int, int]) -> str:
+    """Where a work's cuts for a canvas of this shape are kept in
+    ``Item.framing``, beside the main frame's by its orientation: "3x4"
+    for an OpenPaper L hung upright, "4x3" lying. Frames of one shape
+    share them."""
+    w, h = canvas
+    part = math.gcd(w, h) or 1
+    return f"{w // part}x{h // part}"
 
 
 def _tag(frame: ExtraFrame, what: str) -> str:

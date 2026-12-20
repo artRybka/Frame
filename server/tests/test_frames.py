@@ -25,13 +25,16 @@ from frame_server.frames.extra import (
     SLEEP_MOST,
     next_change,
     next_check,
+    shape,
 )
 from frame_server.frames.kinds import INK_CODES, OPENPAPER_L
+from frame_server.frames.models import Show
 from frame_server.imaging import brightness
 from frame_server.imaging.color import linear_to_u8
-from frame_server.imaging.layout import Orientation, canvas_size
+from frame_server.imaging.layout import Crop, Fit, Orientation, canvas_size
 from frame_server.imaging.pipeline import LayoutSettings, plan_for
 from frame_server.library import Item, ItemKind, Playlist, PlaylistKind, PlaylistRules
+from frame_server.library.models import Framing
 
 KIND = OPENPAPER_L
 PALETTE = KIND.palette
@@ -529,6 +532,168 @@ def test_a_change_of_its_look_draws_the_picture_again(service) -> None:
     assert jpg.size == (1200, 1600)
     seen = Image.open(io.BytesIO(service.frames.picture(frame.id, "current", width=300)))
     assert seen.size == (300, 400)
+
+
+def _halves(service):
+    """A work red on its left and blue on its right, wider than tall."""
+    img = Image.new("RGB", (800, 600), (200, 30, 30))
+    img.paste((30, 30, 200), (400, 0, 800, 600))
+    out = io.BytesIO()
+    img.save(out, "JPEG", quality=95)
+    return service.importer.add_upload(
+        out.getvalue(), kind=ItemKind.ARTWORK, title="Halves", artist="Ala"
+    )
+
+
+def _left_is_red(jpeg: bytes) -> bool:
+    seen = np.asarray(Image.open(io.BytesIO(jpeg)).convert("RGB")).astype(int)
+    r, _, b = seen[seen.shape[0] // 2, seen.shape[1] // 2]
+    return bool(r > b)
+
+
+def test_a_work_is_cut_for_the_frames_own_shape(service) -> None:
+    """Mateusz 2026-12-20 17:42 UTC: "Brakuje mi opcji kadrowania pod te
+    proporcje ramki." A cut for the frame's canvas, kept beside the main
+    frame's and never in its place."""
+    work = _halves(service)
+    frames = service.frames
+    frame = frames.add(NewFrame(name="Kuchnia", upright=True))
+    frames.update(frame.id, FrameUpdate(art=Show(fit="fill")))
+    frame = frames.get(frame.id)
+    assert shape(frames.canvas(frame)) == "3x4"
+    lying = frames.add(NewFrame(name="Salon"))
+    assert shape(frames.canvas(lying)) == "4x3"
+    for each in (frame, lying):
+        frames.draw(each.id)
+        _asks(service, each, NOON)
+        assert frames.state(each.id).current.item_id == work.id
+    lying_shows = frames.state(lying.id).current.etag
+
+    plan, size, _ = frames.framing(frame, work)
+    assert plan.fit == Fit.FILL and plan.canvas == (1200, 1600) and size == (800, 600)
+    assert round(plan.windows[0].aspect, 3) == 0.75
+
+    # The main frame's cut for its upright canvas is gone by, read only.
+    mains = {"portrait": Framing(fill=Crop(x=0.9, y=0.5, zoom=1.0))}
+    work = service.library.update(work.id, framing=mains)
+    assert not _left_is_red(frames.framed(frame, work))
+    # His own for this shape goes before it.
+    work = frames.cut(frame, work, Crop(x=0.1, y=0.5, zoom=1.0))
+    assert work.framing["portrait"] == mains["portrait"]
+    assert work.framing["3x4"].fill == Crop(x=0.1, y=0.5, zoom=1.0)
+    assert _left_is_red(frames.framed(frame, work, width=300))
+    assert Image.open(io.BytesIO(frames.framed(frame, work, width=300))).size == (300, 400)
+    # A cut only tried, and none of the frame's own at all.
+    tried = Framing(fill=Crop(x=0.9, y=0.5, zoom=1.0))
+    assert not _left_is_red(frames.framed(frame, work, tried))
+    assert not _left_is_red(frames.framed(frame, work, Framing()))
+
+    # What the frame shows of it is shown again in the new cut at its next wake.
+    frames.draw(frame.id)
+    state = frames.state(frame.id)
+    assert state.ahead.item_id == work.id and state.ahead.now
+    assert _left_is_red(frames.picture(frame.id, "next", inks=False))
+    # A frame of another shape shows it as it did.
+    assert frames.state(lying.id).ahead is None or not frames.state(lying.id).ahead.now
+    assert frames.state(lying.id).current.etag == lying_shows
+
+    work = frames.cut(frame, work, None)
+    assert set(work.framing) == {"portrait"}
+    frames.draw(frame.id)
+    assert not _left_is_red(frames.picture(frame.id, "next", inks=False))
+
+    # In a passe-partout the cut is the window's: its part and its shape.
+    frames.update(frame.id, FrameUpdate(art=Show(fit="fit")))
+    frame = frames.get(frame.id)
+    work = frames.cut(frame, work, Crop(x=0.1, y=0.5, zoom=1.0, aspect=1.0))
+    assert work.framing["3x4"].fit.aspect == 1.0 and work.framing["3x4"].fill is None
+    plan, _, _ = frames.framing(frame, work)
+    assert plan.fit == Fit.FIT and round(plan.windows[0].aspect, 2) == 1.0
+
+
+def test_a_waiting_work_cut_anew_keeps_its_place(service) -> None:
+    _works(service, 4)
+    frames = service.frames
+    frame = frames.add(NewFrame(name="Kuchnia", upright=True))
+    frames.update(frame.id, FrameUpdate(art=Show(fit="fill")))
+    frame = frames.get(frame.id)
+    frames.draw(frame.id)
+    _asks(service, frame, NOON)
+    frames.draw(frame.id)
+    state = frames.state(frame.id)
+    showing, waiting, was = state.current.item_id, state.ahead.item_id, state.ahead.etag
+    frames.cut(frame, service.library.get(waiting), Crop(x=0.2, y=0.2, zoom=2.0))
+    assert frames.state(frame.id).ahead is None  # to be drawn again
+    frames.draw(frame.id)
+    state = frames.state(frame.id)
+    assert state.ahead.item_id == waiting and not state.ahead.now
+    assert state.current.item_id == showing and state.at_once is None
+    assert state.ahead.etag != was
+    # A work the frame neither shows nor has waiting: nothing is drawn again.
+    other = next(i for i in state.queue if i not in (showing, waiting))
+    version = state.version
+    frames.cut(frame, service.library.get(other), Crop(x=0.2, y=0.2, zoom=2.0))
+    assert frames.state(frame.id).version == version
+    assert frames.state(frame.id).ahead is not None
+
+
+def test_the_cut_for_a_frame_over_http(service) -> None:
+    from frame_server.web import create_app
+
+    work = _halves(service)
+    app = create_app(service.settings)
+    svc = app.state.service
+    with TestClient(app) as client:
+        made = client.post("/api/frames", json={"name": "Kuchnia", "upright": True}).json()
+        frame_id = made["frame"]["id"]
+        client.patch(f"/api/frames/{frame_id}", json={"art": {"fit": "fill"}})
+        base = f"/api/frames/{frame_id}/framing/{work.id}"
+        view = client.get(base).json()
+        assert view["fit"] == "fill" and view["orientation"] == "portrait"
+        assert (view["width"], view["height"]) == (800, 600)
+        (window,) = view["windows"]
+        assert window["role"] == "fill" and window["aspect"] == 0.75 and not window["custom"]
+        assert window["rect"] == [0.0, 0.0, 1.0, 1.0]
+
+        kept = client.put(base, json={"crops": [{"x": 0.1, "y": 0.5, "zoom": 1.0}]})
+        assert kept.status_code == 200
+        (window,) = kept.json()["windows"]
+        assert window["custom"] and window["crop"]["x"] == 0.1
+        assert set(svc.library.get(work.id).framing) == {"3x4"}
+        # The main frame's own answer for the work is as it was.
+        mains = client.get(f"/api/library/items/{work.id}/framing?orientation=portrait").json()
+        assert not any(w["custom"] for w in mains["windows"])
+        # As it would be without it, nothing changed.
+        auto = client.get(base + "?automatic=true").json()
+        assert not auto["windows"][0]["custom"] and auto["windows"][0]["crop"]["x"] != 0.1
+        assert client.get(base).json()["windows"][0]["custom"]
+
+        preview = client.get(base + "/preview?width=300")
+        assert preview.headers["content-type"] == "image/jpeg"
+        assert Image.open(io.BytesIO(preview.content)).size == (300, 400)
+        assert _left_is_red(preview.content)
+        tried = json.dumps({"fill": {"x": 0.9, "y": 0.5, "zoom": 1.0}})
+        assert not _left_is_red(client.get(base + "/preview", params={"framing": tried}).content)
+        assert client.get(base + "/preview", params={"framing": "{"}).status_code == 422
+
+        assert client.put(base, json={"crops": []}).status_code == 422
+        assert client.get(f"/api/frames/nobody/framing/{work.id}").status_code == 404
+        assert client.get(f"/api/frames/{frame_id}/framing/nothing").status_code == 404
+
+        back = client.delete(base)
+        assert back.status_code == 200 and not back.json()["windows"][0]["custom"]
+        assert svc.library.get(work.id).framing == {}
+
+
+def test_the_framed_picture_alone_is_the_one_drawn_with_its_inks() -> None:
+    img = Image.new("RGB", (640, 480), (180, 90, 40))
+    settings = inked.PRESETS["painting"].model_copy(deep=True)
+    settings.caption = "Ala, Work"
+    canvas = KIND.canvas(True)
+    drawn = inked.render(img, settings, canvas, PALETTE)
+    alone = inked.framed(img, settings, canvas, PALETTE)
+    assert alone.shape == drawn.original.shape
+    assert np.array_equal(alone, drawn.original)
 
 
 def test_the_frames_clock_is_learnt_from_its_timer_wakes(service) -> None:
