@@ -157,6 +157,15 @@ zrywany (issue #29 firmware'u offline), przy 115200 działa. Kopię robić dwa r
 i porównać pliki (262 144 bajty), a gdy strona zawodzi: `esptool --chip esp32c6
 --baud 115200 read_flash 0x3B0000 0x40000 plik.bin`.
 
+Po kablu bez strony producenta (sprawdzone 2026-12-20, EXPERIMENTS P7): płytka
+nie ma automatycznego resetu, a firmware (producenta i offline) przechodzi do
+bootloadera ROM, gdy przy starcie dostaje na porcie szeregowym (115200) bajt
+„B”; wysyłać go co 100 ms i nacisnąć raz duży przycisk, potem esptool z
+`--before no_reset --after no_reset`, odczyty przy 115200 (460800 zrywa).
+Firmware offline dla 13,3″ to `firmware_offline_epd13.bin` ze strony producenta,
+pisany pod `0x10000` razem z `0xE000` (0x2000 × 0xFF, żeby ruszył app0), bez
+kasowania reszty; partycja certyfikatów `0x3B0000` zostaje.
+
 ## Źródła
 
 - [johanneswilm/ha-emdx](https://github.com/johanneswilm/ha-emdx): integracja HA, zweryfikowana na EM32DX z firmware S-RSEDWWC-1050.1.
