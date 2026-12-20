@@ -2624,6 +2624,9 @@ actor DemoBackend: FrameBackend {
             charging: false, firmware: "0.1.54", display: "epd13", wakeup: "timer", rssi: -58, orientation: 1
         )
         func summary(_ id: String?) -> ItemSummary? { id.flatMap { id in items.first { $0.id == id }?.summary } }
+        // For a work's previews on its canvas, asked outside the actor:
+        // known before the first is asked, or the bare work came for it.
+        shared.extras[frame.id] = frame
         return ExtraFrameView(
             frame: frame, kindName: "OpenPaper L", url: "http://192.168.1.20:8099/op/demo.bmp",
             width: frame.upright ? 1200 : 1600, height: frame.upright ? 1600 : 1200, shortMm: 202.8,
@@ -2753,7 +2756,6 @@ actor DemoBackend: FrameBackend {
     func extraFrameFraming(id: String, itemID: String, automatic: Bool) async throws -> FramingView {
         let frame = try extraFrameNamed(id)
         guard let size = DemoFraming.pixelSize(itemID) else { throw BackendError.notFound }
-        shared.extras[id] = frame  // for its previews, asked outside the actor
         let canvas = Self.extraCanvas(frame)
         let pres = Self.extraPresentation(frame, size: size)
         let own = automatic ? nil : shared.crops[itemID]?[Self.extraKey(frame)]
