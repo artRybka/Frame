@@ -8,6 +8,20 @@ struct ExtraCropAsk: Identifiable {
     let id = UUID()
 }
 
+/// The root's cover for `AppModel.extraCrop`: a modifier of its own, as
+/// the root's body with one more binding in it took the compiler on CI
+/// too long to type-check.
+struct ExtraCropCover: ViewModifier {
+    @Environment(AppModel.self) private var model
+
+    func body(content: Content) -> some View {
+        @Bindable var model = model
+        content.fullScreenCover(item: $model.extraCrop) { ask in
+            ExtraFrameCrop(ask: ask)
+        }
+    }
+}
+
 /// "Kadruj dla tej ramki" in the menu of a work on a further frame or in
 /// its line, and "Kadruj" on the frame's page.
 struct ExtraCropButton: View {

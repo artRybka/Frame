@@ -274,12 +274,7 @@ struct RootView: View {
             if let id = model.playlistAsk { HeldWorkPlaylists(itemID: id) }
         }
         // "Kadruj dla tej ramki": a work cropped for a further frame's shape.
-        .fullScreenCover(item: Binding(
-            get: { model.extraCrop },
-            set: { model.extraCrop = $0 }
-        )) { ask in
-            ExtraFrameCrop(ask: ask)
-        }
+        .modifier(ExtraCropCover())
         // A study ready, opened from its card at the bottom.
         .sheet(isPresented: Binding(
             get: { model.studySheet != nil },
