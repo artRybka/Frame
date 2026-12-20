@@ -68,6 +68,10 @@ final class AppModel {
     /// The further frames (`ExtraFrames.swift`): none on a server that
     /// knows none.
     var extraFrames: [ExtraFrameView] = []
+    /// A work to be cropped for a further frame's shape ("Kadruj dla tej
+    /// ramki", `ExtraCropButton`): the root shows the crop screen, then
+    /// clears it.
+    var extraCrop: ExtraCropAsk?
     /// How the server reaches the panel; nil before it is loaded or on an older server.
     var panelConfig: PanelConfig?
     /// The Frame app on the panel; loaded when Konfiguracja opens, nil on

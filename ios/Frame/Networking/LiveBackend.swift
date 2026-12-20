@@ -1191,6 +1191,25 @@ struct LiveBackend: FrameBackend {
         try await send("/api/frames/\(escape(id))/inks", method: "DELETE")
     }
 
+    func extraFrameFraming(id: String, itemID: String, automatic: Bool) async throws -> FramingView {
+        let query = automatic ? [URLQueryItem(name: "automatic", value: "true")] : []
+        return try await get("/api/frames/\(escape(id))/framing/\(escape(itemID))", query: query)
+    }
+
+    private struct ExtraCutBody: Encodable { let crops: [Crop] }
+
+    func saveExtraFrameFraming(id: String, itemID: String, crops: [Crop]) async throws -> FramingView {
+        try await send(
+            "/api/frames/\(escape(id))/framing/\(escape(itemID))", method: "PUT", body: ExtraCutBody(crops: crops)
+        )
+    }
+
+    func resetExtraFrameFraming(id: String, itemID: String) async throws -> FramingView {
+        var req = request("/api/frames/\(escape(id))/framing/\(escape(itemID))", method: "DELETE")
+        req.timeoutInterval = 60
+        return try await perform(req)
+    }
+
     func serverUpdate() async throws -> ServerUpdate { try await get("/api/server/update") }
 
     func checkServerUpdate() async throws -> ServerUpdate {

@@ -2577,7 +2577,14 @@ actor DemoBackend: FrameBackend {
     /// screenshots of its block in "Ramka" and of its page); without it
     /// the demo has none, as a server nobody added one to.
     static let framesDemo = UserDefaults.standard.bool(forKey: "demoFrames")
-    private var extra: [ExtraFrame] = DemoBackend.framesDemo ? [DemoBackend.demoExtra(name: "Kuchnia")] : []
+    /// `-demoFramesUpright YES`: that frame hangs upright; `-demoFramesFit
+    /// fill`: it shows works over the whole frame (screenshots of a work
+    /// cropped for it, `-screen extra-crop`).
+    private var extra: [ExtraFrame] = DemoBackend.framesDemo
+        ? [DemoBackend.demoExtra(
+            name: "Kuchnia", upright: UserDefaults.standard.bool(forKey: "demoFramesUpright"),
+            fit: UserDefaults.standard.string(forKey: "demoFramesFit") ?? "fit"
+        )] : []
     /// What each shows, what waits for it and its line, by its id.
     private var extraShown: [String: String] = [:]
     private var extraWaiting: [String: String] = [:]
@@ -2585,12 +2592,12 @@ actor DemoBackend: FrameBackend {
     private var extraChart: Set<String> = []
     private var extraRead: Set<String> = []
 
-    private static func demoExtra(name: String, upright: Bool = false) -> ExtraFrame {
+    private static func demoExtra(name: String, upright: Bool = false, fit: String = "fit") -> ExtraFrame {
         ExtraFrame(
             id: "demo-\(UUID().uuidString.prefix(6).lowercased())", token: "demo", kind: "openpaper-l", name: name,
             createdAt: ISO8601DateFormatter().string(from: .now), playlistId: nil, changeTimes: ["07:00"],
             changeEveryDays: 1, checkEveryHours: 0, shuffle: true, avoidRepeatDays: 14, upright: upright,
-            flipped: false, art: ExtraShow(fit: "fit", mat: "white", margin: 0.05, label: false),
+            flipped: false, art: ExtraShow(fit: fit, mat: "white", margin: 0.05, label: false),
             photo: ExtraShow(fit: "fill", mat: "white", margin: 0.05, label: false), buttonNext: true,
             look: InkLook(), inksMixed: false
         )
@@ -2617,6 +2624,9 @@ actor DemoBackend: FrameBackend {
             charging: false, firmware: "0.1.54", display: "epd13", wakeup: "timer", rssi: -58, orientation: 1
         )
         func summary(_ id: String?) -> ItemSummary? { id.flatMap { id in items.first { $0.id == id }?.summary } }
+        // For a work's previews on its canvas, asked outside the actor:
+        // known before the first is asked, or the bare work came for it.
+        shared.extras[frame.id] = frame
         return ExtraFrameView(
             frame: frame, kindName: "OpenPaper L", url: "http://192.168.1.20:8099/op/demo.bmp",
             width: frame.upright ? 1200 : 1600, height: frame.upright ? 1600 : 1200, shortMm: 202.8,
@@ -2721,6 +2731,88 @@ actor DemoBackend: FrameBackend {
         let frame = try extraFrameNamed(id)
         extraRead.remove(id)
         return extraView(frame)
+    }
+
+    // MARK: A work's cut for a further frame's shape
+
+    private static func extraCanvas(_ frame: ExtraFrame) -> CGSize {
+        frame.upright ? CGSize(width: 1200, height: 1600) : CGSize(width: 1600, height: 1200)
+    }
+
+    /// Where the cuts for a canvas of this shape are kept beside the main
+    /// frame's (the server's `frames.extra.shape`).
+    private static func extraKey(_ frame: ExtraFrame) -> String { frame.upright ? "3x4" : "4x3" }
+
+    /// How the frame shows a work of `size`, in the main frame's terms:
+    /// over the whole frame or in a passe-partout, never with a text.
+    private static func extraPresentation(_ frame: ExtraFrame, size: CGSize) -> Presentation {
+        var fit = frame.art.fit
+        if fit == "auto" {
+            fit = DemoFraming.resolveFit(size, canvas: extraCanvas(frame), fit: "auto") == "fill" ? "fill" : "fit"
+        }
+        return Presentation(preset: "painting", fit: fit, mat: frame.art.mat, margin: frame.art.margin, label: frame.art.label)
+    }
+
+    func extraFrameFraming(id: String, itemID: String, automatic: Bool) async throws -> FramingView {
+        let frame = try extraFrameNamed(id)
+        guard let size = DemoFraming.pixelSize(itemID) else { throw BackendError.notFound }
+        let canvas = Self.extraCanvas(frame)
+        let pres = Self.extraPresentation(frame, size: size)
+        let own = automatic ? nil : shared.crops[itemID]?[Self.extraKey(frame)]
+        let plan = DemoFraming.plan(size, canvas: canvas, presentation: pres, caption: pres.label, crops: own)
+        let area = plan.fit == "fit"
+            ? Self.unit(DemoFraming.fitArea(canvas, margin: pres.margin, caption: pres.label), canvas) : nil
+        let custom = plan.fit == "fill" ? own?.fill != nil : own?.fit != nil
+        let windows = plan.windows.compactMap { window -> FramingWindow? in
+            guard let crop = window.crop else { return nil }
+            return FramingWindow(
+                role: window.role, aspect: window.rect.width / window.rect.height, crop: crop, custom: custom,
+                rect: Self.unit(window.rect, canvas), area: window.role == "picture" ? area : nil
+            )
+        }
+        return FramingView(
+            orientation: frame.upright ? "portrait" : "landscape", fit: plan.fit,
+            width: Int(size.width), height: Int(size.height), windows: windows
+        )
+    }
+
+    func saveExtraFrameFraming(id: String, itemID: String, crops: [Crop]) async throws -> FramingView {
+        let frame = try extraFrameNamed(id)
+        let current = try await extraFrameFraming(id: id, itemID: itemID, automatic: false)
+        guard crops.count == 1 else { throw BackendError.http(status: 422, body: "") }
+        var saved = shared.crops[itemID]?[Self.extraKey(frame)] ?? DemoFraming.Crops()
+        if current.fit == "fill" { saved.fill = crops[0] } else { saved.fit = crops[0] }
+        shared.crops[itemID, default: [:]][Self.extraKey(frame)] = saved
+        if extraShown[id] ?? extraView(frame).current?.id == itemID { extraWaiting[id] = itemID }
+        return try await extraFrameFraming(id: id, itemID: itemID, automatic: false)
+    }
+
+    func resetExtraFrameFraming(id: String, itemID: String) async throws -> FramingView {
+        let frame = try extraFrameNamed(id)
+        let current = try await extraFrameFraming(id: id, itemID: itemID, automatic: false)
+        var saved = shared.crops[itemID]?[Self.extraKey(frame)] ?? DemoFraming.Crops()
+        if current.fit == "fill" { saved.fill = nil } else { saved.fit = nil }
+        shared.crops[itemID, default: [:]][Self.extraKey(frame)] = saved
+        return try await extraFrameFraming(id: id, itemID: itemID, automatic: false)
+    }
+
+    /// "/api/frames/<frame>/framing/<work>/preview?framing=…": a work
+    /// framed for a further frame (`ExtraFrameView.cutPreviewRef`), drawn
+    /// as the main frame's previews are, on that frame's canvas.
+    private nonisolated func extraFramed(_ path: String) -> URL? {
+        guard let parts = URLComponents(string: path) else { return nil }
+        let names = parts.percentEncodedPath.split(separator: "/").map { String($0).removingPercentEncoding ?? String($0) }
+        guard names.count >= 5 else { return nil }
+        let id = names[4]
+        guard let frame = shared.extras[names[2]], let art = arts[id] ?? shared.uploads[id],
+              let size = DemoFraming.pixelSize(id)
+        else { return Self.bundled(id) ?? imageURLs[id]?.image }
+        let tried = parts.queryItems?.first { $0.name == "framing" }?.value
+            .flatMap { try? JSONDecoder().decode(FramingCrops.self, from: Data($0.utf8)) }
+        return DemoFraming.framed(
+            id, art: art, settings: shared.current, crops: tried ?? shared.crops[id]?[Self.extraKey(frame)],
+            canvas: Self.extraCanvas(frame), presentation: Self.extraPresentation(frame, size: size)
+        )
     }
 
     func serverUpdate() async throws -> ServerUpdate {
@@ -3090,6 +3182,8 @@ actor DemoBackend: FrameBackend {
             url = Self.sheet(path)
         case let .path(path) where path.hasPrefix("/demo/drawn/"):
             url = DemoStudies.drawnPart(path)
+        case let .path(path) where path.hasPrefix("/api/frames/") && path.contains("/framing/"):
+            url = extraFramed(path)
         case let .path(path) where path.hasPrefix("/api/frames/"):
             // A further frame's picture: the work named in "v" (`extraView`).
             let id = URLComponents(string: path)?.queryItems?.first { $0.name == "v" }?.value ?? ""
@@ -3191,10 +3285,20 @@ private final class FramingState: @unchecked Sendable {
         set { lock.withLock { shownValue = newValue } }
     }
 
-    /// Item id -> orientation -> the user's crops.
+    /// Item id -> orientation (or a further frame's shape, "3x4") -> the
+    /// user's crops.
     var crops: [String: [String: DemoFraming.Crops]] {
         get { lock.withLock { corrections } }
         set { lock.withLock { corrections = newValue } }
+    }
+
+    private var extraValue: [String: ExtraFrame] = [:]
+
+    /// The further frames a cut was asked for, by id: their shape and how
+    /// they show a work, for the previews of it.
+    var extras: [String: ExtraFrame] {
+        get { lock.withLock { extraValue } }
+        set { lock.withLock { extraValue = newValue } }
     }
 
     private var uploaded: [String: DemoFraming.Art] = [:]

@@ -131,6 +131,21 @@ extension AppModel {
         }
     }
 
+    /// A work's cut for a further frame's shape saved (or forgotten); the
+    /// cut as the server has it now. What the frame shows or has waiting
+    /// of the work is drawn again there, so the frame is asked anew.
+    func applyExtraFraming(_ frame: ExtraFrameView, itemID: String, _ change: FramingChange) async throws -> FramingView {
+        let saved: FramingView
+        switch change {
+        case let .save(_, crops):
+            saved = try await backend.saveExtraFrameFraming(id: frame.id, itemID: itemID, crops: crops)
+        case .reset:
+            saved = try await backend.resetExtraFrameFraming(id: frame.id, itemID: itemID)
+        }
+        await refreshExtraFrame(frame.id)
+        return saved
+    }
+
     func forgetExtraFrameInks(_ frame: ExtraFrameView) async {
         do {
             keep(try await backend.forgetExtraFrameInks(id: frame.id))

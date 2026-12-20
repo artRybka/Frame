@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.145.626
+
+- Ramka nie bierze budzika, który zadzwonił kilka minut wcześniej albo pochodzi ze starego planu, za naciśnięcie przycisku (zbędne przerysowania obrazu).
+
+## 1.145.625
+
+- Kolejne ramki: kadr dzieła pod proporcje kolejnej ramki („Kadruj” na stronie ramki, „Kadruj dla tej ramki” w menu dzieła na ramce i w jej kolejce), trzymany obok kadrów ramki głównej.
+- OpenPaper pyta dwa razy w jednej pobudce: drugie pytanie dostaje ten sam czas snu.
+
 ## 1.145.624
 
 - Kolejne ramki: obok ramki głównej można dodać ramkę paperlesspaper OpenPaper L (Konfiguracja → Kolejne ramki). Każda ma własny blok na karcie Ramka, stronę ze stanem (bateria, pobudka, farby, sieć), harmonogram, kolejkę, prezentację i kalibrację farb skanem planszy barw. Wszędzie, gdzie dzieło wysyła się na ramkę, można wybrać kolejną ramkę. Z karty Ramka zniknął pasek „Ostatnio na ramce”.
