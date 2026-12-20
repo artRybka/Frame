@@ -181,7 +181,7 @@ struct OwnWorkFlow: View {
                         OwnCamera(
                             close: back, took: take, early: early,
                             walled: charting != nil || (OwnPair.spared && OwnAhead.spares(firstLight)),
-                            chart: charting != nil,
+                            inks: charting != nil,
                             finding: finding ? photo : nil, findingText: findingText
                         )
                     }

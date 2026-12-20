@@ -101,7 +101,7 @@ struct OwnCamera: View {
     /// (`OwnWorkFlow.Mode.chart`): the camera says so over its picture,
     /// promises no evening of the light (none is done of a chart) and
     /// takes no photograph out of Photos.
-    var chart = false
+    var inks = false
     /// The server is looking at the photograph: it stays, frozen, under a word.
     var finding: UIImage? = nil
     var findingText = "Szukam dzieła na zdjęciu…"
@@ -236,7 +236,7 @@ struct OwnCamera: View {
         var look = OwnScanLook(number: number)
         look.manual = manual
         look.dim = dim
-        look.uneven = uneven && !chart
+        look.uneven = uneven && !inks
         look.quarter = quarter
         guard scan != nil else {
             look.several = several
@@ -487,7 +487,7 @@ struct OwnCamera: View {
             .accessibilityLabel(scan == nil ? "Zamknij" : "Od nowa")
             Spacer()
             if finding == nil, access == .ready || scan != nil {
-                Text(bound: chart ? "Plansza barw · krok \(number) z 2" : "Krok \(number) z 2")
+                Text(bound: inks ? "Plansza barw · krok \(number) z 2" : "Krok \(number) z 2")
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(.white)
                     .padding(.horizontal, 14)
@@ -596,7 +596,7 @@ struct OwnCamera: View {
         } else if scan != nil {
             line(arc.done(left: true) ? "Zdjęcie z prawej strony dzieła" : "Zdjęcie z lewej strony dzieła")
         } else {
-            line(chart ? "Umieść cały ekran ramki z planszą w kadrze" : "Umieść całe dzieło w kadrze")
+            line(inks ? "Umieść cały ekran ramki z planszą w kadrze" : "Umieść całe dzieło w kadrze")
         }
     }
 
@@ -813,7 +813,7 @@ struct OwnCamera: View {
     private var bottom: some View {
         ZStack {
             HStack {
-                if scan == nil, !chart {
+                if scan == nil, !inks {
                     Button { library = true } label: {
                         Image(systemName: "photo.on.rectangle")
                             .font(.title3)
