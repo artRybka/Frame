@@ -111,7 +111,7 @@ struct ExtraFrameInksSheet: View {
     /// The scan of the chart, made here and read at once: the camera of
     /// a work's scan, nothing kept in his collection.
     @ViewBuilder private func second(_ view: ExtraFrameView) -> some View {
-        caption("Połóż ramkę płasko, a obok niej kartę koloru, tak jak przy skanie własnego dzieła. Światło równe i bez odblasków na szybce.")
+        caption("Połóż ramkę płasko, a obok niej kartę koloru. Aparat poprowadzi Cię jak przy skanie własnego dzieła: dziełem jest tu ekran ramki. Światło równe i bez odblasków na szybce.")
         caption("W kadrze ma być cała plansza z czterema znacznikami w rogach. Farby odczytam od razu po skanie, a skan nie trafi do Kolekcji prywatnej.")
         if view.currentWhat != "chart" {
             NoticeRow(icon: "clock", color: Theme.inkSoft, text: "Skanuj dopiero, gdy plansza jest na ramce.")
