@@ -242,6 +242,7 @@ struct OwnCamera: View {
         look.manual = manual
         look.dim = dim
         look.uneven = uneven && !inks
+        look.inks = inks
         look.quarter = quarter
         guard scan != nil else {
             look.several = several
@@ -252,6 +253,9 @@ struct OwnCamera: View {
                 upright, aspect: aspect, lean: guide.lean, metres: metres, least: least,
                 askew: inks ? OwnScanView.slight : OwnScanView.askew
             )
+            // (A frame's chart with the colour chart beside it need not
+            // fill the picture: its fields are read from their middles.)
+            if inks, look.advice == .nearer { look.advice = .hold }
             return look
         }
         look.left = arc.done(left: true)
@@ -502,7 +506,7 @@ struct OwnCamera: View {
             .buttonBorderShape(.circle)
             .accessibilityLabel(scan == nil ? "Zamknij" : "Od nowa")
             Spacer()
-            if finding == nil, access == .ready || scan != nil {
+            if finding == nil, access == .ready || scan != nil || inks {
                 Text(bound: inks ? "Plansza barw" : "Krok \(number) z 2")
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(.white)
@@ -560,7 +564,7 @@ struct OwnCamera: View {
                 OwnScanOverlay(
                     look: look, holding: shooting ? nil : holdSince, taking: quiet ? nil : taking, coming: coming
                 )
-            } else if finding == nil, demo != nil {
+            } else if finding == nil, demo != nil, !inks {
                 // Without a camera (the demo): where they are taken from.
                 OwnScanPlan(
                     front: scan != nil, left: arc.done(left: true), right: arc.done(left: false),

@@ -48,6 +48,10 @@ struct OwnScanLook: Equatable {
     /// before the first photograph (0–1 on the screen's picture, the
     /// corners of its patches; `OwnChartSeen`).
     var chart: [CGPoint]?
+    /// What is photographed is a further frame's chart of inks, in one
+    /// photograph (`OwnCamera.inks`): no way round it is drawn, and the
+    /// words are of the chart.
+    var inks = false
 
     static let good = Color(red: 0.36, green: 0.86, blue: 0.48)
     static let wait = Color(red: 1.0, green: 0.80, blue: 0.30)
@@ -91,7 +95,7 @@ struct OwnScanLook: Equatable {
         case .rolled: ("Nie obracaj telefonu", "iphone", Self.wait)
         case .corners: ("Pokaż całe dzieło", "viewfinder", Self.wait)
         case .moved: ("Telefon się poruszył", "arrow.counterclockwise", Self.wait)
-        case .lost where manual: ("Nie widzę krawędzi dzieła", "viewfinder", .white)
+        case .lost where manual && !inks: ("Nie widzę krawędzi dzieła", "viewfinder", .white)
         case .go where number > 1 && beyond: ("Wróć trochę", "arrow.uturn.backward", Self.wait)
         default: nil
         }
@@ -116,12 +120,16 @@ struct OwnScanLook: Equatable {
     /// his and the room's light change it.
     func said(taking: OwnShotTaking.Kind? = nil) -> String {
         switch taking {
-        case .front: return "Robię zdjęcie na wprost"
+        case .front: return inks ? "Robię zdjęcie planszy" : "Robię zdjęcie na wprost"
         case .side: return "Robię zdjęcie z boku"
         case .last: return "Ostatnie zdjęcia, lampa błyśnie"
         case nil: break
         }
         if advice == .moved { return "Zdjęcie przerwane. Zrobię je od nowa." }
+        if inks {
+            if dim { return "Mało światła. Doświetl planszę, jeśli możesz." }
+            return "Plansza i karta koloru w kadrze, bez odblasków. Zdjęcie zrobi się samo albo naciśnij przycisk."
+        }
         if manual {
             return number == 1 ? "Zrób zdjęcie przyciskiem" : "Zrób zdjęcie przyciskiem, gdy widać całe dzieło"
         }
@@ -263,13 +271,15 @@ struct OwnScanOverlay: View {
                 OwnShotRing(since: holding, taking: taking, coming: coming)
             }
             VStack(spacing: turned ? 8 : 10) {
-                OwnScanPlan(
-                    front: look.number > 1, left: look.left, right: look.right, shots: look.shots,
-                    filled: look.filled, angle: look.angle, matched: look.matched
-                )
-                    .frame(height: turned ? 56 : 64)
-                    .frame(maxWidth: 340)
-                    .padding(.horizontal, 30)
+                if !look.inks {
+                    OwnScanPlan(
+                        front: look.number > 1, left: look.left, right: look.right, shots: look.shots,
+                        filled: look.filled, angle: look.angle, matched: look.matched
+                    )
+                        .frame(height: turned ? 56 : 64)
+                        .frame(maxWidth: 340)
+                        .padding(.horizontal, 30)
+                }
                 // Its room is kept, so the plan stays where it is.
                 ZStack { spoken(turned: turned) }
                     .frame(minHeight: 46)
