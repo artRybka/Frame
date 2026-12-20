@@ -429,12 +429,17 @@ uv run mypy src
   (`ExtraFramesMenu`). A frame's inks are measured wholly on its
   "Kalibracja farb" (Mateusz 2026-12-20 12:38 UTC: "Kalibrację barw w
   całości przeprowadź w karcie kalibracja farb. Pomiń dodawanie do
-  galerii etc."): the chart is scanned from there (`OwnWorkFlow`'s
-  `chart`: no description, no choice of how light, no pair with the
-  flash, the room's light not taken out), the finished scan goes with
-  `no_work` and is read by its token (`OwnWorks.given`,
-  `ExtraFrames.read_inks`): it is never a work of his nor in his
-  collection. A work has a cut of its own for a further frame's shape
+  galerii etc."): the chart is photographed from there (`OwnWorkFlow`'s
+  `chart`: no description, no choice of how light, the room's light not
+  taken out), in one photograph from the front or a little from the
+  side (`OwnScanView.slight`), with none from the sides, nothing made
+  one and no corners of his: the chart is found by the markers in its
+  corners (`chart._found`; Mateusz 2026-12-20 22:33 UTC: "Trzeba
+  zostawić zdjęcie na wprost lub pod lekkim kątem. bez składania z
+  bocznymi. Myślę że kadrowanie może zrobić automat po znacznika w
+  narożnych planszy."). The photograph goes with `no_work` and is read
+  by its token (`OwnWorks.given`, `ExtraFrames.read_inks`): it is never
+  a work of his nor in his collection. A work has a cut of its own for a further frame's shape
   (Mateusz 2026-12-20 17:42 UTC: "Brakuje mi opcji kadrowania pod te
   proporcje ramki."): kept with the work by the canvas's shape
   (`frames.extra.shape`: "3x4", "4x3") beside the main frame's cuts in

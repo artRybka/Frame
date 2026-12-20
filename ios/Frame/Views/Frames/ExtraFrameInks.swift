@@ -3,9 +3,10 @@ import SwiftUI
 /// "Kalibracja farb" of a further frame, all of it here (Mateusz
 /// 2026-12-20 12:38 UTC: "Kalibrację barw w całości przeprowadź w karcie
 /// kalibracja farb. Pomiń dodawanie do galerii etc."): its chart on the
-/// frame, the chart scanned from this page with the colour chart beside
-/// it (`OwnWorkFlow`'s `chart`), its inks read from that scan at once.
-/// The scan is never a work of his. The pictures are then made for the
+/// frame, the chart photographed from this page with the colour chart
+/// beside it (`OwnWorkFlow`'s `chart`: one photograph, the chart found
+/// in it by its markers), its inks read from that at once. The
+/// photograph is never a work of his. The pictures are then made for the
 /// inks as they are, not as their maker names them.
 struct ExtraFrameInksSheet: View {
     @Environment(AppModel.self) private var model
@@ -108,11 +109,12 @@ struct ExtraFrameInksSheet: View {
         }
     }
 
-    /// The scan of the chart, made here and read at once: the camera of
-    /// a work's scan, nothing kept in his collection.
+    /// The chart's photograph, taken here and read at once: the camera
+    /// of a work's scan for its one photograph from the front, nothing
+    /// kept in his collection.
     @ViewBuilder private func second(_ view: ExtraFrameView) -> some View {
-        caption("Połóż ramkę płasko, a obok niej kartę koloru. Aparat poprowadzi Cię jak przy skanie własnego dzieła: dziełem jest tu ekran ramki. Światło równe i bez odblasków na szybce.")
-        caption("W kadrze ma być cała plansza z czterema znacznikami w rogach. Farby odczytam od razu po skanie, a skan nie trafi do Kolekcji prywatnej.")
+        caption("Połóż ramkę płasko, a obok niej kartę koloru. Wystarczy jedno zdjęcie, na wprost albo pod lekkim kątem, tak żeby w szybce nie odbijało się żadne światło.")
+        caption("W kadrze ma być cała plansza z czterema znacznikami w rogach i karta koloru. Planszę znajdę po znacznikach i od razu odczytam farby, a zdjęcie nie trafi do Kolekcji prywatnej.")
         if view.currentWhat != "chart" {
             NoticeRow(icon: "clock", color: Theme.inkSoft, text: "Skanuj dopiero, gdy plansza jest na ramce.")
         }

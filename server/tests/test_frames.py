@@ -160,13 +160,21 @@ def test_the_main_frames_canvas_is_as_it_was() -> None:
 # -- the inks' chart ------------------------------------------------------------
 
 
-def _photographed(made: inked.Inked, inks: np.ndarray) -> Image.Image:
+#: The chart's corners in a photograph from the front, and from a little
+#: to its left (its right side a quarter shorter: some eighteen degrees).
+FRONT = ((520, 430), (2540, 380), (2600, 1930), (470, 1870))
+ASIDE = ((560, 330), (2380, 520), (2400, 1740), (540, 1960))
+
+
+def _photographed(
+    made: inked.Inked, inks: np.ndarray, corners: tuple[tuple[int, int], ...] = FRONT
+) -> Image.Image:
     """The chart as a camera sees it on a wall: the inks as they look, a
     little soft, in perspective."""
     shown = cv2.GaussianBlur(inks[made.indices].astype(np.float32), (0, 0), 1.5)
     h, w = made.indices.shape
     src = np.float32([[0, 0], [w, 0], [w, h], [0, h]])
-    dst = np.float32([[520, 430], [2540, 380], [2600, 1930], [470, 1870]])
+    dst = np.float32(corners)
     way = cv2.getPerspectiveTransform(src, dst)
     photo = cv2.warpPerspective(linear_to_u8(shown), way, (3000, 2300), borderValue=(120, 112, 100))
     return Image.fromarray(photo)
@@ -194,6 +202,23 @@ def test_the_inks_are_read_from_a_photograph_of_the_chart(upright: bool) -> None
         want = linear_to_u8((true[PALETTE.index(colour.name)] * gain).astype(np.float32))
         assert np.abs(np.array(colour.perceived, dtype=int) - want.astype(int)).max() <= 5
         assert colour.device == PALETTE.colors[PALETTE.index(colour.name)].device
+
+
+def test_the_chart_is_found_by_its_markers_from_a_little_to_the_side() -> None:
+    """Mateusz 2026-12-20 22:33 UTC: "Trzeba zostawić zdjęcie na wprost lub
+    pod lekkim kątem. […] kadrowanie może zrobić automat po znacznika w
+    narożnych planszy." The one photograph comes whole, with no corners
+    of his: the chart is where its markers are."""
+    canvas = KIND.canvas(True)
+    made = chart.draw(canvas, PALETTE)
+    true = PALETTE.perceived_linear().astype(np.float64)
+    true[PALETTE.index("green")] *= 0.8
+    front = chart.read(_photographed(made, true), canvas, PALETTE, "test")
+    aside = chart.read(_photographed(made, true, ASIDE), canvas, PALETTE, "test")
+    assert aside.warnings == []
+    assert aside.fitted and aside.off < 0.01
+    for seen, straight in zip(aside.palette.colors, front.palette.colors, strict=True):
+        assert np.abs(np.array(seen.perceived, dtype=int) - np.array(straight.perceived)).max() <= 3
 
 
 def test_a_scan_made_darker_is_read_as_the_chart_measured_it() -> None:
