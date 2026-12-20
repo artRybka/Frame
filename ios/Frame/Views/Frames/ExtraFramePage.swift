@@ -259,7 +259,7 @@ struct ExtraFramePage: View {
                 NoticeRow(
                     icon: "hand.tap", color: Theme.inkSoft,
                     text: view.frame.buttonNext
-                        ? "Aby zmienić obraz wcześniej, naciśnij raz przycisk z tyłu ramki. Następne dzieło pojawi się po około minucie."
+                        ? "Aby zmienić obraz wcześniej, naciśnij dwa razy przycisk z tyłu ramki. Następne dzieło pojawi się po niespełna minucie; po jednym naciśnięciu ramka czeka najpierw pół minuty na Bluetooth."
                         : "Ramki nie da się obudzić z aplikacji: to, co jej wyślesz, pokaże przy najbliższej pobudce albo po naciśnięciu przycisku z tyłu."
                 )
             }
@@ -331,7 +331,7 @@ struct ExtraFramePage: View {
                 }
                 Button("Anuluj", role: .cancel) {}
             } message: {
-                Text(bound: "Serwer zapomni jej ustawienia, kolejkę i zmierzone farby. Sama ramka zostanie z ostatnim obrazem, a przy każdej pobudce pokaże błąd pobierania, dopóki nie dostanie nowego adresu.")
+                Text(bound: "Serwer zapomni jej ustawienia, kolejkę i zmierzone farby. Sama ramka zostanie z ostatnim obrazem, a przy kolejnych pobudkach pokaże błąd pobierania i będzie próbować coraz rzadziej, dopóki nie dostanie nowego adresu.")
             }
     }
 }

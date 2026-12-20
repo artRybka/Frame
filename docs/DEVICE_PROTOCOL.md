@@ -139,15 +139,17 @@ jej obudzić z sieci. Kod serwera: `server/src/frame_server/frames/`
 | Odpowiedź | `200` z BMP albo `304`; zawsze `ETag`, `Last-Modified` i `X-OpenPaper-Sleep-Seconds` (60–86400). Nagłówek snu ramka czyta tylko przy 200 i 304; przy błędzie pokazuje tekst błędu i śpi według własnego ustawienia. |
 | Obraz | BMP 4 bity na piksel, 1200 × 1600, **z ujemną wysokością (od góry)**, indeksy = kody farb panelu: 0 czerń, 1 błękit, 2 zieleń, 3 czerwień, 5 żółć, 6 biel. Tylko taki plik idzie 1:1; każdy inny (JPEG, inne wymiary, BMP od dołu) firmware sam przelicza prostą dyfuzją błędu wobec farb nominalnych. |
 | Dither | Po stronie serwera, pełny (`frames/inked.py`): wobec farb, jak je **widać** (zmierzonych z planszy barw albo domyślnych), zapis w kodach farb. Inaczej niż u Samsunga, który ditheruje sam. |
-| Orientacja | Ramka leżąca: serwer obraca obraz o ćwierć obrotu do natywnego pionu. Firmware ma autorotację z akcelerometru (orientacje 2 i 3 obraca o 180°), więc „Obróć obraz o 180°” w aplikacji jest tylko ręczną poprawką. Kierunek ćwierć obrotu do potwierdzenia na urządzeniu. |
+| Orientacja | Ramka leżąca: serwer obraca obraz o ćwierć obrotu do natywnego pionu. Firmware ma autorotację z akcelerometru: `X-OpenPaper-Orientation` 0 i 2 to przeciwne boki, 1 i 3 też, a przy 2 i 3 obraca obraz o 180° (nigdy o 90°). „Obróć obraz o 180°” w aplikacji jest więc tylko ręczną poprawką. Kierunek ćwierć obrotu i to, która para oznacza pion, do potwierdzenia na urządzeniu (P2). |
 | Sen | Do następnej zmiany (albo „dodatkowej pobudki”), z poprawką na zegar ramki (uczony z kolejnych zapytań, 0,9–1,1). Obraz „na teraz”, który serwer dopiero rysuje: 120 s. Nic do pokazania: schodki 120, 300, 900, 3600 s. |
-| Przycisk | Przycisk z tyłu (reset) = pobudka; nowy obraz po około minucie. Domyślnie pokazuje następne dzieło (`button_next`). Pięć naciśnięć = ustawienia fabryczne. |
+| Przycisk | Duży przycisk z tyłu (reset). Jedno naciśnięcie: 30 s trybu ustawień (Bluetooth), potem zwykłe pobranie, razem około 1–1,5 min do obrazu. Dwa naciśnięcia (w ciągu 3 s): bez trybu ustawień i z pobraniem także niezmienionego obrazu. Pięć naciśnięć: ustawienia fabryczne. Ramka zgłasza `X-OpenPaper-Wakeup: button` (tak samo po wymianie baterii); serwer daje wtedy następne dzieło (`button_next`). |
 | Bateria | Poniżej 4,4 V aplikacja prosi o wymianę; poniżej 4,0 V firmware nie odświeża już obrazu. |
+| Błąd pobrania | Ramka pokazuje raz tekst błędu i próbuje po 5 min, 15 min, 1 h, potem co swój interwał (co najmniej 1 h). Naciśnięcie przycisku zaczyna od nowa. |
 | Kalibracja farb | `POST /api/frames/{id}/chart` (plansza z polami farb i mieszanek, znaczniki ArUco), skan planszy jak własnego dzieła z kartą koloru, `POST /api/frames/{id}/inks` (odczyt z najnowszego skanu). Wyniki w `data/frames/<id>/inks.json`. |
 | Aplikacja | `/api/frames…` (lista, dodanie, ustawienia, „pokaż”, kolejka, „następne”, podgląd w farbach ramki). |
 
 Przed wgraniem firmware'u offline: kopia partycji z certyfikatami chmury
-producenta (esptool, 115200 bodów), żeby dało się wrócić do ich aplikacji.
+producenta (strona producenta w Chrome, Firmware → USB-Kabel →
+„Zertifikate sichern”), żeby dało się wrócić do ich aplikacji.
 
 ## Źródła
 

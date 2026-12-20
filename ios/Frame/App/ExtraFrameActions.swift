@@ -69,7 +69,7 @@ extension AppModel {
     /// When a further frame shows what was sent to it: such a frame cannot
     /// be woken from here.
     static func extraWakeNote(_ view: ExtraFrameView) -> String {
-        let button = "Naciśnij raz przycisk z tyłu ramki, a pojawi się po około minucie."
+        let button = "Naciśnij dwa razy przycisk z tyłu ramki, a pojawi się po niespełna minucie."
         guard let wake = When.at(view.nextWakeAt ?? view.nextChangeAt) else { return button }
         return "Ramka obudzi się \(wake). \(button)"
     }
