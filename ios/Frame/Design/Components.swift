@@ -578,6 +578,25 @@ struct ExtraFramesMenu: View {
     }
 }
 
+/// The menu under "Pokaż na ramce" held: for how long on the main frame
+/// (`times`), and the further frames under a heading of their own. Under
+/// a line alone, the times read as the further frame's too. With no
+/// further frame the menu is as it was.
+struct FramesHoldMenu<Times: View>: View {
+    @Environment(AppModel.self) private var model
+    let itemID: String
+    @ViewBuilder let times: Times
+
+    var body: some View {
+        if model.isGuest || model.extraFrames.isEmpty {
+            times
+        } else {
+            Section("Ramka główna") { times }
+            Section("Kolejne ramki") { ExtraFramesMenu(itemID: itemID) }
+        }
+    }
+}
+
 /// `ExtraFramesMenu` under a hold of a button that sends a work to the
 /// main frame; nothing is added to the button where there is no further
 /// frame, so it is as it was.

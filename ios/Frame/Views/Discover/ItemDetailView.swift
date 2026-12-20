@@ -2294,14 +2294,13 @@ struct ItemDetailView: View {
         }
         .buttonStyle(ActionButtonStyle(prominent: true))
         .labelButtonMenu {
-            ForEach(HoldSpec.allCases) { spec in
-                Button(spec.label) {
-                    Task { await show(spec) }
+            FramesHoldMenu(itemID: itemID) {
+                ForEach(HoldSpec.allCases) { spec in
+                    Button(spec.label) {
+                        Task { await show(spec) }
+                    }
                 }
             }
-            // The further frames, under the main one's times.
-            Divider()
-            ExtraFramesMenu(itemID: itemID)
         }
         .disabled(saving || sending)
         .animation(.easeInOut(duration: 0.2), value: sending)

@@ -189,7 +189,7 @@ struct ExtraFrameLine: View {
                             .onAppear { ItemPeeks.remember(item, thumb: .thumb(item.id)) }
                             .contextMenu {
                                 if !model.isGuest {
-                                    Button("Pokaż teraz na ramce „\(view.frame.name)”", systemImage: ExtraFramesMenu.symbol) {
+                                    Button("Pokaż przy najbliższej pobudce", systemImage: ExtraFramesMenu.symbol) {
                                         Task { await model.show(itemID: item.id, on: view) }
                                     }
                                     if view.queued.contains(item.id) {

@@ -143,6 +143,7 @@ jej obudzić z sieci. Kod serwera: `server/src/frame_server/frames/`
 | Sen | Do następnej zmiany (albo „dodatkowej pobudki”), z poprawką na zegar ramki (uczony z kolejnych zapytań, 0,9–1,1). Obraz „na teraz”, który serwer dopiero rysuje: 120 s. Nic do pokazania: schodki 120, 300, 900, 3600 s. |
 | Przycisk | Duży przycisk z tyłu (reset). Jedno naciśnięcie: 30 s trybu ustawień (Bluetooth), potem zwykłe pobranie, razem około 1–1,5 min do obrazu. Dwa naciśnięcia (w ciągu 3 s): bez trybu ustawień i z pobraniem także niezmienionego obrazu. Pięć naciśnięć: ustawienia fabryczne. Ramka zgłasza `X-OpenPaper-Wakeup: button` (tak samo po wymianie baterii); serwer daje wtedy następne dzieło (`button_next`). |
 | Bateria | Poniżej 4,4 V aplikacja prosi o wymianę; poniżej 4,0 V firmware nie odświeża już obrazu. |
+| Skan planszy barw | Po udanym odczycie farb serwer usuwa skan z Kolekcji prywatnej (nie jest dziełem: trafiłby do propozycji, na ramkę główną i do nocnych zadań) i trzyma jego kopię w folderze ramki (`chart-scan.jpg`). |
 | „Prüfen” na stronie producenta | Nie używać przy naszym adresie: gdy przeglądarka nie pobierze obrazu wprost (a ze strony https nie pobierze http), strona wysyła adres do publicznych pośredników (corsproxy.io, allorigins), o ile host nie wygląda na prywatny. NAS ma adres z puli publicznej (192.100.…), więc token poszedłby w świat. Samo zapytanie przeglądarki, bez nagłówków `X-OpenPaper-*`, niczego w stanie ramki nie zmienia. |
 | Błąd pobrania | Ramka pokazuje raz tekst błędu i próbuje po 5 min, 15 min, 1 h, potem co swój interwał (co najmniej 1 h). Naciśnięcie przycisku zaczyna od nowa. |
 | Kalibracja farb | `POST /api/frames/{id}/chart` (plansza z polami farb i mieszanek, znaczniki ArUco), skan planszy jak własnego dzieła z kartą koloru, `POST /api/frames/{id}/inks` (odczyt z najnowszego skanu). Wyniki w `data/frames/<id>/inks.json`. |
@@ -150,7 +151,11 @@ jej obudzić z sieci. Kod serwera: `server/src/frame_server/frames/`
 
 Przed wgraniem firmware'u offline: kopia partycji z certyfikatami chmury
 producenta (strona producenta w Chrome, Firmware → USB-Kabel →
-„Zertifikate sichern”), żeby dało się wrócić do ich aplikacji.
+„Zertifikate sichern”), żeby dało się wrócić do ich aplikacji. Strona czyta
+z prędkością 921600 i odczytu nie sprawdza; na macOS z tym modelem odczyt bywa
+zrywany (issue #29 firmware'u offline), przy 115200 działa. Kopię robić dwa razy
+i porównać pliki (262 144 bajty), a gdy strona zawodzi: `esptool --chip esp32c6
+--baud 115200 read_flash 0x3B0000 0x40000 plik.bin`.
 
 ## Źródła
 

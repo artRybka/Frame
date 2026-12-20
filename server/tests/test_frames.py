@@ -31,7 +31,7 @@ from frame_server.imaging import brightness
 from frame_server.imaging.color import linear_to_u8
 from frame_server.imaging.layout import Orientation, canvas_size
 from frame_server.imaging.pipeline import LayoutSettings, plan_for
-from frame_server.library import ItemKind, Playlist, PlaylistKind
+from frame_server.library import Item, ItemKind, Playlist, PlaylistKind
 
 KIND = OPENPAPER_L
 PALETTE = KIND.palette
@@ -460,7 +460,7 @@ def test_a_question_that_is_not_the_frames_changes_nothing(service) -> None:
 
 
 def test_the_button_shows_the_next_work(service) -> None:
-    _works(service)
+    works = _works(service, 6)
     frame = service.frames.add(NewFrame(name="Kuchnia"))
     service.frames.draw(frame.id)
     first = _asks(service, frame, NOON, wakeup="button")  # set up: its first picture
@@ -478,6 +478,15 @@ def test_the_button_shows_the_next_work(service) -> None:
     assert service.frames.skip(frame.id)
     skipped = _asks(service, frame, NOON + timedelta(hours=5), etag=pressed.etag)
     assert skipped.status == 200 and skipped.etag != pressed.etag
+    # A work sent from the app and the button pressed for it: that work,
+    # not the line's next.
+    service.frames.draw(frame.id)
+    state = service.frames.state(frame.id)
+    sent = next(w for w in works if w.id not in (state.current.item_id, state.ahead.item_id))
+    assert service.frames.show(frame.id, sent.id)
+    service.frames.draw(frame.id)
+    got = _asks(service, frame, NOON + timedelta(hours=6), etag=skipped.etag, wakeup="button")
+    assert got.status == 200 and service.frames.state(frame.id).current.item_id == sent.id
 
 
 def test_a_change_of_its_look_draws_the_picture_again(service) -> None:
@@ -610,12 +619,23 @@ def test_its_inks_are_read_from_the_newest_scan_of_its_chart(service, tmp_path) 
     true[PALETTE.index("green")] *= 0.8
     out = io.BytesIO()
     _photographed(made, true).save(out, "JPEG", quality=92)
-    scan = service.importer.add_upload(out.getvalue(), kind=ItemKind.OWN, title="Skan ramki")
+
+    def scanned() -> Item:
+        return service.importer.add_upload(out.getvalue(), kind=ItemKind.OWN, title="Skan ramki")
+
     # How light that scan was made is not known: said, and it is taken as
     # the phone starts a scan.
+    scan = scanned()
     unknown = service.frames.read_inks(frame.id)
     assert any("jasno" in w for w in unknown.warnings)
+    # The scan was of the chart, no work of his: read, it left his
+    # collection and is kept beside the frame.
+    assert service.library.get(scan.id) is None
+    assert (service.frames._dir(frame.id) / "chart-scan.jpg").read_bytes()
+    with pytest.raises(chart.ChartError):
+        service.frames.read_inks(frame.id)
     # The phone said it with the scan (as its colour chart measured it).
+    scan = scanned()
     sources = service.own_works.sources / "0123456789abcdef01234567"
     sources.mkdir(parents=True)
     (sources / "work.txt").write_text(scan.id)

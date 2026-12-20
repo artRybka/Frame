@@ -49,7 +49,7 @@ final class ExtraFramesMenuTests: XCTestCase {
         if next.waitForExistence(timeout: 10) {
             next.press(forDuration: 1.2)
             XCTAssertTrue(
-                app.buttons["Pokaż teraz na ramce „Kuchnia”"].firstMatch.waitForExistence(timeout: 10),
+                app.buttons["Pokaż przy najbliższej pobudce"].firstMatch.waitForExistence(timeout: 10),
                 "a work held in the frame's line does not offer its frame"
             )
             XCTAssertFalse(app.buttons[Self.entry].exists, "the frame's own line offers its frame twice")

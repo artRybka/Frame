@@ -109,7 +109,7 @@ struct ExtraFrameInksSheet: View {
     }
 
     @ViewBuilder private func third(_ view: ExtraFrameView) -> some View {
-        caption("Serwer znajdzie planszę wśród ostatnich skanów w Kolekcji prywatnej i zmierzy na niej farby.")
+        caption("Serwer znajdzie planszę wśród ostatnich skanów w Kolekcji prywatnej i zmierzy na niej farby. Skan planszy zniknie potem z kolekcji: nie jest dziełem.")
         Button(reading ? "Odczytuję…" : "Odczytaj farby") {
             reading = true
             Task {

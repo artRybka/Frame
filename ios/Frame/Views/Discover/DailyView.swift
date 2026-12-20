@@ -1052,12 +1052,11 @@ struct DailyView: View {
         }
         .buttonStyle(ActionButtonStyle(prominent: true))
         .labelButtonMenu {
-            ForEach(HoldSpec.allCases) { spec in
-                Button(spec.label) { Task { await show(work, spec) } }
+            FramesHoldMenu(itemID: work.item.id) {
+                ForEach(HoldSpec.allCases) { spec in
+                    Button(spec.label) { Task { await show(work, spec) } }
+                }
             }
-            // The further frames, under the main one's times.
-            Divider()
-            ExtraFramesMenu(itemID: work.item.id)
         }
         .disabled(sending)
         .sensoryFeedback(.impact(weight: .medium), trigger: sending) { _, now in now }

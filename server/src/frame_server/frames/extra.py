@@ -95,6 +95,8 @@ SHOWN_KEPT = 4000
 HISTORY_KEPT = 60
 #: A scan of the chart is looked for among this many of his newest works.
 CHART_AMONG = 8
+#: The scan the frame's inks were last read from, in its folder.
+CHART_SCAN = "chart-scan.jpg"
 
 
 def utcnow() -> datetime:
@@ -903,7 +905,10 @@ class ExtraFrames:
     def read_inks(self, frame_id: str, item_id: str | None = None) -> chart.Reading:
         """The frame's inks read from a scan of its chart: ``item_id``, or
         the newest of his own works that shows the chart. Kept, and what
-        the frame showed before the chart is drawn again by them."""
+        the frame showed before the chart is drawn again by them. The scan
+        was of the chart and is no work of his: once read it leaves his
+        collection (it would be proposed, shown on the main frame and
+        looked at by the night's tasks as one), kept beside the frame."""
         frame = self.get(frame_id)
         if frame is None:
             raise chart.ChartError("Nie ma takiej ramki.")
@@ -917,9 +922,11 @@ class ExtraFrames:
         kind = self.kind(frame)
         photo: Image.Image | None = None
         source: Item | None = None
+        scanned = b""
         for item in items:
             try:
-                img = load_image(self.service.images.ensure_image(item, True).read_bytes())
+                scanned = self.service.images.ensure_image(item, True).read_bytes()
+                img = load_image(scanned)
             except Exception as err:
                 log.info("frame inks: %s cannot be opened: %s", item.id, err)
                 continue
@@ -978,6 +985,13 @@ class ExtraFrames:
             "its mixed fields agree" if reading.fitted else "its mixed fields lie apart",
             ", ".join(f"{c.name} {c.perceived}" for c in reading.palette.colors),
         )
+        if source.kind == ItemKind.OWN:
+            _write(self._dir(frame_id) / CHART_SCAN, scanned)
+            library.delete(source.id)
+            self.service.images.remove(source)
+            log.info(
+                "frame %s: the scan of its chart (%s) left his collection", frame.name, source.id
+            )
         return reading
 
     def _scan_bright(self, item: Item) -> float | None:
