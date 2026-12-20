@@ -541,7 +541,8 @@ class ExtraFrames:
             if fresh or current.taken_at is None:
                 # A 304 means the frame has it; a 200 that it takes it now.
                 current.taken_at = current.taken_at or _iso(now)
-            sleep = state.slept if again else self._sleep(frame, state, now)
+            told = state.slept if again else None
+            sleep = told if told else self._sleep(frame, state, now)
             seen.status = 200 if fresh else 304
             state.seen = seen
             if not again:
