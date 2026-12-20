@@ -379,6 +379,22 @@ def test_while_a_sent_work_is_drawn_the_frame_comes_back_soon(service) -> None:
     assert waits.status == 304 and waits.sleep == BACK_FOR_IT and waits.draw
 
 
+def test_a_frame_that_asks_twice_in_one_wake_is_told_the_same(service) -> None:
+    # Its firmware asks twice within a wake (his OpenPaper L, 2026-12-20).
+    works = _works(service)
+    frame = service.frames.add(NewFrame(name="Kuchnia"))
+    service.frames.draw(frame.id)
+    first = _asks(service, frame, NOON)
+    service.frames.show(frame.id, works[0].id)  # not drawn yet
+    at = NOON + timedelta(minutes=5)
+    once = _asks(service, frame, at, etag=first.etag)
+    twice = _asks(service, frame, at + timedelta(milliseconds=59), etag=first.etag)
+    assert once.sleep == twice.sleep == BACK_FOR_IT
+    # Its next wake is the second step, not the third.
+    later = _asks(service, frame, at + timedelta(seconds=BACK_FOR_IT), etag=first.etag)
+    assert later.sleep == 300
+
+
 def test_a_frame_that_asks_while_its_picture_is_drawn_comes_back_for_it(
     service, monkeypatch
 ) -> None:

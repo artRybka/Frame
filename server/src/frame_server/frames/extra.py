@@ -72,6 +72,11 @@ BACK_LATER = 300
 #: each time (seconds), and after the last at its own hours again: every
 #: wake costs its batteries, and a playlist may stay empty for days.
 BACK_STEPS = (120, 300, 900, 3600)
+#: The firmware asks twice in one wake (his OpenPaper L's first picture,
+#: 2026-12-20: two questions 59 ms apart, EXPERIMENTS P1): a question
+#: this soon after the last is the same wake, told the same sleep and
+#: taken for no further step of `BACK_STEPS`.
+TWICE = 10.0
 #: What a frame's wake takes besides its sleep: its start and its Wi-Fi,
 #: and the screen's change where it took a picture. Left out of what its
 #: clock is learnt from.
@@ -518,8 +523,17 @@ class ExtraFrames:
                     draw=False,
                 )
             seen = _seen(headers, now)
-            self._learn_clock(frame, state, seen, now)
-            self._change_if_due(frame, state, seen, now)
+            asked_at = _parse(state.slept_at)
+            again = (
+                state.seen is not None
+                and bool(state.slept)
+                and asked_at is not None
+                and 0 <= (now - asked_at).total_seconds() < TWICE
+            )
+            if not again:
+                self._learn_clock(frame, state, seen, now)
+            if self._change_if_due(frame, state, seen, now):
+                again = False
             current = state.current
             assert current is not None
             has = _plain(headers.get("if-none-match"))
@@ -527,10 +541,11 @@ class ExtraFrames:
             if fresh or current.taken_at is None:
                 # A 304 means the frame has it; a 200 that it takes it now.
                 current.taken_at = current.taken_at or _iso(now)
-            sleep = self._sleep(frame, state, now)
+            sleep = state.slept if again else self._sleep(frame, state, now)
             seen.status = 200 if fresh else 304
             state.seen = seen
-            state.slept, state.slept_at = sleep, _iso(now)
+            if not again:
+                state.slept, state.slept_at = sleep, _iso(now)
             draw = state.ahead is None
             self._keep(frame.id)
             drawn = _parse(current.drawn_at) or now
