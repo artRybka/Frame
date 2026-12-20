@@ -149,6 +149,7 @@ jej obudzić z sieci. Kod serwera: `server/src/frame_server/frames/`
 | Błąd pobrania | Ramka pokazuje raz tekst błędu i próbuje po 5 min, 15 min, 1 h, potem co swój interwał (co najmniej 1 h). Naciśnięcie przycisku zaczyna od nowa. |
 | Kalibracja farb | `POST /api/frames/{id}/chart` (plansza z polami farb i mieszanek, znaczniki ArUco), skan planszy aparatem skanu z kartą koloru, uruchamiany z tej samej karty, `POST /api/frames/{id}/inks` (`token` gotowego skanu, `charted`: czy telefon odczytał kartę koloru). Wyniki w `data/frames/<id>/inks.json`. |
 | Aplikacja | `/api/frames…` (lista, dodanie, ustawienia, „pokaż”, kolejka, „następne”, podgląd w farbach ramki). |
+| Kadr dzieła dla ramki | `GET/PUT/DELETE /api/frames/{id}/framing/{dzieło}` i `…/preview`: kadr pod proporcje płótna tej ramki (3:4 w pionie, 4:3 w poziomie), trzymany przy dziele pod kluczem kształtu („3x4”, „4x3”) obok kadrów ramki Samsung. Bez własnego kadru ramka idzie za kadrem ramki głównej dla tej samej orientacji. Po zapisaniu obraz, który ramka pokazuje albo który na nią czeka, jest rysowany od nowa i trafia na nią przy najbliższej pobudce. |
 
 Przed wgraniem firmware'u offline: kopia partycji z certyfikatami chmury
 producenta (strona producenta w Chrome, Firmware → USB-Kabel →
