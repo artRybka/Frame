@@ -217,7 +217,7 @@ enum ExtraFrameState {
         let volts = (Double(millivolts) / 1000).formatted(.number.precision(.fractionLength(2)).locale(Locale(identifier: "pl_PL")))
         if millivolts < 4000 { return "\(volts) V · wymień baterie, obraz już się nie zmienia" }
         if view.batteryLow { return "\(volts) V · wymień baterie wkrótce" }
-        return "\(volts) V · 4 × AA"
+        return "\(volts) V"
     }
 
     /// Wi-Fi arcs (0-3) by the signal's strength when it last asked.

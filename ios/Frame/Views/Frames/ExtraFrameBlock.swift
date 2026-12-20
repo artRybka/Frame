@@ -25,7 +25,7 @@ struct ExtraFrameBlock: View {
             onFrame
             notes
             if !view.upcoming.isEmpty {
-                ExtraFrameLine(view: view, tile: ExtraFrameLine.small(view))
+                ExtraFrameLine(view: view, tile: ExtraFrameLine.small(view), bleed: 18)
                     .padding(.top, 4)
             }
         }
@@ -162,6 +162,10 @@ struct ExtraFrameLine: View {
     @Environment(AppModel.self) private var model
     let view: ExtraFrameView
     let tile: CGSize
+    /// How far the line runs past its sides to the edges of the card it
+    /// lies in, where its tiles are cut off: left unclipped, they were drawn
+    /// over the card's border and on the page beside it.
+    var bleed: CGFloat = 0
 
     /// In the frame's block on Ramka.
     static func small(_ view: ExtraFrameView) -> CGSize {
@@ -198,9 +202,13 @@ struct ExtraFrameLine: View {
                             }
                     }
                 }
-                .padding(.vertical, 4)
+                .padding(.top, 4)
+                .padding(.bottom, bleed > 0 ? 12 : 4)
+                .padding(.horizontal, bleed)
             }
-            .scrollClipDisabled()
+            .scrollClipDisabled(bleed == 0)
+            .padding(.horizontal, -bleed)
+            .padding(.bottom, bleed > 0 ? -8 : 0)
         }
     }
 

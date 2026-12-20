@@ -99,7 +99,7 @@ final class ExtraFrameTests: XCTestCase {
         var view = try view()
         XCTAssertEqual(ExtraFrameState.arcs(view.seen?.rssi), 3)
         XCTAssertFalse(ExtraFrameState.troubled(view))
-        XCTAssertEqual(ExtraFrameState.batteryNote(view), "5,48 V · 4 × AA")
+        XCTAssertEqual(ExtraFrameState.batteryNote(view), "5,48 V")
         XCTAssertNil(ExtraFrameState.waiting(view))
         view.waitingWhat = "chart"
         XCTAssertEqual(ExtraFrameState.waiting(view), "Czeka na pobudkę: plansza barw")
