@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.145.624
+
+- Kolejne ramki: obok ramki głównej można dodać ramkę paperlesspaper OpenPaper L (Konfiguracja → Kolejne ramki). Każda ma własny blok na karcie Ramka, stronę ze stanem (bateria, pobudka, farby, sieć), harmonogram, kolejkę, prezentację i kalibrację farb skanem planszy barw. Wszędzie, gdzie dzieło wysyła się na ramkę, można wybrać kolejną ramkę. Z karty Ramka zniknął pasek „Ostatnio na ramce”.
+
 ## 1.145.623
 
 - „Namaluj” od początku: model obrazu dostaje samo zdjęcie, dzieło i jedno zdanie, by namalować to, co na zdjęciu, tak jak namalowane jest dzieło (twarze malowane jak na dziele). Bez zamysłu, kart stylu i zbliżeń twarzy.
