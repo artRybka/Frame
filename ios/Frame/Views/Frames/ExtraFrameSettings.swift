@@ -321,7 +321,7 @@ struct ExtraAddressSection: View {
                         model.notices.done("Skopiowano adres")
                     }
                     .buttonStyle(ActionButtonStyle(wide: false, compact: true))
-                    Text(bound: "W ustawieniach ramki (firmware offline) wklej go w pole „Download URL”. Pola „Settings JSON URL” nie wypełniaj. Adres jest tajny: kto go zna, zobaczy obraz tej ramki.")
+                    Text(bound: "W ustawieniach ramki (firmware offline) wklej go w pole „Download-URL”. Pola „Settings-JSON-URL” nie wypełniaj. Nie klikaj „Prüfen” obok adresu: strona producenta może go wtedy wysłać do obcego serwera. Adres jest tajny: kto go zna, zobaczy obraz tej ramki.")
                         .font(.caption)
                         .foregroundStyle(Theme.inkSoft)
                     if view.url.count > 128 {
