@@ -117,11 +117,12 @@ extension AppModel {
         } catch { show(error) }
     }
 
-    /// The frame's inks read from the newest scan of its chart; nil with
-    /// the reason on a card.
-    func readExtraFrameInks(_ frame: ExtraFrameView) async -> InksRead? {
+    /// The frame's inks read from the scan of its chart just made
+    /// (`token`: the finished scan with the server); nil with the reason
+    /// on a card.
+    func readExtraFrameInks(_ frame: ExtraFrameView, token: String, charted: Bool) async -> InksRead? {
         do {
-            let read = try await backend.readExtraFrameInks(id: frame.id)
+            let read = try await backend.readExtraFrameInks(id: frame.id, token: token, charted: charted)
             keep(read.frame)
             return read
         } catch {

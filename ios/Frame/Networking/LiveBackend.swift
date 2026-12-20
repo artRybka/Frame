@@ -1176,10 +1176,15 @@ struct LiveBackend: FrameBackend {
         try await send("/api/frames/\(escape(id))/chart", method: "POST", body: ExtraChartBody(on: on))
     }
 
-    private struct ExtraInksBody: Encodable { let itemId: String? }
+    private struct ExtraInksBody: Encodable {
+        let token: String
+        let charted: Bool
+    }
 
-    func readExtraFrameInks(id: String) async throws -> InksRead {
-        try await send("/api/frames/\(escape(id))/inks", method: "POST", body: ExtraInksBody(itemId: nil))
+    func readExtraFrameInks(id: String, token: String, charted: Bool) async throws -> InksRead {
+        try await send(
+            "/api/frames/\(escape(id))/inks", method: "POST", body: ExtraInksBody(token: token, charted: charted)
+        )
     }
 
     func forgetExtraFrameInks(id: String) async throws -> ExtraFrameView {

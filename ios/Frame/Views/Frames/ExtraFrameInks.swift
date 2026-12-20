@@ -1,15 +1,18 @@
 import SwiftUI
 
-/// "Kalibracja farb" of a further frame, step by step: its chart on the
-/// frame, the chart scanned as a work of his own with the colour chart
-/// beside it, its inks read from that scan. The pictures are then made
-/// for the inks as they are, not as their maker names them.
+/// "Kalibracja farb" of a further frame, all of it here (Mateusz
+/// 2026-12-20 12:38 UTC: "Kalibrację barw w całości przeprowadź w karcie
+/// kalibracja farb. Pomiń dodawanie do galerii etc."): its chart on the
+/// frame, the chart scanned from this page with the colour chart beside
+/// it (`OwnWorkFlow`'s `chart`), its inks read from that scan at once.
+/// The scan is never a work of his. The pictures are then made for the
+/// inks as they are, not as their maker names them.
 struct ExtraFrameInksSheet: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     let id: String
 
-    @State private var reading = false
+    @State private var scanning = false
     @State private var read: InksRead?
     @State private var asking = false
     @State private var confirmingForget = false
@@ -23,8 +26,7 @@ struct ExtraFrameInksSheet: View {
                     if let view {
                         now(view)
                         step(1, "Pokaż planszę barw na ramce") { first(view) }
-                        step(2, "Zeskanuj planszę") { second }
-                        step(3, "Odczytaj farby ze skanu") { third(view) }
+                        step(2, "Zeskanuj planszę") { second(view) }
                         if view.calibratedAt != nil { after(view) }
                     }
                 }
@@ -42,6 +44,12 @@ struct ExtraFrameInksSheet: View {
                 }
             }
             .task { await model.refreshExtraFrame(id) }
+            .fullScreenCover(isPresented: $scanning) {
+                if let view {
+                    OwnWorkFlow(mode: .chart(view), done: { _ in }, read: { read = $0 })
+                        .standsUpright()
+                }
+            }
         }
     }
 
@@ -100,25 +108,16 @@ struct ExtraFrameInksSheet: View {
         }
     }
 
-    private var second: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            caption("Zdejmij ramkę ze ściany albo podejdź do niej. Obok połóż kartę koloru, tak jak przy skanie własnego dzieła.")
-            caption("W Playlisty → Kolekcja prywatna wybierz „Dodaj” i zeskanuj planszę jak obraz: cała plansza z czterema znacznikami w rogach musi być w kadrze.")
-            caption("Światło równe i bez odblasków na szybce. Suwak jasności skanu zostaw, jak jest.")
+    /// The scan of the chart, made here and read at once: the camera of
+    /// a work's scan, nothing kept in his collection.
+    @ViewBuilder private func second(_ view: ExtraFrameView) -> some View {
+        caption("Połóż ramkę płasko, a obok niej kartę koloru, tak jak przy skanie własnego dzieła. Światło równe i bez odblasków na szybce.")
+        caption("W kadrze ma być cała plansza z czterema znacznikami w rogach. Farby odczytam od razu po skanie, a skan nie trafi do Kolekcji prywatnej.")
+        if view.currentWhat != "chart" {
+            NoticeRow(icon: "clock", color: Theme.inkSoft, text: "Skanuj dopiero, gdy plansza jest na ramce.")
         }
-    }
-
-    @ViewBuilder private func third(_ view: ExtraFrameView) -> some View {
-        caption("Serwer znajdzie planszę wśród ostatnich skanów w Kolekcji prywatnej i zmierzy na niej farby. Skan planszy zniknie potem z kolekcji: nie jest dziełem.")
-        Button(reading ? "Odczytuję…" : "Odczytaj farby") {
-            reading = true
-            Task {
-                read = await model.readExtraFrameInks(view)
-                reading = false
-            }
-        }
-        .buttonStyle(PrimaryButtonStyle())
-        .disabled(reading)
+        Button(read == nil ? "Zeskanuj planszę" : "Zeskanuj jeszcze raz") { scanning = true }
+            .buttonStyle(PrimaryButtonStyle())
         if let read {
             Divider()
             HStack(spacing: 14) {
@@ -130,7 +129,7 @@ struct ExtraFrameInksSheet: View {
             ForEach(read.warnings, id: \.self) { warning in
                 NoticeRow(icon: "exclamationmark.triangle", color: Theme.warn, text: warning)
             }
-            caption("Ramka pokaże dzieło po nowemu, gdy się obudzi. Skan planszy możesz usunąć z Kolekcji prywatnej.")
+            caption("Ramka pokaże dzieło po nowemu, gdy się obudzi.")
         }
     }
 

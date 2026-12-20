@@ -2709,7 +2709,7 @@ actor DemoBackend: FrameBackend {
         return extraView(frame)
     }
 
-    func readExtraFrameInks(id: String) async throws -> InksRead {
+    func readExtraFrameInks(id: String, token: String, charted: Bool) async throws -> InksRead {
         let frame = try extraFrameNamed(id)
         extraChart.remove(id)
         extraRead.insert(id)
