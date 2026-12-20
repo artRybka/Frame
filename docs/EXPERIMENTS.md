@@ -219,4 +219,5 @@ Do sprawdzenia na urządzeniu, wyniki dopisujemy tutaj.
 | P3 Sen: czy ramka wraca o porze z `X-OpenPaper-Sleep-Seconds`, odchyłka zegara po dobie (log „clock”) | | | | |
 | P4 Plansza barw: skan z kartą koloru, odczyt farb, porównanie „pola czyste” i „pola mieszane” na tym samym dziele | | | | |
 | P5 Bateria: napięcie świeżych 4 × AA i spadek po tygodniu przy jednej zmianie dziennie | | | | |
+| P6 Przycisk: jedno i dwa naciśnięcia, czy oba przychodzą z `X-OpenPaper-Wakeup: button` i pokazują następne dzieło; czas do obrazu (po jednym z 30 s czekania na Bluetooth) | | | | |
 
