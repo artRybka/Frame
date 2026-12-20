@@ -604,6 +604,46 @@ def test_an_alarm_ringing_minutes_early_is_no_button(tmp_path: Path) -> None:
     assert app._rung(early + panel_app_module.RING_EARLY) == _at("2026-10-28T14:00")
 
 
+async def test_an_alarm_of_an_older_plan_is_no_button(
+    tmp_path: Path, server_ssl: ssl.SSLContext
+) -> None:
+    """Alarms cannot be cancelled: the 20:00 check, out of the plan since the
+    checks were turned off at 18:48, rang all the same (2026-12-20). It is
+    no button, and the app is started at it so the panel does not cut its
+    own loading screen short."""
+    panel = FakePanel(server_ssl)
+    await panel.start()
+    try:
+        service = _service(tmp_path, panel.port)
+        settings = FrameSettings(
+            change_times=["07:00", "19:00"],
+            power_mode="economy",
+            check_every_hours=2,
+            quiet_start=None,
+        )
+        service.player.save_settings(settings)
+        _next_change(service, _at("2026-10-28T19:00"))
+        app = service.app
+        content = service.store.current()
+        assert content is not None
+        hello = BATTERY.model_copy(update={"shown": content.file_id})
+        app.answer(hello, now=_at("2026-10-28T12:00"))
+        service.player.save_settings(settings.model_copy(update={"check_every_hours": 0}))
+        _next_change(service, _at("2026-10-28T19:00"))
+        app.answer(hello, now=_at("2026-10-28T14:30"))  # the button, the new plan
+        assert app.state.wakes == [_at("2026-10-28T19:00").isoformat()]
+        assert app.state.stray == [
+            _at("2026-10-28T16:00").isoformat(),
+            _at("2026-10-28T18:00").isoformat(),
+        ]
+        rung = _at("2026-10-28T15:59:10")
+        assert not app._button_wake(rung)
+        await app.launcher_up(rung)
+        assert panel.received == START
+    finally:
+        await panel.stop()
+
+
 def test_the_app_says_what_it_shows(tmp_path: Path) -> None:
     service = _service(tmp_path)
     app = service.app

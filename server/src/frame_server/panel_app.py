@@ -873,7 +873,9 @@ class PanelApp:
         state = self.state
         state.asleep = True
         state.wake_at = wake.isoformat(timespec="seconds")
-        state.wakes = [a.isoformat(timespec="seconds") for a in alarms]
+        new_wakes = [a.isoformat(timespec="seconds") for a in alarms]
+        state.stray = _still_to_ring(state, new_wakes, now)
+        state.wakes = new_wakes
         state.standby = standby
         state.mode = self.service.player.settings.power_mode
         state.slept_at = now.isoformat(timespec="seconds")
@@ -1608,6 +1610,10 @@ class PanelApp:
             await self._kick(why="was not started by the launcher after its alarm")
         elif self._refresh_wake(state, now):
             log.info("Samsung's screen refresh woke the frame: left alone")
+        elif CHECK_REDRAWS and not state.standby and _stray_rung(state, now):
+            # Left alone it would cut its own loading screen short.
+            self._kicked = now
+            await self._kick(why="was woken by an alarm of an older plan")
         elif self._button_wake(now):
             self._kicked = self._looked = now
             await self._kick(quiet=True)
@@ -2048,6 +2054,24 @@ def _next_version(previous: str | None) -> str:
 def _alarms(state: AppState) -> list[datetime]:
     wakes = state.wakes or ([state.wake_at] if state.wake_at else [])
     return [datetime.fromisoformat(w) for w in wakes]
+
+
+def _still_to_ring(state: AppState, new: list[str], now: datetime) -> list[str]:
+    """The alarms set before that a new plan leaves out: they ring all the
+    same (alarms cannot be cancelled, E16), and such a wake is no button
+    (2026-12-20: the 20:00 check, out of the plan since 18:48, rang at
+    20:00:51 and was taken for the button)."""
+    kept = {a for a in state.stray if datetime.fromisoformat(a) + STRAY_AFTER > now}
+    kept |= {a for a in state.wakes if datetime.fromisoformat(a) > now}
+    return sorted(kept - set(new))
+
+
+def _stray_rung(state: AppState, now: datetime) -> bool:
+    """An alarm of an older plan rings about now."""
+    return any(
+        datetime.fromisoformat(a) - STRAY_BEFORE <= now <= datetime.fromisoformat(a) + STRAY_AFTER
+        for a in state.stray
+    )
 
 
 def _settling(state: AppState, now: datetime) -> bool:
