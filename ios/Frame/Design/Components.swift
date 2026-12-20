@@ -522,6 +522,56 @@ struct QueueButton: View {
     static let symbol = "text.line.first.and.arrowtriangle.forward"
 }
 
+/// "Pokaż na ramce „Kuchnia”" wherever a work is sent to the frame (a
+/// context menu, the menu under "Pokaż na ramce" held; Mateusz 2026-12-20:
+/// "w różnych miejscach aplikacji są odniesienia do pokazania dzieła na
+/// ramce. Jest tam też menu kontekstowe"): the work on a further frame
+/// when it next wakes. Nothing where there is no further frame; with
+/// several, they are a menu of their own.
+struct ExtraFramesMenu: View {
+    @Environment(AppModel.self) private var model
+    let itemID: String
+
+    static let symbol = "photo.on.rectangle"
+
+    var body: some View {
+        // A guest sends nothing to a frame.
+        if !model.isGuest, !model.extraFrames.isEmpty {
+            if model.extraFrames.count == 1, let frame = model.extraFrames.first {
+                Button("Pokaż na ramce „\(frame.frame.name)”", systemImage: Self.symbol) {
+                    Task { await model.show(itemID: itemID, on: frame) }
+                }
+            } else {
+                Menu {
+                    ForEach(model.extraFrames) { frame in
+                        Button(frame.frame.name) {
+                            Task { await model.show(itemID: itemID, on: frame) }
+                        }
+                    }
+                } label: {
+                    Label("Pokaż na innej ramce", systemImage: Self.symbol)
+                }
+            }
+        }
+    }
+
+    /// The same for a UIKit menu ("Następne" on Ramka).
+    @MainActor
+    static func elements(itemID: String, model: AppModel) -> [UIMenuElement] {
+        guard !model.isGuest, !model.extraFrames.isEmpty else { return [] }
+        let image = UIImage(systemName: symbol)
+        if model.extraFrames.count == 1, let frame = model.extraFrames.first {
+            return [UIAction(title: "Pokaż na ramce „\(frame.frame.name)”", image: image) { _ in
+                Task { await model.show(itemID: itemID, on: frame) }
+            }]
+        }
+        let actions = model.extraFrames.map { frame in
+            UIAction(title: frame.frame.name) { _ in Task { await model.show(itemID: itemID, on: frame) } }
+        }
+        return [UIMenu(title: "Pokaż na innej ramce", image: image, children: actions)]
+    }
+}
+
 /// What holding a work's tile offers, in every grid of works (Mateusz
 /// 2026-11-29: "W menu kontekstowym dodaj opcję dodania do ulubionych,
 /// dodania do playlisty i szukania podobnych"): "Dodaj do kolejki", the
@@ -536,6 +586,7 @@ struct WorkMenu: View {
 
     var body: some View {
         if queue { QueueButton(itemID: item.id) }
+        ExtraFramesMenu(itemID: item.id)
         let on = model.liked(item)
         Button(
             on ? "Usuń z ulubionych" : "Dodaj do ulubionych",

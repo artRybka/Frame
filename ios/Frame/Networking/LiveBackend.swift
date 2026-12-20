@@ -1127,6 +1127,65 @@ struct LiveBackend: FrameBackend {
         try await send("/api/library/storage", method: "PUT", body: update)
     }
 
+    // MARK: Further frames
+
+    func extraFrames() async throws -> [ExtraFrameView] {
+        do {
+            return try await get("/api/frames")
+        } catch let BackendError.http(status, _) where status == 404 {
+            return []  // a server before further frames
+        }
+    }
+
+    func extraFrame(id: String) async throws -> ExtraFrameView {
+        try await get("/api/frames/\(escape(id))")
+    }
+
+    func addExtraFrame(_ new: NewExtraFrame) async throws -> ExtraFrameView {
+        try await send("/api/frames", method: "POST", body: new)
+    }
+
+    func updateExtraFrame(id: String, _ update: ExtraFrameUpdate) async throws -> ExtraFrameView {
+        try await send("/api/frames/\(escape(id))", method: "PATCH", body: update)
+    }
+
+    func removeExtraFrame(id: String) async throws {
+        try await send("/api/frames/\(escape(id))", method: "DELETE")
+    }
+
+    private struct ExtraShowBody: Encodable {
+        let itemId: String
+        let now: Bool
+    }
+
+    private struct ExtraChartBody: Encodable { let on: Bool }
+
+    func showOnExtraFrame(id: String, itemID: String, now: Bool) async throws -> ExtraFrameView {
+        try await send("/api/frames/\(escape(id))/show", method: "POST", body: ExtraShowBody(itemId: itemID, now: now))
+    }
+
+    func unqueueOnExtraFrame(id: String, itemID: String) async throws -> ExtraFrameView {
+        try await send("/api/frames/\(escape(id))/unqueue", method: "POST", body: ExtraShowBody(itemId: itemID, now: false))
+    }
+
+    func nextOnExtraFrame(id: String) async throws -> ExtraFrameView {
+        try await send("/api/frames/\(escape(id))/next", method: "POST")
+    }
+
+    func extraFrameChart(id: String, on: Bool) async throws -> ExtraFrameView {
+        try await send("/api/frames/\(escape(id))/chart", method: "POST", body: ExtraChartBody(on: on))
+    }
+
+    private struct ExtraInksBody: Encodable { let itemId: String? }
+
+    func readExtraFrameInks(id: String) async throws -> InksRead {
+        try await send("/api/frames/\(escape(id))/inks", method: "POST", body: ExtraInksBody(itemId: nil))
+    }
+
+    func forgetExtraFrameInks(id: String) async throws -> ExtraFrameView {
+        try await send("/api/frames/\(escape(id))/inks", method: "DELETE")
+    }
+
     func serverUpdate() async throws -> ServerUpdate { try await get("/api/server/update") }
 
     func checkServerUpdate() async throws -> ServerUpdate {

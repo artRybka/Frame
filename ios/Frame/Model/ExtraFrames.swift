@@ -1,0 +1,291 @@
+import Foundation
+
+/// How one kind of picture is framed on a further frame (the server's
+/// `frames.models.Show`).
+struct ExtraShow: Codable, Hashable, Sendable {
+    /// "fill", "fit" or "auto" (over the whole frame when little of the
+    /// work is cut off, else in a passe-partout).
+    var fit: String
+    var mat: String
+    /// A share of the frame's short side.
+    var margin: Double
+    var label: Bool
+}
+
+/// How a further frame's pictures are tuned by eye, each from -1 to 1
+/// (`frames.inked.InkLook`): 0 leaves the server's own tones.
+struct InkLook: Codable, Hashable, Sendable {
+    var lightness: Double = 0
+    var contrast: Double = 0
+    var saturation: Double = 0
+
+    var isPlain: Bool { lightness == 0 && contrast == 0 && saturation == 0 }
+}
+
+/// A further frame and how it plays (`frames.models.ExtraFrame`): one that
+/// fetches its picture itself, beside the main frame.
+struct ExtraFrame: Codable, Hashable, Identifiable, Sendable {
+    let id: String
+    /// The secret in its address; "" for everyone but the owner.
+    var token: String
+    var kind: String
+    var name: String
+    var createdAt: String
+    /// The playlist it plays; nil: Propozycje dnia.
+    var playlistId: Int?
+    var changeTimes: [String]
+    var changeEveryDays: Int
+    /// It also wakes every so many hours for what was sent from the app
+    /// (0: only at its changes).
+    var checkEveryHours: Int
+    var shuffle: Bool
+    var avoidRepeatDays: Int
+    /// Hung upright (taller than wide).
+    var upright: Bool
+    /// Hung the other way up than its maker means it.
+    var flipped: Bool
+    var art: ExtraShow
+    var photo: ExtraShow
+    /// The button on its back shows the next work.
+    var buttonNext: Bool
+    var look: InkLook
+    /// Its inks, once read from its chart, gone by as they tell the
+    /// chart's mixed fields best (false: as its plain fields show them);
+    /// nil from a server before that choice.
+    var inksMixed: Bool?
+}
+
+/// What a further frame said of itself when it last asked (`frames.models.Seen`).
+struct ExtraSeen: Codable, Hashable, Sendable {
+    var at: String
+    var status: Int
+    var batteryMv: Int?
+    var usb: Bool?
+    var charging: Bool?
+    var firmware: String?
+    var display: String?
+    /// "timer", "button", "motion" or "reset".
+    var wakeup: String?
+    var rssi: Int?
+    var orientation: Int?
+}
+
+/// One of a frame's inks as it looks (`frames.models.InkSwatch`).
+struct InkSwatch: Codable, Hashable, Sendable {
+    var name: String
+    var rgb: [Int]
+}
+
+/// A further frame for the app (`frames.models.FrameView`).
+struct ExtraFrameView: Codable, Hashable, Identifiable, Sendable {
+    var frame: ExtraFrame
+    var kindName: String
+    /// The address to give the frame; "" for everyone but the owner.
+    var url: String
+    var width: Int
+    var height: Int
+    @Boxed var current: ItemSummary? = nil
+    /// "work", "notice" (the frame's first picture, a word from the
+    /// server) or "chart" (its inks' chart).
+    var currentWhat: String?
+    /// Changes with the picture the frame shows.
+    var picture: String?
+    /// When the frame took what it shows; nil: it has not yet.
+    var takenAt: String?
+    /// A picture waiting for the frame to wake.
+    @Boxed var waiting: ItemSummary? = nil
+    var waitingWhat: String?
+    var waitingPicture: String?
+    var upcoming: [ItemSummary]
+    /// Those of `upcoming` added from the app.
+    var queued: [String]
+    var lastChangeAt: String?
+    var nextChangeAt: String?
+    /// When the frame is expected to ask next.
+    var nextWakeAt: String?
+    var seen: ExtraSeen?
+    /// The frame did not ask when it was to.
+    var missed: Bool
+    var batteryLow: Bool
+    /// 0-100, a rough measure; nil on its cable or before it said.
+    var batteryLevel: Int?
+    /// When its inks were read from a scan of its chart.
+    var calibratedAt: String?
+    /// The chart's mixed fields were read too: `ExtraFrame.inksMixed`
+    /// has something to go by.
+    var inksMixedRead: Bool?
+    var inks: [InkSwatch]
+    var lastError: String?
+
+    var id: String { frame.id }
+    var aspect: Double { height > 0 ? Double(width) / Double(height) : 4.0 / 3.0 }
+
+    /// What the frame shows, about as its inks show it, `width` px wide;
+    /// asked again when the picture changes.
+    func pictureRef(width: Int = 800) -> ImageRef? {
+        guard let picture else { return nil }
+        return .path("/api/frames/\(Self.escaped(frame.id))/picture?which=current&width=\(width)&v=\(Self.query(picture))")
+    }
+
+    /// The picture waiting for the frame to wake.
+    func waitingRef(width: Int = 800) -> ImageRef? {
+        guard let waitingPicture else { return nil }
+        return .path("/api/frames/\(Self.escaped(frame.id))/picture?which=next&width=\(width)&v=\(Self.query(waitingPicture))")
+    }
+
+    private static func query(_ value: String) -> String {
+        value.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? value
+    }
+
+    private static func escaped(_ id: String) -> String {
+        id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed.subtracting(CharacterSet(charactersIn: "/?"))) ?? id
+    }
+}
+
+/// "Dodaj ramkę" (`frames.models.NewFrame`).
+struct NewExtraFrame: Codable, Sendable {
+    var name: String
+    var kind = "openpaper-l"
+    var upright = false
+    var playlistId: Int?
+}
+
+/// What the app changes of a further frame: only what is given
+/// (`frames.models.FrameUpdate`).
+struct ExtraFrameUpdate: Codable, Sendable {
+    var name: String?
+    var playlistId: Int?
+    /// `playlistId` nil is "leave it": this says "Propozycje dnia".
+    var suggestions: Bool?
+    var changeTimes: [String]?
+    var changeEveryDays: Int?
+    var checkEveryHours: Int?
+    var shuffle: Bool?
+    var avoidRepeatDays: Int?
+    var upright: Bool?
+    var flipped: Bool?
+    var art: ExtraShow?
+    var photo: ExtraShow?
+    var buttonNext: Bool?
+    var look: InkLook?
+    var inksMixed: Bool?
+
+    /// What turns `old` into `new`.
+    static func from(_ old: ExtraFrame, to new: ExtraFrame) -> ExtraFrameUpdate {
+        var update = ExtraFrameUpdate()
+        if new.name != old.name { update.name = new.name }
+        if new.playlistId != old.playlistId {
+            update.playlistId = new.playlistId
+            if new.playlistId == nil { update.suggestions = true }
+        }
+        if new.changeTimes != old.changeTimes { update.changeTimes = new.changeTimes }
+        if new.changeEveryDays != old.changeEveryDays { update.changeEveryDays = new.changeEveryDays }
+        if new.checkEveryHours != old.checkEveryHours { update.checkEveryHours = new.checkEveryHours }
+        if new.shuffle != old.shuffle { update.shuffle = new.shuffle }
+        if new.avoidRepeatDays != old.avoidRepeatDays { update.avoidRepeatDays = new.avoidRepeatDays }
+        if new.upright != old.upright { update.upright = new.upright }
+        if new.flipped != old.flipped { update.flipped = new.flipped }
+        if new.art != old.art { update.art = new.art }
+        if new.photo != old.photo { update.photo = new.photo }
+        if new.buttonNext != old.buttonNext { update.buttonNext = new.buttonNext }
+        if new.look != old.look { update.look = new.look }
+        if new.inksMixed != old.inksMixed { update.inksMixed = new.inksMixed }
+        return update
+    }
+}
+
+/// A frame's inks read from a scan of its chart (`frames_api.InksRead`).
+struct InksRead: Codable, Sendable {
+    var frame: ExtraFrameView
+    var inks: [InkSwatch]
+    /// Whether the mixed fields were gone by.
+    var fitted: Bool
+    var off: Double
+    var warnings: [String]
+}
+
+/// What a further frame's state is said to be, from what the server knows:
+/// such a frame is asleep with its Wi-Fi off but for the half minute it asks.
+enum ExtraFrameState {
+    /// Its batteries' tile: the ring's level, and the line under it.
+    static func batteryNote(_ view: ExtraFrameView) -> String {
+        guard let seen = view.seen else { return "ramka jeszcze się nie odezwała" }
+        if seen.usb == true { return seen.charging == true ? "ładuje się" : "na kablu USB" }
+        guard let millivolts = seen.batteryMv else { return "brak odczytu" }
+        let volts = (Double(millivolts) / 1000).formatted(.number.precision(.fractionLength(2)).locale(Locale(identifier: "pl_PL")))
+        if millivolts < 4000 { return "\(volts) V · wymień baterie, obraz już się nie zmienia" }
+        if view.batteryLow { return "\(volts) V · wymień baterie wkrótce" }
+        return "\(volts) V · 4 × AA"
+    }
+
+    /// Wi-Fi arcs (0-3) by the signal's strength when it last asked.
+    static func arcs(_ rssi: Int?) -> Int? {
+        guard let rssi else { return nil }
+        if rssi >= -60 { return 3 }
+        if rssi >= -72 { return 2 }
+        if rssi >= -82 { return 1 }
+        return 0
+    }
+
+    static func signal(_ rssi: Int?) -> String {
+        switch arcs(rssi) {
+        case 3: "mocny sygnał"
+        case 2: "dobry sygnał"
+        case 1: "słaby sygnał"
+        case 0: "bardzo słaby sygnał"
+        default: "brak odczytu"
+        }
+    }
+
+    /// Why the frame woke when it last asked.
+    static func wakeup(_ seen: ExtraSeen?) -> String? {
+        switch seen?.wakeup {
+        case "timer": "o swojej porze"
+        case "button": "przycisk z tyłu"
+        case "motion": "poruszenie ramki"
+        case "reset": "po włączeniu"
+        default: nil
+        }
+    }
+
+    /// The frame asked for nothing when it was to, long enough to say so;
+    /// or its batteries are too low for it to change its picture.
+    static func troubled(_ view: ExtraFrameView) -> Bool {
+        view.missed || empty(view)
+    }
+
+    /// Under 4.0 V the frame no longer changes its picture.
+    static func empty(_ view: ExtraFrameView) -> Bool {
+        guard let seen = view.seen, seen.usb != true, let millivolts = seen.batteryMv else { return false }
+        return millivolts < 4000
+    }
+
+    /// The one sentence on what the frame does, on its page.
+    static func sentence(_ view: ExtraFrameView) -> String {
+        if view.seen == nil { return "Czeka na pierwsze połączenie" }
+        if empty(view) { return "Baterie wyczerpane · obraz się nie zmienia" }
+        if view.missed { return "Nie odezwała się o swojej porze" }
+        if let wake = When.at(view.nextWakeAt) { return "Śpi · pobudka \(wake)" }
+        return "Śpi · obudzi ją przycisk z tyłu"
+    }
+
+    /// The same in its block on Ramka: when its picture changes.
+    static func blockSentence(_ view: ExtraFrameView) -> String {
+        if view.seen == nil { return "Czeka na pierwsze połączenie" }
+        if empty(view) { return "Baterie wyczerpane" }
+        if view.missed { return "Nie odezwała się o swojej porze" }
+        if let change = When.schedule(view.nextChangeAt) { return "Śpi · zmiana \(change)" }
+        return "Śpi"
+    }
+
+    /// What waits for the frame to wake, in words; nil: nothing does.
+    static func waiting(_ view: ExtraFrameView) -> String? {
+        switch view.waitingWhat {
+        case "chart": return "Czeka na pobudkę: plansza barw"
+        case .some:
+            guard let title = view.waiting?.shownTitle else { return "Czeka na pobudkę: nowy obraz" }
+            return "Czeka na pobudkę: \(title)"
+        case nil: return nil
+        }
+    }
+}

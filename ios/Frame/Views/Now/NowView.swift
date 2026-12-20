@@ -278,6 +278,9 @@ struct NowView: View {
             .navigationDestination(for: FrameSettingsRoute.self) { _ in
                 FrameTabView(embedded: true)
             }
+            .navigationDestination(for: ExtraFrameRoute.self) { route in
+                ExtraFramePage(id: route.id)
+            }
             .navigationDestination(for: ConfigurationRoute.self) { _ in
                 if model.isOwner { ConnectionSettingsView(embedded: true) } else { MyAccessView(embedded: true) }
             }
@@ -289,6 +292,13 @@ struct NowView: View {
                 // CI screenshots of the frame's pages.
                 if RootView.Screen.frameScreens.contains(LaunchRoute.screen), path.isEmpty {
                     path.append(FrameSettingsRoute())
+                }
+            }
+            // `-screen extra-frame -demoFrames YES`: a further frame's page
+            // (`extra-inks`: its inks' measuring over it).
+            .onChange(of: model.extraFrames.first?.id, initial: true) { _, id in
+                if let id, ["extra-frame", "extra-inks"].contains(LaunchRoute.screen), path.isEmpty {
+                    path.append(ExtraFrameRoute(id: id))
                 }
             }
             // `-screen access -demoRole member`: "Mój dostęp" (who it is
@@ -412,8 +422,9 @@ struct NowView: View {
             GalleryLog.note("ramka: top inset \(top), on its side \(onSide)")
         }
         .refreshable { await Task { await model.refreshAll() }.value }
-        // CI screenshots: `-screen history` shows "Ostatnio na ramce".
-        .defaultScrollAnchor(LaunchRoute.screen == "history" ? .bottom : .top)
+        // CI screenshots: `-screen history` shows "Ostatnio na ramce",
+        // `-screen frames -demoFrames YES` the further frames' blocks.
+        .defaultScrollAnchor(["history", "frames"].contains(LaunchRoute.screen) ? .bottom : .top)
         .scrollPosition($scroll)
         // Teraz tapped again in the tab bar: back to the picture on
         // the frame, at the top, like the "Teraz" button.
@@ -471,6 +482,11 @@ struct NowView: View {
                 items: upcoming, queued: Set(player?.queued ?? []),
                 open: { path.append($0) }
             )
+        }
+        // The further frames, each in a block of its own under the main
+        // frame's line (Mateusz 2026-12-20).
+        ForEach(model.extraFrames) { frame in
+            ExtraFrameBlock(view: frame)
         }
         if !history.isEmpty {
             Strip(title: "Ostatnio na ramce", items: history, marks: player?.historyMarks ?? [:])

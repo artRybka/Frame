@@ -1055,6 +1055,9 @@ struct DailyView: View {
             ForEach(HoldSpec.allCases) { spec in
                 Button(spec.label) { Task { await show(work, spec) } }
             }
+            // The further frames, under the main one's times.
+            Divider()
+            ExtraFramesMenu(itemID: work.item.id)
         }
         .disabled(sending)
         .sensoryFeedback(.impact(weight: .medium), trigger: sending) { _, now in now }
@@ -1566,6 +1569,7 @@ struct DailyView: View {
                                 Button("Dodaj do kolejki", systemImage: QueueButton.symbol) {
                                     Task { await model.queueNext(itemID: part.id) }
                                 }
+                                ExtraFramesMenu(itemID: part.id)
                             }
                         }
                     }

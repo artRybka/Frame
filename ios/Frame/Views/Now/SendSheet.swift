@@ -41,6 +41,7 @@ struct SendSheet: View {
                     lookSection(look)
                     holdSection
                     actions
+                    extraActions
                 }
             }
             .padding(.horizontal, Theme.gutter)
@@ -331,6 +332,31 @@ struct SendSheet: View {
             .buttonStyle(ActionButtonStyle())
         }
         .disabled(uploading || sending || item?.look != look)
+    }
+
+    /// The further frames: the photo there when the frame next wakes, with
+    /// the look chosen here (the crop above is the main frame's alone).
+    @ViewBuilder private var extraActions: some View {
+        if !model.extraFrames.isEmpty {
+            VStack(spacing: 8) {
+                ForEach(model.extraFrames) { frame in
+                    Button {
+                        Task { await show(on: frame) }
+                    } label: {
+                        Label("Pokaż na ramce „\(frame.frame.name)”", systemImage: ExtraFramesMenu.symbol)
+                    }
+                    .buttonStyle(ActionButtonStyle())
+                }
+            }
+            .disabled(uploading || sending || item?.look != look)
+        }
+    }
+
+    private func show(on frame: ExtraFrameView) async {
+        guard let item else { return }
+        sent = true
+        dismiss()
+        await model.show(itemID: item.id, on: frame)
     }
 
     private func show() async {

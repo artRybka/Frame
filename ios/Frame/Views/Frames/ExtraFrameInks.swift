@@ -1,0 +1,291 @@
+import SwiftUI
+
+/// "Kalibracja farb" of a further frame, step by step: its chart on the
+/// frame, the chart scanned as a work of his own with the colour chart
+/// beside it, its inks read from that scan. The pictures are then made
+/// for the inks as they are, not as their maker names them.
+struct ExtraFrameInksSheet: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    let id: String
+
+    @State private var reading = false
+    @State private var read: InksRead?
+    @State private var asking = false
+    @State private var confirmingForget = false
+
+    private var view: ExtraFrameView? { model.extraFrame(id) }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 22) {
+                    if let view {
+                        now(view)
+                        step(1, "Pokaż planszę barw na ramce") { first(view) }
+                        step(2, "Zeskanuj planszę") { second }
+                        step(3, "Odczytaj farby ze skanu") { third(view) }
+                        if view.calibratedAt != nil { after(view) }
+                    }
+                }
+                .pageWidth()
+                .padding(.horizontal, Theme.gutter)
+                .padding(.top, 8)
+                .padding(.bottom, 40)
+            }
+            .paperPage()
+            .navigationTitle("Kalibracja farb")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Gotowe") { dismiss() }
+                }
+            }
+            .task { await model.refreshExtraFrame(id) }
+        }
+    }
+
+    /// The inks the frame's pictures are made for now.
+    private func now(_ view: ExtraFrameView) -> some View {
+        Card {
+            HStack(spacing: 14) {
+                InkDots(inks: view.inks, size: 26)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(bound: view.calibratedAt == nil ? "Farby producenta" : "Farby zmierzone")
+                        .font(.headline)
+                        .foregroundStyle(Theme.ink)
+                    Text(bound: view.calibratedAt == nil
+                        ? "Obrazy powstają dla farb, jak je podaje producent panelu."
+                        : "Obrazy powstają dla farb tej ramki, jak wyszły na skanie\(When.past(view.calibratedAt).map { " (\($0))" } ?? "").")
+                        .font(.caption)
+                        .foregroundStyle(Theme.inkSoft)
+                }
+            }
+        }
+    }
+
+    private func step<Content: View>(_ number: Int, _ title: String, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                Text("\(number)")
+                    .font(.footnote.weight(.bold))
+                    .monospacedDigit()
+                    .foregroundStyle(Theme.paper)
+                    .frame(width: 24, height: 24)
+                    .background(Circle().fill(Theme.ink))
+                Text(bound: title)
+                    .font(.serif(20, weight: .semibold))
+                    .foregroundStyle(Theme.ink)
+            }
+            Card { content() }
+        }
+    }
+
+    @ViewBuilder private func first(_ view: ExtraFrameView) -> some View {
+        if view.currentWhat == "chart" {
+            NoticeRow(icon: "checkmark.circle", color: Theme.good, text: "Plansza barw jest na ramce.")
+        } else if view.waitingWhat == "chart" {
+            NoticeRow(icon: "clock", color: Theme.inkSoft, text: "Plansza czeka na pobudkę. \(AppModel.extraWakeNote(view))")
+        } else {
+            caption("Serwer przygotuje planszę z polami sześciu farb i ich mieszanek. Ramka pokaże ją, gdy się obudzi.")
+            Button("Pokaż planszę barw") {
+                asking = true
+                Task {
+                    await model.extraFrameChart(view, on: true)
+                    asking = false
+                }
+            }
+            .buttonStyle(PrimaryButtonStyle())
+            .disabled(asking)
+        }
+    }
+
+    private var second: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            caption("Zdejmij ramkę ze ściany albo podejdź do niej. Obok połóż kartę koloru, tak jak przy skanie własnego dzieła.")
+            caption("W Playlisty → Kolekcja prywatna wybierz „Dodaj” i zeskanuj planszę jak obraz: cała plansza z czterema znacznikami w rogach musi być w kadrze.")
+            caption("Światło równe i bez odblasków na szybce. Suwak jasności skanu zostaw, jak jest.")
+        }
+    }
+
+    @ViewBuilder private func third(_ view: ExtraFrameView) -> some View {
+        caption("Serwer znajdzie planszę wśród ostatnich skanów w Kolekcji prywatnej i zmierzy na niej farby.")
+        Button(reading ? "Odczytuję…" : "Odczytaj farby") {
+            reading = true
+            Task {
+                read = await model.readExtraFrameInks(view)
+                reading = false
+            }
+        }
+        .buttonStyle(PrimaryButtonStyle())
+        .disabled(reading)
+        if let read {
+            Divider()
+            HStack(spacing: 14) {
+                InkDots(inks: read.inks, size: 26)
+                Text(bound: "Farby odczytane.")
+                    .font(.headline)
+                    .foregroundStyle(Theme.ink)
+            }
+            ForEach(read.warnings, id: \.self) { warning in
+                NoticeRow(icon: "exclamationmark.triangle", color: Theme.warn, text: warning)
+            }
+            caption("Ramka pokaże dzieło po nowemu, gdy się obudzi. Skan planszy możesz usunąć z Kolekcji prywatnej.")
+        }
+    }
+
+    /// With measured inks: the two ways of going by them to compare on
+    /// the frame, and the way back to the maker's.
+    @ViewBuilder private func after(_ view: ExtraFrameView) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            SectionHeader(title: "Po kalibracji")
+            Card {
+                if view.inksMixedRead == true {
+                    Toggle(isOn: mixed(view)) {
+                        Text(bound: "Farby według pól mieszanych").foregroundStyle(Theme.ink)
+                    }
+                    .tint(Theme.ink)
+                    caption("Wyłączone: farby, jak wyszły na polach jednej farby. Włączone: dobrane tak, żeby najlepiej tłumaczyły pola mieszane. Porównaj to samo dzieło na ramce i zostaw, co wygląda lepiej.")
+                    Divider()
+                }
+                if view.currentWhat == "chart" || view.waitingWhat == "chart" {
+                    Button("Wróć do dzieł") { Task { await model.extraFrameChart(view, on: false) } }
+                        .buttonStyle(SecondaryButtonStyle())
+                }
+                Button("Przywróć farby producenta", role: .destructive) { confirmingForget = true }
+                    .buttonStyle(SecondaryButtonStyle())
+                    .confirmationDialog(
+                        "Przywrócić farby producenta?", isPresented: $confirmingForget, titleVisibility: .visible
+                    ) {
+                        Button("Przywróć", role: .destructive) {
+                            read = nil
+                            Task { await model.forgetExtraFrameInks(view) }
+                        }
+                        Button("Anuluj", role: .cancel) {}
+                    } message: {
+                        Text(bound: "Pomiar tej ramki zostanie usunięty. Kalibrację można powtórzyć.")
+                    }
+            }
+        }
+    }
+
+    private func mixed(_ view: ExtraFrameView) -> Binding<Bool> {
+        Binding(
+            get: { view.frame.inksMixed == true },
+            set: { on in
+                var changed = view.frame
+                changed.inksMixed = on
+                Task { await model.saveExtraFrame(view.frame, as: changed) }
+            }
+        )
+    }
+
+    private func caption(_ text: String) -> some View {
+        Text(bound: text).font(.subheadline).foregroundStyle(Theme.inkSoft)
+    }
+}
+
+/// Konfiguracja → Kolejne ramki: the frames that fetch their picture
+/// themselves, and "Dodaj ramkę" (Mateusz 2026-12-20: "dodaj opcję
+/// dodawania kolejnych takich ramek").
+struct ExtraFramesSection: View {
+    @Environment(AppModel.self) private var model
+    @State private var name = ""
+    @State private var upright = false
+    @State private var adding = false
+    @FocusState private var typing: Bool
+
+    private var trimmed: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            SectionHeader(
+                title: "Kolejne ramki",
+                subtitle: "Ramki, które same pobierają obraz z serwera, obok ramki głównej"
+            )
+            if !model.extraFrames.isEmpty {
+                VStack(spacing: 0) {
+                    ForEach(Array(model.extraFrames.enumerated()), id: \.element.id) { index, view in
+                        if index > 0 { Divider().padding(.leading, 14) }
+                        NavigationLink(value: ExtraFrameRoute(id: view.id)) { row(view) }
+                            .buttonStyle(.plain)
+                    }
+                }
+                .background(Theme.card, in: RoundedRectangle(cornerRadius: Theme.corner, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: Theme.corner, style: .continuous)
+                        .strokeBorder(Theme.hairline.opacity(0.7))
+                )
+            }
+            Card {
+                Text(bound: "Dodaj ramkę").font(.headline).foregroundStyle(Theme.ink)
+                TextField("Nazwa, np. Kuchnia", text: $name)
+                    .textInputAutocapitalization(.sentences)
+                    .focused($typing)
+                    .submitLabel(.done)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 10)
+                    .background(Theme.mat.opacity(0.5), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                HStack {
+                    Text("Model").foregroundStyle(Theme.ink)
+                    Spacer()
+                    Text(bound: "paperlesspaper L (13,3″)").foregroundStyle(Theme.inkSoft)
+                }
+                Picker("Orientacja", selection: $upright) {
+                    Text("Pozioma").tag(false)
+                    Text("Pionowa").tag(true)
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                Button(adding ? "Dodaję…" : "Dodaj ramkę") { add() }
+                    .buttonStyle(PrimaryButtonStyle())
+                    .disabled(trimmed.isEmpty || adding)
+                Text(bound: "Ramka dostanie własny adres, kolejkę i harmonogram. Na karcie Ramka pojawi się jej blok, a na jej stronie adres do wpisania w ramce. Ramka główna działa dalej bez zmian.")
+                    .font(.caption)
+                    .foregroundStyle(Theme.inkSoft)
+            }
+            .tint(Theme.ink)
+        }
+        .task { await model.loadExtraFrames() }
+    }
+
+    private func row(_ view: ExtraFrameView) -> some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(bound: view.frame.name).foregroundStyle(Theme.ink)
+                Text(bound: "\(view.kindName) · \(ExtraFrameState.blockSentence(view).lowercasedFirst)")
+                    .font(.caption)
+                    .foregroundStyle(Theme.inkSoft)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 8)
+            Image(systemName: "chevron.right")
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(Theme.inkSoft.opacity(0.6))
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 11)
+        .contentShape(Rectangle())
+    }
+
+    private func add() {
+        let new = String(trimmed.prefix(40))
+        guard !new.isEmpty else { return }
+        adding = true
+        typing = false
+        Task {
+            if await model.addExtraFrame(name: new, upright: upright) != nil {
+                name = ""
+                model.notices.done("Dodano ramkę „\(new)”", "Jej adres jest na jej stronie, w „Adres dla ramki”.")
+            }
+            adding = false
+        }
+    }
+}
+
+extension String {
+    var lowercasedFirst: String {
+        guard let first else { return self }
+        return first.lowercased() + dropFirst()
+    }
+}

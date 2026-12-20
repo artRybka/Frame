@@ -2299,6 +2299,9 @@ struct ItemDetailView: View {
                     Task { await show(spec) }
                 }
             }
+            // The further frames, under the main one's times.
+            Divider()
+            ExtraFramesMenu(itemID: itemID)
         }
         .disabled(saving || sending)
         .animation(.easeInOut(duration: 0.2), value: sending)
