@@ -69,9 +69,9 @@ class ExtraFrame(BaseModel):
     #: shows the next work.
     button_next: bool = True
     look: InkLook = Field(default_factory=InkLook)
-    #: Its inks, once read from its chart, are gone by as they tell the
-    #: chart's mixed fields best; False: as its plain fields show them.
-    #: His to compare on the frame.
+    #: No longer gone by (the inks are their plain fields', always:
+    #: ``Calibration.palette``): what an app before 1.145.627 sends and
+    #: frames kept before it have.
     inks_mixed: bool = False
 
     @field_validator("change_times")
@@ -177,6 +177,9 @@ class FrameState(BaseModel):
     #: Raised by every change of how the frame's pictures are drawn: a
     #: drawing begun before it is thrown away.
     version: int = 0
+    #: The way its pictures were last drawn (``inked.WAY``): what a frame
+    #: shows drawn another way is drawn again after an update.
+    way: int = 0
 
 
 class InkSwatch(BaseModel):
@@ -223,8 +226,8 @@ class FrameView(BaseModel):
     battery_level: int | None = None
     #: Its inks were read from a scan of its chart, and when.
     calibrated_at: str | None = None
-    #: The chart's mixed fields were read too (``ExtraFrame.inks_mixed``
-    #: has something to go by).
+    #: Never true since 1.145.627: an app before it offers the inks by
+    #: the chart's mixed fields only where this says they were read.
     inks_mixed_read: bool = False
     inks: list[InkSwatch] = Field(default_factory=list)
     last_error: str | None = None

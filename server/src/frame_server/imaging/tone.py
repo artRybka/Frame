@@ -87,11 +87,21 @@ def tone_curve(lightness: FloatArray, s: ToneSettings) -> FloatArray:
     return x.astype(np.float32)
 
 
-def map_to_panel(linear: FloatArray, palette: Palette, s: ToneSettings) -> FloatArray:
-    """Source linear RGB (white = 1) -> target linear RGB in perceived panel space."""
+def map_to_panel(
+    linear: FloatArray,
+    palette: Palette,
+    s: ToneSettings,
+    span: tuple[float, float] | None = None,
+) -> FloatArray:
+    """Source linear RGB (white = 1) -> target linear RGB in perceived panel space.
+    ``span``: the source's OKLab lightnesses that become black and white
+    before anything else (None: 0 and 1, the whole of what a file can say)."""
     rgb = linear * np.float32(2.0**s.exposure) if s.exposure else linear
     lab = linear_to_oklab(np.clip(rgb, 0.0, None))
-    light = tone_curve(lab[..., 0], s)
+    lightness = lab[..., 0]
+    if span is not None:
+        lightness = (lightness - np.float32(span[0])) / np.float32(max(span[1] - span[0], 1e-3))
+    light = tone_curve(lightness, s)
 
     if s.compress_range:
         lo, hi = palette.neutral_range()

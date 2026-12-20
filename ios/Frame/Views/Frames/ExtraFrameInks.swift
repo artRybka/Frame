@@ -96,7 +96,7 @@ struct ExtraFrameInksSheet: View {
         } else if view.waitingWhat == "chart" {
             NoticeRow(icon: "clock", color: Theme.inkSoft, text: "Plansza czeka na pobudkę. \(AppModel.extraWakeNote(view))")
         } else {
-            caption("Serwer przygotuje planszę z polami sześciu farb i ich mieszanek. Ramka pokaże ją, gdy się obudzi.")
+            caption("Serwer przygotuje planszę z polami sześciu farb, każdej w kilku miejscach. Ramka pokaże ją, gdy się obudzi.")
             Button("Pokaż planszę barw") {
                 asking = true
                 Task {
@@ -135,20 +135,14 @@ struct ExtraFrameInksSheet: View {
         }
     }
 
-    /// With measured inks: the two ways of going by them to compare on
-    /// the frame, and the way back to the maker's.
+    /// With measured inks: the way back to the maker's. The inks are
+    /// their plain fields' alone: those that told the chart's mixed
+    /// fields best were his to switch to until 1.145.627 and gave his
+    /// frame a violet black (2026-12-20).
     @ViewBuilder private func after(_ view: ExtraFrameView) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             SectionHeader(title: "Po kalibracji")
             Card {
-                if view.inksMixedRead == true {
-                    Toggle(isOn: mixed(view)) {
-                        Text(bound: "Farby według pól mieszanych").foregroundStyle(Theme.ink)
-                    }
-                    .tint(Theme.ink)
-                    caption("Wyłączone: farby, jak wyszły na polach jednej farby. Włączone: dobrane tak, żeby najlepiej tłumaczyły pola mieszane. Porównaj to samo dzieło na ramce i zostaw, co wygląda lepiej.")
-                    Divider()
-                }
                 if view.currentWhat == "chart" || view.waitingWhat == "chart" {
                     Button("Wróć do dzieł") { Task { await model.extraFrameChart(view, on: false) } }
                         .buttonStyle(SecondaryButtonStyle())
@@ -168,17 +162,6 @@ struct ExtraFrameInksSheet: View {
                     }
             }
         }
-    }
-
-    private func mixed(_ view: ExtraFrameView) -> Binding<Bool> {
-        Binding(
-            get: { view.frame.inksMixed == true },
-            set: { on in
-                var changed = view.frame
-                changed.inksMixed = on
-                Task { await model.saveExtraFrame(view.frame, as: changed) }
-            }
-        )
     }
 
     private func caption(_ text: String) -> some View {

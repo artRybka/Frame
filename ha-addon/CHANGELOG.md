@@ -3,6 +3,7 @@
 ## 1.145.627
 
 - Kalibracja farb kolejnej ramki: plansza barw z jednego zdjęcia (na wprost albo pod lekkim kątem), bez obchodzenia ramki i ustawiania narożników.
+- Kolejna ramka rysuje obraz „na wygląd”: farby względem papieru ramki, najciemniejsze i najjaśniejsze miejsce obrazu jako czerń i biel panelu. Plansza barw z samych czystych farb (każda w 4 miejscach); starą planszę trzeba wydrukować na nowo.
 
 ## 1.145.626
 

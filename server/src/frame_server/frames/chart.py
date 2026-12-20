@@ -1,23 +1,29 @@
 """A frame's inks as they look, read from a photograph of its chart.
 
-The frame shows the chart (:func:`draw`): every ink as a field of its own,
-every pair of inks as a one-pixel chequerboard, two greys of black and
-white, and a marker in each corner. He scans the frame with a colour chart
-beside it, as he scans a work of his own, so the photograph's colours are
-the true ones. The markers say where the fields lie in it (:func:`read`),
-whatever was cut round the frame.
+The frame shows the chart (:func:`draw`): every ink as plain fields in
+several places, the paper in each corner and in the middle, and a marker
+in each corner of the canvas. He photographs the frame with a colour chart
+beside it, so the photograph's colours are the true ones. The markers say
+where the fields lie in it (:func:`read`), whatever is about the frame.
 
-The dither takes a mix of inks for the mean of their colours in linear
-light. On the panel a mix is a little off that (the dots' edges; the maker
-found some 6 ΔE on this panel): so the inks' colours the dither goes by are
-those that tell all the fields best, the plain ones and the mixed
-(:func:`fitted`), not the plain fields' alone.
+The chart of 1.145.624 to 626 had every pair of inks as a chequer of
+single dots too, and the inks that told those best were his to go by:
+through a phone's camera such a chequer is not what a dither's mixes look
+like (black with white came out at half their mean and bluish, the inks
+fitted to it had a violet black), while two photographs of a picture on
+his frame bore out the plain inks mixing as light (docs/EXPERIMENTS.md
+P4). So the fields are the plain inks' alone (Mateusz 2026-12-20 23:30
+UTC: "jeżeli nie będziemy korzystali z pól mieszanych, to może warto je
+usunąć z tablicy próbnej i powiększyć (albo powielić dla uśrednienia gdy
+światło nie jest jednolite na zdjęciu testowym)"): each ink four times,
+its fields in pairs across the chart's middle, so a light that leans
+across the chart leaves their mean where it was; the paper's five fields
+say how the light leans, and it is taken out first.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from itertools import combinations
 
 import cv2
 import numpy as np
@@ -30,13 +36,21 @@ from .inked import Inked
 
 #: The markers' dictionary and their ids, clockwise from the top left.
 _DICTIONARY = cv2.aruco.DICT_4X4_50
-MARKERS = (10, 11, 12, 13)
+MARKERS = (14, 15, 16, 17)
+#: The markers of the chart with mixed fields (1.145.624 to 626): a
+#: photograph of that one is told of, not read as this one.
+OLD_MARKERS = (10, 11, 12, 13)
 #: Shares of the canvas's short side: a marker's side, its distance from
 #: the canvas's edges, the room between fields.
 MARKER = 0.13
 INSET = 0.035
 GAP = 0.012
 GRID = 5  # fields a side
+#: The fields other than the paper's (row, column), each with the one
+#: across the chart's middle from it: an ink has its fields in such
+#: pairs, the first ink the first pair and the sixth, and so on, and no
+#: two fields of one ink lie side by side.
+_PAIRS = ((0, 1), (0, 2), (0, 3), (1, 0), (1, 3), (2, 1), (1, 4), (1, 1), (1, 2), (2, 0))
 #: The middle of a field that is read (its edges lie against others).
 READ = 0.5
 #: The reference white's level (as :data:`imaging.palette.SPECTRA6`): a
@@ -45,10 +59,12 @@ WHITE_LEVEL = 190
 #: A field's unevenness (its light's deviation over its mean) from which it
 #: is told of, and from which the photograph is no reading at all.
 UNEVEN = 0.15
-#: How far the plain inks may lie from what the fields together say before
-#: the plain ones are gone by (linear light): a reading that far off is a
-#: reflection or a shadow on the mixes, not the panel.
-FIT_MOST = 0.08
+#: How much lighter the light may be at one end of the chart than at the
+#: other before he is told (it is taken out either way), and how far the
+#: paper's fields may then still lie apart, or an ink's own (over the
+#: paper's light): a reflection or a shadow on one of them.
+LEANS = 1.12
+APART = 0.06
 
 INK_NAMES = {
     "black": "czarnej",
@@ -66,23 +82,21 @@ class ChartError(ValueError):
 
 @dataclass(frozen=True)
 class Field:
-    """One field of the chart: its inks' shares and where it lies."""
+    """One field of the chart: its ink and where it lies."""
 
-    shares: dict[str, float]
+    ink: str
     box: tuple[int, int, int, int]  # x0, y0, x1, y1 on the canvas
 
 
-def _mixes(palette: Palette) -> list[dict[str, float]]:
-    names = palette.names
-    plain: list[dict[str, float]] = [{name: 1.0} for name in names]
-    pairs: list[dict[str, float]] = [{a: 0.5, b: 0.5} for a, b in combinations(names, 2)]
-    greys: list[dict[str, float]] = [
-        {"black": 0.25, "white": 0.75},
-        {"black": 0.75, "white": 0.25},
-    ]
-    # The paper twice more, far from its own field: how even the light is.
-    paper: list[dict[str, float]] = [{"white": 1.0}, {"white": 1.0}]
-    return [*plain, *pairs, *greys, *paper][: GRID * GRID]
+def _inks(palette: Palette) -> list[list[str]]:
+    """Which ink each field shows, row by row."""
+    white = palette.names[palette.white_index()]
+    others = [name for name in palette.names if name != white]
+    rows = [[white] * GRID for _ in range(GRID)]
+    for i, (row, col) in enumerate(_PAIRS):
+        ink = others[i % len(others)] if others else white
+        rows[row][col] = rows[GRID - 1 - row][GRID - 1 - col] = ink
+    return rows
 
 
 def _area(canvas: tuple[int, int]) -> tuple[int, int, int, int]:
@@ -102,10 +116,10 @@ def fields(canvas: tuple[int, int], palette: Palette) -> list[Field]:
     gap = round(min(canvas) * GAP)
     cw, ch = (x1 - x0 + gap) / GRID, (y1 - y0 + gap) / GRID
     out = []
-    for i, shares in enumerate(_mixes(palette)):
-        col, row = i % GRID, i // GRID
-        fx, fy = round(x0 + col * cw), round(y0 + row * ch)
-        out.append(Field(shares, (fx, fy, round(fx + cw - gap), round(fy + ch - gap))))
+    for row, inks in enumerate(_inks(palette)):
+        for col, ink in enumerate(inks):
+            fx, fy = round(x0 + col * cw), round(y0 + row * ch)
+            out.append(Field(ink, (fx, fy, round(fx + cw - gap), round(fy + ch - gap))))
     return out
 
 
@@ -122,20 +136,6 @@ def _marker_boxes(canvas: tuple[int, int]) -> list[tuple[int, int, int]]:
     ]
 
 
-def _pattern(shares: dict[str, float], palette: Palette, w: int, h: int) -> np.ndarray:
-    yy, xx = np.mgrid[0:h, 0:w]
-    inks = [palette.index(name) for name in shares]
-    if len(inks) == 1:
-        return np.full((h, w), inks[0], dtype=np.uint8)
-    (a, share_a), (b, _) = ((palette.index(n), s) for n, s in shares.items())
-    if abs(share_a - 0.5) < 1e-6:
-        first = (xx + yy) % 2 == 0
-    else:  # a quarter: one pixel in each two by two
-        quarter = (xx % 2 == 0) & (yy % 2 == 0)
-        first = quarter if share_a < 0.5 else ~quarter
-    return np.where(first, a, b).astype(np.uint8)
-
-
 def draw(canvas: tuple[int, int], palette: Palette) -> Inked:
     """The chart for a frame of ``canvas``, in pure inks."""
     w, h = canvas
@@ -149,7 +149,7 @@ def draw(canvas: tuple[int, int], palette: Palette) -> Inked:
         x0, y0, x1, y1 = each.box
         # A black line round each field: the paper's own is found too.
         indices[y0 - 2 : y1 + 2, x0 - 2 : x1 + 2] = black
-        indices[y0:y1, x0:x1] = _pattern(each.shares, palette, x1 - x0, y1 - y0)
+        indices[y0:y1, x0:x1] = palette.index(each.ink)
     return Inked(indices=indices, palette=palette, original=palette.device_u8()[indices])
 
 
@@ -160,21 +160,17 @@ def draw(canvas: tuple[int, int], palette: Palette) -> Inked:
 class Reading:
     """What a photograph of the chart told."""
 
-    #: The inks as their plain fields show them.
+    #: The inks as their fields show them (white at the reference level).
     palette: Palette
-    #: The inks as they tell every field best (the mixed ones too); None
-    #: where the mixed fields lie too far from the plain ones to go by.
-    mixed: Palette | None
-    #: The plain fields alone, as photographed (white at the reference level).
+    #: The same, by name.
     plain: dict[str, RGB]
-    #: How far the fields lie from the fitted inks' mixes (linear light, RMS).
+    #: How far an ink's own fields lie apart at most, the light across the
+    #: chart taken out (over the paper's light).
     off: float
-    #: Whether the mixed fields were gone by (else the plain ones alone).
-    fitted: bool
     warnings: list[str] = field(default_factory=list)
 
 
-def _found(photo: np.ndarray) -> dict[int, np.ndarray]:
+def _found(photo: np.ndarray, markers: tuple[int, ...] = MARKERS) -> dict[int, np.ndarray]:
     grey = cv2.cvtColor(photo, cv2.COLOR_RGB2GRAY)
     detector = cv2.aruco.ArucoDetector(
         cv2.aruco.getPredefinedDictionary(_DICTIONARY), cv2.aruco.DetectorParameters()
@@ -190,16 +186,17 @@ def _found(photo: np.ndarray) -> dict[int, np.ndarray]:
         if ids is None:
             continue
         for quad, marker in zip(corners, ids.flatten(), strict=True):
-            if int(marker) in MARKERS and int(marker) not in found:
+            if int(marker) in markers and int(marker) not in found:
                 found[int(marker)] = quad.reshape(4, 2) / scale
-        if len(found) == len(MARKERS):
+        if len(found) == len(markers):
             break
     return found
 
 
 def has_chart(photo: Image.Image) -> bool:
-    """Whether ``photo`` shows the chart (three of its markers at least)."""
-    return len(_found(np.asarray(photo.convert("RGB")))) >= 3
+    """Whether ``photo`` shows the chart (three of its markers at least),
+    this one or the one before it (which :func:`read` then tells of)."""
+    return len(_found(np.asarray(photo.convert("RGB")), MARKERS + OLD_MARKERS)) >= 3
 
 
 def _upright(canvas: tuple[int, int], found: dict[int, np.ndarray]) -> np.ndarray:
@@ -242,6 +239,11 @@ def measure(
     rgb = np.asarray(photo.convert("RGB"))
     found = _found(rgb)
     if len(found) < 3:
+        if len(_found(rgb, OLD_MARKERS)) >= 3:
+            raise ChartError(
+                "To plansza barw starszego wzoru. Pokaż planszę na ramce jeszcze raz "
+                "i zeskanuj nową."
+            )
         raise ChartError("Na zdjęciu nie widać planszy kalibracyjnej (znaczników w rogach ramki).")
     way = _upright(canvas, found)
     w, h = canvas
@@ -257,7 +259,6 @@ def measure(
         x0, y0, x1, y1 = each.box
         dx, dy = (x1 - x0) * (1 - READ) / 2, (y1 - y0) * (1 - READ) / 2
         part = lin[round(y0 + dy) : round(y1 - dy), round(x0 + dx) : round(x1 - dx)]
-        # In squares larger than the dots: a mix's chequer is not unevenness.
         coarse = cv2.resize(part, (6, 6), interpolation=cv2.INTER_AREA)
         level = _level(coarse)
         colours[i] = part.reshape(-1, 3).mean(axis=0)
@@ -265,15 +266,38 @@ def measure(
     return all_fields, colours, spread
 
 
-def fitted(all_fields: list[Field], colours: np.ndarray, names: list[str]) -> np.ndarray:
-    """The inks' colours (linear light) that tell every field best as the
-    mean of its inks, least squares."""
-    design = np.zeros((len(all_fields), len(names)), dtype=np.float64)
-    for i, each in enumerate(all_fields):
-        for name, share in each.shares.items():
-            design[i, names.index(name)] = share
-    inks, *_ = np.linalg.lstsq(design, colours, rcond=None)
-    return np.clip(inks, 0.0, 1.0)
+def _leaning(
+    all_fields: list[Field], level: np.ndarray, white: str, canvas: tuple[int, int]
+) -> tuple[np.ndarray, float]:
+    """The light at each field over the light in the chart's middle, by a
+    plane through the paper's fields, and how far those fields then still
+    lie from it at most."""
+    w, h = canvas
+    where = np.array(
+        [
+            [1.0, (f.box[0] + f.box[2]) / 2 / w - 0.5, (f.box[1] + f.box[3]) / 2 / h - 0.5]
+            for f in all_fields
+        ]
+    )
+    paper = np.array([f.ink == white for f in all_fields])
+    if paper.sum() < 3:
+        return np.ones(len(all_fields)), 0.0
+    plane, *_ = np.linalg.lstsq(where[paper], level[paper], rcond=None)
+    light = where @ plane
+    middle = float(plane[0])
+    if middle <= 1e-4 or float(light.min()) < 0.3 * middle:
+        return np.ones(len(all_fields)), 0.0  # no light to go by: left as it is
+    left = float(np.abs(level[paper] / light[paper] - 1.0).max())
+    return light / middle, left
+
+
+def _middle(values: np.ndarray) -> np.ndarray:
+    """The mean of an ink's fields without its lightest and its darkest
+    where there are four or more: a reflection on one is not the ink."""
+    if len(values) < 4:
+        return np.asarray(values.mean(axis=0))
+    order = np.argsort(_level(values))
+    return np.asarray(values[order[1:-1]].mean(axis=0))
 
 
 def _rgb(lin: np.ndarray) -> RGB:
@@ -295,20 +319,49 @@ def read(
     out: None or 0, as the chart measured it)."""
     all_fields, colours, spread = measure(photo, canvas, palette, bright)
     names = palette.names
-    plain = {
-        next(iter(f.shares)): colours[i]
-        for i, f in enumerate(all_fields[: len(names)])
-        if len(f.shares) == 1
-    }
-    white = plain["white"]
+    white_ink = names[palette.white_index()]
+    paper = [i for i, f in enumerate(all_fields) if f.ink == white_ink]
+    if float(_level(colours[paper]).max()) < 0.02:
+        raise ChartError("Zdjęcie planszy jest zbyt ciemne.")
+    uneven = [i for i, s in enumerate(spread) if s > UNEVEN]
+    if len(uneven) > len(all_fields) // 3:
+        raise ChartError(
+            "Plansza jest nierówno oświetlona albo ma odblaski: zeskanuj ją jeszcze raz."
+        )
+    warnings: list[str] = []
+    if uneven:
+        warnings.append(
+            f"{len(uneven)} z {len(all_fields)} pól jest nierówno oświetlonych "
+            "(odblask albo cień?)."
+        )
+    # The light across the chart, by the paper's fields: taken out.
+    leaning, left = _leaning(all_fields, _level(colours), white_ink, canvas)
+    colours = colours / leaning[:, None]
+    if float(leaning.max() / leaning.min()) > LEANS:
+        warnings.append(
+            "Światło na planszy nie było równe "
+            f"(różnica {round((float(leaning.max() / leaning.min()) - 1) * 100)} %): "
+            "wyrównałem je według białych pól."
+        )
+    if left > APART:
+        warnings.append("Białe pola różnią się między sobą (odblask albo cień na którymś?).")
+
+    seen: dict[str, np.ndarray] = {}
+    apart: dict[str, float] = {}
+    for ink in names:
+        own = [i for i, f in enumerate(all_fields) if f.ink == ink]
+        even = [i for i in own if i not in uneven] or own
+        if not even:
+            raise ChartError(f"Na planszy nie ma pola {INK_NAMES.get(ink, ink)} farby.")
+        seen[ink] = _middle(colours[even])
+        apart[ink] = float(np.ptp(_level(colours[even])))
+    white = seen[white_ink]
     if float(_level(white)) < 0.02:
         raise ChartError("Zdjęcie planszy jest zbyt ciemne.")
     reference = float(u8_to_linear(np.array([WHITE_LEVEL], dtype=np.uint8))[0])
     gain = reference / float(_level(white))
-    colours = colours * gain
-    plain = {ink: value * gain for ink, value in plain.items()}
+    plain = {ink: value * gain for ink, value in seen.items()}
 
-    warnings: list[str] = []
     odd = _odd(plain)
     if len(odd) >= 2:
         raise ChartError(
@@ -316,53 +369,24 @@ def read(
             "bez odblasków i w równym świetle."
         )
     warnings += [f"Pole {INK_NAMES.get(ink, ink)} farby wygląda nietypowo." for ink in odd]
-    uneven = [i for i, s in enumerate(spread) if s > UNEVEN]
-    if len(uneven) > len(all_fields) // 3:
-        raise ChartError(
-            "Plansza jest nierówno oświetlona albo ma odblaski: zeskanuj ją jeszcze raz."
-        )
-    if uneven:
-        warnings.append(
-            f"{len(uneven)} z {len(all_fields)} pól jest nierówno oświetlonych "
-            "(odblask albo cień?)."
-        )
-    # The paper's three fields: the light across the chart.
-    papers = [
-        float(_level(colours[i])) for i, f in enumerate(all_fields) if f.shares == {"white": 1.0}
+    off = {ink: value / float(_level(white)) for ink, value in apart.items()}
+    warnings += [
+        f"Pola {INK_NAMES.get(ink, ink)} farby różnią się między sobą "
+        "(odblask albo cień?): wziąłem środkowe."
+        for ink, value in off.items()
+        if value > APART and ink != white_ink
     ]
-    if max(papers) / max(min(papers), 1e-4) > 1.12:
-        warnings.append("Światło na planszy nie było równe (różnica ponad 12 %).")
-
-    keep = [i for i in range(len(all_fields)) if i not in uneven]
-    inks = fitted([all_fields[i] for i in keep], colours[keep], names)
-    rest = np.array(
-        [sum(s * inks[names.index(n)] for n, s in f.shares.items()) for f in all_fields]
-    )
-    off = float(np.sqrt(np.mean((rest[keep] - colours[keep]) ** 2)))
-    plain_inks = np.clip(np.array([plain[n] for n in names]), 0.0, 1.0)
-    # The plain fields are the measurement; the inks that tell the mixed
-    # fields best are a second reading of them, his to compare on the frame
-    # (a chequer of single dots is not quite the dither's scatter).
-    use_fit = float(np.abs(inks - plain_inks).max()) <= FIT_MOST
-    if not use_fit:
-        warnings.append("Pola mieszane odbiegają od czystych: przyjęto same czyste farby.")
-
-    def made(values: np.ndarray, source: str) -> Palette:
-        return Palette(
-            name=name,
-            source=source,
-            colors=tuple(
-                PaletteColor(c.name, c.device, _rgb(values[i]))
-                for i, c in enumerate(palette.colors)
-            ),
-        )
-
+    inks = np.clip(np.array([plain[n] for n in names]), 0.0, 1.0)
     return Reading(
-        palette=made(plain_inks, "the frame's chart, scanned: its plain fields"),
-        mixed=made(inks, "the frame's chart, scanned: all its fields") if use_fit else None,
+        palette=Palette(
+            name=name,
+            source="the frame's chart, photographed: its fields",
+            colors=tuple(
+                PaletteColor(c.name, c.device, _rgb(inks[i])) for i, c in enumerate(palette.colors)
+            ),
+        ),
         plain={ink: _rgb(np.clip(value, 0.0, 1.0)) for ink, value in plain.items()},
-        off=round(off, 4),
-        fitted=use_fit,
+        off=round(max(off.values()), 4),
         warnings=warnings,
     )
 

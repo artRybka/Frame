@@ -49,9 +49,8 @@ struct ExtraFrame: Codable, Hashable, Identifiable, Sendable {
     /// The button on its back shows the next work.
     var buttonNext: Bool
     var look: InkLook
-    /// Its inks, once read from its chart, gone by as they tell the
-    /// chart's mixed fields best (false: as its plain fields show them);
-    /// nil from a server before that choice.
+    /// No longer gone by nor offered (the inks are their plain fields',
+    /// 1.145.627): what the server still keeps of a frame.
     var inksMixed: Bool?
 }
 
@@ -113,8 +112,8 @@ struct ExtraFrameView: Codable, Hashable, Identifiable, Sendable {
     var batteryLevel: Int?
     /// When its inks were read from a scan of its chart.
     var calibratedAt: String?
-    /// The chart's mixed fields were read too: `ExtraFrame.inksMixed`
-    /// has something to go by.
+    /// Never true from 1.145.627: the inks by the chart's mixed fields
+    /// are no longer his to switch to.
     var inksMixedRead: Bool?
     var inks: [InkSwatch]
     var lastError: String?

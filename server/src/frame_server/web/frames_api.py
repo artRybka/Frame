@@ -96,8 +96,8 @@ class InksRequest(BaseModel):
 class InksRead(BaseModel):
     frame: FrameView
     inks: list[InkSwatch]
-    #: Whether the mixed fields were gone by, and how far the fields lie
-    #: from the inks' mixes.
+    #: Always false since the chart has no mixed fields (an app before
+    #: 1.145.627 reads it); how far an ink's own fields lie apart at most.
     fitted: bool
     off: float
     warnings: list[str]
@@ -243,7 +243,7 @@ async def read_frame_inks(
     return InksRead(
         frame=await _view(svc, frame_id, user),
         inks=[InkSwatch(name=c.name, rgb=c.perceived) for c in reading.palette.colors],
-        fitted=reading.fitted,
+        fitted=False,
         off=reading.off,
         warnings=reading.warnings,
     )
