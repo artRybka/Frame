@@ -587,6 +587,69 @@ async def test_a_check_with_nothing_new_leaves_the_panel_asleep(
         await panel.stop()
 
 
+def test_an_alarm_ringing_minutes_early_is_no_button(tmp_path: Path) -> None:
+    """The panel's clock ran 135 s fast (2026-12-20 13:57:45 for 14:00): the
+    launcher's question is that alarm's, not the button's."""
+    service = _service(tmp_path)
+    service.player.save_settings(
+        FrameSettings(
+            change_times=["07:00", "19:00"],
+            power_mode="economy",
+            check_every_hours=2,
+            quiet_start=None,
+        )
+    )
+    _next_change(service, _at("2026-10-28T19:00"))
+    app = service.app
+    content = service.store.current()
+    assert content is not None
+    app.answer(BATTERY.model_copy(update={"shown": content.file_id}), now=_at("2026-10-28T12:00"))
+    app.state.slept_at = _at("2026-10-28T12:00").isoformat()
+    early = _at("2026-10-28T13:57:45")
+    assert not app._button_wake(early)
+
+
+async def test_an_alarm_of_an_older_plan_is_no_button(
+    tmp_path: Path, server_ssl: ssl.SSLContext, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Alarms cannot be cancelled: the 20:00 check, out of the plan since the
+    checks were turned off at 18:48, rang all the same (2026-12-20). It is
+    no button, and the app is started at it so the panel does not cut its
+    own loading screen short (with ``CHECK_REDRAWS``)."""
+    monkeypatch.setattr(panel_app_module, "CHECK_REDRAWS", True)
+    panel = FakePanel(server_ssl)
+    await panel.start()
+    try:
+        service = _service(tmp_path, panel.port)
+        settings = FrameSettings(
+            change_times=["07:00", "19:00"],
+            power_mode="economy",
+            check_every_hours=2,
+            quiet_start=None,
+        )
+        service.player.save_settings(settings)
+        _next_change(service, _at("2026-10-28T19:00"))
+        app = service.app
+        content = service.store.current()
+        assert content is not None
+        hello = BATTERY.model_copy(update={"shown": content.file_id})
+        app.answer(hello, now=_at("2026-10-28T12:00"))
+        service.player.save_settings(settings.model_copy(update={"check_every_hours": 0}))
+        _next_change(service, _at("2026-10-28T19:00"))
+        app.answer(hello, now=_at("2026-10-28T14:30"))  # the button, the new plan
+        assert app.state.wakes == [_at("2026-10-28T19:00").isoformat()]
+        assert app.state.stray == [
+            _at("2026-10-28T16:00").isoformat(),
+            _at("2026-10-28T18:00").isoformat(),
+        ]
+        rung = _at("2026-10-28T15:59:10")
+        assert not app._button_wake(rung)
+        await app.launcher_up(rung)
+        assert panel.received == START
+    finally:
+        await panel.stop()
+
+
 def test_the_app_says_what_it_shows(tmp_path: Path) -> None:
     service = _service(tmp_path)
     app = service.app
@@ -1601,6 +1664,7 @@ async def test_the_launchers_question_starts_the_app_at_once(
         service = _service(tmp_path, panel.port)
         service.app.empty_sleep_after = 0
         monkeypatch.setattr(panel_app_module, "EMPTY_SLEEP", True)
+        monkeypatch.setattr(panel_app_module, "CHECK_REDRAWS", False)
         service.player.save_settings(
             FrameSettings(
                 change_times=["07:00", "19:00"],
@@ -1770,6 +1834,7 @@ async def test_an_empty_check_sleeps_over_mdc_at_once(
         service = _service(tmp_path, panel.port)
         service.app.empty_sleep_after = 0
         monkeypatch.setattr(panel_app_module, "EMPTY_SLEEP", True)
+        monkeypatch.setattr(panel_app_module, "CHECK_REDRAWS", False)
         service.player.save_settings(
             FrameSettings(
                 change_times=["07:00", "19:00"],
@@ -1827,6 +1892,7 @@ async def test_an_alarm_lost_after_an_empty_checks_sleep_stops_it(
         service = _service(tmp_path, panel.port)
         service.app.empty_sleep_after = 0
         monkeypatch.setattr(panel_app_module, "EMPTY_SLEEP", True)
+        monkeypatch.setattr(panel_app_module, "CHECK_REDRAWS", False)
         service.player.save_settings(
             FrameSettings(
                 change_times=["07:00", "19:00"],
@@ -1874,6 +1940,7 @@ async def test_an_empty_check_on_the_charger_stays_up(
         service = _service(tmp_path, panel.port)
         service.app.empty_sleep_after = 0
         monkeypatch.setattr(panel_app_module, "EMPTY_SLEEP", True)
+        monkeypatch.setattr(panel_app_module, "CHECK_REDRAWS", False)
         service.player.save_settings(
             FrameSettings(
                 change_times=["07:00", "19:00"],
@@ -1900,7 +1967,10 @@ async def test_an_empty_check_on_the_charger_stays_up(
 
 @pytest.mark.parametrize("refresh_on", [None, "first", "failed"])
 async def test_an_empty_check_with_a_refresh_is_left_alone(
-    tmp_path: Path, server_ssl: ssl.SSLContext, refresh_on: str | None
+    tmp_path: Path,
+    server_ssl: ssl.SSLContext,
+    refresh_on: str | None,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """2026-11-05 21:00: put to sleep over MDC 16 s after the launcher's
     question, the panel lost its picture (flat yellow, a faint ghost): the
@@ -1912,6 +1982,7 @@ async def test_an_empty_check_with_a_refresh_is_left_alone(
     try:
         service = _service(tmp_path, panel.port)
         service.app.empty_sleep_after = 0
+        monkeypatch.setattr(panel_app_module, "CHECK_REDRAWS", False)
         service.player.save_settings(
             FrameSettings(
                 change_times=["07:00", "19:00"],

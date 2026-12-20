@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.145.626
+
+- Ramka nie bierze budzika, który zadzwonił kilka minut wcześniej albo pochodzi ze starego planu, za naciśnięcie przycisku (zbędne przerysowania obrazu).
+
 ## 1.145.625
 
 - Kolejne ramki: kadr dzieła pod proporcje kolejnej ramki („Kadruj” na stronie ramki, „Kadruj dla tej ramki” w menu dzieła na ramce i w jej kolejce), trzymany obok kadrów ramki głównej.
