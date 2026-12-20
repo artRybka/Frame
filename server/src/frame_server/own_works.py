@@ -399,6 +399,9 @@ class Finished(BaseModel):
     #: What the phone noted of making it (how long each part took, the
     #: chart it read, how many side photographs it laid over the first…).
     note: dict[str, Any] = Field(default_factory=dict, max_length=64)
+    #: The scan is of no work of his (a further frame's chart of inks,
+    #: :meth:`OwnWorks.given`): no work's pictures are made of it ahead.
+    no_work: bool = False
 
 
 class Hints(BaseModel):
@@ -1953,6 +1956,29 @@ class OwnWorks:
             return None
         note.unlink(missing_ok=True)
         return item, bend, bright
+
+    def given(self, token: str, to: str) -> tuple[bytes, dict[str, Any]]:
+        """A waiting scan that is no work of his (a further frame's chart
+        of inks, scanned from its own page): its file and what the phone
+        said of its making (:data:`MADE`), and it waits no longer. Nothing
+        of his collection changes. What the phone made it of may still
+        follow it and is kept its two weeks, ``to`` noted where a scan's
+        work is."""
+        path = self.path(token)
+        data = path.read_bytes()
+        made: Any = {}
+        with contextlib.suppress(OSError, ValueError):
+            made = json.loads(path.with_suffix(MADE).read_text())
+        if not isinstance(made, dict):
+            made = {}
+        folder = self.sources / token
+        with contextlib.suppress(OSError):
+            folder.mkdir(parents=True, exist_ok=True)
+            (folder / SOURCE_WORK).write_text(to)
+            (folder / SOURCE_MADE).write_text(json.dumps(made))
+        self._ahead_dropped(token)
+        self._done(path)
+        return data, made
 
     def _ahead_dropped(self, token: str) -> None:
         """What :meth:`ahead` made of a waiting photograph is not its

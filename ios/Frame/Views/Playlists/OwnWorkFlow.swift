@@ -18,6 +18,17 @@ struct OwnWorkFlow: View {
         case add
         /// A new photograph of a work of his ("Zrób zdjęcie ponownie").
         case retake(Item)
+        /// A further frame's chart of inks, scanned from the frame's own
+        /// "Kalibracja farb" (Mateusz 2026-12-20 12:38 UTC: "Kalibrację
+        /// barw w całości przeprowadź w karcie kalibracja farb. Pomiń
+        /// dodawanie do galerii etc."): the scan as any other up to the
+        /// one photograph sent, which the server reads the frame's inks
+        /// from. Nothing is described and nothing added to his
+        /// collection. The scan is left as its colour chart measured it
+        /// (no choice of how light, the room's light not taken out by
+        /// what is about the frame: the chart's own fields say whether
+        /// the light was even), and no pair with the flash is taken.
+        case chart(ExtraFrameView)
     }
 
     enum Step: Int, CaseIterable {
@@ -38,6 +49,8 @@ struct OwnWorkFlow: View {
     /// The work as added: its card opens. (A new photograph of a work he
     /// has is kept behind its card, `AppModel.retakeOwnWork`.)
     let done: (Item) -> Void
+    /// A further frame's inks as read from the scan of its chart (`Mode.chart`).
+    var read: ((InksRead) -> Void)?
 
     @State private var step = Step.photo
     @State private var photo: UIImage?
@@ -150,7 +163,12 @@ struct OwnWorkFlow: View {
         return nil
     }
 
-    private var steps: [Step] { retaking == nil ? Step.allCases : [.photo, .cut] }
+    private var charting: ExtraFrameView? {
+        if case let .chart(frame) = mode { return frame }
+        return nil
+    }
+
+    private var steps: [Step] { retaking == nil && charting == nil ? Step.allCases : [.photo, .cut] }
 
     var body: some View {
         NavigationStack {
@@ -161,7 +179,9 @@ struct OwnWorkFlow: View {
                         OwnScanSketch(close: back)  // the scan's camera as a scene, for screenshots
                     } else {
                         OwnCamera(
-                            close: back, took: take, early: early, walled: OwnPair.spared && OwnAhead.spares(firstLight),
+                            close: back, took: take, early: early,
+                            walled: charting != nil || (OwnPair.spared && OwnAhead.spares(firstLight)),
+                            inks: charting != nil,
                             finding: finding ? photo : nil, findingText: findingText
                         )
                     }
@@ -175,8 +195,8 @@ struct OwnWorkFlow: View {
                             nothing: (merged?.replaced ?? 0) == 0,
                             sides: merged?.used ?? 2,
                             unevened: unevened,
-                            balance: incoming?.chart == nil && !lightable ? $balance : nil,
-                            bright: lightable ? $bright : nil,
+                            balance: incoming?.chart == nil && !lightable && charting == nil ? $balance : nil,
+                            bright: lightable && charting == nil ? $bright : nil,
                             again: again,
                             next: { single in
                                 Task {
@@ -195,7 +215,8 @@ struct OwnWorkFlow: View {
                                     going = false
                                 }
                             },
-                            busy: going
+                            busy: going,
+                            nextTitle: charting == nil ? "Dalej" : "Odczytaj farby"
                         )
                     } else {
                         cutStep
@@ -215,7 +236,7 @@ struct OwnWorkFlow: View {
                 }
                 ToolbarItem(placement: .principal) {
                     VStack(spacing: 1) {
-                        Text(bound: retaking == nil ? "Własne dzieło" : "Nowe zdjęcie")
+                        Text(bound: charting != nil ? "Plansza barw" : retaking == nil ? "Własne dzieło" : "Nowe zdjęcie")
                             .font(.headline)
                             .foregroundStyle(Theme.ink)
                         Text(bound: "\(step.name) · \((steps.firstIndex(of: step) ?? 0) + 1) z \(steps.count)")
@@ -307,7 +328,8 @@ struct OwnWorkFlow: View {
         clean = nil
         compared = nil
         balance = 0
-        bright = OwnBright.middle
+        // (A frame's chart of inks: as the colour chart measured it.)
+        bright = charting == nil ? OwnBright.middle : 0
         phoneChart = nil
         lightable = false
         evenField = nil
@@ -623,6 +645,8 @@ struct OwnWorkFlow: View {
             return false
         }
         var told: [String: Any] = ["shape": waiting.shape]
+        // A frame's chart of inks: the server makes no work's pictures of it.
+        if charting != nil { told["no_work"] = true }
         if let corners = waiting.corners { told["corners"] = corners }
         if let surround = waiting.surround { told["surround"] = surround }
         if let said = made.said { told["lens"] = said.json }
@@ -839,6 +863,9 @@ struct OwnWorkFlow: View {
             : merged == nil && merging != nil && !mergeEnded ? "W tle łączę trzy zdjęcia i usuwam odblaski. "
             : merged == nil && mergeLater != nil ? later
             : alone ? stays : "")
+        if charting != nil {
+            return glare + "Ustaw narożniki na rogach ekranu ramki: cała plansza z czterema znacznikami ma być w środku."
+        }
         if foundByCamera { return glare + "Zaznaczyłem to, co widział aparat. Popraw narożniki, jeśli trzeba." }
         if found != nil, frameFound != nil {
             return glare + "Zaznaczyłem dzieło i jego ramę. Popraw narożniki, jeśli trzeba."
@@ -927,6 +954,12 @@ struct OwnWorkFlow: View {
             withAnimation(.easeInOut(duration: 0.3)) { compared = both }
             return true
         }
+        if charting != nil {
+            // A frame's chart of inks with nothing for him to choose
+            // (no reflections taken off): made whole and read at once.
+            if here != nil, !(await finishHere(single: false)) { return false }
+            return await cutDone()
+        }
         if incoming?.chart == nil || lightable, let photo {
             // No colour chart beside it: the work alone, for him to set
             // its white balance by; one the phone read: for him to choose
@@ -957,6 +990,8 @@ struct OwnWorkFlow: View {
         comparedEven = nil
         unevened = false
         let staged = LaunchRoute.screen == "own-bright" && UserDefaults.standard.bool(forKey: "scanEven")
+        // A frame's chart of inks is measured as it was lit (`Mode.chart`).
+        guard charting == nil else { return }
         guard here != nil || staged, let photo, let work = cutShown, let waiting = incoming else { return }
         let surround = OwnEven.held(frameFound, about: work), chart = Self.shown(waiting.chart, of: waiting)
         let clean = self.clean, pair = here?.pair
@@ -1087,6 +1122,18 @@ struct OwnWorkFlow: View {
         guard let incoming else { return false }
         // The phone's scan is with the server before the work is made of it.
         guard await delivered() else { return false }
+        if let frame = charting {
+            // The server reads the frame's inks from the scan sent and
+            // keeps no work of it. Not read: said on a card, and the
+            // camera again (the scan waits with the server no longer).
+            guard let inks = await model.readExtraFrameInks(frame, token: incoming.token, charted: lightable) else {
+                again()
+                return false
+            }
+            read?(inks)
+            dismiss()
+            return true
+        }
         if let item = retaking {
             // The server is some seconds at it: the card says so meanwhile.
             model.retakeOwnWork(

@@ -31,7 +31,7 @@ from frame_server.imaging import brightness
 from frame_server.imaging.color import linear_to_u8
 from frame_server.imaging.layout import Orientation, canvas_size
 from frame_server.imaging.pipeline import LayoutSettings, plan_for
-from frame_server.library import Item, ItemKind, Playlist, PlaylistKind
+from frame_server.library import Item, ItemKind, Playlist, PlaylistKind, PlaylistRules
 
 KIND = OPENPAPER_L
 PALETTE = KIND.palette
@@ -674,6 +674,56 @@ def test_its_inks_are_read_from_the_newest_scan_of_its_chart(service, tmp_path) 
     assert scan.id not in {w.id for w in works}
 
 
+def test_the_chart_scanned_from_the_frames_page_is_never_a_work_of_his(service) -> None:
+    """Mateusz 2026-12-20 12:38 UTC: "Kalibrację barw w całości przeprowadź
+    w karcie kalibracja farb. Pomiń dodawanie do galerii etc." """
+    from frame_server.own_works import Finished
+
+    _works(service)
+    frame = service.frames.add(NewFrame(name="Kuchnia"))
+    made = chart.draw(KIND.canvas(False), PALETTE)
+    true = PALETTE.perceived_linear().astype(np.float64)
+    true[PALETTE.index("green")] *= 0.8
+    out = io.BytesIO()
+    _photographed(made, true).save(out, "JPEG", quality=92)
+    before = {i.id for i in service.library.query(PlaylistRules(), sort="recent")[1]}
+
+    def scanned(note: dict[str, object], data: bytes = out.getvalue()) -> str:
+        return service.own_works.take(data, None, None, Finished(note=note)).token
+
+    # As the phone's colour chart measured it: read, and gone from where it waited.
+    token = scanned({"bright": 0.0})
+    reading = service.frames.read_inks(frame.id, token=token, charted=True)
+    assert not reading.warnings
+    green = service.frames.palette(frame).colors[PALETTE.index("green")].perceived
+    assert green[1] < PALETTE.colors[PALETTE.index("green")].perceived[1] - 5
+    assert service.frames.view(frame).calibrated_at is not None
+    with pytest.raises(LookupError):
+        service.own_works.path(token)
+    assert {i.id for i in service.library.query(PlaylistRules(), sort="recent")[1]} == before
+    assert (service.frames._dir(frame.id) / "chart-scan.jpg").read_bytes() == out.getvalue()
+    # What it was made of may still follow it, and says whose it was.
+    kept = next(s for s in service.own_works.kept_sources() if s["token"] == token)
+    assert kept["item"] == f"chart of frame {frame.id}" and kept["made"] == {"bright": 0.0}
+    assert service.own_works.source_part(token, "first.dng")
+    # A scan read once is not there to be read twice.
+    with pytest.raises(chart.ChartError):
+        service.frames.read_inks(frame.id, token=token)
+    # No colour chart beside the frame: read, and said.
+    bare = service.frames.read_inks(frame.id, token=scanned({"balance": 0.0}), charted=False)
+    assert any("karty koloru" in w for w in bare.warnings)
+    # A photograph of something else: said, kept for the looking into, and
+    # the inks read before stay.
+    other = scanned({"bright": 0.0}, jpeg_bytes((90, 120, 60), (1200, 900)))
+    with pytest.raises(chart.ChartError, match="znaczniki"):
+        service.frames.read_inks(frame.id, token=other)
+    with pytest.raises(LookupError):
+        service.own_works.path(other)
+    assert (service.frames._dir(frame.id) / "chart-scan-failed.jpg").is_file()
+    assert service.frames.view(frame).calibrated_at is not None
+    assert {i.id for i in service.library.query(PlaylistRules(), sort="recent")[1]} == before
+
+
 # -- over HTTP --------------------------------------------------------------------
 
 
@@ -743,6 +793,22 @@ def test_the_frame_and_the_app_over_http(service) -> None:
         assert client.post(f"/api/frames/{frame_id}/next").status_code == 200
         assert client.post(f"/api/frames/{frame_id}/chart", json={"on": True}).status_code == 200
         assert client.post(f"/api/frames/{frame_id}/inks", json={}).status_code == 422
+        # The chart scanned from the frame's own page: a finished scan
+        # that is no work of his, read by its token.
+        shot = io.BytesIO()
+        seen = PALETTE.perceived_linear().astype(np.float64)
+        _photographed(chart.draw(KIND.canvas(False), PALETTE), seen).save(shot, "JPEG", quality=92)
+        sent = client.post(
+            "/api/own/photos",
+            files={"file": ("p.jpg", shot.getvalue())},
+            data={"finished": json.dumps({"no_work": True, "note": {"bright": 0}})},
+        )
+        assert sent.status_code == 200
+        read = client.post(
+            f"/api/frames/{frame_id}/inks", json={"token": sent.json()["token"], "charted": True}
+        )
+        assert read.status_code == 200 and read.json()["warnings"] == []
+        assert read.json()["frame"]["calibrated_at"]
         assert client.delete(f"/api/frames/{frame_id}/inks").status_code == 200
 
         assert client.get("/api/frames/nobody").status_code == 404

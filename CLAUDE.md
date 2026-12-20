@@ -426,7 +426,15 @@ uv run mypy src
   has a block of its own on "Ramka" under the main frame's "Następne"
   and a page built as the main frame's (`Views/Frames/`), and wherever a
   work is sent to the frame a further one can be chosen
-  (`ExtraFramesMenu`). What a device showed goes into
+  (`ExtraFramesMenu`). A frame's inks are measured wholly on its
+  "Kalibracja farb" (Mateusz 2026-12-20 12:38 UTC: "Kalibrację barw w
+  całości przeprowadź w karcie kalibracja farb. Pomiń dodawanie do
+  galerii etc."): the chart is scanned from there (`OwnWorkFlow`'s
+  `chart`: no description, no choice of how light, no pair with the
+  flash, the room's light not taken out), the finished scan goes with
+  `no_work` and is read by its token (`OwnWorks.given`,
+  `ExtraFrames.read_inks`): it is never a work of his nor in his
+  collection. What a device showed goes into
   `docs/EXPERIMENTS.md` (P1…) and `docs/DEVICE_PROTOCOL.md`.
 - Museum requests go through `library/hosts.py` with the rules in
   `library/policy.py`. Search pages are kept on disk for days and survive

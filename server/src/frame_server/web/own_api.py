@@ -125,10 +125,12 @@ async def send_photo(
         except ValueError as err:
             raise HTTPException(422, str(err)) from err
         # Its work's pictures are made while he describes it ("Dodaj"
-        # waited 8 s for them; Mateusz 2026-12-06 18:01 UTC).
-        threading.Thread(
-            target=svc.own_works.ahead, args=(seen.token,), name="own ahead", daemon=True
-        ).start()
+        # waited 8 s for them; Mateusz 2026-12-06 18:01 UTC). None of a
+        # scan that is no work (a further frame's chart of inks).
+        if not made.no_work:
+            threading.Thread(
+                target=svc.own_works.ahead, args=(seen.token,), name="own ahead", daemon=True
+            ).start()
         return seen
     camera: dict[str, Any] | None = None
     if lens:

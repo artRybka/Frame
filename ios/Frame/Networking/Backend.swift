@@ -459,9 +459,12 @@ protocol FrameBackend: Sendable {
     func nextOnExtraFrame(id: String) async throws -> ExtraFrameView
     /// Its inks' chart at its next wake (`on` false: back to the work).
     func extraFrameChart(id: String, on: Bool) async throws -> ExtraFrameView
-    /// Its inks read from the newest scan of its chart (422 with the
-    /// reason where none is found or it cannot be read).
-    func readExtraFrameInks(id: String) async throws -> InksRead
+    /// Its inks read from the scan of its chart the phone just sent
+    /// (`token`: the finished scan that waits, `sendOwnFinished`; it is
+    /// read and never becomes a work of his; `charted`: a colour chart
+    /// was read beside the frame). 422 with the reason where the chart
+    /// is not in it or cannot be read.
+    func readExtraFrameInks(id: String, token: String, charted: Bool) async throws -> InksRead
     /// Back to the inks as its maker measured them.
     func forgetExtraFrameInks(id: String) async throws -> ExtraFrameView
     /// The newest server image next to the running one (Synology).
