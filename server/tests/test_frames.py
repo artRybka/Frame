@@ -30,9 +30,10 @@ from frame_server.frames.extra import (
 from frame_server.frames.kinds import INK_CODES, OPENPAPER_L
 from frame_server.frames.models import Show
 from frame_server.imaging import brightness
-from frame_server.imaging.color import linear_to_u8
+from frame_server.imaging.color import linear_to_u8, u8_to_linear
 from frame_server.imaging.layout import Crop, Fit, Orientation, canvas_size
-from frame_server.imaging.pipeline import LayoutSettings, plan_for
+from frame_server.imaging.palette import Palette, PaletteColor
+from frame_server.imaging.pipeline import LayoutSettings, RenderSettings, plan_for
 from frame_server.library import Item, ItemKind, Playlist, PlaylistKind, PlaylistRules
 from frame_server.library.models import Framing
 
@@ -119,6 +120,89 @@ def test_a_picture_is_dithered_whole_to_the_frames_inks() -> None:
     panel = made.panel(KIND)
     assert panel.shape == (1600, 1200)
     assert len(made.file(KIND)) == 118 + 600 * 1600
+
+
+# His OpenPaper L's inks as its chart's plain fields showed them
+# (2026-12-20 22:53 UTC): a cool paper, a black a tenth of it.
+HIS = Palette(
+    name="his",
+    colors=tuple(
+        PaletteColor(c.name, c.device, seen)
+        for c, seen in zip(
+            PALETTE.colors,
+            [
+                (67, 56, 70),
+                (179, 192, 195),
+                (197, 183, 68),
+                (144, 45, 55),
+                (24, 85, 158),
+                (89, 114, 111),
+            ],
+            strict=True,
+        )
+    ),
+)
+
+
+def _shares(indices: np.ndarray, palette: Palette) -> dict[str, float]:
+    counts = np.bincount(indices.ravel(), minlength=len(palette)) / indices.size
+    return dict(zip(palette.names, (float(v) for v in counts), strict=True))
+
+
+def _ramp(low: int, high: int) -> Image.Image:
+    """Greys from ``low`` on the left to ``high`` on the right."""
+    row = np.linspace(low, high, 900).round().astype(np.uint8)
+    return Image.fromarray(np.repeat(np.tile(row, (1200, 1))[..., None], 3, axis=2))
+
+
+def _filling() -> RenderSettings:
+    settings = inked.PRESETS["painting"].model_copy(deep=True)
+    settings.layout.fit = Fit.FILL
+    return settings
+
+
+def test_the_inks_are_taken_as_they_are_looked_at() -> None:
+    """Mateusz 2026-12-20 23:01 UTC, of the frame after its inks were
+    read: "Obraz po kalibracji. Nie wygląda dobrze."."""
+    beside = inked.seen(HIS)
+    white = beside.colors[beside.white_index()].perceived
+    assert white[0] == white[1] == white[2]  # the paper is white
+    assert [c.device for c in beside.colors] == [c.device for c in HIS.colors]
+    # Its other inks are what they are beside that paper: a paper low in
+    # red has every ink redder than a colour chart measures it.
+    for was, now in zip(HIS.colors, beside.colors, strict=True):
+        assert now.perceived[0] >= was.perceived[0] and now.perceived[2] <= was.perceived[2]
+    # A light grey is the paper with a few dark dots: against the inks as
+    # measured a fifth of it was red ones, to take the paper's tone out.
+    grey = Image.new("RGB", (900, 1200), (200, 200, 200))
+    grey.paste((120, 120, 120), (0, 0, 900, 200))  # something darker: the grey is no white
+    made = inked.render(grey, _filling(), KIND.canvas(True), HIS)
+    light = _shares(made.indices[600:1400, 200:1000], HIS)
+    assert light["white"] > 0.9 and light["red"] < 0.02, light
+
+
+def test_a_pictures_darkest_is_the_panels_black_and_its_lightest_its_white() -> None:
+    """Mateusz 2026-12-20 23:12 UTC: "Nadal wygląda to źle." (flat: the
+    file's black and white were the panel's, and no picture has them)."""
+    made = inked.render(_ramp(45, 225), _filling(), KIND.canvas(True), HIS)
+    dark, light = _shares(made.indices[:, :60], HIS), _shares(made.indices[:, -60:], HIS)
+    assert dark["black"] > 0.7, dark
+    assert light["white"] > 0.85, light
+    # Nothing dark in it: it is given no black, and stays a pale picture.
+    low, high = inked.span(u8_to_linear(np.asarray(_ramp(170, 235))))
+    assert low == inked.BLACK_MOST and 0.9 < high < 0.97
+    pale = inked.render(_ramp(170, 235), _filling(), KIND.canvas(True), HIS)
+    assert _shares(pale.indices[:, :60], HIS)["black"] < 0.5
+    # Nothing light in it: no white either.
+    low, high = inked.span(u8_to_linear(np.asarray(_ramp(20, 110))))
+    assert high == inked.WHITE_LEAST and low < 0.2
+    # The mat about a picture is none of it.
+    canvas = u8_to_linear(np.full((400, 300, 3), 250, dtype=np.uint8))
+    canvas[100:300, 50:250] = u8_to_linear(np.asarray(_ramp(60, 120).resize((200, 200))))
+    picture = np.zeros((400, 300), dtype=bool)
+    picture[100:300, 50:250] = True
+    assert inked.span(canvas, picture)[1] == inked.WHITE_LEAST
+    assert inked.span(canvas)[1] > 0.95
 
 
 def test_a_lying_canvas_is_turned_a_quarter_to_the_left() -> None:
@@ -559,6 +643,29 @@ def test_a_change_of_its_look_draws_the_picture_again(service) -> None:
     assert seen.size == (300, 400)
 
 
+def test_a_picture_drawn_an_earlier_way_is_drawn_again(service) -> None:
+    _works(service)
+    frame = service.frames.add(NewFrame(name="Kuchnia"))
+    service.frames.draw(frame.id)
+    first = _asks(service, frame, NOON)
+    service.frames.draw(frame.id)
+    state = service.frames.state(frame.id)
+    showing, waiting = state.current.item_id, state.ahead.item_id
+    assert state.way == inked.WAY
+    # An update that draws pictures another way.
+    state.way = inked.WAY - 1
+    service.frames.draw(frame.id)
+    state = service.frames.state(frame.id)
+    assert state.way == inked.WAY
+    assert state.ahead.item_id == showing and state.ahead.now
+    assert state.queue[0] == waiting
+    again = _asks(service, frame, NOON + timedelta(hours=1), etag=first.etag)
+    assert again.status in (200, 304) and service.frames.state(frame.id).current.item_id == showing
+    # Once: the next drawing is the line's.
+    service.frames.draw(frame.id)
+    assert service.frames.state(frame.id).ahead.item_id == waiting
+
+
 def _halves(service):
     """A work red on its left and blue on its right, wider than tall."""
     img = Image.new("RGB", (800, 600), (200, 30, 30))
@@ -861,14 +968,12 @@ def test_its_inks_are_read_from_the_newest_scan_of_its_chart(service, tmp_path) 
     green = service.frames.palette(frame).colors[PALETTE.index("green")].perceived
     assert green[1] < PALETTE.colors[PALETTE.index("green")].perceived[1] - 5
     view = service.frames.view(frame)
-    assert view.calibrated_at is not None and view.inks_mixed_read
-    # The inks as the mixed fields tell them are his to try on the frame.
-    plain = service.frames.palette(frame)
+    # The inks are their plain fields', whatever an app before 1.145.627
+    # asks: the mixed fields' gave his frame a violet black.
+    assert view.calibrated_at is not None and not view.inks_mixed_read
     assert service.frames.palette(frame) == reading.palette
     mixed = service.frames.update(frame.id, FrameUpdate(inks_mixed=True))
-    assert service.frames.palette(mixed) == reading.mixed
-    service.frames.update(frame.id, FrameUpdate(inks_mixed=False))
-    assert service.frames.palette(service.frames.get(frame.id)) == plain
+    assert service.frames.palette(mixed) == reading.palette
     # The work the chart took the place of comes back, drawn by the new inks.
     service.frames.draw(frame.id)
     state = service.frames.state(frame.id)

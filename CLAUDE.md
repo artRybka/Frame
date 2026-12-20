@@ -421,7 +421,17 @@ uv run mypy src
   frame's inks as seen (read from a scan of its chart, `frames/chart.py`,
   or its maker's), written in the panel's ink codes as a 4-bit top-down
   BMP of the panel's native size: anything else the firmware dithers
-  again its own way. A frame that asks without `X-OpenPaper-*` headers is
+  again its own way. The inks are their chart's plain fields' and mix as
+  light (two photographs of his frame with a colour chart on it bore
+  that out to a few hundredths, EXPERIMENTS P4; the chart's mixed
+  fields through a phone's camera do not, and the inks fitted to them
+  are no longer gone by). What a picture is aimed at is the look, not
+  the measure (Mateusz 2026-12-20 23:01 UTC: "Obraz po kalibracji. Nie
+  wygląda dobrze."; 23:12: "Nadal wygląda to źle."): the inks beside
+  the frame's own paper (`inked.seen`: the paper is white) and the
+  picture's own darkest and lightest parts for the panel's black and
+  white (`inked.span`). A change of how pictures are drawn there raises
+  `inked.WAY`: what a frame shows and has waiting is drawn again. A frame that asks without `X-OpenPaper-*` headers is
   somebody looking: nothing of the frame's state changes. In the app each
   has a block of its own on "Ramka" under the main frame's "Następne"
   and a page built as the main frame's (`Views/Frames/`), and wherever a
