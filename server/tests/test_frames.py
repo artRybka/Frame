@@ -1,0 +1,610 @@
+"""Further frames (OpenPaper): the file their firmware shows as it comes,
+the dither to their own inks, each frame's line and what it is answered,
+and that nothing of it touches the main frame."""
+
+from __future__ import annotations
+
+import io
+import struct
+from datetime import UTC, datetime, timedelta
+
+import cv2
+import numpy as np
+import pytest
+from conftest import jpeg_bytes
+from fastapi.testclient import TestClient
+from PIL import Image
+
+from frame_server.frames import ExtraFrame, FrameUpdate, NewFrame, bmp, chart, inked
+from frame_server.frames.extra import BACK_FOR_IT, SLEEP_LEAST, SLEEP_MOST, next_change, next_check
+from frame_server.frames.kinds import INK_CODES, OPENPAPER_L
+from frame_server.imaging.color import linear_to_u8
+from frame_server.imaging.layout import Orientation, canvas_size
+from frame_server.imaging.pipeline import LayoutSettings, plan_for
+from frame_server.library import ItemKind, Playlist, PlaylistKind
+
+KIND = OPENPAPER_L
+PALETTE = KIND.palette
+#: What the firmware says of itself with every question.
+SAID = {
+    "x-openpaper-battery-millivolts": "5870",
+    "x-openpaper-usb-connected": "0",
+    "x-openpaper-charging": "0",
+    "x-openpaper-firmware-version": "0.1.54",
+    "x-openpaper-display": "epd13",
+    "x-openpaper-wakeup": "timer",
+    "x-openpaper-wifi-rssi": "-61",
+    "x-openpaper-orientation": "1",
+}
+NOON = datetime(2026, 12, 20, 11, 0, tzinfo=UTC)  # 12:00 in Warsaw
+
+
+def _work(service, n: int, color: tuple[int, int, int], kind: ItemKind = ItemKind.ARTWORK):
+    return service.importer.add_upload(
+        jpeg_bytes(color, (640, 480)), kind=kind, title=f"Work {n}", artist="Ala"
+    )
+
+
+def _works(service, count: int = 3):
+    colours = [(200, 40, 40), (40, 160, 60), (40, 60, 200), (220, 200, 40), (120, 120, 120)]
+    return [_work(service, n, colours[n % len(colours)]) for n in range(count)]
+
+
+def _asks(service, frame: ExtraFrame, at: datetime, etag: str | None = None, **said: str):
+    headers = SAID | {f"x-openpaper-{k.replace('_', '-')}": v for k, v in said.items()}
+    if etag is not None:
+        headers["if-none-match"] = f'"{etag}"'
+    answer = service.frames.answer(frame.token, headers, at)
+    assert answer is not None
+    return answer
+
+
+# -- the panel's file -----------------------------------------------------------
+
+
+def test_the_file_is_the_one_the_firmware_shows_as_it_comes() -> None:
+    indices = np.zeros((1600, 1200), dtype=np.uint8)
+    indices[0, 0] = PALETTE.index("red")
+    indices[0, 1] = PALETTE.index("yellow")
+    indices[1599, 1199] = PALETTE.index("white")
+    data = bmp.encode(indices, PALETTE)
+    # 4 bits a pixel, uncompressed, 1200 wide and written from the top
+    # (a negative height): anything else the firmware dithers again.
+    assert len(data) == 118 + 600 * 1600
+    assert data[:2] == b"BM"
+    size, _, _, offset = struct.unpack_from("<IHHI", data, 2)
+    assert (size, offset) == (len(data), 118)
+    head, width, height, planes, bits, compression = struct.unpack_from("<IiiHHI", data, 14)
+    assert (head, width, height, planes, bits, compression) == (40, 1200, -1600, 1, 4, 0)
+    # The left pixel in the high half of its byte, in the firmware's codes.
+    assert data[118] == (INK_CODES["red"] << 4) | INK_CODES["yellow"]
+    assert data[-1] & 0x0F == INK_CODES["white"]
+    assert (bmp.decode(data) == bmp.codes(PALETTE)[indices]).all()
+    # And any viewer reads it as the inks' nominal colours.
+    seen = np.asarray(Image.open(io.BytesIO(data)).convert("RGB"))
+    assert (seen == PALETTE.device_u8()[indices]).all()
+
+
+def test_only_the_panels_inks_are_written() -> None:
+    assert sorted(INK_CODES.values()) == [0, 1, 2, 3, 5, 6]  # 4 is no ink
+    assert set(PALETTE.names) == set(INK_CODES)
+    # Its yellow is about as light as its white: never "the lightest ink".
+    assert PALETTE.white_index() == PALETTE.index("white")
+
+
+def test_a_picture_is_dithered_whole_to_the_frames_inks() -> None:
+    img = Image.open(io.BytesIO(jpeg_bytes((180, 90, 40), (800, 600))))
+    settings = inked.PRESETS["painting"].model_copy(deep=True)
+    made = inked.render(img, settings, KIND.canvas(False), PALETTE)
+    assert made.indices.shape == (1200, 1600)
+    assert made.original.shape == (1200, 1600, 3)
+    assert made.indices.max() < len(PALETTE)
+    # An orange is a mix of several inks, not one of them.
+    assert len(np.unique(made.indices[500:700, 700:900])) >= 2
+    # Its passe-partout is the paper itself.
+    assert (made.indices[:20] == PALETTE.white_index()).all()
+    panel = made.panel(KIND)
+    assert panel.shape == (1600, 1200)
+    assert len(made.file(KIND)) == 118 + 600 * 1600
+
+
+def test_a_lying_canvas_is_turned_a_quarter_to_the_left() -> None:
+    indices = np.zeros((1200, 1600), dtype=np.uint8)
+    indices[0, 1599] = 3  # the canvas's top right
+    made = inked.Inked(indices=indices, palette=PALETTE, original=np.zeros((1200, 1600, 3)))
+    assert made.panel(KIND)[0, 0] == 3  # the panel's top left
+    assert made.panel(KIND, flipped=True)[1599, 1199] == 3
+    upright = inked.Inked(
+        indices=np.zeros((1600, 1200), dtype=np.uint8),
+        palette=PALETTE,
+        original=np.zeros((1600, 1200, 3)),
+    )
+    assert upright.panel(KIND).shape == (1600, 1200)
+    assert KIND.canvas(True) == (1200, 1600) and KIND.canvas(False) == (1600, 1200)
+
+
+def test_drawings_get_black_and_white_ink_alone() -> None:
+    img = Image.open(io.BytesIO(jpeg_bytes((128, 128, 128), (800, 600))))
+    made = inked.render(img, inked.PRESETS["bw"], KIND.canvas(False), PALETTE)
+    assert made.palette.names == ["black", "white"]
+    codes = np.unique(bmp.decode(made.file(KIND)))
+    assert set(codes) <= {INK_CODES["black"], INK_CODES["white"]}
+
+
+def test_the_main_frames_canvas_is_as_it_was() -> None:
+    """``plan_for`` took a canvas for the further frames: without one it
+    plans for the EM32DX as before."""
+    img = Image.new("RGB", (900, 700), (90, 120, 160))
+    for orientation in Orientation:
+        layout = LayoutSettings(orientation=orientation, margin=0.05)
+        plain = plan_for(img, layout, caption=True)
+        given = plan_for(img, layout, caption=True, canvas=canvas_size(orientation))
+        assert plain == given
+        assert plain.canvas == canvas_size(orientation)
+    assert canvas_size(Orientation.LANDSCAPE) == (2560, 1440)
+
+
+# -- the inks' chart ------------------------------------------------------------
+
+
+def _photographed(made: inked.Inked, inks: np.ndarray) -> Image.Image:
+    """The chart as a camera sees it on a wall: the inks as they look, a
+    little soft, in perspective."""
+    shown = cv2.GaussianBlur(inks[made.indices].astype(np.float32), (0, 0), 1.5)
+    h, w = made.indices.shape
+    src = np.float32([[0, 0], [w, 0], [w, h], [0, h]])
+    dst = np.float32([[520, 430], [2540, 380], [2600, 1930], [470, 1870]])
+    way = cv2.getPerspectiveTransform(src, dst)
+    photo = cv2.warpPerspective(linear_to_u8(shown), way, (3000, 2300), borderValue=(120, 112, 100))
+    return Image.fromarray(photo)
+
+
+@pytest.mark.parametrize("upright", [False, True])
+def test_the_inks_are_read_from_a_photograph_of_the_chart(upright: bool) -> None:
+    canvas = KIND.canvas(upright)
+    made = chart.draw(canvas, PALETTE)
+    assert made.indices.shape == (canvas[1], canvas[0])
+    assert len(chart.fields(canvas, PALETTE)) == 25
+    # A frame whose inks are a little other than the maker's.
+    true = PALETTE.perceived_linear().astype(np.float64)
+    true[PALETTE.index("red")] *= 0.85
+    true[PALETTE.index("blue")] = true[PALETTE.index("blue")] * 0.9 + 0.01
+    photo = _photographed(made, true)
+    assert chart.has_chart(photo)
+    reading = chart.read(photo, canvas, PALETTE, "test")
+    assert reading.warnings == []
+    assert reading.fitted and reading.off < 0.01
+    # The paper at the reference level, the inks beside it as they are.
+    white = true[PALETTE.index("white")]
+    gain = 0.5149 / float(white @ np.array([0.2126, 0.7152, 0.0722]))
+    for colour in reading.palette.colors:
+        want = linear_to_u8((true[PALETTE.index(colour.name)] * gain).astype(np.float32))
+        assert np.abs(np.array(colour.perceived, dtype=int) - want.astype(int)).max() <= 5
+        assert colour.device == PALETTE.colors[PALETTE.index(colour.name)].device
+
+
+def test_a_photograph_of_something_else_is_no_chart() -> None:
+    photo = Image.open(io.BytesIO(jpeg_bytes((200, 180, 150), (1200, 900))))
+    assert not chart.has_chart(photo)
+    with pytest.raises(chart.ChartError):
+        chart.read(photo, KIND.canvas(False), PALETTE, "test")
+
+
+# -- when it changes ------------------------------------------------------------
+
+
+def test_change_times_of_a_further_frame() -> None:
+    from zoneinfo import ZoneInfo
+
+    tz = ZoneInfo("Europe/Warsaw")
+    frame = ExtraFrame(id="a", token="t", name="Kuchnia", change_times=["19:00", "7:00"])
+    assert frame.change_times == ["07:00", "19:00"]
+    at = datetime(2026, 12, 20, 12, 0, tzinfo=tz)
+    assert next_change(at, frame, tz) == datetime(2026, 12, 20, 19, 0, tzinfo=tz)
+    weekly = frame.model_copy(update={"change_times": ["08:00"], "change_every_days": 7})
+    after = datetime(2026, 12, 20, 8, 0, tzinfo=tz)
+    assert next_change(after, weekly, tz) == datetime(2026, 12, 27, 8, 0, tzinfo=tz)
+    assert next_check(at, frame, tz) is None
+    looks = frame.model_copy(update={"check_every_hours": 4})
+    assert next_check(at, looks, tz) == datetime(2026, 12, 20, 16, 0, tzinfo=tz)
+    late = datetime(2026, 12, 20, 21, 30, tzinfo=tz)
+    assert next_check(late, looks, tz) == datetime(2026, 12, 21, 0, 0, tzinfo=tz)
+
+
+# -- a frame's line ---------------------------------------------------------------
+
+
+def test_a_new_frame_is_answered_before_its_first_picture(service) -> None:
+    _works(service)
+    frame = service.frames.add(NewFrame(name="  Kuchnia "))
+    assert frame.name == "Kuchnia"
+    assert len(service.frames.url(frame)) <= 128  # the firmware's longest address
+    answer = _asks(service, frame, NOON, wakeup="button")
+    # Never an error for a known frame: its firmware would show an error
+    # text. A notice, and back soon for the picture being drawn.
+    assert answer.status == 200 and answer.draw
+    assert answer.sleep == BACK_FOR_IT
+    headers = answer.headers()
+    # Both validators, always (without a Last-Modified the firmware takes
+    # a new picture for the one it has).
+    assert headers["ETag"] and headers["Last-Modified"].endswith("GMT")
+    assert int(headers["X-OpenPaper-Sleep-Seconds"]) == answer.sleep
+    assert len(answer.path.read_bytes()) == 118 + 600 * 1600
+    assert service.frames.answer("no-such-frame", SAID, NOON) is None
+
+
+def test_the_line_goes_on_at_the_frames_hours(service) -> None:
+    works = _works(service)
+    frame = service.frames.add(NewFrame(name="Kuchnia"))
+    assert service.frames.draw(frame.id)
+    first = _asks(service, frame, NOON, wakeup="button")
+    state = service.frames.state(frame.id)
+    assert first.status == 200
+    assert state.current is not None and state.current.what == "work"
+    assert state.current.item_id in {w.id for w in works}
+    assert state.ahead is None and first.draw
+    # Until 07:00 tomorrow (06:00 UTC), within what the firmware takes.
+    assert state.next_change_at == "2026-12-21T06:00:00+00:00"
+    assert first.sleep == 19 * 3600
+    assert SLEEP_LEAST <= first.sleep <= SLEEP_MOST
+
+    assert service.frames.draw(frame.id)
+    # It looks again before its hour (its button was not pressed): the same.
+    again = _asks(service, frame, NOON + timedelta(hours=1), etag=first.etag)
+    assert again.status == 304 and again.etag == first.etag
+    assert again.headers()["ETag"] == first.headers()["ETag"]
+    assert again.sleep == 18 * 3600
+    # At its hour, a few minutes early by its own clock: the next work,
+    # and the change after it a day on, not this hour once more.
+    at_seven = datetime(2026, 12, 21, 5, 52, tzinfo=UTC)
+    changed = _asks(service, frame, at_seven, etag=first.etag)
+    state = service.frames.state(frame.id)
+    assert changed.status == 200 and changed.etag != first.etag
+    assert state.current.item_id != state.history[-1]
+    assert state.next_change_at == "2026-12-22T06:00:00+00:00"
+    assert state.shown.keys() == {state.current.item_id, state.history[-1]}
+
+
+def test_nothing_of_the_main_frame_is_touched(service) -> None:
+    works = _works(service)
+    before_state = service.player.state.model_dump()
+    before_settings = service.player.settings.model_dump()
+    before_content = service.store.current()
+    before_requests = list(service.store.recent_requests)
+    frame = service.frames.add(NewFrame(name="Kuchnia"))
+    service.frames.draw(frame.id)
+    first = _asks(service, frame, NOON)
+    service.frames.draw(frame.id)
+    _asks(service, frame, NOON + timedelta(days=1), etag=first.etag)
+    service.frames.show(frame.id, works[0].id)
+    service.frames.draw(frame.id)
+    _asks(service, frame, NOON + timedelta(days=1, hours=1))
+    assert service.player.state.model_dump() == before_state
+    assert service.player.settings.model_dump() == before_settings
+    assert service.store.current() == before_content
+    assert list(service.store.recent_requests) == before_requests
+    # When a work was last on the main frame is the main frame's alone.
+    assert [service.library.get(w.id).last_shown_at for w in works] == [None] * 3
+    assert service.library.history() == []
+    # And the list is a file of its own beside the main frame's settings.
+    assert (service.settings.data_dir / "frames.json").is_file()
+
+
+def test_the_days_proposals_are_read_and_never_made(service, monkeypatch) -> None:
+    """A frame on Propozycje dnia must not have them made: making them
+    draws the main frame's line again."""
+    _works(service)
+
+    def never(*args: object, **kwargs: object) -> None:
+        raise AssertionError("the day's proposals were made for a further frame")
+
+    monkeypatch.setattr(service.player, "day_picks", never)
+    monkeypatch.setattr(service.player, "reset_queue", never)
+    monkeypatch.setattr(service.player, "candidates", never)
+    frame = service.frames.add(NewFrame(name="Kuchnia"))
+    assert service.frames.draw(frame.id)
+    assert service.frames.state(frame.id).ahead is not None
+
+
+def test_a_work_sent_from_the_app_waits_for_the_next_wake(service) -> None:
+    works = _works(service, 4)
+    frame = service.frames.add(NewFrame(name="Kuchnia"))
+    service.frames.draw(frame.id)
+    first = _asks(service, frame, NOON)
+    service.frames.draw(frame.id)
+    state = service.frames.state(frame.id)
+    was_next = state.ahead.item_id
+    due = state.next_change_at
+    sent = next(w for w in works if w.id not in (state.current.item_id, was_next))
+    assert service.frames.show(frame.id, sent.id)
+    service.frames.draw(frame.id)
+    state = service.frames.state(frame.id)
+    assert state.ahead.item_id == sent.id and state.ahead.now
+    assert state.queue[0] == was_next  # its turn is not lost
+    view = service.frames.view(frame, NOON)
+    assert view.waiting is not None and view.waiting.id == sent.id
+    # Whatever the hour, and its changes stay where they were.
+    got = _asks(service, frame, NOON + timedelta(hours=2), etag=first.etag)
+    state = service.frames.state(frame.id)
+    assert got.status == 200 and state.current.item_id == sent.id
+    assert state.next_change_at == due
+    service.frames.draw(frame.id)
+    assert service.frames.state(frame.id).ahead.item_id == was_next
+
+
+def test_while_a_sent_work_is_drawn_the_frame_comes_back_soon(service) -> None:
+    works = _works(service)
+    frame = service.frames.add(
+        NewFrame(
+            name="Kuchnia",
+        )
+    )
+    service.frames.update(frame.id, FrameUpdate(check_every_hours=4))
+    service.frames.draw(frame.id)
+    first = _asks(service, frame, NOON)
+    assert first.sleep == 4 * 3600  # 16:00 by the clock, for what the app sent
+    service.frames.show(frame.id, works[0].id)  # not drawn yet
+    waits = _asks(service, frame, NOON + timedelta(minutes=5), etag=first.etag)
+    assert waits.status == 304 and waits.sleep == BACK_FOR_IT and waits.draw
+
+
+def test_the_button_shows_the_next_work(service) -> None:
+    _works(service)
+    frame = service.frames.add(NewFrame(name="Kuchnia"))
+    service.frames.draw(frame.id)
+    first = _asks(service, frame, NOON, wakeup="button")  # set up: its first picture
+    service.frames.draw(frame.id)
+    due = service.frames.state(frame.id).next_change_at
+    pressed = _asks(service, frame, NOON + timedelta(hours=3), etag=first.etag, wakeup="button")
+    state = service.frames.state(frame.id)
+    assert pressed.status == 200 and pressed.etag != first.etag
+    assert state.next_change_at == due
+    # A timer's wake at that hour would have left it.
+    service.frames.draw(frame.id)
+    timer = _asks(service, frame, NOON + timedelta(hours=4), etag=pressed.etag)
+    assert timer.status == 304
+    # "Następne" in the app: at its next wake, without the button.
+    assert service.frames.skip(frame.id)
+    skipped = _asks(service, frame, NOON + timedelta(hours=5), etag=pressed.etag)
+    assert skipped.status == 200 and skipped.etag != pressed.etag
+
+
+def test_a_change_of_its_look_draws_the_picture_again(service) -> None:
+    _works(service)
+    frame = service.frames.add(NewFrame(name="Kuchnia"))
+    service.frames.draw(frame.id)
+    first = _asks(service, frame, NOON)
+    service.frames.draw(frame.id)
+    showing = service.frames.state(frame.id).current.item_id
+    waiting = service.frames.state(frame.id).ahead.item_id
+    service.frames.update(frame.id, FrameUpdate(upright=True))
+    frame = service.frames.get(frame.id)
+    assert service.frames.canvas(frame) == (1200, 1600)
+    service.frames.draw(frame.id)
+    state = service.frames.state(frame.id)
+    assert state.ahead.item_id == showing and state.ahead.now
+    assert state.queue[0] == waiting
+    again = _asks(service, frame, NOON + timedelta(hours=1), etag=first.etag)
+    assert again.status == 200 and again.etag != first.etag
+    jpg = Image.open(io.BytesIO(service.frames.picture(frame.id, "current", inks=False)))
+    assert jpg.size == (1200, 1600)
+    seen = Image.open(io.BytesIO(service.frames.picture(frame.id, "current", width=300)))
+    assert seen.size == (300, 400)
+
+
+def test_the_frames_clock_is_learnt_from_its_timer_wakes(service) -> None:
+    _works(service)
+    frame = service.frames.add(NewFrame(name="Kuchnia"))
+    service.frames.draw(frame.id)
+    first = _asks(service, frame, NOON)
+    assert first.sleep == 19 * 3600
+    service.frames.draw(frame.id)
+    # Its clock runs 2 % fast: it is back that much before it was to be.
+    back = NOON + timedelta(seconds=first.sleep * 0.98)
+    early = _asks(service, frame, back, etag=first.etag)
+    state = service.frames.state(frame.id)
+    assert state.clock == pytest.approx(0.99, abs=1e-3)
+    assert early.status == 304  # 23 minutes early: not its hour yet
+    # The rest of the way is sent longer by what was learnt.
+    left = (datetime(2026, 12, 21, 6, 0, tzinfo=UTC) - back).total_seconds()
+    assert early.sleep == pytest.approx(left / state.clock, abs=2)
+    # A wake by the button says nothing of its clock.
+    _asks(service, frame, back + timedelta(seconds=2000), etag=first.etag, wakeup="button")
+    assert service.frames.state(frame.id).clock == state.clock
+
+
+def test_a_frame_plays_its_own_playlist_by_its_own_history(service) -> None:
+    works = _works(service, 5)
+    mine = [works[0].id, works[1].id]
+    playlist = service.library.save_playlist(
+        Playlist(name="Kuchenna", kind=PlaylistKind.MANUAL, item_ids=mine)
+    )
+    frame = service.frames.add(NewFrame(name="Kuchnia", playlist_id=playlist.id))
+    shown = []
+    at = NOON
+    etag = None
+    for _ in range(4):
+        service.frames.draw(frame.id)
+        answer = _asks(service, frame, at, etag=etag)
+        etag = answer.etag
+        shown.append(service.frames.state(frame.id).current.item_id)
+        at += timedelta(days=1)
+    assert set(shown) == set(mine)
+    assert shown[0] != shown[1] and shown[2] != shown[3]
+    # The frame's own no-repeat days, in its own state.
+    assert set(service.frames.state(frame.id).shown) == set(mine)
+
+
+def test_frames_outlive_a_restart(service) -> None:
+    from frame_server.frames import ExtraFrames
+
+    _works(service)
+    frame = service.frames.add(NewFrame(name="Kuchnia"))
+    service.frames.draw(frame.id)
+    first = _asks(service, frame, NOON)
+    service.frames.draw(frame.id)
+    again = ExtraFrames(service)
+    assert [f.model_dump() for f in again.all()] == [frame.model_dump()]
+    # The picture it has is still the one it is answered with.
+    answer = again.answer(frame.token, SAID | {"if-none-match": f'"{first.etag}"'}, NOON)
+    assert answer is not None and answer.status == 304
+    assert again.state(frame.id).ahead is not None
+    assert service.frames.remove(frame.id)
+    assert service.frames.all() == []
+    assert not (service.settings.data_dir / "frames" / frame.id).exists()
+
+
+def test_what_the_app_sees_of_a_frame(service) -> None:
+    _works(service)
+    frame = service.frames.add(NewFrame(name="Kuchnia"))
+    service.frames.draw(frame.id)
+    first = _asks(service, frame, NOON, battery_millivolts="4300")
+    service.frames.draw(frame.id)
+    view = service.frames.view(frame, NOON + timedelta(minutes=1))
+    assert (view.width, view.height) == (1600, 1200)
+    assert view.url.endswith(f"/op/{frame.token}.bmp")
+    assert view.current is not None and view.picture == first.etag
+    assert view.taken_at is not None and view.waiting is None
+    assert view.seen.battery_mv == 4300 and view.seen.rssi == -61
+    assert view.seen.firmware == "0.1.54" and view.seen.wakeup == "timer"
+    assert view.battery_low  # the firmware stops changing pictures at 4.0 V
+    assert not view.missed
+    assert view.upcoming and view.upcoming[0].id == service.frames.state(frame.id).ahead.item_id
+    assert [ink.name for ink in view.inks] == PALETTE.names
+    assert view.calibrated_at is None
+    # It did not ask when it was to: its batteries, its Wi-Fi, an error text.
+    late = service.frames.view(frame, NOON + timedelta(hours=22))
+    assert late.missed
+
+
+def test_its_inks_are_read_from_the_newest_scan_of_its_chart(service, tmp_path) -> None:
+    works = _works(service)
+    frame = service.frames.add(NewFrame(name="Kuchnia"))
+    service.frames.draw(frame.id)
+    first = _asks(service, frame, NOON)
+    showing = service.frames.state(frame.id).current.item_id
+    with pytest.raises(chart.ChartError):
+        service.frames.read_inks(frame.id)  # none of his works shows the chart
+    # The chart on the frame at its next wake.
+    assert service.frames.show_chart(frame.id)
+    service.frames.draw(frame.id)
+    on = _asks(service, frame, NOON + timedelta(minutes=10), etag=first.etag)
+    state = service.frames.state(frame.id)
+    assert on.status == 200 and state.current.what == "chart" and state.current.item_id is None
+    made = chart.draw(KIND.canvas(False), PALETTE)
+    assert (bmp.decode(on.path.read_bytes()) == bmp.decode(made.file(KIND))).all()
+    # He scans the frame: a work of his own that shows the chart.
+    true = PALETTE.perceived_linear().astype(np.float64)
+    true[PALETTE.index("green")] *= 0.8
+    out = io.BytesIO()
+    _photographed(made, true).save(out, "JPEG", quality=92)
+    scan = service.importer.add_upload(out.getvalue(), kind=ItemKind.OWN, title="Skan ramki")
+    reading = service.frames.read_inks(frame.id)
+    assert reading.palette.name == f"openpaper-l-{frame.id}"
+    green = service.frames.palette(frame).colors[PALETTE.index("green")].perceived
+    assert green[1] < PALETTE.colors[PALETTE.index("green")].perceived[1] - 5
+    assert service.frames.view(frame).calibrated_at is not None
+    # The work the chart took the place of comes back, drawn by the new inks.
+    service.frames.draw(frame.id)
+    state = service.frames.state(frame.id)
+    assert state.ahead.item_id == showing and state.ahead.now
+    back = _asks(service, frame, NOON + timedelta(minutes=20), etag=on.etag)
+    assert back.status == 200 and back.etag != first.etag
+    assert service.frames.forget_inks(frame.id)
+    assert service.frames.palette(frame) == PALETTE
+    assert scan.id not in {w.id for w in works}
+
+
+# -- over HTTP --------------------------------------------------------------------
+
+
+def test_the_frame_and_the_app_over_http(service) -> None:
+    from frame_server.web import create_app
+
+    _works(service)
+    app = create_app(service.settings)
+    svc = app.state.service
+    with TestClient(app) as client:
+        assert client.get("/api/frames").json() == []
+        # A firmware that asks an address nobody gave it.
+        assert client.get("/op/nobody.bmp").status_code == 404
+        made = client.post("/api/frames", json={"name": "Kuchnia"})
+        assert made.status_code == 200
+        view = made.json()
+        frame_id, url = view["frame"]["id"], view["url"]
+        path = url.removeprefix("http://127.0.0.1:8099")
+        assert path == f"/op/{view['frame']['token']}.bmp"
+        svc.frames.draw(frame_id)
+        requests_before = list(svc.store.recent_requests)
+
+        # The firmware: its headers, the validator of the picture it has,
+        # and the sleep it is told.
+        first = client.get(path, headers=SAID | {"x-openpaper-wakeup": "button"})
+        assert first.status_code == 200
+        assert first.headers["content-type"] == "image/bmp"
+        assert len(first.content) == 118 + 600 * 1600
+        assert first.content[:2] == b"BM"
+        assert 60 <= int(first.headers["x-openpaper-sleep-seconds"]) <= 86400
+        assert first.headers["last-modified"].endswith("GMT")
+        etag = first.headers["etag"]
+        # As the firmware keeps it ("etag:" before it) and sends it back.
+        same = client.get(path, headers=SAID | {"If-None-Match": etag})
+        assert same.status_code == 304 and same.content == b""
+        assert same.headers["etag"] == etag
+        assert 60 <= int(same.headers["x-openpaper-sleep-seconds"]) <= 86400
+        # Nothing the main frame's side watches saw it.
+        assert list(svc.store.recent_requests) == requests_before
+
+        shown = client.get(f"/api/frames/{frame_id}").json()
+        assert shown["current"]["title"].startswith("Work")
+        assert shown["seen"]["battery_mv"] == 5870 and shown["seen"]["status"] == 304
+        picture = client.get(f"/api/frames/{frame_id}/picture?width=400")
+        assert picture.headers["content-type"] == "image/jpeg"
+        assert Image.open(io.BytesIO(picture.content)).size == (400, 300)
+        own = client.get(f"/api/frames/{frame_id}/picture?look=own")
+        assert Image.open(io.BytesIO(own.content)).size == (1600, 1200)
+
+        changed = client.patch(
+            f"/api/frames/{frame_id}",
+            json={"change_times": ["08:30", "20:00"], "art": {"fit": "auto", "label": True}},
+        ).json()
+        assert changed["frame"]["change_times"] == ["08:30", "20:00"]
+        assert changed["frame"]["art"]["fit"] == "auto"
+        assert changed["frame"]["name"] == "Kuchnia"
+        assert (
+            client.patch(f"/api/frames/{frame_id}", json={"playlist_id": 9999}).status_code == 404
+        )
+        bad = client.patch(f"/api/frames/{frame_id}", json={"change_times": ["25:00"]})
+        assert bad.status_code == 422
+
+        item_id = shown["current"]["id"]
+        sent = client.post(f"/api/frames/{frame_id}/show", json={"item_id": item_id})
+        assert sent.status_code == 200
+        assert client.post(f"/api/frames/{frame_id}/show", json={"item_id": "x"}).status_code == 404
+        assert client.post(f"/api/frames/{frame_id}/next").status_code == 200
+        assert client.post(f"/api/frames/{frame_id}/chart", json={"on": True}).status_code == 200
+        assert client.post(f"/api/frames/{frame_id}/inks", json={}).status_code == 422
+        assert client.delete(f"/api/frames/{frame_id}/inks").status_code == 200
+
+        assert client.get("/api/frames/nobody").status_code == 404
+        assert client.delete(f"/api/frames/{frame_id}").status_code == 204
+        assert client.get(path, headers=SAID).status_code == 404
+        assert client.get("/api/frames").json() == []
+
+
+def test_the_main_frames_api_is_as_before_with_a_further_frame(service) -> None:
+    """An older app knows nothing of further frames: what it asks is the
+    main frame's, as it was."""
+    from frame_server.web import create_app
+
+    _works(service)
+    app = create_app(service.settings)
+    with TestClient(app) as client:
+        settings = client.get("/api/settings").json()
+        player = client.get("/api/player").json()
+        client.post("/api/frames", json={"name": "Kuchnia", "upright": True})
+        assert client.get("/api/settings").json() == settings
+        after = client.get("/api/player").json()
+        for key in ("playlist", "current", "upcoming", "queued", "next_change_at", "hold"):
+            assert after[key] == player[key]
+        assert client.get("/panel/content.json").status_code == 200

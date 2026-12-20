@@ -212,10 +212,17 @@ def board_rgb(imgs: Sequence[Image.Image], mat: str) -> tuple[int, int, int]:
 
 
 def plan_for(
-    img: Image.Image, layout: LayoutSettings, caption: bool, text: TextBlock | None = None
+    img: Image.Image,
+    layout: LayoutSettings,
+    caption: bool,
+    text: TextBlock | None = None,
+    canvas: tuple[int, int] | None = None,
 ) -> Plan:
-    """Where things go; the picture is analysed only if a crop must be chosen."""
-    canvas = canvas_size(layout.orientation)
+    """Where things go; the picture is analysed only if a crop must be chosen.
+
+    ``canvas``: another frame's (width and height as it is looked at,
+    :mod:`frame_server.frames`); None is the EM32DX's."""
+    canvas = canvas or canvas_size(layout.orientation)
     return plan_layout(
         img.size,
         canvas,
@@ -294,9 +301,12 @@ def _preview_image(source: Source, several: bool) -> Image.Image:
 
 
 def _compose_one(
-    img: Image.Image, s: RenderSettings, fast: bool = False
+    img: Image.Image,
+    s: RenderSettings,
+    fast: bool = False,
+    canvas: tuple[int, int] | None = None,
 ) -> tuple[FloatArray, Plan]:
-    plan = plan_for(img, s.layout, caption=bool(s.caption), text=s.text)
+    plan = plan_for(img, s.layout, caption=bool(s.caption), text=s.text, canvas=canvas)
     linear = compose_plan(img, plan, mat_color=_mat_rgb(img, s.layout.mat), fast=fast)
     card = _card_text(plan, s)
     if card and plan.card_at is not None:
