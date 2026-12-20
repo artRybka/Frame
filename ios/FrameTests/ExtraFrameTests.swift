@@ -68,6 +68,51 @@ final class ExtraFrameTests: XCTestCase {
         XCTAssertNil(view.waitingRef())
     }
 
+    /// A work framed for the frame, for its crop screen: the cut tried
+    /// goes in the address, so each cut is a picture of its own.
+    func testAWorkFramedForTheFrameIsAskedForByItsCut() throws {
+        let view = try view()
+        guard case .path(let plain) = view.cutPreviewRef(itemID: "smk:KKS1984-23/366", framing: nil, version: "7")
+        else { return XCTFail("no address") }
+        XCTAssertEqual(plain, "/api/frames/kuchnia/framing/smk:KKS1984-23%2F366/preview?width=1000&v=7")
+        let tried = FramingCrops(mode: "fit", crops: [Crop(aspect: 0.75)])
+        guard case .path(let path) = view.cutPreviewRef(itemID: "a", framing: tried, version: "7", width: 600)
+        else { return XCTFail("no address") }
+        let items = try XCTUnwrap(URLComponents(string: path)?.queryItems)
+        XCTAssertEqual(items.first { $0.name == "width" }?.value, "600")
+        let sent = try XCTUnwrap(items.first { $0.name == "framing" }?.value)
+        let framing = try JSONDecoder().decode(FramingCrops.self, from: Data(sent.utf8))
+        XCTAssertEqual(framing.fit?.aspect, 0.75)
+        XCTAssertNil(framing.fill)
+    }
+
+    /// The demo's further frame answers for a work's cut as the server
+    /// does: one window of the frame's shape, his cut kept by that shape.
+    func testTheDemoKeepsAWorksCutForTheFramesShape() async throws {
+        let demo = DemoBackend()
+        let frame = try await demo.addExtraFrame(NewExtraFrame(name: "Kuchnia", upright: true))
+        var show = frame.frame
+        show.art.fit = "fill"
+        _ = try await demo.updateExtraFrame(id: frame.id, ExtraFrameUpdate.from(frame.frame, to: show))
+        let shown = try await demo.extraFrame(id: frame.id)
+        let item = try XCTUnwrap(shown.upcoming.first)
+        let before = try await demo.extraFrameFraming(id: frame.id, itemID: item.id, automatic: false)
+        XCTAssertEqual(before.fit, "fill")
+        XCTAssertEqual(before.windows.count, 1)
+        XCTAssertEqual(before.windows[0].aspect, 0.75, accuracy: 0.001)
+        XCTAssertFalse(before.windows[0].custom)
+        var crop = before.windows[0].crop
+        crop.zoom = 2
+        let kept = try await demo.saveExtraFrameFraming(id: frame.id, itemID: item.id, crops: [crop])
+        XCTAssertTrue(kept.windows[0].custom)
+        XCTAssertEqual(kept.windows[0].crop.zoom, 2)
+        // The main frame's own cut of the work is as it was.
+        let mains = try await demo.framing(itemID: item.id, orientation: "portrait", automatic: false)
+        XCTAssertFalse(mains.windows.contains(where: \.custom))
+        let back = try await demo.resetExtraFrameFraming(id: frame.id, itemID: item.id)
+        XCTAssertFalse(back.windows[0].custom)
+    }
+
     func testAnUpdateSaysOnlyWhatChanged() throws {
         let old = try view().frame
         var new = old

@@ -434,7 +434,18 @@ uv run mypy src
   flash, the room's light not taken out), the finished scan goes with
   `no_work` and is read by its token (`OwnWorks.given`,
   `ExtraFrames.read_inks`): it is never a work of his nor in his
-  collection. What a device showed goes into
+  collection. A work has a cut of its own for a further frame's shape
+  (Mateusz 2026-12-20 17:42 UTC: "Brakuje mi opcji kadrowania pod te
+  proporcje ramki."): kept with the work by the canvas's shape
+  (`frames.extra.shape`: "3x4", "4x3") beside the main frame's cuts in
+  `Item.framing` and never in their place, gone by before the main
+  frame's (still read where he set none), and what such a frame shows
+  or has waiting of the work is drawn again (`ExtraFrames.cut`).
+  `/api/frames/{id}/framing/{item}` answers as the main frame's
+  `/framing` does, so the app's crop screen is the same one
+  (`CropScreen` under `ExtraFrameCrop`, asked through
+  `AppModel.extraCrop`); its preview is the framed picture in its own
+  colours (`inked.framed`, held to `Inked.original` by a test). What a device showed goes into
   `docs/EXPERIMENTS.md` (P1…) and `docs/DEVICE_PROTOCOL.md`.
 - Museum requests go through `library/hosts.py` with the rules in
   `library/policy.py`. Search pages are kept on disk for days and survive

@@ -156,6 +156,27 @@ def render(
     return Inked(indices=indices, palette=pal, original=original_u8)
 
 
+def framed(
+    source: Source,
+    settings: RenderSettings,
+    canvas: tuple[int, int],
+    palette: Palette,
+) -> np.ndarray:
+    """``source`` framed on ``canvas`` in its own colours alone, as
+    :attr:`Inked.original` has it, with nothing brought into the panel's
+    range and nothing dithered: for the app to try a cut on."""
+    s = settings
+    linear, plan = _compose_one(load_image(source), s, canvas=canvas)
+    pal = palette.subset(s.inks)
+    nominal = palette.nominal()
+    board = paint_mat(linear, plan, nominal, s.layout.mat)
+    dark_board = board is not None and is_dark(board, nominal)
+    out = by_rows(linear_to_u8, linear)
+    for index, where in _marks(plan, s, pal, dark_board):
+        out[where] = pal.device_u8()[index]
+    return np.asarray(out)
+
+
 def notice(lines: list[str], canvas: tuple[int, int], palette: Palette) -> Inked:
     """White paper with a few lines of black lettering in its middle: what
     a frame shows until its first picture is drawn."""

@@ -79,7 +79,13 @@ struct ExtraFrameBlock: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .contextMenu { WorkMenu(item: item, beside: view.id) }
+            .contextMenu {
+                if !model.isGuest {
+                    ExtraCropButton(frame: view, item: item)
+                    Divider()
+                }
+                WorkMenu(item: item, beside: view.id)
+            }
         } else {
             VStack(alignment: .leading, spacing: 4) {
                 Eyebrow("Na ramce")
@@ -197,6 +203,7 @@ struct ExtraFrameLine: View {
                                             Task { await model.unqueue(itemID: item.id, on: view) }
                                         }
                                     }
+                                    ExtraCropButton(frame: view, item: item)
                                     Divider()
                                 }
                                 WorkMenu(item: item, beside: view.id)

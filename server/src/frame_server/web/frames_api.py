@@ -7,16 +7,22 @@ import asyncio
 import logging
 from typing import Annotated, Literal
 
+import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 from starlette.concurrency import run_in_threadpool
 
 from ..frames import ExtraFrame, FrameUpdate, FrameView, NewFrame
 from ..frames.chart import ChartError
+from ..frames.extra import shape
 from ..frames.models import InkSwatch
+from ..imaging.layout import Crop, Fit, Orientation, fit_area
+from ..library import Item
+from ..library.models import Framing
 from ..service import FrameService
 from ..users import User
 from .deps import CurrentUser, require_frame, require_owner, require_token, service
+from .library_api import FramingView, FramingWindow, _box, _work
 
 Svc = Annotated[FrameService, Depends(service)]
 log = logging.getLogger(__name__)
@@ -250,3 +256,126 @@ async def forget_frame_inks(frame_id: str, svc: Svc, user: CurrentUser) -> Frame
     await run_in_threadpool(svc.frames.forget_inks, frame_id)
     _draw(svc, frame_id)
     return await _view(svc, frame_id, user)
+
+
+# -- a work's cut for the frame's own shape -----------------------------------
+#
+# The main frame's ``/api/library/items/{id}/framing`` for a canvas of
+# another shape (Mateusz 2026-12-20 17:42 UTC: "Brakuje mi opcji kadrowania
+# pod te proporcje ramki."): the same answer, so the app's crop screen is
+# the same one. The cuts are kept with the work by the canvas's shape
+# (``frames.extra.shape``), beside the main frame's and never in their
+# place.
+
+
+class CutUpdate(BaseModel):
+    #: The part shown (over the whole frame) or the part and the window's
+    #: shape (in a passe-partout), as the frame shows the work now.
+    crops: list[Crop]
+
+
+def _tried(framing: str | None) -> Framing | None:
+    """The cuts the app tries before they are kept (Framing JSON)."""
+    if not framing:
+        return None
+    try:
+        return Framing.model_validate_json(framing)
+    except ValidationError as err:
+        raise HTTPException(422, f"invalid framing: {err}") from err
+
+
+def _cut_view(svc: FrameService, frame: ExtraFrame, item: Item, automatic: bool) -> FramingView:
+    try:
+        # An empty cut: as if none of this frame's own were kept.
+        plan, size, settings = svc.frames.framing(frame, item, Framing() if automatic else None)
+    except (httpx.HTTPError, OSError) as err:
+        raise HTTPException(502, f"image unavailable: {err}") from err
+    own = item.framing.get(shape(plan.canvas)) or Framing()
+    custom = not automatic and {
+        Fit.FILL: own.fill is not None,
+        Fit.FIT: own.fit is not None,
+    }.get(plan.fit, False)
+    area = None
+    if plan.fit == Fit.FIT:
+        area = _box(
+            fit_area(plan.canvas, settings.layout.margin, bool(settings.caption)), plan.canvas
+        )
+    windows = [
+        FramingWindow(
+            role=w.role,
+            aspect=round(w.aspect, 4),
+            crop=w.crop,
+            custom=custom,
+            rect=_box(w.rect, plan.canvas),
+            area=area if w.role == "picture" else None,
+        )
+        for w in plan.windows
+        if w.crop is not None
+    ]
+    return FramingView(
+        orientation=Orientation.PORTRAIT if frame.upright else Orientation.LANDSCAPE,
+        fit=plan.fit,
+        width=size[0],
+        height=size[1],
+        windows=windows,
+    )
+
+
+@router.get("/{frame_id}/framing/{item_id:item}/preview")
+async def frame_cut_preview(
+    frame_id: str,
+    item_id: str,
+    svc: Svc,
+    framing: str | None = None,
+    width: Annotated[int | None, Query(ge=64, le=1600)] = None,
+) -> Response:
+    """The work framed as this frame shows it, in its own colours: what
+    the app lays the cut's windows over. ``framing`` (Framing JSON): cuts
+    to try in place of the kept ones."""
+    frame = _frame(svc, frame_id)
+    item = await _work(svc, item_id)
+    tried = _tried(framing)
+    try:
+        data = await run_in_threadpool(svc.frames.framed, frame, item, tried, width)
+    except (httpx.HTTPError, OSError) as err:
+        raise HTTPException(502, f"image unavailable: {err}") from err
+    return Response(content=data, media_type="image/jpeg", headers={"Cache-Control": "no-cache"})
+
+
+@router.get("/{frame_id}/framing/{item_id:item}", response_model=FramingView)
+async def frame_cut(frame_id: str, item_id: str, svc: Svc, automatic: bool = False) -> FramingView:
+    """How the work is cut on this frame, and what can be adjusted. With
+    ``automatic`` the cut it has without one of this frame's own (nothing
+    is changed: the app offers it before the user sends it)."""
+    frame = _frame(svc, frame_id)
+    item = await _work(svc, item_id)
+    return await run_in_threadpool(_cut_view, svc, frame, item, automatic)
+
+
+@router.put("/{frame_id}/framing/{item_id:item}", response_model=FramingView, dependencies=sends)
+async def keep_frame_cut(frame_id: str, item_id: str, update: CutUpdate, svc: Svc) -> FramingView:
+    """The work's cut for this frame's shape kept; what the frame shows
+    or has waiting of it is drawn again for its next wake."""
+    if len(update.crops) != 1:
+        raise HTTPException(422, "one crop for a further frame")
+    return await _cut(svc, frame_id, item_id, update.crops[0])
+
+
+@router.delete("/{frame_id}/framing/{item_id:item}", response_model=FramingView, dependencies=sends)
+async def forget_frame_cut(frame_id: str, item_id: str, svc: Svc) -> FramingView:
+    """Back to the cut the work has without one of this frame's own."""
+    return await _cut(svc, frame_id, item_id, None)
+
+
+async def _cut(svc: FrameService, frame_id: str, item_id: str, crop: Crop | None) -> FramingView:
+    frame = _frame(svc, frame_id)
+    item = await _work(svc, item_id, save=True)
+    try:
+        item = await run_in_threadpool(svc.frames.cut, frame, item, crop)
+    except ValueError as err:
+        raise HTTPException(422, str(err)) from err
+    except (httpx.HTTPError, OSError) as err:
+        raise HTTPException(502, f"image unavailable: {err}") from err
+    for other in svc.frames.all():
+        _draw(svc, other.id)
+    return await run_in_threadpool(_cut_view, svc, frame, item, False)

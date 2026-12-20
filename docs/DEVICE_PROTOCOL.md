@@ -135,6 +135,7 @@ jej obudzić z sieci. Kod serwera: `server/src/frame_server/frames/`
 | Co | Jak |
 |---|---|
 | Zapytanie ramki | `GET /op/<token>.bmp` (bez autoryzacji, poza `/panel/`; token jest sekretem ramki). Adres do 128 znaków, bez przekierowań, wpisany raz w ramce jako „Download URL”. Pola „Settings JSON URL” nie używamy. |
+| Dwa pytania w pobudce | Dla adresu `http://` firmware pyta dwa razy: najpierw o przekierowanie (`getRedirect`: te same nagłówki ramki, bez `If-None-Match`, treści i nagłówka snu nie czyta), po ułamku sekundy o obraz. Serwer liczy pytanie do 10 s po poprzednim za tę samą pobudkę (`TWICE`): ten sam sen i ten sam stopień „wróć później” (EXPERIMENTS P1). |
 | Nagłówki ramki | `X-OpenPaper-Battery-Millivolts`, `-USB-Connected`, `-Charging`, `-Firmware-Version`, `-Display` (`epd13`), `-Wakeup` (`timer` / `button` / `motion` / `reset`), `-WiFi-RSSI`, `-Orientation` (0–3), oraz `If-None-Match`. Zapytanie bez żadnego `X-OpenPaper-*` (przeglądarka, „Prüfen” na stronie producenta) serwer traktuje jako podgląd: nic nie zmienia w stanie ramki. |
 | Odpowiedź | `200` z BMP albo `304`; zawsze `ETag`, `Last-Modified` i `X-OpenPaper-Sleep-Seconds` (60–86400). Nagłówek snu ramka czyta tylko przy 200 i 304; przy błędzie pokazuje tekst błędu i śpi według własnego ustawienia. |
 | Obraz | BMP 4 bity na piksel, 1200 × 1600, **z ujemną wysokością (od góry)**, indeksy = kody farb panelu: 0 czerń, 1 błękit, 2 zieleń, 3 czerwień, 5 żółć, 6 biel. Tylko taki plik idzie 1:1; każdy inny (JPEG, inne wymiary, BMP od dołu) firmware sam przelicza prostą dyfuzją błędu wobec farb nominalnych. |
@@ -148,6 +149,7 @@ jej obudzić z sieci. Kod serwera: `server/src/frame_server/frames/`
 | Błąd pobrania | Ramka pokazuje raz tekst błędu i próbuje po 5 min, 15 min, 1 h, potem co swój interwał (co najmniej 1 h). Naciśnięcie przycisku zaczyna od nowa. |
 | Kalibracja farb | `POST /api/frames/{id}/chart` (plansza z polami farb i mieszanek, znaczniki ArUco), skan planszy aparatem skanu z kartą koloru, uruchamiany z tej samej karty, `POST /api/frames/{id}/inks` (`token` gotowego skanu, `charted`: czy telefon odczytał kartę koloru). Wyniki w `data/frames/<id>/inks.json`. |
 | Aplikacja | `/api/frames…` (lista, dodanie, ustawienia, „pokaż”, kolejka, „następne”, podgląd w farbach ramki). |
+| Kadr dzieła dla ramki | `GET/PUT/DELETE /api/frames/{id}/framing/{dzieło}` i `…/preview`: kadr pod proporcje płótna tej ramki (3:4 w pionie, 4:3 w poziomie), trzymany przy dziele pod kluczem kształtu („3x4”, „4x3”) obok kadrów ramki Samsung. Bez własnego kadru ramka idzie za kadrem ramki głównej dla tej samej orientacji. Po zapisaniu obraz, który ramka pokazuje albo który na nią czeka, jest rysowany od nowa i trafia na nią przy najbliższej pobudce. |
 
 Przed wgraniem firmware'u offline: kopia partycji z certyfikatami chmury
 producenta (strona producenta w Chrome, Firmware → USB-Kabel →
@@ -156,6 +158,15 @@ z prędkością 921600 i odczytu nie sprawdza; na macOS z tym modelem odczyt byw
 zrywany (issue #29 firmware'u offline), przy 115200 działa. Kopię robić dwa razy
 i porównać pliki (262 144 bajty), a gdy strona zawodzi: `esptool --chip esp32c6
 --baud 115200 read_flash 0x3B0000 0x40000 plik.bin`.
+
+Po kablu bez strony producenta (sprawdzone 2026-12-20, EXPERIMENTS P7): płytka
+nie ma automatycznego resetu, a firmware (producenta i offline) przechodzi do
+bootloadera ROM, gdy przy starcie dostaje na porcie szeregowym (115200) bajt
+„B”; wysyłać go co 100 ms i nacisnąć raz duży przycisk, potem esptool z
+`--before no_reset --after no_reset`, odczyty przy 115200 (460800 zrywa).
+Firmware offline dla 13,3″ to `firmware_offline_epd13.bin` ze strony producenta,
+pisany pod `0x10000` razem z `0xE000` (0x2000 × 0xFF, żeby ruszył app0), bez
+kasowania reszty; partycja certyfikatów `0x3B0000` zostaje.
 
 ## Źródła
 
