@@ -278,7 +278,16 @@ def test_the_inks_are_read_from_a_photograph_of_the_chart(upright: bool) -> None
     assert chart.has_chart(photo)
     reading = chart.read(photo, canvas, PALETTE, "test")
     assert reading.warnings == []
-    assert reading.fitted and reading.off < 0.01
+    assert reading.off < 0.01
+    # Each ink in four places, the paper in five; no ink beside itself.
+    rows = chart._inks(PALETTE)
+    count = {name: sum(row.count(name) for row in rows) for name in PALETTE.names}
+    assert count == {name: 5 if name == "white" else 4 for name in PALETTE.names}
+    for r in range(5):
+        for c in range(5):
+            assert rows[r][c] == rows[4 - r][4 - c]  # in pairs across the middle
+            assert c == 4 or rows[r][c] != rows[r][c + 1]
+            assert r == 4 or rows[r][c] != rows[r + 1][c]
     # The paper at the reference level, the inks beside it as they are.
     white = true[PALETTE.index("white")]
     gain = 0.5149 / float(white @ np.array([0.2126, 0.7152, 0.0722]))
@@ -300,9 +309,66 @@ def test_the_chart_is_found_by_its_markers_from_a_little_to_the_side() -> None:
     front = chart.read(_photographed(made, true), canvas, PALETTE, "test")
     aside = chart.read(_photographed(made, true, ASIDE), canvas, PALETTE, "test")
     assert aside.warnings == []
-    assert aside.fitted and aside.off < 0.01
+    assert aside.off < 0.02
     for seen, straight in zip(aside.palette.colors, front.palette.colors, strict=True):
         assert np.abs(np.array(seen.perceived, dtype=int) - np.array(straight.perceived)).max() <= 3
+
+
+def _lit(photo: Image.Image, light: np.ndarray) -> Image.Image:
+    """``photo`` under ``light`` (a share of the light it had, a pixel a
+    pixel)."""
+    seen = u8_to_linear(np.asarray(photo)) * light[..., None].astype(np.float32)
+    return Image.fromarray(linear_to_u8(np.clip(seen, 0.0, 1.0)))
+
+
+def test_a_light_that_leans_across_the_chart_is_taken_out() -> None:
+    """Mateusz 2026-12-20 23:30 UTC: "może warto je usunąć z tablicy
+    próbnej i powiększyć (albo powielić dla uśrednienia gdy światło nie
+    jest jednolite na zdjęciu testowym)"."""
+    canvas = KIND.canvas(True)
+    made = chart.draw(canvas, PALETTE)
+    true = PALETTE.perceived_linear().astype(np.float64)
+    even = _photographed(made, true)
+    straight = chart.read(even, canvas, PALETTE, "test")
+    # A lamp to its left: the light a third less at the photograph's right.
+    across = np.tile(np.linspace(1.0, 0.67, even.width), (even.height, 1))
+    leaning = chart.read(_lit(even, across), canvas, PALETTE, "test")
+    assert any("wyrównałem" in w for w in leaning.warnings)
+    for got, want in zip(leaning.palette.colors, straight.palette.colors, strict=True):
+        assert np.abs(np.array(got.perceived, dtype=int) - np.array(want.perceived)).max() <= 3
+    # A reflection on one field of an ink: the other three are the ink.
+    x0, y0, x1, y1 = chart.fields(canvas, PALETTE)[1].box  # black's first field
+    h, w = made.indices.shape
+    way = cv2.getPerspectiveTransform(
+        np.float32([[0, 0], [w, 0], [w, h], [0, h]]), np.float32(FRONT)
+    )
+    spot = cv2.perspectiveTransform(
+        np.float32([[[x0, y0]], [[x1, y0]], [[x1, y1]], [[x0, y1]]]), way
+    ).reshape(4, 2)
+    veiled = np.asarray(even).copy()
+    mask = np.zeros(veiled.shape[:2], dtype=np.uint8)
+    cv2.fillConvexPoly(mask, np.round(spot).astype(np.int32), 1)
+    veiled[mask == 1] = np.minimum(veiled[mask == 1].astype(int) + 60, 255).astype(np.uint8)
+    shone = chart.read(Image.fromarray(veiled), canvas, PALETTE, "test")
+    assert any("czarnej" in w for w in shone.warnings)
+    black = PALETTE.index("black")
+    assert (
+        np.abs(
+            np.array(shone.palette.colors[black].perceived, dtype=int)
+            - np.array(straight.palette.colors[black].perceived)
+        ).max()
+        <= 3
+    )
+
+
+def test_the_chart_with_mixed_fields_is_told_of_not_read(monkeypatch) -> None:
+    canvas = KIND.canvas(False)
+    monkeypatch.setattr(chart, "MARKERS", chart.OLD_MARKERS)
+    old = _photographed(chart.draw(canvas, PALETTE), PALETTE.perceived_linear())
+    monkeypatch.undo()
+    assert chart.has_chart(old)
+    with pytest.raises(chart.ChartError, match="starszego wzoru"):
+        chart.read(old, canvas, PALETTE, "test")
 
 
 def test_a_scan_made_darker_is_read_as_the_chart_measured_it() -> None:

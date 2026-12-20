@@ -96,7 +96,7 @@ struct ExtraFrameInksSheet: View {
         } else if view.waitingWhat == "chart" {
             NoticeRow(icon: "clock", color: Theme.inkSoft, text: "Plansza czeka na pobudkę. \(AppModel.extraWakeNote(view))")
         } else {
-            caption("Serwer przygotuje planszę z polami sześciu farb i ich mieszanek. Ramka pokaże ją, gdy się obudzi.")
+            caption("Serwer przygotuje planszę z polami sześciu farb, każdej w kilku miejscach. Ramka pokaże ją, gdy się obudzi.")
             Button("Pokaż planszę barw") {
                 asking = true
                 Task {

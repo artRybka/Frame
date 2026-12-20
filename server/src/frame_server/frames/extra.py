@@ -1116,10 +1116,8 @@ class ExtraFrames:
             "item_id": source.id if source is not None else None,
             "bright": bright,
             "palette": reading.palette.to_json(),
-            "mixed": reading.mixed.to_json() if reading.mixed is not None else None,
             "plain": {name: list(rgb) for name, rgb in reading.plain.items()},
             "off": reading.off,
-            "fitted": reading.fitted,
             "warnings": reading.warnings,
         }
         with self._lock:
@@ -1129,11 +1127,10 @@ class ExtraFrames:
             self._after_chart(frame, state)
             self._keep(frame_id)
         log.info(
-            "frame %s: its inks read from %s (off %.4f, %s): %s",
+            "frame %s: its inks read from %s (an ink's fields %.4f apart at most): %s",
             frame.name,
             of,
             reading.off,
-            "its mixed fields agree" if reading.fitted else "its mixed fields lie apart",
             ", ".join(f"{c.name} {c.perceived}" for c in reading.palette.colors),
         )
         _write(self._dir(frame_id) / CHART_SCAN, scanned)

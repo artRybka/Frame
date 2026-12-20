@@ -423,9 +423,16 @@ uv run mypy src
   BMP of the panel's native size: anything else the firmware dithers
   again its own way. The inks are their chart's plain fields' and mix as
   light (two photographs of his frame with a colour chart on it bore
-  that out to a few hundredths, EXPERIMENTS P4; the chart's mixed
-  fields through a phone's camera do not, and the inks fitted to them
-  are no longer gone by). What a picture is aimed at is the look, not
+  that out to a few hundredths, EXPERIMENTS P4; a chequer of two inks
+  through a phone's camera does not, and the chart has none: Mateusz
+  2026-12-20 23:30 UTC, "może warto je usunąć z tablicy próbnej i
+  powiększyć (albo powielić dla uśrednienia gdy światło nie jest
+  jednolite na zdjęciu testowym)"). Each ink has four fields in pairs
+  across the chart's middle and the paper five (`chart._inks`): the
+  light across the chart is taken out by the paper's and an ink is the
+  two of its fields in the middle (`_leaning`, `_middle`). A chart of
+  another layout has other markers (`MARKERS`; `OLD_MARKERS` is told
+  of, never read). What a picture is aimed at is the look, not
   the measure (Mateusz 2026-12-20 23:01 UTC: "Obraz po kalibracji. Nie
   wygląda dobrze."; 23:12: "Nadal wygląda to źle."): the inks beside
   the frame's own paper (`inked.seen`: the paper is white) and the
