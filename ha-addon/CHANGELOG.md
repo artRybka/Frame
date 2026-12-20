@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.145.627
+
+- Kalibracja farb kolejnej ramki: plansza barw z jednego zdjęcia (na wprost albo pod lekkim kątem), bez obchodzenia ramki i ustawiania narożników.
+
 ## 1.145.626
 
 - Ramka nie bierze budzika, który zadzwonił kilka minut wcześniej albo pochodzi ze starego planu, za naciśnięcie przycisku (zbędne przerysowania obrazu).
