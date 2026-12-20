@@ -572,6 +572,22 @@ struct ExtraFramesMenu: View {
     }
 }
 
+/// `ExtraFramesMenu` under a hold of a button that sends a work to the
+/// main frame; nothing is added to the button where there is no further
+/// frame, so it is as it was.
+struct ExtraFramesHold: ViewModifier {
+    @Environment(AppModel.self) private var model
+    let itemID: String?
+
+    func body(content: Content) -> some View {
+        if let itemID, !model.isGuest, !model.extraFrames.isEmpty {
+            content.contextMenu { ExtraFramesMenu(itemID: itemID) }
+        } else {
+            content
+        }
+    }
+}
+
 /// What holding a work's tile offers, in every grid of works (Mateusz
 /// 2026-11-29: "W menu kontekstowym dodaj opcję dodania do ulubionych,
 /// dodania do playlisty i szukania podobnych"): "Dodaj do kolejki", the

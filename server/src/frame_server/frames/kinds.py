@@ -21,6 +21,11 @@ class Kind:
     #: from a scan of its chart (:mod:`frame_server.frames.chart`).
     palette: Palette
 
+    @property
+    def short_mm(self) -> float:
+        """The panel's short side in millimetres."""
+        return round(min(self.native) * self.pixel_pitch_mm, 1)
+
     def canvas(self, upright: bool) -> tuple[int, int]:
         """Width and height as the frame is looked at."""
         w, h = self.native
@@ -50,7 +55,7 @@ _DKE_13 = Palette(
 
 OPENPAPER_L = Kind(
     id="openpaper-l",
-    name="OpenPaper L (13,3″)",
+    name="OpenPaper L",
     native=(1200, 1600),
     display="epd13",
     pixel_pitch_mm=0.169,

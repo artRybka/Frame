@@ -34,7 +34,7 @@ struct ExtraFramePage: View {
                     }
                     if model.isOwner, draft != nil {
                         ExtraScheduleSection(frame: binding)
-                        ExtraPresentationSection(frame: binding)
+                        ExtraPresentationSection(frame: binding, shortMm: view.shortMm ?? 203)
                         ExtraLookSection(frame: binding, view: view) { showingInks = true }
                         ExtraAddressSection(view: view)
                         remove(view)
@@ -331,7 +331,7 @@ struct ExtraFramePage: View {
                 }
                 Button("Anuluj", role: .cancel) {}
             } message: {
-                Text(bound: "Serwer zapomni jej ustawienia, kolejkę i zmierzone farby. Sama ramka zostanie z ostatnim obrazem, a przy następnej pobudce pokaże błąd pobierania.")
+                Text(bound: "Serwer zapomni jej ustawienia, kolejkę i zmierzone farby. Sama ramka zostanie z ostatnim obrazem, a przy każdej pobudce pokaże błąd pobierania, dopóki nie dostanie nowego adresu.")
             }
     }
 }

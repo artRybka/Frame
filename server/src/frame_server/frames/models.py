@@ -193,6 +193,9 @@ class FrameView(BaseModel):
     url: str
     width: int
     height: int
+    #: Its panel's short side in millimetres (a board's width is a share
+    #: of it).
+    short_mm: float | None = None
     current: ItemSummary | None = None
     current_what: str | None = None
     #: Changes with the picture: the app asks for it again.

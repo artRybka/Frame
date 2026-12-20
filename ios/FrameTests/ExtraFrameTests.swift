@@ -15,7 +15,7 @@ final class ExtraFrameTests: XCTestCase {
                "button_next": true, "look": {"lightness": 0.0, "contrast": 0.0, "saturation": 0.0},
                "inks_mixed": false},
      "kind_name": "paperlesspaper L (13,3″)", "url": "http://192.168.1.20:8099/op/tok.bmp",
-     "width": 1600, "height": 1200, "current": null, "current_what": "notice", "picture": "a b/c",
+     "width": 1600, "height": 1200, "short_mm": 202.8, "current": null, "current_what": "notice", "picture": "a b/c",
      "taken_at": null, "waiting": null, "waiting_what": null, "waiting_picture": null,
      "upcoming": [], "queued": [], "last_change_at": null, "next_change_at": "2026-12-21T06:00:00Z",
      "next_wake_at": null,
@@ -39,6 +39,7 @@ final class ExtraFrameTests: XCTestCase {
         XCTAssertEqual(view.seen?.batteryMv, 5480)
         XCTAssertEqual(view.batteryLevel, 74)
         XCTAssertEqual(view.aspect, 4.0 / 3.0, accuracy: 0.001)
+        XCTAssertEqual(view.shortMm, 202.8)
         XCTAssertNil(view.current)
         XCTAssertEqual(view.inks.first?.rgb, [33, 42, 57])
     }
@@ -46,7 +47,7 @@ final class ExtraFrameTests: XCTestCase {
     /// A server before the inks' two ways and the waiting picture.
     func testDecodesAFrameFromAnOlderServer() throws {
         var object = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(Self.json.utf8)) as? [String: Any])
-        for key in ["inks_mixed_read", "battery_level", "waiting_picture", "waiting", "current"] { object[key] = nil }
+        for key in ["inks_mixed_read", "battery_level", "waiting_picture", "waiting", "current", "short_mm"] { object[key] = nil }
         var frame = try XCTUnwrap(object["frame"] as? [String: Any])
         frame["inks_mixed"] = nil
         object["frame"] = frame

@@ -2084,7 +2084,12 @@ def test_a_scan_made_whole_on_the_phone_is_one_photograph_kept_as_it_came(
             "straight": told,
             "corners": corners,
             "shape": "rectangle",
-            "note": {"chart": {"left": 0.012}, "used": 2, "seconds": {"merge": 4.1}},
+            "note": {
+                "chart": {"left": 0.012},
+                "used": 2,
+                "seconds": {"merge": 4.1},
+                "bright": -0.2,
+            },
         }
         refused = client.post(
             "/api/own/photos",
@@ -2118,6 +2123,13 @@ def test_a_scan_made_whole_on_the_phone_is_one_photograph_kept_as_it_came(
         kept = service.images.museum_photo(item, urgent=True)
         with Image.open(kept) as img:
             assert lens_.bow(np.asarray(img.convert("RGB"))) < 1.0
+        # How light the phone made it is kept with the work it became,
+        # though nothing it was made of has come yet: a further frame's
+        # inks are read from a scan by that (`frames.chart`).
+        (noted,) = [scan for scan in works.kept_sources() if scan["token"] == token]
+        assert noted["item"] == item.id and noted["made"] == {"bright": -0.2}
+        assert service.frames._scan_bright(item) == -0.2
+        assert not waiting.with_suffix(".made.json").exists()
         assert (
             max(
                 max(abs(gx * lens_.W - x), abs(gy * lens_.H - y))

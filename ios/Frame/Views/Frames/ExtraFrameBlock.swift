@@ -38,6 +38,7 @@ struct ExtraFrameBlock: View {
                 .padding(.bottom, 10)  // the frame's shadow
             VStack(alignment: .leading, spacing: 4) {
                 Eyebrow(view.kindName)
+                    .padding(.trailing, 34)  // the arrow in the corner
                 Text(bound: view.frame.name)
                     .font(.serif(26, weight: .semibold))
                     .foregroundStyle(Theme.ink)
@@ -50,8 +51,10 @@ struct ExtraFrameBlock: View {
                     .padding(.top, 6)
             }
             Spacer(minLength: 0)
-            TileBadge(systemImage: "chevron.right")
         }
+        // In the corner, over the column: beside it the column was too
+        // narrow for the frame's state on one line.
+        .overlay(alignment: .topTrailing) { TileBadge(systemImage: "chevron.right") }
         .contentShape(Rectangle())
     }
 

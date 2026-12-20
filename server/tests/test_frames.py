@@ -611,21 +611,28 @@ def test_its_inks_are_read_from_the_newest_scan_of_its_chart(service, tmp_path) 
     out = io.BytesIO()
     _photographed(made, true).save(out, "JPEG", quality=92)
     scan = service.importer.add_upload(out.getvalue(), kind=ItemKind.OWN, title="Skan ramki")
-    reading = service.frames.read_inks(frame.id)
-    assert reading.palette.name == f"openpaper-l-{frame.id}"
-    # What the phone made that scan of says how light it was made.
+    # How light that scan was made is not known: said, and it is taken as
+    # the phone starts a scan.
+    unknown = service.frames.read_inks(frame.id)
+    assert any("jasno" in w for w in unknown.warnings)
+    # The phone said it with the scan (as its colour chart measured it).
     sources = service.own_works.sources / "0123456789abcdef01234567"
     sources.mkdir(parents=True)
-    (sources / "sources.json").write_text(json.dumps({"note": {"bright": -0.33}}))
     (sources / "work.txt").write_text(scan.id)
+    (sources / "made.json").write_text(json.dumps({"bright": 0.0}))
+    assert service.frames._scan_bright(scan) == 0.0
+    reading = service.frames.read_inks(frame.id)
+    assert reading.palette.name == f"openpaper-l-{frame.id}"
+    assert not any("jasno" in w for w in reading.warnings)
+    # Or in the note of what the scan was made of, where that is all there is.
+    (sources / "made.json").unlink()
+    (sources / "sources.json").write_text(json.dumps({"note": {"bright": -0.33}}))
     assert service.frames._scan_bright(scan) == -0.33
     shutil.rmtree(sources)
     green = service.frames.palette(frame).colors[PALETTE.index("green")].perceived
     assert green[1] < PALETTE.colors[PALETTE.index("green")].perceived[1] - 5
     view = service.frames.view(frame)
     assert view.calibrated_at is not None and view.inks_mixed_read
-    # No note of how light that scan was made: said, and taken as measured.
-    assert any("jasno" in w for w in reading.warnings)
     # The inks as the mixed fields tell them are his to try on the frame.
     plain = service.frames.palette(frame)
     assert service.frames.palette(frame) == reading.palette

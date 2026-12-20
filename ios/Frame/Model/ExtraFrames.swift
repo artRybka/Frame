@@ -84,6 +84,8 @@ struct ExtraFrameView: Codable, Hashable, Identifiable, Sendable {
     var url: String
     var width: Int
     var height: Int
+    /// Its panel's short side in millimetres; nil from a server before it.
+    var shortMm: Double?
     @Boxed var current: ItemSummary? = nil
     /// "work", "notice" (the frame's first picture, a word from the
     /// server) or "chart" (its inks' chart).

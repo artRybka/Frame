@@ -148,6 +148,8 @@ struct ExtraScheduleSection: View {
 /// inches its letters would be too small to read.
 struct ExtraPresentationSection: View {
     @Binding var frame: ExtraFrame
+    /// The panel's short side in millimetres (`ExtraFrameView.shortMm`).
+    let shortMm: Double
 
     private static let fits: [(String, String)] = [("fit", "Całe"), ("fill", "Wypełnij"), ("auto", "Auto")]
 
@@ -165,7 +167,7 @@ struct ExtraPresentationSection: View {
                 Toggle(isOn: $frame.flipped) {
                     Text(bound: "Obróć obraz o 180°").foregroundStyle(Theme.ink)
                 }
-                caption("Ramka sama obraca obraz według tego, jak wisi. Włącz tylko wtedy, gdy mimo to pokazuje go do góry nogami.")
+                caption("Ramka sama odwraca obraz, gdy wisi do góry nogami. Włącz tylko wtedy, gdy mimo to obraz jest odwrócony.")
                 Divider()
                 Text("Dzieła").foregroundStyle(Theme.ink)
                 fit($frame.art.fit, name: "Dzieła")
@@ -213,13 +215,13 @@ struct ExtraPresentationSection: View {
     }
 
     /// The board's width as a share of the frame's short side, said in
-    /// millimetres of this frame (its short side is some 203 mm).
+    /// millimetres of this frame.
     private func margin(_ value: Binding<Double>) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             HStack {
                 Text(bound: "Szerokość passe-partout").font(.subheadline).foregroundStyle(Theme.ink)
                 Spacer()
-                Text("\(Int((value.wrappedValue * 203).rounded())) mm")
+                Text("\(Int((value.wrappedValue * shortMm).rounded())) mm")
                     .font(.subheadline)
                     .monospacedDigit()
                     .foregroundStyle(Theme.inkSoft)

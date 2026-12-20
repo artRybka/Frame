@@ -190,6 +190,13 @@ SOURCE_BYTES = 200 << 20
 SOURCES_MOST = 40
 #: Beside what a scan was made of: the id of the work it became.
 SOURCE_WORK = "work.txt"
+#: Beside a waiting photograph the phone made whole, and then beside what
+#: that scan was made of: how light it was made (``bright``, or the
+#: ``balance`` set where no colour chart lay beside the work), as the
+#: phone said with the photograph itself. What the scan was made of
+#: follows in the background and may not have come when the work is added.
+MADE = ".made.json"
+SOURCE_MADE = "made.json"
 #: The most a scan the phone made itself may be as a file
 #: (:meth:`OwnWorks.merged_by_phone`): a JPEG of 48 MP is some ten
 #: megabytes.
@@ -623,6 +630,9 @@ class OwnWorks:
         )
         with contextlib.suppress(OSError):
             path.with_suffix(FOUND).write_text(seen_work.model_dump_json())
+        made = {k: finished.note[k] for k in ("bright", "balance") if k in finished.note}
+        with contextlib.suppress(OSError, TypeError, ValueError):
+            path.with_suffix(MADE).write_text(json.dumps(made))
         log.info(
             "own photograph %s: made whole on the phone (%d × %d, %s): %s",
             token,
@@ -1549,6 +1559,10 @@ class OwnWorks:
             with contextlib.suppress(OSError):
                 # The work the scan became (:meth:`_note_source`).
                 scan["item"] = (folder / SOURCE_WORK).read_text().strip()
+            with contextlib.suppress(OSError, ValueError):
+                made = json.loads((folder / SOURCE_MADE).read_text())
+                if isinstance(made, dict):
+                    scan["made"] = made
             found.append(scan)
         return sorted(found, key=lambda scan: float(scan["at"]), reverse=True)
 
@@ -2074,18 +2088,25 @@ class OwnWorks:
 
     def _note_source(self, token: str, item: Item) -> None:
         """Which work a scan became, beside what the phone made it of
-        (:meth:`kept_sources`): its note says how the scan was made (how
-        light, of how many photographs), and a further frame's inks are
-        read from a scan by that (:mod:`.frames.chart`)."""
+        (:meth:`kept_sources`), and how light the phone made it
+        (:data:`MADE`): a further frame's inks are read from a scan by
+        that (:mod:`.frames.chart`). A scan the phone made whole has its
+        folder from here on, whether what it was made of has come yet."""
         import os
 
         folder = self.sources / token
-        if not folder.is_dir():
-            return  # one photograph, or what it was made of has not come
+        made = self.path(token).with_suffix(MADE)
+        if not folder.is_dir() and not made.is_file():
+            return  # one photograph: no scan
         try:
+            new = not folder.is_dir()
+            folder.mkdir(parents=True, exist_ok=True)
             age = folder.stat()
             (folder / SOURCE_WORK).write_text(item.id)
-            os.utime(folder, (age.st_atime, age.st_mtime))  # as old as its scan
+            if made.is_file():
+                (folder / SOURCE_MADE).write_text(made.read_text())
+            if not new:
+                os.utime(folder, (age.st_atime, age.st_mtime))  # as old as its scan
         except OSError:
             pass
 
@@ -2414,6 +2435,7 @@ class OwnWorks:
         path.with_suffix(LENS).unlink(missing_ok=True)
         path.with_suffix(STRAIGHT).unlink(missing_ok=True)
         path.with_suffix(AHEAD).unlink(missing_ok=True)
+        path.with_suffix(MADE).unlink(missing_ok=True)
 
     @staticmethod
     def _check(item: Item) -> None:

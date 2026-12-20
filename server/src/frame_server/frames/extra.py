@@ -33,6 +33,7 @@ from zoneinfo import ZoneInfo
 import numpy as np
 from PIL import Image
 
+from ..imaging import brightness
 from ..imaging.color import linear_to_u8
 from ..imaging.layout import Fit, Orientation, load_image, resize_linear, resolve_fit
 from ..imaging.palette import Palette
@@ -929,7 +930,11 @@ class ExtraFrames:
             raise chart.ChartError(
                 "Wśród ostatnich skanów w Kolekcji prywatnej nie ma planszy barw tej ramki."
             )
-        bright = self._scan_bright(source)
+        # A scan whose making is not known was most likely left as the
+        # phone starts it (:data:`..imaging.brightness.DEFAULT`), not at
+        # the chart's own light.
+        known = self._scan_bright(source)
+        bright = brightness.DEFAULT if known is None else known
         # The chart was drawn for the frame as it hung then: either way up.
         reading: chart.Reading | None = None
         error: chart.ChartError | None = None
@@ -942,11 +947,11 @@ class ExtraFrames:
                 error = error or err
         if reading is None:
             raise error or chart.ChartError("Nie udało się odczytać planszy.")
-        if bright is None:
+        if known is None:
             reading.warnings.append(
-                "Nie wiem, z jaką jasnością zrobiono ten skan: przyjąłem „światło karty” "
-                "(środek suwaka jasności). Jeśli suwak stał gdzie indziej, zeskanuj planszę "
-                "jeszcze raz i odczytaj farby od razu."
+                "Nie wiem, z jaką jasnością zrobiono ten skan: przyjąłem ustawienie, "
+                "od którego suwak jasności skanu zaczyna. Jeśli suwak był przestawiony, "
+                "zeskanuj planszę jeszcze raz i odczytaj farby od razu."
             )
         kept = {
             "at": _iso(utcnow()),
@@ -977,22 +982,31 @@ class ExtraFrames:
 
     def _scan_bright(self, item: Item) -> float | None:
         """How light the phone made the scan ``item`` came of (0: as its
-        colour chart measured it), by the note kept with what the scan was
-        made of; None where there is none (a scan older than two weeks,
-        a photograph that was no scan)."""
+        colour chart measured it), by what it said with the scan itself
+        or in the note of what the scan was made of; None where neither
+        is kept (a scan older than two weeks, a photograph that was no
+        scan)."""
+
+        def told(note: object) -> float | None:
+            if not isinstance(note, dict):
+                return None
+            value = note.get("bright")
+            if isinstance(value, int | float):
+                return float(value)
+            if "balance" in note:
+                return 0.0  # no colour chart beside it: nothing was lit
+            return None
+
         try:
             for scan in self.service.own_works.kept_sources():
                 if scan.get("item") != item.id:
                     continue
                 note = scan.get("note")
-                note = note if isinstance(note, dict) else {}
-                inner = note.get("note")
-                inner = inner if isinstance(inner, dict) else {}
-                value = note.get("bright", inner.get("bright"))
-                if isinstance(value, int | float):
-                    return float(value)
-                if "balance" in note or "balance" in inner:
-                    return 0.0  # no colour chart beside it: nothing was lit
+                inner = note.get("note") if isinstance(note, dict) else None
+                for said in (scan.get("made"), note, inner):
+                    value = told(said)
+                    if value is not None:
+                        return value
         except Exception as err:
             log.info("frame inks: the scan's note of %s unreadable: %s", item.id, err)
         return None
@@ -1069,6 +1083,7 @@ class ExtraFrames:
             url=self.url(frame),
             width=canvas[0],
             height=canvas[1],
+            short_mm=self.kind(frame).short_mm,
             current=summary(current.item_id) if current is not None else None,
             current_what=current.what if current is not None else None,
             picture=current.etag if current is not None else None,

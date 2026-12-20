@@ -2618,8 +2618,8 @@ actor DemoBackend: FrameBackend {
         )
         func summary(_ id: String?) -> ItemSummary? { id.flatMap { id in items.first { $0.id == id }?.summary } }
         return ExtraFrameView(
-            frame: frame, kindName: "paperlesspaper L (13,3″)", url: "http://192.168.1.20:8099/op/demo.bmp",
-            width: frame.upright ? 1200 : 1600, height: frame.upright ? 1600 : 1200,
+            frame: frame, kindName: "OpenPaper L", url: "http://192.168.1.20:8099/op/demo.bmp",
+            width: frame.upright ? 1200 : 1600, height: frame.upright ? 1600 : 1200, shortMm: 202.8,
             current: chart ? nil : summary(shown), currentWhat: chart ? "chart" : "work", picture: chart ? nil : shown,
             takenAt: formatter.string(from: .now.addingTimeInterval(-3 * 3600)),
             waiting: summary(waiting), waitingWhat: waiting == nil ? nil : "work", waitingPicture: waiting,

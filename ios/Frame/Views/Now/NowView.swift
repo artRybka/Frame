@@ -939,6 +939,9 @@ struct NowView: View {
             .buttonStyle(ActionButtonStyle(prominent: true))
             .disabled(!primaryEnabled || sending)
             .opacity(primaryEnabled || sending ? 1 : 0.45)
+            // Held: the picture browsed on a further frame, as on a
+            // work's card.
+            .modifier(ExtraFramesHold(itemID: shownItem?.id))
         }
     }
 

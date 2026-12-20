@@ -229,7 +229,7 @@ struct ExtraFramesSection: View {
                 HStack {
                     Text("Model").foregroundStyle(Theme.ink)
                     Spacer()
-                    Text(bound: "paperlesspaper L (13,3″)").foregroundStyle(Theme.inkSoft)
+                    Text(bound: "paperlesspaper OpenPaper L (13,3″)").foregroundStyle(Theme.inkSoft)
                 }
                 Picker("Orientacja", selection: $upright) {
                     Text("Pozioma").tag(false)
