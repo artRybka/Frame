@@ -97,6 +97,8 @@ HISTORY_KEPT = 60
 CHART_AMONG = 8
 #: The scan the frame's inks were last read from, in its folder.
 CHART_SCAN = "chart-scan.jpg"
+#: A scan made from the frame's page that could not be read, for the looking into.
+CHART_FAILED = "chart-scan-failed.jpg"
 
 
 def utcnow() -> datetime:
@@ -902,45 +904,79 @@ class ExtraFrames:
 
     # -- its inks ---------------------------------------------------------------
 
-    def read_inks(self, frame_id: str, item_id: str | None = None) -> chart.Reading:
-        """The frame's inks read from a scan of its chart: ``item_id``, or
-        the newest of his own works that shows the chart. Kept, and what
-        the frame showed before the chart is drawn again by them. The scan
-        was of the chart and is no work of his: once read it leaves his
-        collection (it would be proposed, shown on the main frame and
-        looked at by the night's tasks as one), kept beside the frame."""
+    def read_inks(
+        self,
+        frame_id: str,
+        item_id: str | None = None,
+        token: str | None = None,
+        charted: bool | None = None,
+    ) -> chart.Reading:
+        """The frame's inks read from a scan of its chart and kept; what
+        the frame showed before the chart is drawn again by them.
+
+        ``token``: the scan as the phone just made it from the frame's own
+        page (Mateusz 2026-12-20 12:38 UTC: "Kalibrację barw w całości
+        przeprowadź w karcie kalibracja farb. Pomiń dodawanie do galerii
+        etc."): the photograph that waits under it, which is read and
+        waits no longer, whatever came of it. It is never a work of his.
+        ``charted`` False: the phone found no colour chart beside the
+        frame, and says so.
+
+        Without it (an older app): ``item_id``, or the newest of his own
+        works that shows the chart; once read that leaves his collection
+        (it would be proposed, shown on the main frame and looked at by
+        the night's tasks as a work). The scan read last is kept beside
+        the frame."""
         frame = self.get(frame_id)
         if frame is None:
             raise chart.ChartError("Nie ma takiej ramki.")
         library = self.service.library
-        if item_id is not None:
-            found = library.get(item_id)
-            items = [found] if found is not None else []
-        else:
-            own = library.query(PlaylistRules(kinds=[ItemKind.OWN]), sort="recent")[1]
-            items = own[:CHART_AMONG]
         kind = self.kind(frame)
         photo: Image.Image | None = None
         source: Item | None = None
         scanned = b""
-        for item in items:
+        known: float | None = None
+        if token is not None:
             try:
-                scanned = self.service.images.ensure_image(item, True).read_bytes()
-                img = load_image(scanned)
+                scanned, made = self.service.own_works.given(token, f"chart of frame {frame_id}")
+                photo = load_image(scanned)
             except Exception as err:
-                log.info("frame inks: %s cannot be opened: %s", item.id, err)
-                continue
-            if chart.has_chart(img):
-                photo, source = img, item
-                break
-        if photo is None or source is None:
-            raise chart.ChartError(
-                "Wśród ostatnich skanów w Kolekcji prywatnej nie ma planszy barw tej ramki."
-            )
+                log.info("frame inks: the scan %s cannot be read: %s", token, err)
+                raise chart.ChartError(
+                    "Skan planszy nie dotarł na serwer w całości. Zeskanuj planszę jeszcze raz."
+                ) from err
+            known = self._told_bright(made)
+            if not chart.has_chart(photo):
+                _write(self._dir(frame_id) / CHART_FAILED, scanned)
+                raise chart.ChartError(
+                    "Na skanie nie widać całej planszy barw tej ramki: cztery znaczniki "
+                    "w jej rogach muszą być w kadrze. Zeskanuj planszę jeszcze raz."
+                )
+        else:
+            if item_id is not None:
+                found = library.get(item_id)
+                items = [found] if found is not None else []
+            else:
+                own = library.query(PlaylistRules(kinds=[ItemKind.OWN]), sort="recent")[1]
+                items = own[:CHART_AMONG]
+            for item in items:
+                try:
+                    scanned = self.service.images.ensure_image(item, True).read_bytes()
+                    img = load_image(scanned)
+                except Exception as err:
+                    log.info("frame inks: %s cannot be opened: %s", item.id, err)
+                    continue
+                if chart.has_chart(img):
+                    photo, source = img, item
+                    break
+            if photo is None or source is None:
+                raise chart.ChartError(
+                    "Wśród ostatnich skanów w Kolekcji prywatnej nie ma planszy barw tej ramki."
+                )
+            known = self._scan_bright(source)
         # A scan whose making is not known was most likely left as the
         # phone starts it (:data:`..imaging.brightness.DEFAULT`), not at
         # the chart's own light.
-        known = self._scan_bright(source)
         bright = brightness.DEFAULT if known is None else known
         # The chart was drawn for the frame as it hung then: either way up.
         reading: chart.Reading | None = None
@@ -953,16 +989,24 @@ class ExtraFrames:
             except chart.ChartError as err:
                 error = error or err
         if reading is None:
+            if token is not None:
+                _write(self._dir(frame_id) / CHART_FAILED, scanned)
             raise error or chart.ChartError("Nie udało się odczytać planszy.")
         if known is None:
             reading.warnings.append(
                 "Nie wiem, z jaką jasnością zrobiono ten skan: przyjąłem ustawienie, "
                 "od którego suwak jasności skanu zaczyna. Jeśli suwak był przestawiony, "
-                "zeskanuj planszę jeszcze raz i odczytaj farby od razu."
+                "zeskanuj planszę jeszcze raz."
             )
+        if charted is False:
+            reading.warnings.append(
+                "Telefon nie znalazł na skanie karty koloru, więc barwy są mniej pewne. "
+                "Połóż kartę koloru obok ramki i zeskanuj planszę jeszcze raz."
+            )
+        of = source.id if source is not None else f"the scan {token}"
         kept = {
             "at": _iso(utcnow()),
-            "item_id": source.id,
+            "item_id": source.id if source is not None else None,
             "bright": bright,
             "palette": reading.palette.to_json(),
             "mixed": reading.mixed.to_json() if reading.mixed is not None else None,
@@ -980,19 +1024,32 @@ class ExtraFrames:
         log.info(
             "frame %s: its inks read from %s (off %.4f, %s): %s",
             frame.name,
-            source.id,
+            of,
             reading.off,
             "its mixed fields agree" if reading.fitted else "its mixed fields lie apart",
             ", ".join(f"{c.name} {c.perceived}" for c in reading.palette.colors),
         )
-        if source.kind == ItemKind.OWN:
-            _write(self._dir(frame_id) / CHART_SCAN, scanned)
+        _write(self._dir(frame_id) / CHART_SCAN, scanned)
+        if source is not None and source.kind == ItemKind.OWN:
             library.delete(source.id)
             self.service.images.remove(source)
             log.info(
                 "frame %s: the scan of its chart (%s) left his collection", frame.name, source.id
             )
         return reading
+
+    @staticmethod
+    def _told_bright(note: object) -> float | None:
+        """How light the phone made a scan, by what it said of its making
+        (0: as its colour chart measured it); None where it said nothing."""
+        if not isinstance(note, dict):
+            return None
+        value = note.get("bright")
+        if isinstance(value, int | float):
+            return float(value)
+        if "balance" in note:
+            return 0.0  # no colour chart beside it: nothing was lit
+        return None
 
     def _scan_bright(self, item: Item) -> float | None:
         """How light the phone made the scan ``item`` came of (0: as its
@@ -1001,16 +1058,6 @@ class ExtraFrames:
         is kept (a scan older than two weeks, a photograph that was no
         scan)."""
 
-        def told(note: object) -> float | None:
-            if not isinstance(note, dict):
-                return None
-            value = note.get("bright")
-            if isinstance(value, int | float):
-                return float(value)
-            if "balance" in note:
-                return 0.0  # no colour chart beside it: nothing was lit
-            return None
-
         try:
             for scan in self.service.own_works.kept_sources():
                 if scan.get("item") != item.id:
@@ -1018,7 +1065,7 @@ class ExtraFrames:
                 note = scan.get("note")
                 inner = note.get("note") if isinstance(note, dict) else None
                 for said in (scan.get("made"), note, inner):
-                    value = told(said)
+                    value = self._told_bright(said)
                     if value is not None:
                         return value
         except Exception as err:

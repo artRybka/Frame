@@ -79,6 +79,12 @@ class ChartRequest(BaseModel):
 class InksRequest(BaseModel):
     #: The scan of the chart; None: the newest of his works that shows it.
     item_id: str | None = None
+    #: The scan the phone just made from the frame's page: the token of
+    #: the photograph that waits (``POST /api/own/photos`` with
+    #: ``finished``). It is read and never becomes a work of his.
+    token: str | None = None
+    #: Whether the phone read a colour chart beside the frame in it.
+    charted: bool | None = None
 
 
 class InksRead(BaseModel):
@@ -222,7 +228,9 @@ async def read_frame_inks(
     """The frame's inks read from a scan of its chart and kept."""
     _frame(svc, frame_id)
     try:
-        reading = await run_in_threadpool(svc.frames.read_inks, frame_id, body.item_id)
+        reading = await run_in_threadpool(
+            svc.frames.read_inks, frame_id, body.item_id, body.token, body.charted
+        )
     except ChartError as err:
         raise HTTPException(422, str(err)) from err
     _draw(svc, frame_id)
