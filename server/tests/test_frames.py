@@ -460,7 +460,10 @@ def test_a_question_that_is_not_the_frames_changes_nothing(service) -> None:
 
 
 def test_the_button_shows_the_next_work(service) -> None:
-    works = _works(service, 6)
+    # Five works, each of its own colour: a sixth is the first's twin, and
+    # the frame is rightly told that a picture like the one it has is no
+    # new one.
+    works = _works(service, 5)
     frame = service.frames.add(NewFrame(name="Kuchnia"))
     service.frames.draw(frame.id)
     first = _asks(service, frame, NOON, wakeup="button")  # set up: its first picture
