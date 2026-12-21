@@ -110,14 +110,23 @@ def lettering_mask(canvas: tuple[int, int], lettering: Lettering, block: TextBlo
     """``block`` where ``lettering`` puts it: upright, or turned a quarter to
     read from the bottom up, in full or as a caption."""
     shown = brief(block) if lettering.brief else block
-    if not lettering.turned:
-        return text_block_mask(canvas, lettering.rect, shown)
+    # A caption: the title on one line across the strip and the credit under
+    # it, never a title wrapped at the wall text's measure with the credit
+    # pushed out (Mateusz 2026-12-21, "Odpłynięcie dygnitarza z Middelburga").
+    caption = lettering.brief
     cw, ch = canvas
     x, y, w, h = lettering.rect
-    # Lines along the strip's length; the sizes stay the canvas's.
-    upright = _block(min(cw, ch), (h, w), (0, 0, h, w), shown)
+    if not lettering.turned and not caption:
+        return text_block_mask(canvas, lettering.rect, shown)
+    # Lines along the strip's length when turned; the sizes stay the canvas's.
+    across, along = (w, h) if lettering.turned else (h, w)
+    upright = _block(min(cw, ch), (along, across), (0, 0, along, across), shown, caption=caption)
+    if caption:  # in the middle of its strip
+        rows = np.flatnonzero(upright.any(axis=1))
+        if rows.size:
+            upright = np.roll(upright, (across - 1 - rows[-1] - rows[0]) // 2, axis=0)
     mask = np.zeros((ch, cw), dtype=bool)
-    mask[y : y + h, x : x + w] = np.rot90(upright, k=1)  # its top at the left
+    mask[y : y + h, x : x + w] = np.rot90(upright, k=1) if lettering.turned else upright
     return mask
 
 
@@ -134,12 +143,16 @@ def text_block_mask(canvas: tuple[int, int], rect: Rect, block: TextBlock) -> np
     return _block(min(canvas), canvas, rect, block)
 
 
-def _block(short: int, size: tuple[int, int], rect: Rect, block: TextBlock) -> np.ndarray:
+def _block(
+    short: int, size: tuple[int, int], rect: Rect, block: TextBlock, *, caption: bool = False
+) -> np.ndarray:
     """The block's mask on an image of ``size``, its letters sized by the
-    canvas's ``short`` side."""
+    canvas's ``short`` side. A ``caption`` runs the whole width, its title
+    on one line."""
     cw, ch = size
     x, y, w, h = rect
-    w = min(w, round(short * MEASURE))
+    if not caption:
+        w = min(w, round(short * MEASURE))
     title_font = font(round(short * TITLE_SIZE), "serif-bold")
     meta_font = font(round(short * META_SIZE), "sans")
     body_font = font(round(short * BODY_SIZE), "serif")
@@ -165,7 +178,7 @@ def _block(short: int, size: tuple[int, int], rect: Rect, block: TextBlock) -> n
 
     cursor = y
     if block.title:
-        cursor = lines_of(block.title, title_font, TITLE_LINES, 1.2, cursor)
+        cursor = lines_of(block.title, title_font, 1 if caption else TITLE_LINES, 1.2, cursor)
         cursor += round(short * 0.007)
     for line in block.meta:
         if line:
