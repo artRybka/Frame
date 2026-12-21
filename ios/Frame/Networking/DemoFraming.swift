@@ -77,7 +77,10 @@ enum DemoFraming {
             let meta = [item.photoLine, item.photo?.contributor ?? ""].filter { !$0.isEmpty }
             return TextBlock(title: item.displayTitle, meta: meta)
         }
-        let detail = [item.dateText, item.medium].filter { !$0.isEmpty }.joined(separator: " · ")
+        // The author's nationality before the date (player.text_block_for: the museum's own word).
+        let head = item.artistBio.split(whereSeparator: { ",(;".contains($0) }).first.map { $0.trimmingCharacters(in: .whitespaces) } ?? ""
+        let who = head.isEmpty || head.contains(where: \.isNumber) ? "" : head
+        let detail = [who, item.dateText, item.medium].filter { !$0.isEmpty }.joined(separator: " · ")
         let body = item.description.isEmpty
             ? [item.museum, item.credit].filter { !$0.isEmpty }.joined(separator: ", ")
             : item.description

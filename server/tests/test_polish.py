@@ -432,7 +432,7 @@ def test_the_frame_prints_the_polish_texts() -> None:
     )
     block = text_block_for(item, polish)
     assert block.title == "Burza śnieżna"
-    assert block.meta == ["J. M. W. Turner", "1842 · olej na płótnie"]
+    assert block.meta == ["J. M. W. Turner", "Brytyjczyk · 1842 · olej na płótnie"]
     assert block.body == "Parowiec ginie w zamieci."
     assert caption_for(item, polish) == "J. M. W. Turner — Burza śnieżna, 1842"
     # The label on the frame goes without the date (Mateusz 2026-11-08).
@@ -457,17 +457,26 @@ def test_the_frame_shows_life_years_only_without_a_date() -> None:
         medium="olej na desce",
         artist_note="Holenderka, 1609–1660",
     )
-    assert text_block_for(item, polish).meta == ["Judith Leyster", "1609–1660 · olej na desce"]
-    assert text_block_for(item).meta == ["Judith Leyster", "1609–1660 · Oil on wood"]
+    assert text_block_for(item, polish).meta == [
+        "Judith Leyster",
+        "Holenderka · 1609–1660 · olej na desce",
+    ]
+    assert text_block_for(item).meta == ["Judith Leyster", "Dutch · 1609–1660 · Oil on wood"]
     # The museum's estimate wins over the life years.
     dated = item.model_copy(update={"date_text": "ca. 1635"})
     estimate = polish.model_copy(update={"date": "ok. 1635"})
-    assert text_block_for(dated, estimate).meta == ["Judith Leyster", "ok. 1635 · olej na desce"]
-    assert text_block_for(dated).meta == ["Judith Leyster", "ca. 1635 · Oil on wood"]
-    # No years anywhere: the medium alone.
+    assert text_block_for(dated, estimate).meta == [
+        "Judith Leyster",
+        "Holenderka · ok. 1635 · olej na desce",
+    ]
+    assert text_block_for(dated).meta == ["Judith Leyster", "Dutch · ca. 1635 · Oil on wood"]
+    # No years anywhere: the nationality and the medium.
     bare = item.model_copy(update={"artist_bio": "Dutch"})
     plain = polish.model_copy(update={"artist_note": "Holenderka"})
-    assert text_block_for(bare, plain).meta == ["Judith Leyster", "olej na desce"]
+    assert text_block_for(bare, plain).meta == ["Judith Leyster", "Holenderka · olej na desce"]
+    # Without the Polish note's word: the museum's, in Polish.
+    unsaid = polish.model_copy(update={"artist_note": "1609–1660"})
+    assert text_block_for(item, unsaid).meta[1].startswith("Holender · ")
 
 
 def test_polish_titles_lose_the_artists_name(service: FrameService, fake: FakeAnthropic) -> None:

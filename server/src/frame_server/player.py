@@ -59,7 +59,7 @@ from .library.icloud import only_copy
 from .library.images import Unavailable
 from .library.models import Contour
 from .library.museums import Kind
-from .library.nationality import life_years, note_years
+from .library.nationality import bio_nationality, life_years, note_nationality, note_years, noun
 from .library.photo_text import photo_line, photo_title
 from .library.repo import matches, sent_key
 from .library.search import fill as fill_by_search
@@ -401,13 +401,19 @@ def text_block_for(item: Item, polish: PolishText | None = None) -> TextBlock:
     # The author alone, then date · medium; a work the museum gives no date
     # for (not even "ca. 1660") shows its author's life years instead.
     life = life_years(item.artist_bio) if item.artist_bio else ""
+    # The author's nationality after the name, before the date (Mateusz
+    # 2026-12-21: "po nazwisku, a przed datą podawaj narodowość").
     if polish is not None:
         when = polish.date or item.date_text or note_years(polish.artist_note) or life
-        detail = " · ".join(p for p in (when, polish.medium or item.medium) if p)
+        who = note_nationality(polish.artist_note)
+        if not who and item.artist_bio:
+            who = noun(bio_nationality(item.artist_bio)) or ""
+        detail = " · ".join(p for p in (who, when, polish.medium or item.medium) if p)
         return TextBlock(
             title=polish.title, meta=[m for m in (item.artist, detail) if m], body=polish.frame
         )
-    detail = " · ".join(p for p in (item.date_text or life, item.medium) if p)
+    who = bio_nationality(item.artist_bio) if item.artist_bio else ""
+    detail = " · ".join(p for p in (who, item.date_text or life, item.medium) if p)
     body = item.description or ", ".join(p for p in (item.museum, item.credit) if p)
     return TextBlock(title=item.title, meta=[m for m in (item.artist, detail) if m], body=body)
 
