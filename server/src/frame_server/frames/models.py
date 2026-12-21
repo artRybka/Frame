@@ -9,7 +9,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from ..library import ItemSummary
-from .inked import InkLook
+from .inked import MANNERS, InkLook
 
 Mat = Literal["white", "cream", "grey", "black", "picture", "picture_dark"]
 
@@ -69,6 +69,10 @@ class ExtraFrame(BaseModel):
     #: shows the next work.
     button_next: bool = True
     look: InkLook = Field(default_factory=InkLook)
+    #: The manner its pictures are drawn in (``inked.MANNERS``; "": the
+    #: one frames are drawn in where none was chosen), his by what he saw
+    #: on the frame itself (``ExtraFrames.show_trial``).
+    manner: str = ""
     #: No longer gone by (the inks are their plain fields', always:
     #: ``Calibration.palette``): what an app before 1.145.627 sends and
     #: frames kept before it have.
@@ -83,6 +87,13 @@ class ExtraFrame(BaseModel):
     @classmethod
     def _trimmed(cls, value: Any) -> Any:
         return value.strip() if isinstance(value, str) else value
+
+    @field_validator("manner")
+    @classmethod
+    def _known(cls, value: str) -> str:
+        if value and value not in MANNERS:
+            raise ValueError(f"no such manner: {value!r} (there are {sorted(MANNERS)})")
+        return value
 
 
 class NewFrame(BaseModel):
@@ -110,6 +121,7 @@ class FrameUpdate(BaseModel):
     photo: Show | None = None
     button_next: bool | None = None
     look: InkLook | None = None
+    manner: str | None = None
     inks_mixed: bool | None = None
 
 
@@ -118,7 +130,10 @@ class Drawn(BaseModel):
 
     #: None: no work (a notice, the inks' chart).
     item_id: str | None = None
-    what: Literal["work", "notice", "chart"] = "work"
+    #: "trial": a work in several manners side by side (``manners``, in
+    #: the order of the letters on it).
+    what: Literal["work", "notice", "chart", "trial"] = "work"
+    manners: list[str] = Field(default_factory=list)
     title: str = ""
     etag: str
     drawn_at: str
@@ -157,8 +172,11 @@ class FrameState(BaseModel):
     skip: bool = False
     #: The inks' chart is to be shown at the frame's next call.
     chart: bool = False
-    #: The work to come back to after the chart.
+    #: The work to come back to after the chart (or a trial).
     before_chart: str | None = None
+    #: A trial of these manners is to be shown at the frame's next call
+    #: (``inked.trial``), of the work it shows.
+    trial: list[str] | None = None
     #: When each work was last on *this* frame (its own no-repeat period).
     shown: dict[str, str] = Field(default_factory=dict)
     history: list[str] = Field(default_factory=list)

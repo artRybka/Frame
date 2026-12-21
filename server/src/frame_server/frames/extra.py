@@ -23,7 +23,7 @@ import random
 import secrets
 import shutil
 import threading
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, time, timedelta
 from email.utils import format_datetime
@@ -363,7 +363,7 @@ class ExtraFrames:
             self._load()[frame_id] = new
             self._save()
             state = self.state(frame_id)
-            looks = ("upright", "flipped", "art", "photo", "look")
+            looks = ("upright", "flipped", "art", "photo", "look", "manner")
             if any(getattr(old, k) != getattr(new, k) for k in looks):
                 self._again(new, state)
             elif (old.playlist_id, old.shuffle) != (new.playlist_id, new.shuffle):
@@ -392,12 +392,16 @@ class ExtraFrames:
                 state.queue.insert(0, waiting.item_id)
         if waiting is not None and waiting.what == "chart":
             state.chart = True
-        if state.at_once is None and not state.chart:
+        if waiting is not None and waiting.what == "trial":
+            state.trial = waiting.manners
+        if state.at_once is None and not state.chart and not state.trial:
             current = state.current
             if current is not None and current.what == "work" and current.item_id:
                 state.at_once = current.item_id
             elif current is not None and current.what == "chart":
                 state.chart = True
+            elif current is not None and current.what == "trial":
+                state.trial = current.manners
 
     def _drop_ahead(self, frame_id: str, state: FrameState, back: bool = True) -> None:
         ahead = state.ahead
@@ -431,6 +435,7 @@ class ExtraFrames:
             state.requested = [i for i in state.requested if i != item_id]
             if now:
                 state.chart = False
+                state.trial = None
                 state.at_once = item_id
                 self._drop_ahead(frame_id, state)
             else:
@@ -481,10 +486,43 @@ class ExtraFrames:
                 if current is not None and current.what == "work":
                     state.before_chart = current.item_id
                 state.chart = True
+                state.trial = None
             else:
                 state.chart = False
                 showing = current is not None and current.what == "chart"
                 waiting = state.ahead is not None and state.ahead.what == "chart"
+                if (showing or waiting) and state.before_chart and state.at_once is None:
+                    state.at_once = state.before_chart
+                state.before_chart = None
+            self._drop_ahead(frame_id, state)
+            state.version += 1
+            self._keep(frame_id)
+            return True
+
+    def show_trial(
+        self, frame_id: str, manners: Sequence[str] | None = None, on: bool = True
+    ) -> bool:
+        """The work the frame shows in several manners side by side at its
+        next call (``inked.trial``; ``manners`` None: ``inked.TRIAL``), for
+        him to say which looks right on the frame itself. ``on`` False, or
+        its button once he has looked: back to the work. False: no such
+        frame, or it shows no work to try them on."""
+        with self._lock:
+            if self.get(frame_id) is None:
+                return False
+            state = self.state(frame_id)
+            current = state.current
+            if on:
+                if current is not None and current.what == "work" and current.item_id:
+                    state.before_chart = current.item_id
+                if not state.before_chart:
+                    return False
+                state.trial = list(manners or inked.TRIAL)[:4]
+                state.chart = False
+            else:
+                state.trial = None
+                showing = current is not None and current.what == "trial"
+                waiting = state.ahead is not None and state.ahead.what == "trial"
                 if (showing or waiting) and state.before_chart and state.at_once is None:
                     state.at_once = state.before_chart
                 state.before_chart = None
@@ -533,6 +571,19 @@ class ExtraFrames:
             )
             if not again:
                 self._learn_clock(frame, state, seen, now)
+                shown = state.current
+                if (
+                    shown is not None
+                    and shown.what == "trial"
+                    and shown.taken_at is not None
+                    and seen.wakeup in ("button", "motion")
+                    and state.before_chart
+                    and state.at_once is None
+                    and state.trial is None
+                ):
+                    # Looked at: its button brings the work back.
+                    state.at_once, state.before_chart = state.before_chart, None
+                    self._drop_ahead(frame.id, state)
             if self._change_if_due(frame, state, seen, now):
                 again = False
             current = state.current
@@ -646,7 +697,13 @@ class ExtraFrames:
             wake = min(wake, check)
         seconds = (wake - now).total_seconds()
         current = state.current
-        coming = state.at_once is not None or state.chart or state.skip or frame.id in self._at_once
+        coming = (
+            state.at_once is not None
+            or state.chart
+            or bool(state.trial)
+            or state.skip
+            or frame.id in self._at_once
+        )
         first = current is not None and current.what == "notice"
         if coming or first or seconds < BACK_LATER:
             # A picture is being drawn for it, or its change was due and
@@ -803,12 +860,18 @@ class ExtraFrames:
         base.tone = inked.tuned(base.tone, frame.look)
         return base
 
-    def render(self, frame: ExtraFrame, item: Item) -> inked.Inked:
-        """``item`` drawn for the frame (its original fetched if need be)."""
+    def render(
+        self, frame: ExtraFrame, item: Item, trial: tuple[str, ...] | None = None
+    ) -> inked.Inked:
+        """``item`` drawn for the frame (its original fetched if need be),
+        in the frame's manner; ``trial``: in each of these, side by side."""
         path = self.service.player._original(item, False)
         img = load_image(path.read_bytes())
         settings = self.settings_for(frame, item, img.size)
-        return inked.render(img, settings, self.canvas(frame), self.palette(frame))
+        canvas, palette = self.canvas(frame), self.palette(frame)
+        if trial is not None:
+            return inked.trial(img, settings, canvas, palette, trial or inked.TRIAL)
+        return inked.render(img, settings, canvas, palette, frame.manner)
 
     # -- a work's cut for the frame's shape -----------------------------------
 
@@ -925,14 +988,36 @@ class ExtraFrames:
                 # of its look.
                 if state.current is not None or state.ahead is not None:
                     self._again(frame, state)
+                shown = state.current
+                if (
+                    state.way < inked.TRIAL_FIRST <= inked.WAY
+                    and not frame.manner
+                    and shown is not None
+                    and shown.what == "work"
+                    and shown.item_id
+                    and state.at_once == shown.item_id
+                    and not state.chart
+                ):
+                    # The update that brings the manners: the work it shows
+                    # in four of them first, the work itself at its button.
+                    state.before_chart, state.at_once = shown.item_id, None
+                    state.trial = list(inked.TRIAL)
                 state.way = inked.WAY
                 self._keep(frame_id)
             if state.ahead is not None and self.file(frame_id, "next").is_file():
                 return True
             state.ahead = None
             version = state.version
+            trying = None
+            if state.trial and not state.chart:
+                trying = library.get(state.before_chart) if state.before_chart else None
+                if trying is None:
+                    state.trial = None
+            manners = tuple(state.trial or ())
             if state.chart:
                 item, now, what = None, True, "chart"
+            elif trying is not None:
+                item, now, what = trying, True, "trial"
             else:
                 item, now = self._pick(frame, state, items, in_order, skip)
                 what = "work"
@@ -942,13 +1027,19 @@ class ExtraFrames:
             if now:
                 self._at_once.add(frame_id)
         try:
-            return self._drawn(frame, item, now, what, version)
+            return self._drawn(frame, item, now, what, version, manners)
         finally:
             with self._lock:
                 self._at_once.discard(frame_id)
 
     def _drawn(
-        self, frame: ExtraFrame, item: Item | None, now: bool, what: str, version: int
+        self,
+        frame: ExtraFrame,
+        item: Item | None,
+        now: bool,
+        what: str,
+        version: int,
+        manners: tuple[str, ...] = (),
     ) -> bool | None:
         """The picked work (or the chart) drawn and put to wait (the slow
         half of :meth:`_draw_once`, outside the lock)."""
@@ -958,6 +1049,9 @@ class ExtraFrames:
                 palette = self.kind(frame).palette  # the chart is read against the maker's
                 made = chart.draw(self.canvas(frame), palette)
                 title = "Plansza barw"
+            elif what == "trial":
+                made = self.render(frame, item, manners)
+                title = "Próba wyglądu"
             else:
                 made = self.render(frame, item)
                 title = item.title
@@ -966,8 +1060,13 @@ class ExtraFrames:
                 "frame %s: %s could not be drawn: %s", frame.name, item.id if item else what, err
             )
             with self._lock:
-                self.state(frame_id).last_error = f"{item.title if item else what}: {err}"[:300]
+                state = self.state(frame_id)
+                state.last_error = f"{item.title if item else what}: {err}"[:300]
+                if what == "trial":
+                    state.trial = None  # not tried again by itself
                 self._keep(frame_id)
+            if what == "trial":
+                return False
             return None if item is not None else False  # the next of the line
         data = made.file(self.kind(frame), frame.flipped)
         with self._lock:
@@ -976,7 +1075,9 @@ class ExtraFrames:
             if now_frame is None:
                 return False
             if state.version != version or now_frame != frame:
-                if item is not None and not now and item.id not in state.queue:
+                if what == "trial":
+                    pass  # asked for again, or taken back: nothing of it is kept
+                elif item is not None and not now and item.id not in state.queue:
                     state.queue.insert(0, item.id)  # its turn is not lost
                 elif item is not None and now and state.at_once is None:
                     state.at_once = item.id
@@ -985,9 +1086,11 @@ class ExtraFrames:
             _write(self.file(frame_id, "next"), data)
             _write(self.file(frame_id, "next", "jpg"), made.original_jpeg())
             digest = hashlib.sha256(data).hexdigest()[:20]
+            trying = what == "trial"
             state.ahead = Drawn(
-                item_id=item.id if item is not None else None,
-                what="chart" if item is None else "work",
+                item_id=item.id if item is not None and not trying else None,
+                what="chart" if item is None else "trial" if trying else "work",
+                manners=list(manners) if trying else [],
                 title=title,
                 etag=digest,
                 drawn_at=_iso(utcnow()),
@@ -995,8 +1098,20 @@ class ExtraFrames:
             )
             if item is None:
                 state.chart = False
+            if trying:
+                state.trial = None
             state.last_error = None
             self._keep(frame_id)
+        if what == "trial":
+            log.info(
+                "frame %s: a trial of %s drawn (%s), waits for it",
+                frame.name,
+                item.id if item else "?",
+                ", ".join(
+                    f"{letter} {name}" for letter, name in zip("ABCD", manners, strict=False)
+                ),
+            )
+            return True
         log.info("frame %s: %s drawn, waits for it", frame.name, item.id if item else what)
         return True
 
