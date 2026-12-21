@@ -434,10 +434,22 @@ uv run mypy src
   another layout has other markers (`MARKERS`; `OLD_MARKERS` is told
   of, never read). What a picture is aimed at is the look, not
   the measure (Mateusz 2026-12-20 23:01 UTC: "Obraz po kalibracji. Nie
-  wygląda dobrze."; 23:12: "Nadal wygląda to źle."): the inks beside
-  the frame's own paper (`inked.seen`: the paper is white) and the
-  picture's own darkest and lightest parts for the panel's black and
-  white (`inked.span`). A change of how pictures are drawn there raises
+  wygląda dobrze."; 23:12: "Nadal wygląda to źle."): the picture's own
+  darkest and lightest parts for the panel's black and white
+  (`inked.span`), and every colour as a colour chart beside the panel
+  would measure it wherever its inks can mix it (`tone.map_to_inks`,
+  `gamut.within`): a grey is a grey between the paper's cool tone and
+  the black ink's violet one (`gamut.greys`), white is the bare paper,
+  and a light colour the inks cannot mix gives some of its lightness
+  up for its colour (`gamut.GIVEN`). The inks taken as beside the
+  frame's own paper, as if the eye took that paper for white, were
+  built (1.145.627) and taken out again (2026-12-21 16:06 UTC: "Jest
+  lepiej. Ale na oko - nadal nie jest dobrze."; the frame hangs in a
+  mat, its paper is a cool grey there, and everything light and middle
+  came out towards green, his picture's sand a cold white). A picture
+  of a dither is made smaller in light, never in its coded numbers
+  (the sheet he was shown on 2026-12-20 was, and was too dark and off
+  its hue). A change of how pictures are drawn there raises
   `inked.WAY`: what a frame shows and has waiting is drawn again. A frame that asks without `X-OpenPaper-*` headers is
   somebody looking: nothing of the frame's state changes. In the app each
   has a block of its own on "Ramka" under the main frame's "Następne"

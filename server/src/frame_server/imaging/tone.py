@@ -14,7 +14,7 @@ import numpy as np
 from pydantic import BaseModel, ConfigDict, Field
 
 from .color import FloatArray, linear_to_oklab, oklab_to_linear
-from .gamut import compress_chroma
+from .gamut import compress_chroma, within
 from .palette import Palette
 
 
@@ -87,21 +87,11 @@ def tone_curve(lightness: FloatArray, s: ToneSettings) -> FloatArray:
     return x.astype(np.float32)
 
 
-def map_to_panel(
-    linear: FloatArray,
-    palette: Palette,
-    s: ToneSettings,
-    span: tuple[float, float] | None = None,
-) -> FloatArray:
-    """Source linear RGB (white = 1) -> target linear RGB in perceived panel space.
-    ``span``: the source's OKLab lightnesses that become black and white
-    before anything else (None: 0 and 1, the whole of what a file can say)."""
+def map_to_panel(linear: FloatArray, palette: Palette, s: ToneSettings) -> FloatArray:
+    """Source linear RGB (white = 1) -> target linear RGB in perceived panel space."""
     rgb = linear * np.float32(2.0**s.exposure) if s.exposure else linear
     lab = linear_to_oklab(np.clip(rgb, 0.0, None))
-    lightness = lab[..., 0]
-    if span is not None:
-        lightness = (lightness - np.float32(span[0])) / np.float32(max(span[1] - span[0], 1e-3))
-    light = tone_curve(lightness, s)
+    light = tone_curve(lab[..., 0], s)
 
     if s.compress_range:
         lo, hi = palette.neutral_range()
@@ -110,6 +100,29 @@ def map_to_panel(
     mapped = np.stack([light, lab[..., 1] * s.saturation, lab[..., 2] * s.saturation], axis=-1)
     mapped = compress_chroma(mapped, palette, s.gamut_knee)
     out = oklab_to_linear(mapped)
+    return np.clip(out, 0.0, 1.0).astype(np.float32)
+
+
+def map_to_inks(
+    linear: FloatArray,
+    palette: Palette,
+    s: ToneSettings,
+    span: tuple[float, float] = (0.0, 1.0),
+) -> FloatArray:
+    """Source linear RGB -> what a panel dithered whole to ``palette``'s
+    measured inks is to show of it, in linear RGB as a colour chart beside
+    the panel would measure it. ``span``: the source's OKLab lightnesses
+    that become the panel's black and its white. The colours are the
+    source's own wherever the inks can mix them (:func:`gamut.within`):
+    whoever looks at the panel sees it in the room's light, beside a mat
+    or a wall, and not as if its paper were white."""
+    rgb = linear * np.float32(2.0**s.exposure) if s.exposure else linear
+    lab = linear_to_oklab(np.clip(rgb, 0.0, None))
+    lightness = (lab[..., 0] - np.float32(span[0])) / np.float32(max(span[1] - span[0], 1e-3))
+    lo, hi = palette.neutral_range()
+    light = lo + (hi - lo) * tone_curve(lightness, s)
+    mapped = np.stack([light, lab[..., 1] * s.saturation, lab[..., 2] * s.saturation], axis=-1)
+    out = oklab_to_linear(within(mapped, palette, s.gamut_knee))
     return np.clip(out, 0.0, 1.0).astype(np.float32)
 
 
