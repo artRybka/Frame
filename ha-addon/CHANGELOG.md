@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.145.631
+
+- Tryb „Opis” na ramce: tytuł w podpisie pod dziełem mieści się w jednym wierszu, a autor stoi pod nim.
+- Tryb „Opis”: po nazwisku autora, przed datą, stoi jego narodowość.
+
 ## 1.145.630
 
 - Kolejne ramki: po aktualizacji ramka pokazuje to samo dzieło w czterech wariantach rysowania (A–D), żeby wybrać na oko ten, który wygląda najlepiej. Przycisk z tyłu przywraca dzieło. Domyślnie jasne partie idą do bieli papieru, jak na ramce Samsung.
