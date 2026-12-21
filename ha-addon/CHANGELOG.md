@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.145.627
+
+- Kalibracja farb kolejnej ramki: plansza barw z jednego zdjęcia (na wprost albo pod lekkim kątem), bez obchodzenia ramki i ustawiania narożników.
+- Kolejna ramka rysuje obraz „na wygląd”: farby względem papieru ramki, najciemniejsze i najjaśniejsze miejsce obrazu jako czerń i biel panelu. Plansza barw z samych czystych farb (każda w 4 miejscach); skan planszy w starym układzie kończy się prośbą o nową.
+
 ## 1.145.626
 
 - Ramka nie bierze budzika, który zadzwonił kilka minut wcześniej albo pochodzi ze starego planu, za naciśnięcie przycisku (zbędne przerysowania obrazu).

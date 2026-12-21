@@ -421,7 +421,24 @@ uv run mypy src
   frame's inks as seen (read from a scan of its chart, `frames/chart.py`,
   or its maker's), written in the panel's ink codes as a 4-bit top-down
   BMP of the panel's native size: anything else the firmware dithers
-  again its own way. A frame that asks without `X-OpenPaper-*` headers is
+  again its own way. The inks are their chart's plain fields' and mix as
+  light (two photographs of his frame with a colour chart on it bore
+  that out to a few hundredths, EXPERIMENTS P4; a chequer of two inks
+  through a phone's camera does not, and the chart has none: Mateusz
+  2026-12-20 23:30 UTC, "może warto je usunąć z tablicy próbnej i
+  powiększyć (albo powielić dla uśrednienia gdy światło nie jest
+  jednolite na zdjęciu testowym)"). Each ink has four fields in pairs
+  across the chart's middle and the paper five (`chart._inks`): the
+  light across the chart is taken out by the paper's and an ink is the
+  two of its fields in the middle (`_leaning`, `_middle`). A chart of
+  another layout has other markers (`MARKERS`; `OLD_MARKERS` is told
+  of, never read). What a picture is aimed at is the look, not
+  the measure (Mateusz 2026-12-20 23:01 UTC: "Obraz po kalibracji. Nie
+  wygląda dobrze."; 23:12: "Nadal wygląda to źle."): the inks beside
+  the frame's own paper (`inked.seen`: the paper is white) and the
+  picture's own darkest and lightest parts for the panel's black and
+  white (`inked.span`). A change of how pictures are drawn there raises
+  `inked.WAY`: what a frame shows and has waiting is drawn again. A frame that asks without `X-OpenPaper-*` headers is
   somebody looking: nothing of the frame's state changes. In the app each
   has a block of its own on "Ramka" under the main frame's "Następne"
   and a page built as the main frame's (`Views/Frames/`), and wherever a
@@ -429,12 +446,17 @@ uv run mypy src
   (`ExtraFramesMenu`). A frame's inks are measured wholly on its
   "Kalibracja farb" (Mateusz 2026-12-20 12:38 UTC: "Kalibrację barw w
   całości przeprowadź w karcie kalibracja farb. Pomiń dodawanie do
-  galerii etc."): the chart is scanned from there (`OwnWorkFlow`'s
-  `chart`: no description, no choice of how light, no pair with the
-  flash, the room's light not taken out), the finished scan goes with
-  `no_work` and is read by its token (`OwnWorks.given`,
-  `ExtraFrames.read_inks`): it is never a work of his nor in his
-  collection. A work has a cut of its own for a further frame's shape
+  galerii etc."): the chart is photographed from there (`OwnWorkFlow`'s
+  `chart`: no description, no choice of how light, the room's light not
+  taken out), in one photograph from the front or a little from the
+  side (`OwnScanView.slight`), with none from the sides, nothing made
+  one and no corners of his: the chart is found by the markers in its
+  corners (`chart._found`; Mateusz 2026-12-20 22:33 UTC: "Trzeba
+  zostawić zdjęcie na wprost lub pod lekkim kątem. bez składania z
+  bocznymi. Myślę że kadrowanie może zrobić automat po znacznika w
+  narożnych planszy."). The photograph goes with `no_work` and is read
+  by its token (`OwnWorks.given`, `ExtraFrames.read_inks`): it is never
+  a work of his nor in his collection. A work has a cut of its own for a further frame's shape
   (Mateusz 2026-12-20 17:42 UTC: "Brakuje mi opcji kadrowania pod te
   proporcje ramki."): kept with the work by the canvas's shape
   (`frames.extra.shape`: "3x4", "4x3") beside the main frame's cuts in

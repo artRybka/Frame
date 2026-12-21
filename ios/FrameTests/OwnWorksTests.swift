@@ -634,6 +634,12 @@ final class OwnWorksTests: XCTestCase {
         XCTAssertEqual(OwnScanView.first(front.map { CGPoint(x: 0.5 + ($0.x - 0.5) / 2, y: 0.5 + ($0.y - 0.5) / 2) }), .nearer)
         XCTAssertEqual(OwnScanView.first(front.map { CGPoint(x: $0.x - 0.2, y: $0.y) }), .farther)
         XCTAssertEqual(OwnScanView.first(OwnScanView.seen(front, from: -12)), .straight)
+        // A further frame's chart of inks is taken a little from the side
+        // too (Mateusz 2026-12-20 22:33 UTC: "zdjęcie na wprost lub pod
+        // lekkim kątem"), and from no further.
+        XCTAssertEqual(OwnScanView.first(OwnScanView.seen(front, from: -12), askew: OwnScanView.slight), .hold)
+        XCTAssertEqual(OwnScanView.first(OwnScanView.seen(front, from: 15), askew: OwnScanView.slight), .hold)
+        XCTAssertEqual(OwnScanView.first(OwnScanView.seen(front, from: -30), askew: OwnScanView.slight), .straight)
         let leaning = [CGPoint(x: 0.2, y: 0.3), CGPoint(x: 0.8, y: 0.3), CGPoint(x: 0.74, y: 0.7), CGPoint(x: 0.26, y: 0.7)]
         XCTAssertEqual(OwnScanView.first(leaning), .level)
         // The phone says itself how it leans: with its top and bottom

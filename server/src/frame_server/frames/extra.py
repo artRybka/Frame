@@ -189,25 +189,20 @@ class Calibration:
     def __init__(self, path: Path) -> None:
         self.path = path
 
-    def palette(self, mixed: bool = False) -> Palette | None:
-        """The inks by their plain fields; ``mixed``: as they tell the
-        chart's mixed fields best, where that was read."""
+    def palette(self) -> Palette | None:
+        """The inks by their plain fields. The inks that told the chart's
+        mixed fields best were his to try until 1.145.627 and are kept in
+        the file for the record alone: a chequer of single dots through a
+        phone's camera is not how a dither's mixes look (they gave his
+        frame a violet black, 2026-12-20), and the plain inks mixing as
+        light are (docs/EXPERIMENTS.md P4)."""
         if not self.path.is_file():
             return None
         try:
-            kept = json.loads(self.path.read_text())
-            if mixed and kept.get("mixed"):
-                return Palette.from_json(kept["mixed"])
-            return Palette.from_json(kept["palette"])
+            return Palette.from_json(json.loads(self.path.read_text())["palette"])
         except (ValueError, KeyError, OSError) as err:
             log.warning("frame inks at %s unreadable: %s", self.path, err)
             return None
-
-    def has_mixed(self) -> bool:
-        try:
-            return bool(self.path.is_file() and json.loads(self.path.read_text()).get("mixed"))
-        except (ValueError, OSError):
-            return False
 
     def at(self) -> str | None:
         if not self.path.is_file():
@@ -272,7 +267,7 @@ class ExtraFrames:
         return self.kind(frame).canvas(frame.upright)
 
     def palette(self, frame: ExtraFrame) -> Palette:
-        read = self._calibration(frame.id).palette(frame.inks_mixed)
+        read = self._calibration(frame.id).palette()
         return read or self.kind(frame).palette
 
     def _calibration(self, frame_id: str) -> Calibration:
@@ -368,7 +363,7 @@ class ExtraFrames:
             self._load()[frame_id] = new
             self._save()
             state = self.state(frame_id)
-            looks = ("upright", "flipped", "art", "photo", "look", "inks_mixed")
+            looks = ("upright", "flipped", "art", "photo", "look")
             if any(getattr(old, k) != getattr(new, k) for k in looks):
                 self._again(new, state)
             elif (old.playlist_id, old.shuffle) != (new.playlist_id, new.shuffle):
@@ -924,6 +919,14 @@ class ExtraFrames:
             if self.get(frame_id) != frame:
                 return None
             state = self.state(frame_id)
+            if state.way != inked.WAY:
+                # Drawn the way of an earlier release: what the frame shows
+                # and what waits for it are drawn again, as after a change
+                # of its look.
+                if state.current is not None or state.ahead is not None:
+                    self._again(frame, state)
+                state.way = inked.WAY
+                self._keep(frame_id)
             if state.ahead is not None and self.file(frame_id, "next").is_file():
                 return True
             state.ahead = None
@@ -1113,10 +1116,8 @@ class ExtraFrames:
             "item_id": source.id if source is not None else None,
             "bright": bright,
             "palette": reading.palette.to_json(),
-            "mixed": reading.mixed.to_json() if reading.mixed is not None else None,
             "plain": {name: list(rgb) for name, rgb in reading.plain.items()},
             "off": reading.off,
-            "fitted": reading.fitted,
             "warnings": reading.warnings,
         }
         with self._lock:
@@ -1126,11 +1127,10 @@ class ExtraFrames:
             self._after_chart(frame, state)
             self._keep(frame_id)
         log.info(
-            "frame %s: its inks read from %s (off %.4f, %s): %s",
+            "frame %s: its inks read from %s (an ink's fields %.4f apart at most): %s",
             frame.name,
             of,
             reading.off,
-            "its mixed fields agree" if reading.fitted else "its mixed fields lie apart",
             ", ".join(f"{c.name} {c.perceived}" for c in reading.palette.colors),
         )
         _write(self._dir(frame_id) / CHART_SCAN, scanned)
@@ -1266,7 +1266,6 @@ class ExtraFrames:
             battery_low=low,
             battery_level=level,
             calibrated_at=self._calibration(frame.id).at(),
-            inks_mixed_read=self._calibration(frame.id).has_mixed(),
             inks=[InkSwatch(name=c.name, rgb=c.perceived) for c in palette.colors],
             last_error=state.last_error,
         )

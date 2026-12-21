@@ -100,7 +100,12 @@ struct OwnCamera: View {
     /// What is scanned is a further frame's chart of inks
     /// (`OwnWorkFlow.Mode.chart`): the camera says so over its picture,
     /// promises no evening of the light (none is done of a chart) and
-    /// takes no photograph out of Photos.
+    /// takes no photograph out of Photos. And its one photograph is the
+    /// scan (Mateusz 2026-12-20 22:33 UTC: "Trzeba zostawić zdjęcie na
+    /// wprost lub pod lekkim kątem. bez składania z bocznymi."): none
+    /// from the sides, nothing made one, the frame's glass seen a little
+    /// from the side where it shines from the front (`OwnScanView.slight`),
+    /// and the shutter his from the start.
     var inks = false
     /// The server is looking at the photograph: it stays, frozen, under a word.
     var finding: UIImage? = nil
@@ -237,13 +242,20 @@ struct OwnCamera: View {
         look.manual = manual
         look.dim = dim
         look.uneven = uneven && !inks
+        look.inks = inks
         look.quarter = quarter
         guard scan != nil else {
             look.several = several
             look.live = outline == nil ? nil : shown.corners ?? outline
             look.chart = chart == nil ? nil : charted.corners ?? chart
             look.down = OwnScanView.down(guide.lean)
-            look.advice = OwnScanView.first(upright, aspect: aspect, lean: guide.lean, metres: metres, least: least)
+            look.advice = OwnScanView.first(
+                upright, aspect: aspect, lean: guide.lean, metres: metres, least: least,
+                askew: inks ? OwnScanView.slight : OwnScanView.askew
+            )
+            // (A frame's chart with the colour chart beside it need not
+            // fill the picture: its fields are read from their middles.)
+            if inks, look.advice == .nearer { look.advice = .hold }
             return look
         }
         look.left = arc.done(left: true)
@@ -367,7 +379,7 @@ struct OwnCamera: View {
     private var pairing: Bool { pinning && OwnPair.takes && !walled }
 
     /// The shutter shows: no camera (the demo), or the work is not found.
-    private var byHand: Bool { manual || access != .ready }
+    private var byHand: Bool { manual || access != .ready || inks }
 
     var body: some View {
         ZStack {
@@ -409,6 +421,14 @@ struct OwnCamera: View {
         }
         .onChange(of: guide.slipped) { _, now in
             if now { slip() }
+        }
+        .onChange(of: finding == nil) { _, free in
+            // A frame's chart of inks was not read from its photograph:
+            // another is taken as the first was, with the camera that
+            // one began with.
+            guard free, inks, scan == nil, access == .ready else { return }
+            camera.afresh()
+            rest()
         }
         .sensoryFeedback(.impact(weight: .medium), trigger: look.matched) { _, now in now }
         .task {
@@ -486,8 +506,8 @@ struct OwnCamera: View {
             .buttonBorderShape(.circle)
             .accessibilityLabel(scan == nil ? "Zamknij" : "Od nowa")
             Spacer()
-            if finding == nil, access == .ready || scan != nil {
-                Text(bound: inks ? "Plansza barw · krok \(number) z 2" : "Krok \(number) z 2")
+            if finding == nil, access == .ready || scan != nil || inks {
+                Text(bound: inks ? "Plansza barw" : "Krok \(number) z 2")
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(.white)
                     .padding(.horizontal, 14)
@@ -544,7 +564,7 @@ struct OwnCamera: View {
                 OwnScanOverlay(
                     look: look, holding: shooting ? nil : holdSince, taking: quiet ? nil : taking, coming: coming
                 )
-            } else if finding == nil, demo != nil {
+            } else if finding == nil, demo != nil, !inks {
                 // Without a camera (the demo): where they are taken from.
                 OwnScanPlan(
                     front: scan != nil, left: arc.done(left: true), right: arc.done(left: false),
@@ -1027,6 +1047,15 @@ struct OwnCamera: View {
                 outline: seen.map { $0.map { [Double($0.x), Double($0.y)] } }, raw: file != nil ? raw : nil,
                 chart: chart.map { $0.map { [Double($0.x), Double($0.y)] } }
             )
+            if inks {
+                // A frame's chart of inks: this photograph is the scan.
+                var only = shots
+                only.trace = trace
+                began = nil
+                rest()
+                took(only)
+                return
+            }
             withAnimation(.easeInOut(duration: 0.25)) { scan = shots }
             if OwnArSession.supported {
                 pin()

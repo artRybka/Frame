@@ -7,6 +7,18 @@ a plain Floyd-Steinberg against the inks' nominal colours: so the whole
 canvas is brought into the panel's range and gamut and dithered here,
 against the inks as they were measured on that very frame, and written in
 the inks' codes (dither against *perceived*, write *device*).
+
+What the panel shows of such a file is its inks mixing as light, the
+plain fields of its chart for their colours: two photographs of a
+picture on his OpenPaper L with a colour chart laid on it (2026-12-20,
+docs/EXPERIMENTS.md P4) came within a few hundredths of what was aimed
+at, part for part. What looked wrong was the aim (Mateusz 2026-12-20
+23:01 UTC: "Obraz po kalibracji. Nie wygląda dobrze."; 23:12: "Nadal
+wygląda to źle."): every colour as a colour chart would measure it, on
+a paper that is a cool grey and between a black and a white a tenth of
+the light apart. So the inks are taken as they are looked at
+(:func:`seen`) and the picture's own darkest and lightest parts are
+the panel's black and white (:func:`span`).
 """
 
 from __future__ import annotations
@@ -19,11 +31,11 @@ from PIL import Image
 from pydantic import BaseModel, ConfigDict, Field
 
 from ..imaging.bands import by_rows
-from ..imaging.color import linear_to_u8, u8_to_linear
+from ..imaging.color import linear_to_oklab, linear_to_u8, u8_to_linear
 from ..imaging.filters import sharpen
 from ..imaging.layout import Fit, load_image
 from ..imaging.mat import is_dark, paint_mat
-from ..imaging.palette import Palette
+from ..imaging.palette import Palette, PaletteColor
 from ..imaging.pipeline import (
     LayoutSettings,
     RenderSettings,
@@ -89,6 +101,61 @@ def tuned(tone: ToneSettings, look: InkLook) -> ToneSettings:
     )
 
 
+#: How pictures are drawn here: raised with every change of it, and what
+#: a frame shows or has waiting drawn an earlier way is drawn again
+#: (``FrameState.way``).
+WAY = 2
+
+#: The picture's lightness (OKLab) that few of its parts are under and
+#: few over, in hundredths of them: its darkest and its lightest.
+DARKEST, LIGHTEST = 1.0, 99.0
+#: The panel's black is a little under the picture's darkest and its
+#: white a little over its lightest: what is drawn there stays drawn.
+UNDER, OVER = 0.9, 0.02
+#: A picture with nothing dark is not given a black, nor one with nothing
+#: light a white: black is at most this light in the picture and white at
+#: least this light (a pale watercolour stays pale, a nocturne dark).
+BLACK_MOST, WHITE_LEAST = 0.30, 0.80
+
+_LUMA = np.array([0.2126, 0.7152, 0.0722])
+
+
+def seen(palette: Palette) -> Palette:
+    """``palette``'s inks as they are looked at on the frame: the eye
+    takes its paper for white, so each ink is what it is beside that
+    paper (each channel of light over the paper's, at the paper's level).
+    A grey is then the white ink with the black one, and no longer the
+    white ink strewn with red dots against the paper's own cool tone: on
+    his OpenPaper L that took a fifth of the red ink a light part had
+    and the colour out of everything light."""
+    light = palette.perceived_linear().astype(np.float64)
+    white = light[palette.white_index()]
+    level = float(white @ _LUMA)
+    beside = np.clip(light * (level / np.maximum(white, 1e-3)), 0.0, 1.0)
+    as_u8 = linear_to_u8(beside.astype(np.float32))
+    return Palette(
+        name=f"{palette.name}-seen",
+        source=palette.source,
+        colors=tuple(
+            PaletteColor(c.name, c.device, (int(v[0]), int(v[1]), int(v[2])))
+            for c, v in zip(palette.colors, as_u8, strict=True)
+        ),
+    )
+
+
+def span(linear: np.ndarray, picture: np.ndarray | None = None) -> tuple[float, float]:
+    """The lightnesses (OKLab) of ``linear`` that become the panel's black
+    and its white: the picture's own darkest and lightest parts
+    (``picture``: where on the canvas it is, None the whole of it). A
+    panel whose black is a tenth of its white has no light to leave
+    unused under a picture's darkest part."""
+    light = linear_to_oklab(np.ascontiguousarray(linear[::4, ::4]))[..., 0]
+    if picture is not None and picture[::4, ::4].any():
+        light = light[picture[::4, ::4]]
+    darkest, lightest = (float(v) for v in np.percentile(light, [DARKEST, LIGHTEST]))
+    return min(UNDER * darkest, BLACK_MOST), max(min(lightest + OVER, 1.0), WHITE_LEAST)
+
+
 @dataclass
 class Inked:
     #: The canvas as it is looked at: indices into ``palette``.
@@ -120,8 +187,8 @@ class Inked:
         return out.getvalue()
 
     def simulated(self) -> Image.Image:
-        """About how the panel shows it: the measured inks, with the
-        panel's white as the screen's (the eye takes the paper for white)."""
+        """About how the panel shows it: the inks as they are looked at
+        (:func:`seen`), with the panel's white as the screen's."""
         return simulated(self.indices, self.palette)
 
 
@@ -138,14 +205,16 @@ def render(
     palette: Palette,
 ) -> Inked:
     """``source`` framed on ``canvas`` as ``settings`` say and dithered to
-    ``palette``'s inks, lettering and the mat's crease in pure ink."""
+    ``palette``'s inks as they are looked at (:func:`seen`), lettering and
+    the mat's crease in pure ink."""
     s = settings
     linear, plan = _compose_one(load_image(source), s, canvas=canvas)
-    pal = palette.subset(s.inks)
+    pal = seen(palette).subset(s.inks)
     original = linear.copy()
     paint_mat(original, plan, palette.nominal(), s.layout.mat)
+    ends = span(linear, ~plan.mat_mask())
     linear = sharpen(linear, s.sharpen)
-    target = by_rows(lambda part: map_to_panel(part, pal, s.tone), linear)
+    target = by_rows(lambda part: map_to_panel(part, pal, s.tone, ends), linear)
     board = paint_mat(target, plan, pal, s.layout.mat)
     dark_board = board is not None and is_dark(board, pal)
     indices = _dither(target, pal, s.dither)
