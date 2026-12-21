@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.145.628
+
+- Kolejne ramki: obraz bez zielonkawego nalotu. Barwy są rysowane tak, jak widać je w pokoju obok passe-partout, jasne ciepłe partie zachowują kolor. Po aktualizacji ramka sama dostanie obraz narysowany od nowa.
+
 ## 1.145.627
 
 - Kalibracja farb kolejnej ramki: plansza barw z jednego zdjęcia (na wprost albo pod lekkim kątem), bez obchodzenia ramki i ustawiania narożników.

@@ -29,8 +29,8 @@ from frame_server.frames.extra import (
 )
 from frame_server.frames.kinds import INK_CODES, OPENPAPER_L
 from frame_server.frames.models import Show
-from frame_server.imaging import brightness
-from frame_server.imaging.color import linear_to_u8, u8_to_linear
+from frame_server.imaging import brightness, gamut
+from frame_server.imaging.color import linear_to_oklab, linear_to_u8, u8_to_linear
 from frame_server.imaging.layout import Crop, Fit, Orientation, canvas_size
 from frame_server.imaging.palette import Palette, PaletteColor
 from frame_server.imaging.pipeline import LayoutSettings, RenderSettings, plan_for
@@ -161,24 +161,59 @@ def _filling() -> RenderSettings:
     return settings
 
 
-def test_the_inks_are_taken_as_they_are_looked_at() -> None:
-    """Mateusz 2026-12-20 23:01 UTC, of the frame after its inks were
-    read: "Obraz po kalibracji. Nie wygląda dobrze."."""
-    beside = inked.seen(HIS)
-    white = beside.colors[beside.white_index()].perceived
-    assert white[0] == white[1] == white[2]  # the paper is white
-    assert [c.device for c in beside.colors] == [c.device for c in HIS.colors]
-    # Its other inks are what they are beside that paper: a paper low in
-    # red has every ink redder than a colour chart measures it.
-    for was, now in zip(HIS.colors, beside.colors, strict=True):
-        assert now.perceived[0] >= was.perceived[0] and now.perceived[2] <= was.perceived[2]
-    # A light grey is the paper with a few dark dots: against the inks as
-    # measured a fifth of it was red ones, to take the paper's tone out.
-    grey = Image.new("RGB", (900, 1200), (200, 200, 200))
-    grey.paste((120, 120, 120), (0, 0, 900, 200))  # something darker: the grey is no white
-    made = inked.render(grey, _filling(), KIND.canvas(True), HIS)
-    light = _shares(made.indices[600:1400, 200:1000], HIS)
-    assert light["white"] > 0.9 and light["red"] < 0.02, light
+def _shown(indices: np.ndarray, palette: Palette) -> np.ndarray:
+    """What a colour chart beside the panel would measure of ``indices``
+    (OKLab): its inks mix as light."""
+    light = palette.perceived_linear()[indices].reshape(-1, 3).mean(axis=0)
+    return np.asarray(linear_to_oklab(light.astype(np.float32)), dtype=float)
+
+
+def _patches(*colours: tuple[int, int, int]) -> Image.Image:
+    """Bars of ``colours`` side by side, each 300 wide."""
+    img = Image.new("RGB", (300 * len(colours), 4 * 100 * len(colours)))
+    for k, colour in enumerate(colours):
+        img.paste(colour, (300 * k, 0, 300 * (k + 1), img.height))
+    return img
+
+
+def test_a_colour_is_aimed_at_as_it_is_seen_in_the_room() -> None:
+    """Mateusz 2026-12-21 16:06 UTC, of 1.145.627 (the inks taken as
+    beside the panel's own paper): "Jest lepiej. Ale na oko - nadal nie
+    jest dobrze." The frame hangs in a mat, and beside it its paper is a
+    cool grey: every light and middle part was off towards green."""
+    light, ab = gamut.greys(HIS)
+    inks = HIS.perceived_oklab()
+    # The lightest there is is the bare paper and the darkest the black
+    # ink, each with its own tone; between them a grey is a grey.
+    assert np.allclose(ab[-1], inks[HIS.white_index(), 1:], atol=2e-3)
+    assert np.allclose(ab[0], inks[HIS.black_index(), 1:], atol=2e-3)
+    middle = (light > 0.5) & (light < 0.7)
+    assert np.abs(ab[middle]).max() < 1e-3
+    # Dark, a middle grey, a tan, the sand of his picture, white.
+    bars = _patches(
+        (30, 30, 30), (128, 128, 128), (170, 150, 110), (240, 213, 170), (255, 255, 255)
+    )
+    made = inked.render(bars, _filling(), KIND.canvas(True), HIS)
+    bar = [made.indices[200:1400, 240 * k + 40 : 240 * k + 200] for k in range(5)]
+    grey, tan, sand = (_shown(part, HIS) for part in bar[1:4])
+    assert np.hypot(grey[1], grey[2]) < 0.006, grey
+    # The tan is the tan's own colour (beside its paper the frame had it
+    # greener by 0.015 and more).
+    wanted = np.asarray(linear_to_oklab(u8_to_linear(np.array([170, 150, 110], dtype=np.uint8))))
+    assert np.hypot(tan[1] - wanted[1] * 1.05, tan[2] - wanted[2] * 1.05) < 0.008, (tan, wanted)
+    # The sand keeps a warm colour and pays for it in lightness: at its
+    # own lightness it was the paper with a few dots, a cold white.
+    assert sand[1] > 0.0 and sand[2] > 0.02, sand
+    paper = inks[HIS.white_index()]
+    assert paper[0] - 0.12 < sand[0] < paper[0] - 0.03, (sand, paper)
+    # White is the bare paper, not dotted to take its tone out.
+    assert _shares(bar[4], HIS)["white"] > 0.95, _shares(bar[4], HIS)
+    # Black and white ink alone: what is between the two, nothing else asked for.
+    alone = HIS.subset(["black", "white"])
+    only = gamut.within(np.array([[0.6, 0.05, 0.02]], dtype=np.float32), alone, 0.75)
+    assert abs(float(only[0, 0]) - 0.6) < 1e-6
+    line = gamut.greys(alone)
+    assert np.allclose(only[0, 1:], [np.interp(0.6, line[0], line[1][:, k]) for k in (0, 1)])
 
 
 def test_a_pictures_darkest_is_the_panels_black_and_its_lightest_its_white() -> None:

@@ -14,10 +14,18 @@ from functools import lru_cache
 
 import numpy as np
 
-from .color import FloatArray, oklab_to_linear
+from .color import FloatArray, linear_to_oklab, oklab_to_linear
 from .palette import Palette
 
 _EPS = 1e-6
+
+#: Where in a palette's range, from its black (0) to its white (1), a
+#: light colour its inks cannot mix is drawn down to (:func:`within`).
+MIDDLE = 0.55
+#: How much of that way down a light colour is let for its colour's
+#: sake: 0 keeps its lightness and gives its colour up, 1 goes all the
+#: way to the middle.
+GIVEN = 0.5
 
 
 def hull_planes(points: FloatArray) -> tuple[FloatArray, FloatArray]:
@@ -109,3 +117,90 @@ def compress_chroma(lab: FloatArray, palette: Palette, knee: float) -> FloatArra
         new_ratio = np.where(ratio <= knee, ratio, knee + span * np.tanh((ratio - knee) / span))
     scale = np.where(chroma > 1e-6, new_ratio * limit / np.maximum(chroma, 1e-6), 0.0)
     return np.stack([light, a * scale, b * scale], axis=-1).astype(np.float32)
+
+
+@lru_cache(maxsize=16)
+def greys(palette: Palette, n_light: int = 64) -> tuple[FloatArray, FloatArray]:
+    """(lightnesses, (a, b) at each): from the palette's black to its
+    white, what its inks can mix nearest to a grey.
+
+    Neither end of a panel is a grey (a Spectra 6's paper is a cool one,
+    its black leans to violet), and a grey itself is to be mixed only
+    between the two: the lightest and the darkest parts of a picture have
+    to take the paper's and the black's own tone, everything between them
+    is a grey as a colour chart would measure it."""
+    inks = palette.perceived_linear()
+    planes = hull_planes(inks)
+    lo, hi = palette.neutral_range()
+    light = np.linspace(lo, hi, n_light, dtype=np.float32)
+    # Black to white straight: where no grid point is among the mixes
+    # (the ends, a palette with no volume), and never further from a grey.
+    share = np.linspace(0.0, 1.0, 257, dtype=np.float32)[:, None]
+    black, white = inks[palette.black_index()], inks[palette.white_index()]
+    line = linear_to_oklab((black + (white - black) * share).astype(np.float32))
+    out = np.stack([np.interp(light, line[:, 0], line[:, k]) for k in (1, 2)], axis=-1).astype(
+        np.float32
+    )
+    if len(planes[0]) < 4:
+        return light, out
+    step = np.linspace(-0.06, 0.06, 241, dtype=np.float32)
+    a, b = np.meshgrid(step, step, indexing="ij")
+    chroma = np.hypot(a, b)
+    for i, at in enumerate(light):
+        ok = inside(oklab_to_linear(np.stack([np.full_like(a, at), a, b], axis=-1)), planes)
+        if ok.any():
+            k = int(np.argmin(np.where(ok, chroma, np.inf)))
+            if chroma.flat[k] < np.hypot(*out[i]):
+                out[i] = (a.flat[k], b.flat[k])
+    return light, out
+
+
+def within(lab: FloatArray, palette: Palette, knee: float, given: float = GIVEN) -> FloatArray:
+    """OKLab colours brought to what ``palette``'s inks can mix, the
+    colours as they are measured and not as beside the panel's paper.
+
+    A grey is the panel's own nearest to one at its lightness
+    (:func:`greys`), so white is the bare paper and black the black ink.
+    A colour the inks cannot mix goes towards that grey; a light one
+    towards a grey a little darker (``given`` of the way to the range's
+    :data:`MIDDLE`), giving up some of its lightness to keep its colour:
+    the paper is the lightest there is and a cool grey, and a warm light
+    colour drawn at its own lightness is that paper with a few dots.
+    ``knee`` as in :func:`compress_chroma`.
+    """
+    light, ab = greys(palette)
+    lo, hi = float(light[0]), float(light[-1])
+
+    def grey(at: FloatArray) -> FloatArray:
+        return np.stack([np.interp(at, light, ab[:, k]) for k in (0, 1)], axis=-1).astype(
+            np.float32
+        )
+
+    at = np.clip(lab[..., 0], lo, hi)
+    own = grey(at)
+    want = np.stack([at, lab[..., 1] + own[..., 0], lab[..., 2] + own[..., 1]], axis=-1)
+    planes = hull_planes(palette.perceived_linear())
+    if len(planes[0]) < 4:  # no volume: black, white and what is between
+        return np.concatenate([at[..., None], own], axis=-1).astype(np.float32)
+    middle = lo + MIDDLE * (hi - lo)
+    down = np.where(at > middle, at - given * (at - middle), at).astype(np.float32)
+    centre = np.concatenate([down[..., None], grey(down)], axis=-1)
+    way = want - centre
+    # How far along the way from the grey the inks reach, looked for a
+    # little past the colour itself (the knee starts before the edge).
+    far = 1.0 / knee if 0.0 < knee < 1.0 else 1.0
+    near = np.zeros(at.shape, dtype=np.float32)
+    beyond = np.full(at.shape, far, dtype=np.float32)
+    for _ in range(16):
+        mid = (near + beyond) / 2
+        ok = inside(oklab_to_linear(centre + way * mid[..., None]), planes)
+        near = np.where(ok, mid, near)
+        beyond = np.where(ok, beyond, mid)
+    edge = np.maximum(near, 1e-4)
+    ratio = 1.0 / edge
+    if knee >= 1 or knee <= 0:
+        new_ratio = np.minimum(ratio, 1.0)
+    else:
+        rest = 1.0 - knee
+        new_ratio = np.where(ratio <= knee, ratio, knee + rest * np.tanh((ratio - knee) / rest))
+    return (centre + way * (new_ratio * edge)[..., None]).astype(np.float32)
