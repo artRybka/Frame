@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.145.629
+
+- Nocny strażnik katalogu znów działa: od 19.12 padał na nowej wersji biblioteki `tokenizers` (1.0), która zmieniła sposób dzielenia tekstu. Serwer zostaje przy wersji 0.x.
+
 ## 1.145.628
 
 - Kolejne ramki: obraz bez zielonkawego nalotu. Barwy są rysowane tak, jak widać je w pokoju obok passe-partout, jasne ciepłe partie zachowują kolor. Po aktualizacji ramka sama dostanie obraz narysowany od nowa.
