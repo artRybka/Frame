@@ -161,6 +161,26 @@ def test_description_of_nearly_the_frames_shape(size, canvas, kind) -> None:
         assert text.turned == (size[0] / size[1] < 16 / 9)
 
 
+def test_description_caption_keeps_its_title_on_one_line() -> None:
+    """Mateusz 2026-12-21: the title on one line, the author under it."""
+    from frame_server.imaging.layout import Lettering
+    from frame_server.imaging.text import lettering_mask
+
+    block = TextBlock(
+        title="Odpłynięcie dygnitarza z Middelburga",
+        meta=["Adriaen Pietersz van de Venne", "1615 · olej na desce"],
+    )
+    for turned in (False, True):
+        rect = (2392, 48, 120, 1344) if turned else (48, 1272, 2464, 120)
+        mask = lettering_mask(CANVAS, Lettering(rect, turned=turned, brief=True), block)
+        x, y, w, h = rect
+        across = mask[y : y + h, x : x + w].any(axis=0 if turned else 1)
+        runs = np.flatnonzero(np.diff(np.concatenate([[0], across.astype(int), [0]])))
+        assert len(runs) // 2 == 2  # two lines: the title and the credit
+        lead, trail = runs[0], len(across) - runs[-1]
+        assert abs(lead - trail) <= 4  # in the middle of the strip
+
+
 def test_description_has_no_margin_of_its_own() -> None:
     """The owner's passe-partout width does not change "Opis" (2026-12-17)."""
     at = [plan_layout((750, 1000), CANVAS, Fit.DESCRIPTION, margin=m) for m in (0, 0.05, 0.2)]

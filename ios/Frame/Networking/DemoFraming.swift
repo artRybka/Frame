@@ -77,7 +77,10 @@ enum DemoFraming {
             let meta = [item.photoLine, item.photo?.contributor ?? ""].filter { !$0.isEmpty }
             return TextBlock(title: item.displayTitle, meta: meta)
         }
-        let detail = [item.dateText, item.medium].filter { !$0.isEmpty }.joined(separator: " · ")
+        // The author's nationality before the date (player.text_block_for: the museum's own word).
+        let head = item.artistBio.split(whereSeparator: { ",(;".contains($0) }).first.map { $0.trimmingCharacters(in: .whitespaces) } ?? ""
+        let who = head.isEmpty || head.contains(where: \.isNumber) ? "" : head
+        let detail = [who, item.dateText, item.medium].filter { !$0.isEmpty }.joined(separator: " · ")
         let body = item.description.isEmpty
             ? [item.museum, item.credit].filter { !$0.isEmpty }.joined(separator: ", ")
             : item.description
@@ -463,7 +466,7 @@ enum DemoFraming {
                 let block = lettering.brief ? brief(art.text) : art.text
                 let rect = lettering.rect
                 guard lettering.turned else {
-                    drawText(block, in: rect, canvas: size, white: white)
+                    drawText(block, in: rect, canvas: size, white: white, caption: lettering.brief)
                     continue
                 }
                 // A quarter turn: the lines run up the strip, read from the bottom.
@@ -471,7 +474,7 @@ enum DemoFraming {
                 cg.saveGState()
                 cg.translateBy(x: rect.minX, y: rect.maxY)
                 cg.rotate(by: -.pi / 2)
-                drawText(block, in: CGRect(x: 0, y: 0, width: rect.height, height: rect.width), canvas: size, white: white)
+                drawText(block, in: CGRect(x: 0, y: 0, width: rect.height, height: rect.width), canvas: size, white: white, caption: lettering.brief)
                 cg.restoreGState()
             }
         }
@@ -683,10 +686,12 @@ enum DemoFraming {
 
     /// A museum wall text on the mat (text.py): serif title (up to three
     /// lines), the artist and date, a short rule, then as many whole sentences as fit.
-    private static func drawText(_ block: TextBlock, in full: CGRect, canvas: CGSize, white: Bool) {
+    private static func drawText(_ block: TextBlock, in full: CGRect, canvas: CGSize, white: Bool, caption: Bool = false) {
         let short = min(canvas.width, canvas.height)
-        // Lines of about 70 characters at most, like the server (MEASURE).
-        let rect = CGRect(x: full.minX, y: full.minY, width: min(full.width, (short * 0.5).rounded()), height: full.height)
+        // Lines of about 70 characters at most, like the server (MEASURE);
+        // a caption runs the whole width, its title on one line.
+        let width = caption ? full.width : min(full.width, (short * 0.5).rounded())
+        let rect = CGRect(x: full.minX, y: full.minY, width: width, height: full.height)
         let ink = white ? UIColor.white : UIColor(white: 0.1, alpha: 1)
         let serif = UIFontDescriptor.preferredFontDescriptor(withTextStyle: .body).withDesign(.serif)
         func serifFont(_ size: CGFloat, bold: Bool = false) -> UIFont {
@@ -714,7 +719,7 @@ enum DemoFraming {
             cursor += min(box.height, ceil(used.height))
         }
         if !block.title.isEmpty {
-            draw(block.title, title, lines: 3, leading: 1.1)
+            draw(block.title, title, lines: caption ? 1 : 3, leading: 1.1)
             cursor += (short * 0.007).rounded()
         }
         for line in block.meta where !line.isEmpty {

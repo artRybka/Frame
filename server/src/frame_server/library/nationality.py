@@ -153,6 +153,19 @@ def note_years(note: str) -> str:
     return years.strip() if re.search(r"\d", years) else ""
 
 
+def note_nationality(note: str) -> str:
+    """The nationality of a note, without its years: "Holender, 1853–1890"
+    → "Holender"; "1853–1890" → ""."""
+    head = note.partition(",")[0].strip()
+    return "" if re.search(r"\d", head) else head
+
+
+def bio_nationality(bio: str) -> str:
+    """The museum's own word for the author's nationality: "Dutch, Zundert
+    1853–1890" → "Dutch"; "" when it names none the dictionary knows."""
+    return _nationality(bio)
+
+
 def artist_note(bio: str, gender: Gender | None = None) -> str | None:
     """The note after the author's name: "Dutch, Zundert 1853–1890
     Auvers-sur-Oise" → "Holender, 1853–1890".
