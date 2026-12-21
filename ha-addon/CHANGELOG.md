@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.145.632
+
+- Kolejne ramki: druga plansza próbna. Po aktualizacji ramka pokazuje dzieło w wariancie B i w trzech stopniach pośrednich między B a C (E, F, G). Przycisk z tyłu przywraca dzieło.
+
 ## 1.145.631
 
 - Tryb „Opis” na ramce: tytuł w podpisie pod dziełem mieści się w jednym wierszu, a autor stoi pod nim.
