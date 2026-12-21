@@ -9,6 +9,7 @@ clamping keep "worms" and colour bleeding in check.
 from __future__ import annotations
 
 from enum import StrEnum
+from functools import lru_cache
 
 import numba
 import numpy as np
@@ -294,3 +295,84 @@ def covered(shares: FloatArray, *, serpentine: bool = True) -> np.ndarray:
     most owed there, what it was not given carried on to its neighbours
     (Floyd-Steinberg's weights, on the shares themselves)."""
     return np.asarray(_cover(np.ascontiguousarray(shares, dtype=np.float32), serpentine))
+
+
+#: How a dither's habit is measured (:func:`habit`): fields along each
+#: side of the colours' cube, a field's side in pixels and the edge of it
+#: left out (what flows in from the fields beside it).
+HABIT_FIELDS, HABIT_SIDE, HABIT_EDGE = 25, 40, 8
+
+
+@lru_cache(maxsize=8)
+def _habit(
+    inks: bytes, kernel: Kernel, serpentine: bool, match_oklab: bool, error_clamp: float
+) -> tuple[np.ndarray, float]:
+    """(fields x fields x fields x n shares, the cube's side) for
+    :func:`habit`: flat fields of every colour of the cube dithered, the
+    inks counted in the middle of each."""
+    pal = np.frombuffer(inks, dtype=np.float32).reshape(-1, 3)
+    n, side, edge = HABIT_FIELDS, HABIT_SIDE, HABIT_EDGE
+    top = float(pal.max()) * 1.02
+    steps = np.linspace(0.0, top, n, dtype=np.float32)
+    table = np.zeros((n, n, n, len(pal)), dtype=np.float32)
+    sheet = np.zeros((n * side, n * side, 3), dtype=np.float32)
+    sheet[..., 1] = np.repeat(steps, side)[:, None]
+    sheet[..., 2] = np.repeat(steps, side)[None, :]
+    for red in range(n):
+        sheet[..., 0] = steps[red]
+        drawn = error_diffusion(
+            sheet,
+            pal,
+            kernel,
+            serpentine=serpentine,
+            match_oklab=match_oklab,
+            error_clamp=error_clamp,
+        )
+        fields = drawn.reshape(n, side, n, side)[:, edge:, :, edge : side - edge]
+        for ink in range(len(pal)):
+            table[red, :, :, ink] = (fields == ink).mean(axis=(1, 3))
+    return table, top
+
+
+def habit(
+    linear: FloatArray,
+    inks: FloatArray,
+    kernel: Kernel = Kernel.FLOYD_STEINBERG,
+    *,
+    serpentine: bool = True,
+    match_oklab: bool = True,
+    error_clamp: float = 0.25,
+) -> FloatArray:
+    """(h, w, n): how much of each of ``inks`` :func:`error_diffusion`
+    covers a flat field of each place's colour with: the mix it has for
+    that colour, as shares (:func:`coverage`'s kind, for :func:`covered`).
+
+    The nearest ink with its error carried on mixes a colour of inks near
+    it in lightness, whatever their hue (a Spectra 6's dull green in every
+    middle grey, a red dot beside it): finer to look at than the fewest
+    inks, less clean, and not quite the colour asked for where that lies
+    near the edge of what the inks can mix (a dark warm colour comes out
+    cooler: the yellow it would take is never the nearest ink, and the
+    error that would call for it is cut off at ``error_clamp``). No rule
+    says what that mix is, so it is measured: flat fields of the cube's
+    colours dithered once for a set of inks, the inks in each counted,
+    and a place's shares read between the fields about its colour. With
+    these and :func:`coverage`'s a picture can be drawn anywhere between
+    the two (their shares mixed, :func:`covered`)."""
+    pal = np.ascontiguousarray(inks, dtype=np.float32)
+    table, top = _habit(pal.tobytes(), Kernel(kernel), serpentine, match_oklab, error_clamp)
+    n = table.shape[0]
+    at = np.clip(np.asarray(linear, dtype=np.float32) / top * (n - 1), 0.0, n - 1 - 1e-4)
+    low = at.astype(np.intp)
+    part = at - low
+    out = np.zeros((*linear.shape[:2], table.shape[-1]), dtype=np.float32)
+    for r in (0, 1):
+        for g in (0, 1):
+            for b in (0, 1):
+                weight = (
+                    (part[..., 0] if r else 1 - part[..., 0])
+                    * (part[..., 1] if g else 1 - part[..., 1])
+                    * (part[..., 2] if b else 1 - part[..., 2])
+                )
+                out += weight[..., None] * table[low[..., 0] + r, low[..., 1] + g, low[..., 2] + b]
+    return out
