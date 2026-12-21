@@ -14,7 +14,7 @@ import numpy as np
 from pydantic import BaseModel, ConfigDict, Field
 
 from .color import FloatArray, linear_to_oklab, oklab_to_linear
-from .gamut import compress_chroma, within
+from .gamut import GIVEN, compress_chroma, within
 from .palette import Palette
 
 
@@ -108,21 +108,29 @@ def map_to_inks(
     palette: Palette,
     s: ToneSettings,
     span: tuple[float, float] = (0.0, 1.0),
+    given: float = GIVEN,
+    plain: bool = False,
 ) -> FloatArray:
     """Source linear RGB -> what a panel dithered whole to ``palette``'s
     measured inks is to show of it, in linear RGB as a colour chart beside
     the panel would measure it. ``span``: the source's OKLab lightnesses
-    that become the panel's black and its white. The colours are the
-    source's own wherever the inks can mix them (:func:`gamut.within`):
-    whoever looks at the panel sees it in the room's light, beside a mat
-    or a wall, and not as if its paper were white."""
+    that become the panel's black and its white, the white never from
+    above ``s.white_point``; the light parts keep ``s.highlight_chroma``
+    of their colour (both as :func:`grade_for_panel` has them for a
+    panel that dithers itself). ``given`` and ``plain``: how a
+    colour is brought to what the inks can mix (:func:`gamut.within`)."""
     rgb = linear * np.float32(2.0**s.exposure) if s.exposure else linear
     lab = linear_to_oklab(np.clip(rgb, 0.0, None))
-    lightness = (lab[..., 0] - np.float32(span[0])) / np.float32(max(span[1] - span[0], 1e-3))
+    top = min(span[1], s.white_point)
+    lightness = (lab[..., 0] - np.float32(span[0])) / np.float32(max(top - span[0], 1e-3))
+    light = tone_curve(lightness, s)
+    a, b = lab[..., 1] * s.saturation, lab[..., 2] * s.saturation
+    if s.highlight_chroma != 1.0:
+        factor = 1.0 + (s.highlight_chroma - 1.0) * _smoothstep(*HIGHLIGHT_RAMP, light)
+        a, b = a * factor, b * factor
     lo, hi = palette.neutral_range()
-    light = lo + (hi - lo) * tone_curve(lightness, s)
-    mapped = np.stack([light, lab[..., 1] * s.saturation, lab[..., 2] * s.saturation], axis=-1)
-    out = oklab_to_linear(within(mapped, palette, s.gamut_knee))
+    mapped = np.stack([lo + (hi - lo) * light, a, b], axis=-1).astype(np.float32)
+    out = oklab_to_linear(within(mapped, palette, s.gamut_knee, given, plain))
     return np.clip(out, 0.0, 1.0).astype(np.float32)
 
 

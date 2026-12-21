@@ -119,8 +119,10 @@ def compress_chroma(lab: FloatArray, palette: Palette, knee: float) -> FloatArra
     return np.stack([light, a * scale, b * scale], axis=-1).astype(np.float32)
 
 
-@lru_cache(maxsize=16)
-def greys(palette: Palette, n_light: int = 64) -> tuple[FloatArray, FloatArray]:
+@lru_cache(maxsize=32)
+def greys(
+    palette: Palette, n_light: int = 64, plain: bool = False
+) -> tuple[FloatArray, FloatArray]:
     """(lightnesses, (a, b) at each): from the palette's black to its
     white, what its inks can mix nearest to a grey.
 
@@ -128,7 +130,10 @@ def greys(palette: Palette, n_light: int = 64) -> tuple[FloatArray, FloatArray]:
     its black leans to violet), and a grey itself is to be mixed only
     between the two: the lightest and the darkest parts of a picture have
     to take the paper's and the black's own tone, everything between them
-    is a grey as a colour chart would measure it."""
+    is a grey as a colour chart would measure it.
+
+    ``plain``: the black and the white ink alone, whatever tone their
+    mixes have between the two (no dot of another ink in a grey)."""
     inks = palette.perceived_linear()
     planes = hull_planes(inks)
     lo, hi = palette.neutral_range()
@@ -141,7 +146,7 @@ def greys(palette: Palette, n_light: int = 64) -> tuple[FloatArray, FloatArray]:
     out = np.stack([np.interp(light, line[:, 0], line[:, k]) for k in (1, 2)], axis=-1).astype(
         np.float32
     )
-    if len(planes[0]) < 4:
+    if plain or len(planes[0]) < 4:
         return light, out
     step = np.linspace(-0.06, 0.06, 241, dtype=np.float32)
     a, b = np.meshgrid(step, step, indexing="ij")
@@ -155,7 +160,9 @@ def greys(palette: Palette, n_light: int = 64) -> tuple[FloatArray, FloatArray]:
     return light, out
 
 
-def within(lab: FloatArray, palette: Palette, knee: float, given: float = GIVEN) -> FloatArray:
+def within(
+    lab: FloatArray, palette: Palette, knee: float, given: float = GIVEN, plain: bool = False
+) -> FloatArray:
     """OKLab colours brought to what ``palette``'s inks can mix, the
     colours as they are measured and not as beside the panel's paper.
 
@@ -168,7 +175,7 @@ def within(lab: FloatArray, palette: Palette, knee: float, given: float = GIVEN)
     colour drawn at its own lightness is that paper with a few dots.
     ``knee`` as in :func:`compress_chroma`.
     """
-    light, ab = greys(palette)
+    light, ab = greys(palette, plain=plain)
     lo, hi = float(light[0]), float(light[-1])
 
     def grey(at: FloatArray) -> FloatArray:
