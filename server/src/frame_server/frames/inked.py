@@ -29,6 +29,19 @@ colour is aimed at as a colour chart would measure it, a grey between
 the paper's tone and the black's is a grey, and a light colour gives
 some of its lightness up for its colour (:func:`imaging.tone.map_to_inks`,
 :func:`imaging.gamut.within`).
+
+And a third time (2026-12-21 21:35 UTC, of 1.145.628: "Obraz na ramce
+nadal zbyt żółto-zielony. Na Samsung wygląda niebo lepiej."; 21:36: the
+whole picture, not its sky alone): his photograph with the colour chart
+had the panel showing what was aimed at again, and the picture's own
+colours within 0.01 of OKLab wherever the inks can mix them. So what
+looks right is not to be had from a measure, and is no longer guessed
+at: there are several manners (:data:`MANNERS`), a frame shows a work
+in four of them side by side (:func:`trial`) and the one he says looks
+right is kept with the frame (``ExtraFrame.manner``). The one frames are
+drawn in until he chose (:data:`MANNER`) is the main frame's own look,
+found by his eye on it (docs/EXPERIMENTS.md E14): light parts to the
+bare paper and muted, a grey of the tone black and white ink mix to.
 """
 
 from __future__ import annotations
@@ -42,8 +55,9 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from ..imaging.bands import by_rows
 from ..imaging.color import linear_to_oklab, linear_to_u8, u8_to_linear
+from ..imaging.dither import coverage, covered
 from ..imaging.filters import sharpen
-from ..imaging.layout import Fit, load_image
+from ..imaging.layout import Fit, Plan, load_image
 from ..imaging.mat import is_dark, paint_mat
 from ..imaging.palette import Palette
 from ..imaging.pipeline import (
@@ -114,7 +128,87 @@ def tuned(tone: ToneSettings, look: InkLook) -> ToneSettings:
 #: How pictures are drawn here: raised with every change of it, and what
 #: a frame shows or has waiting drawn an earlier way is drawn again
 #: (``FrameState.way``).
-WAY = 3
+WAY = 4
+
+
+@dataclass(frozen=True)
+class Manner:
+    """One way of bringing a picture's colours to a frame's inks."""
+
+    #: A grey is the black and the white ink alone, with whatever tone
+    #: their mixes have (as a panel that dithers itself has them); False:
+    #: a grey as a colour chart beside the panel would measure it.
+    plain: bool
+    #: How much of its lightness a light colour gives up for its colour
+    #: (``gamut.within``).
+    given: float = 0.0
+    #: The lightness of a file that is the bare paper at the least (a
+    #: picture's own lightest part where that is darker), and how much of
+    #: their colour its light parts keep (``ToneSettings``).
+    white_point: float = 1.0
+    highlight_chroma: float = 1.0
+    #: Over the preset's own.
+    saturation: float = 1.0
+    contrast: float = 1.0
+    #: Each place of the fewest inks that mix to its colour
+    #: (``dither.coverage``): no green or red dot in a grey. False: the
+    #: nearest ink with its error carried on, smoother and of every ink.
+    fewest: bool = False
+
+    def toned(self, tone: ToneSettings) -> ToneSettings:
+        return tone.model_copy(
+            update={
+                "white_point": self.white_point,
+                "highlight_chroma": self.highlight_chroma,
+                "saturation": min(tone.saturation * self.saturation, 3.0),
+                "contrast": min(tone.contrast * self.contrast, 3.0),
+            }
+        )
+
+
+#: The ways a frame's pictures can be drawn, by name. Which of them looks
+#: right is not to be told from measures (three were built by them and
+#: none looked right to him, see the module's head): they are his to
+#: choose between on the frame itself (:func:`trial`), as the main
+#: frame's look was chosen on it (docs/EXPERIMENTS.md E14: the light
+#: parts to the paper's white and muted).
+MANNERS: dict[str, Manner] = {
+    # 1.145.628: every colour as measured, light ones darker for their colour.
+    "room": Manner(plain=False, given=0.5),
+    # As the main frame's pictures are made for its own dither: the light
+    # parts go to the bare paper and lose half their colour, a grey is
+    # black and white ink.
+    "paper": Manner(plain=True, white_point=0.93, highlight_chroma=0.55),
+    # The same of the fewest inks: coarser, and nothing in a grey but
+    # black and white.
+    "pure": Manner(plain=True, white_point=0.93, highlight_chroma=0.55, fewest=True),
+    # The same with more colour and contrast.
+    "vivid": Manner(
+        plain=True, white_point=0.93, highlight_chroma=0.55, saturation=1.3, contrast=1.1
+    ),
+    # Between the two: light parts keep more of their warmth and pay
+    # some lightness for it.
+    "warm": Manner(plain=True, given=0.3, white_point=0.93, highlight_chroma=0.7, saturation=1.15),
+    # The measured greys with the light parts to the paper.
+    "even": Manner(plain=False, white_point=0.93, highlight_chroma=0.55),
+    # The lightest: more of the picture is bare paper, its light parts
+    # nearly without colour.
+    "clean": Manner(plain=True, white_point=0.88, highlight_chroma=0.3, saturation=1.2),
+}
+#: The one a frame's pictures are drawn in where he chose none.
+MANNER = "paper"
+#: Those a trial shows where none are named, in the order of its letters.
+TRIAL = ("room", "paper", "pure", "warm")
+#: The way (:data:`WAY`) that came with the manners: a frame drawn an
+#: earlier way, and with no manner chosen, shows a trial of the work it
+#: has before that work drawn again (once, at the update that brings
+#: them: he is to say which looks right).
+TRIAL_FIRST = 4
+
+
+def manner(name: str = "") -> Manner:
+    return MANNERS.get(name) or MANNERS[MANNER]
+
 
 #: The picture's lightness (OKLab) that few of its parts are under and
 #: few over, in hundredths of them: its darkest and its lightest.
@@ -185,31 +279,99 @@ def simulated(indices: np.ndarray, palette: Palette) -> Image.Image:
     return Image.fromarray(linear_to_u8(inks.astype(np.float32))[indices])
 
 
-def render(
-    source: Source,
-    settings: RenderSettings,
-    canvas: tuple[int, int],
-    palette: Palette,
-) -> Inked:
-    """``source`` framed on ``canvas`` as ``settings`` say and dithered to
-    ``palette``'s inks as they were measured, lettering and the mat's
-    crease in pure ink."""
-    s = settings
-    linear, plan = _compose_one(load_image(source), s, canvas=canvas)
+def _drawn(
+    linear: np.ndarray, plan: Plan, s: RenderSettings, palette: Palette, how: Manner
+) -> tuple[np.ndarray, np.ndarray]:
+    """(ink indices, the framed picture in its own colours) of a canvas
+    composed as ``plan`` says."""
     pal = palette.subset(s.inks)
     original = linear.copy()
     paint_mat(original, plan, palette.nominal(), s.layout.mat)
     ends = span(linear, ~plan.mat_mask())
     linear = sharpen(linear, s.sharpen)
-    target = by_rows(lambda part: map_to_inks(part, pal, s.tone, ends), linear)
+    tone = how.toned(s.tone)
+    target = by_rows(lambda part: map_to_inks(part, pal, tone, ends, how.given, how.plain), linear)
     board = paint_mat(target, plan, pal, s.layout.mat)
     dark_board = board is not None and is_dark(board, pal)
-    indices = _dither(target, pal, s.dither)
+    if how.fewest:
+        shares = coverage(target, pal.perceived_linear(), pal.black_index(), pal.white_index())
+        indices = covered(shares, serpentine=s.dither.serpentine)
+    else:
+        indices = _dither(target, pal, s.dither)
     original_u8 = by_rows(linear_to_u8, original)
     for index, where in _marks(plan, s, pal, dark_board):
         indices[where] = index
         original_u8[where] = pal.device_u8()[index]
-    return Inked(indices=indices, palette=pal, original=original_u8)
+    return indices, np.asarray(original_u8)
+
+
+def render(
+    source: Source,
+    settings: RenderSettings,
+    canvas: tuple[int, int],
+    palette: Palette,
+    how: str = "",
+) -> Inked:
+    """``source`` framed on ``canvas`` as ``settings`` say and dithered to
+    ``palette``'s inks as they were measured, in the manner ``how`` names
+    (:data:`MANNERS`), lettering and the mat's crease in pure ink."""
+    linear, plan = _compose_one(load_image(source), settings, canvas=canvas)
+    indices, original = _drawn(linear, plan, settings, palette, manner(how))
+    return Inked(indices=indices, palette=palette.subset(settings.inks), original=original)
+
+
+#: A trial's letters: the side of the white field each stands in, over
+#: the canvas's short side.
+LETTER = 0.05
+
+
+def trial(
+    source: Source,
+    settings: RenderSettings,
+    canvas: tuple[int, int],
+    palette: Palette,
+    hows: tuple[str, ...] = TRIAL,
+) -> Inked:
+    """``source`` four times on one ``canvas``, each at half its size and
+    in another manner, a letter in the corner of each (A top left, B top
+    right, C and D under them): for him to say on the frame itself which
+    looks right. The dither's dots are the panel's own in each, only the
+    picture is smaller."""
+    from PIL import ImageDraw, ImageFont
+
+    w, h = canvas
+    half = (w // 2, h // 2)
+    img = load_image(source)
+    pal = palette.subset(settings.inks)
+    indices = np.full((h, w), pal.white_index(), dtype=np.uint8)
+    original = np.full((h, w, 3), 255, dtype=np.uint8)
+    side = max(24, round(min(w, h) * LETTER))
+    font = ImageFont.load_default(size=round(side * 0.8))
+    linear, plan = _compose_one(img, settings, canvas=half)
+    for k, how in enumerate(hows[:4]):
+        part, own = _drawn(linear.copy(), plan, settings, palette, manner(how))
+        x, y = (k % 2) * half[0], (k // 2) * half[1]
+        indices[y : y + half[1], x : x + half[0]] = part
+        original[y : y + half[1], x : x + half[0]] = own
+        field = Image.new("L", (side, side), 255)
+        draw = ImageDraw.Draw(field)
+        draw.fontmode = "1"  # black ink or white, no grey edge
+        letter = "ABCD"[k]
+        box = draw.textbbox((0, 0), letter, font=font)
+        at = ((side - box[2] - box[0]) / 2, (side - box[3] - box[1]) / 2)
+        draw.text(at, letter, fill=0, font=font)
+        dark = np.asarray(field) < 128
+        corner = indices[y : y + side, x : x + side]
+        corner[...] = np.where(dark, pal.black_index(), pal.white_index())
+        original[y : y + side, x : x + side] = pal.device_u8()[corner]
+    # A white line between the four.
+    line = max(2, round(min(w, h) * 0.004))
+    for a, b in ((half[1] - line // 2, half[1] + line - line // 2),):
+        indices[a:b, :] = pal.white_index()
+        original[a:b, :] = 255
+    indices[:, half[0] - line // 2 : half[0] + line - line // 2] = pal.white_index()
+    original[:, half[0] - line // 2 : half[0] + line - line // 2] = 255
+    return Inked(indices=indices, palette=pal, original=original)
 
 
 def framed(
@@ -263,3 +425,4 @@ def warm_up() -> None:
     pal = OPENPAPER_L.palette
     flat = u8_to_linear(np.full((8, 8, 3), 128, dtype=np.uint8))
     _dither(flat, pal, RenderSettings().dither)
+    covered(coverage(flat, pal.perceived_linear(), pal.black_index(), pal.white_index()))

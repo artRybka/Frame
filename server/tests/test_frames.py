@@ -34,6 +34,7 @@ from frame_server.imaging.color import linear_to_oklab, linear_to_u8, u8_to_line
 from frame_server.imaging.layout import Crop, Fit, Orientation, canvas_size
 from frame_server.imaging.palette import Palette, PaletteColor
 from frame_server.imaging.pipeline import LayoutSettings, RenderSettings, plan_for
+from frame_server.imaging.tone import map_to_inks as tone_map
 from frame_server.library import Item, ItemKind, Playlist, PlaylistKind, PlaylistRules
 from frame_server.library.models import Framing
 
@@ -193,7 +194,7 @@ def test_a_colour_is_aimed_at_as_it_is_seen_in_the_room() -> None:
     bars = _patches(
         (30, 30, 30), (128, 128, 128), (170, 150, 110), (240, 213, 170), (255, 255, 255)
     )
-    made = inked.render(bars, _filling(), KIND.canvas(True), HIS)
+    made = inked.render(bars, _filling(), KIND.canvas(True), HIS, "room")
     bar = [made.indices[200:1400, 240 * k + 40 : 240 * k + 200] for k in range(5)]
     grey, tan, sand = (_shown(part, HIS) for part in bar[1:4])
     assert np.hypot(grey[1], grey[2]) < 0.006, grey
@@ -214,6 +215,119 @@ def test_a_colour_is_aimed_at_as_it_is_seen_in_the_room() -> None:
     assert abs(float(only[0, 0]) - 0.6) < 1e-6
     line = gamut.greys(alone)
     assert np.allclose(only[0, 1:], [np.interp(0.6, line[0], line[1][:, k]) for k in (0, 1)])
+
+
+def test_the_light_parts_go_to_the_paper_as_on_the_main_frame() -> None:
+    """Mateusz 2026-12-21 21:35 UTC, of 1.145.628 (every colour as a
+    chart beside the frame measures it): "Obraz na ramce nadal zbyt
+    żółto-zielony. Na Samsung wygląda niebo lepiej." (21:36: the whole
+    picture, not its sky alone.) His photograph with the colour chart had
+    the panel showing what was aimed at once more, the picture's own
+    colours within 0.01: what the eye minds is not that measure. The main
+    frame's look was chosen by his eye (EXPERIMENTS E14): light parts to
+    the paper's white and muted, and its own dither has no dot of colour
+    in a grey."""
+    assert inked.MANNER == "paper"
+    # A middle grey, a pale warm sky, the sand, white.
+    bars = _patches((128, 128, 128), (226, 216, 190), (240, 213, 170), (255, 255, 255))
+    canvas = KIND.canvas(True)
+
+    def bar(made: inked.Inked) -> list[np.ndarray]:
+        return [made.indices[200:1400, 300 * k + 40 : 300 * k + 260] for k in range(4)]
+
+    room = bar(inked.render(bars, _filling(), canvas, HIS, "room"))
+    paper = bar(inked.render(bars, _filling(), canvas, HIS))
+    # A grey is aimed at as black and white ink mix, not as a grey a
+    # chart would measure.
+    line = gamut.greys(HIS, plain=True)
+    grey = _shown(paper[0], HIS)
+    assert np.allclose(
+        grey[1:], [np.interp(grey[0], line[0], line[1][:, k]) for k in (0, 1)], atol=4e-3
+    )
+    # The sky is lighter and has fewer dots of yellow, red and green in it.
+    for k in (1, 2):
+        before, now = _shares(room[k], HIS), _shares(paper[k], HIS)
+        assert now["white"] > before["white"] + 0.1, (before, now)
+        dots = lambda shares: shares["yellow"] + shares["red"] + shares["green"]  # noqa: E731
+        assert dots(now) < 0.75 * dots(before), (before, now)
+        assert _shown(paper[k], HIS)[0] > _shown(room[k], HIS)[0] + 0.01
+    assert _shares(paper[3], HIS)["white"] > 0.97
+    # The white is never from above the white point, nor from above the
+    # picture's own lightest part.
+    whole = u8_to_linear(np.full((4, 4, 3), 236, dtype=np.uint8))
+    tone = inked.manner().toned(_filling().tone)
+    to_white = linear_to_oklab(tone_map(whole, HIS, tone, (0.0, 1.0)))[0, 0, 0]
+    kept = linear_to_oklab(tone_map(whole, HIS, tone.model_copy(update={"white_point": 1.0})))
+    assert to_white > kept[0, 0, 0] + 0.005
+    assert abs(to_white - HIS.neutral_range()[1]) < 0.01
+
+
+def test_a_colour_is_mixed_of_the_fewest_inks() -> None:
+    """A dither that takes the nearest ink has a third of his picture in
+    green ink, greys and all (it is dull and of a middle lightness), with
+    red dots to take the green out again. The other one: black, white and
+    the two coloured inks a colour's hue lies between."""
+    from frame_server.imaging.dither import coverage, covered
+
+    inks = HIS.perceived_linear().astype(np.float64)
+    black, white = HIS.black_index(), HIS.white_index()
+    names = HIS.names
+    rng = np.random.default_rng(5)
+    # Colours the inks can mix: mixes of them.
+    parts = rng.dirichlet(np.ones(6) * 0.5, size=(40, 50))
+    colours = (parts @ inks).astype(np.float32)
+    shares = coverage(colours, inks, black, white)
+    assert shares.min() >= 0 and np.allclose(shares.sum(-1), 1.0, atol=1e-5)
+    assert np.abs(shares.astype(np.float64) @ inks - colours).max() < 2e-4
+    assert ((shares > 1e-4).sum(-1) <= 4).all()
+    # Never two that cancel each other.
+    for one, other in (("red", "green"), ("yellow", "blue")):
+        both = (shares[..., names.index(one)] > 1e-4) & (shares[..., names.index(other)] > 1e-4)
+        assert not both.any(), (one, other)
+    # A grey of the two is the two alone.
+    grey = (inks[black] + (inks[white] - inks[black]) * 0.4).astype(np.float32)
+    flat = np.broadcast_to(grey, (64, 64, 3)).copy()
+    drawn = covered(coverage(flat, inks, black, white))
+    assert set(np.unique(drawn).tolist()) == {black, white}
+    assert abs((drawn == white).mean() - 0.4) < 0.01
+    # A colour as it was asked for, in the middle of its field.
+    tan = u8_to_linear(np.full((96, 96, 3), (150, 135, 100), dtype=np.uint8))
+    got = inks[covered(coverage(tan, inks, black, white))[8:-8, 8:-8]].mean((0, 1))
+    assert np.abs(got - tan[0, 0]).max() < 0.004
+    # Just outside what the inks can mix: no share negative.
+    beyond = np.stack([inks[white] * 1.03, inks[black] * 0.9]).astype(np.float32)[None]
+    out = coverage(beyond, inks, black, white)
+    assert out.min() >= 0 and np.allclose(out.sum(-1), 1.0, atol=1e-5)
+    assert out[0, 0, white] > 0.95 and out[0, 1, black] > 0.95
+    # Black and white ink alone.
+    alone = HIS.subset(["black", "white"]).perceived_linear()
+    two = coverage(flat, alone, 0, 1)
+    assert np.allclose(two[..., 1], 0.4, atol=1e-3)
+    # In a picture: a grey bar has no dot of colour.
+    bars = _patches((128, 128, 128), (226, 216, 190), (240, 213, 170), (60, 110, 70))
+    made = inked.render(bars, _filling(), KIND.canvas(True), HIS, "pure")
+    grey_bar = _shares(made.indices[200:1400, 40:260], HIS)
+    assert grey_bar["black"] + grey_bar["white"] > 0.99, grey_bar
+
+
+def test_a_trial_shows_a_picture_in_four_manners() -> None:
+    bars = _patches((128, 128, 128), (226, 216, 190), (240, 213, 170), (60, 110, 70))
+    canvas = KIND.canvas(True)
+    made = inked.trial(bars, _filling(), canvas, HIS)
+    assert made.indices.shape == (1600, 1200) and made.original.shape == (1600, 1200, 3)
+    assert len(made.file(KIND)) == 118 + 600 * 1600
+    quarters = [made.indices[y : y + 800, x : x + 600] for y in (0, 800) for x in (0, 600)]
+    for k, name in enumerate(inked.TRIAL):
+        alone = inked.render(bars, _filling(), (600, 800), HIS, name).indices
+        # The picture as that manner draws it at half the size, but for
+        # its letter's corner and the line between the four.
+        assert (quarters[k][100:-20, 100:-20] == alone[100:-20, 100:-20]).all(), name
+        # The letter: black on white, nothing else.
+        corner = set(np.unique(quarters[k][:60, :60]).tolist())
+        assert corner == {HIS.black_index(), HIS.white_index()}, name
+    assert (quarters[0] != quarters[1]).mean() > 0.05
+    # A name nobody gave a manner is the one frames are drawn in.
+    assert inked.manner("nobody's") is inked.MANNERS[inked.MANNER]
 
 
 def test_a_pictures_darkest_is_the_panels_black_and_its_lightest_its_white() -> None:
@@ -744,7 +858,98 @@ def test_a_change_of_its_look_draws_the_picture_again(service) -> None:
     assert seen.size == (300, 400)
 
 
-def test_a_picture_drawn_an_earlier_way_is_drawn_again(service) -> None:
+def test_which_manner_looks_right_is_tried_on_the_frame_itself(service) -> None:
+    """The work the frame shows, four times on one sheet and each in
+    another manner; its button brings the work back, and the manner he
+    chose is kept with the frame and its picture drawn again in it."""
+    _works(service, 4)
+    frame = service.frames.add(NewFrame(name="Korytarz", upright=True))
+    assert not service.frames.show_trial(frame.id)  # it shows no work yet
+    service.frames.draw(frame.id)
+    first = _asks(service, frame, NOON)
+    service.frames.draw(frame.id)
+    state = service.frames.state(frame.id)
+    showing, waiting = state.current.item_id, state.ahead.item_id
+    assert service.frames.show_trial(frame.id)
+    assert service.frames.draw(frame.id)
+    state = service.frames.state(frame.id)
+    assert state.ahead.what == "trial" and state.ahead.now and state.ahead.item_id is None
+    assert state.ahead.manners == list(inked.TRIAL) and state.trial is None
+    # What waited keeps its turn.
+    assert state.queue[0] == waiting
+    sheet = _asks(service, frame, NOON + timedelta(minutes=5), etag=first.etag, wakeup="button")
+    state = service.frames.state(frame.id)
+    assert sheet.status == 200 and state.current.what == "trial"
+    assert showing not in state.history[-1:] or state.history.count(showing) == 1
+    # The sheet stays through the frame's timer wakes.
+    service.frames.draw(frame.id)
+    stays = _asks(service, frame, NOON + timedelta(minutes=30), etag=sheet.etag)
+    assert stays.status == 304 and service.frames.state(frame.id).current.what == "trial"
+    # Its button: the work comes back (drawn while the frame comes back soon).
+    pressed = _asks(service, frame, NOON + timedelta(hours=1), etag=sheet.etag, wakeup="button")
+    assert pressed.status == 304 and pressed.sleep <= 120
+    service.frames.draw(frame.id)
+    back = _asks(service, frame, NOON + timedelta(hours=1, minutes=1), etag=sheet.etag)
+    state = service.frames.state(frame.id)
+    assert back.status == 200 and state.current.what == "work"
+    assert state.current.item_id == showing and state.before_chart is None
+    # The one he chose.
+    service.frames.draw(frame.id)
+    assert service.frames.update(frame.id, FrameUpdate(manner="warm")).manner == "warm"
+    service.frames.draw(frame.id)
+    state = service.frames.state(frame.id)
+    assert state.ahead.item_id == showing and state.ahead.now
+    again = _asks(service, frame, NOON + timedelta(hours=2), etag=back.etag)
+    assert again.status == 200 and again.etag != back.etag
+    with pytest.raises(ValueError, match="no such manner"):
+        service.frames.update(frame.id, FrameUpdate(manner="nobody's"))
+    # Other manners on another sheet, and the sheet taken back unseen.
+    assert service.frames.show_trial(frame.id, ["even", "clean"])
+    service.frames.draw(frame.id)
+    assert service.frames.state(frame.id).ahead.manners == ["even", "clean"]
+    assert service.frames.show_trial(frame.id, on=False)
+    service.frames.draw(frame.id)
+    state = service.frames.state(frame.id)
+    assert state.trial is None and state.ahead.what == "work"
+
+
+def test_the_update_that_brings_the_manners_shows_a_trial_first(service) -> None:
+    _works(service)
+    frame = service.frames.add(NewFrame(name="Korytarz", upright=True))
+    service.frames.draw(frame.id)
+    first = _asks(service, frame, NOON)
+    service.frames.draw(frame.id)
+    state = service.frames.state(frame.id)
+    showing, waiting = state.current.item_id, state.ahead.item_id
+    state.way = inked.TRIAL_FIRST - 1
+    service.frames.draw(frame.id)
+    state = service.frames.state(frame.id)
+    assert state.way == inked.WAY
+    assert state.ahead.what == "trial" and state.ahead.now and state.at_once is None
+    assert state.queue[0] == waiting
+    sheet = _asks(service, frame, NOON + timedelta(hours=1), etag=first.etag)
+    assert sheet.status == 200 and service.frames.state(frame.id).current.what == "trial"
+    # Its button: the work, drawn the new way.
+    service.frames.draw(frame.id)
+    _asks(service, frame, NOON + timedelta(hours=2), etag=sheet.etag, wakeup="button")
+    service.frames.draw(frame.id)
+    back = _asks(service, frame, NOON + timedelta(hours=2, minutes=1), etag=sheet.etag)
+    state = service.frames.state(frame.id)
+    assert back.status == 200 and state.current.item_id == showing
+    assert state.current.what == "work" and back.etag != sheet.etag
+    # Once: a frame whose manner he chose is drawn again and nothing more.
+    service.frames.update(frame.id, FrameUpdate(manner="paper"))
+    service.frames.draw(frame.id)
+    _asks(service, frame, NOON + timedelta(hours=3), etag=back.etag)
+    state = service.frames.state(frame.id)
+    state.way = inked.TRIAL_FIRST - 1
+    service.frames.draw(frame.id)
+    state = service.frames.state(frame.id)
+    assert state.ahead.what == "work" and state.trial is None
+
+
+def test_a_picture_drawn_an_earlier_way_is_drawn_again(service, monkeypatch) -> None:
+    monkeypatch.setattr(inked, "TRIAL_FIRST", 0)  # not the update that brought the manners
     _works(service)
     frame = service.frames.add(NewFrame(name="Kuchnia"))
     service.frames.draw(frame.id)
@@ -1196,6 +1401,18 @@ def test_the_frame_and_the_app_over_http(service) -> None:
             client.patch(f"/api/frames/{frame_id}", json={"playlist_id": 9999}).status_code == 404
         )
         bad = client.patch(f"/api/frames/{frame_id}", json={"change_times": ["25:00"]})
+        assert bad.status_code == 422
+
+        # The work in several manners on the frame itself, and the one
+        # that looked right kept with the frame.
+        trial = f"/api/frames/{frame_id}/trial"
+        assert client.post(trial, json={"manners": ["room", "pure"]}).status_code == 200
+        assert svc.frames.state(frame_id).before_chart == shown["current"]["id"]
+        assert client.post(trial, json={"manners": ["nobody's"]}).status_code == 422
+        assert client.post(trial, json={"on": False}).status_code == 200
+        kept = client.patch(f"/api/frames/{frame_id}", json={"manner": "warm"})
+        assert kept.json()["frame"]["manner"] == "warm"
+        bad = client.patch(f"/api/frames/{frame_id}", json={"manner": "nobody's"})
         assert bad.status_code == 422
 
         item_id = shown["current"]["id"]

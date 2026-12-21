@@ -449,7 +449,28 @@ uv run mypy src
   came out towards green, his picture's sand a cold white). A picture
   of a dither is made smaller in light, never in its coded numbers
   (the sheet he was shown on 2026-12-20 was, and was too dark and off
-  its hue). A change of how pictures are drawn there raises
+  its hue). That aim did not look right either (2026-12-21 21:35 UTC,
+  of 1.145.628: "Obraz na ramce nadal zbyt żółto-zielony. Na Samsung
+  wygląda niebo lepiej."; 21:36: the whole picture), though his
+  photograph with the colour chart had the panel showing the picture's
+  own colours within 0.01: three aims were built from measures and none
+  looked right, so the look is no longer guessed at. There are several
+  manners (`inked.MANNERS`: what a grey is, how light the light parts
+  are and how much colour they keep, which dither), a frame shows the
+  work it has in four of them side by side with a letter on each
+  (`inked.trial`, `ExtraFrames.show_trial`,
+  `POST /api/frames/{id}/trial`; its button brings the work back), and
+  the one he says looks right is kept with the frame
+  (`ExtraFrame.manner`, `PATCH /api/frames/{id}`). The update that
+  brought the manners shows that sheet by itself, once, on a frame with
+  no manner chosen (`inked.TRIAL_FIRST`). Until he chose a
+  frame is drawn as the main frame's pictures are made for its own
+  dither, found by his eye there (E14: light parts to the bare paper
+  and muted; `inked.MANNER` "paper"). A new manner is a new name, never
+  another meaning for a name a frame may have kept. `dither.coverage`
+  and `covered` are the dither of the fewest inks (black, white and the
+  two coloured inks a hue lies between: no green and red dots in a
+  grey, coarser), a manner's to ask for (`Manner.fewest`). A change of how pictures are drawn there raises
   `inked.WAY`: what a frame shows and has waiting is drawn again. A frame that asks without `X-OpenPaper-*` headers is
   somebody looking: nothing of the frame's state changes. In the app each
   has a block of its own on "Ramka" under the main frame's "Następne"

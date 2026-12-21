@@ -9,10 +9,10 @@ from typing import Annotated, Literal
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel, Field, ValidationError
 from starlette.concurrency import run_in_threadpool
 
-from ..frames import ExtraFrame, FrameUpdate, FrameView, NewFrame
+from ..frames import ExtraFrame, FrameUpdate, FrameView, NewFrame, inked
 from ..frames.chart import ChartError
 from ..frames.extra import shape
 from ..frames.models import InkSwatch
@@ -80,6 +80,13 @@ class ShowRequest(BaseModel):
 
 class ChartRequest(BaseModel):
     on: bool = True
+
+
+class TrialRequest(BaseModel):
+    on: bool = True
+    #: Up to four of ``inked.MANNERS``, in the order of the letters on
+    #: the sheet; None: ``inked.TRIAL``.
+    manners: list[str] | None = Field(None, min_length=1, max_length=4)
 
 
 class InksRequest(BaseModel):
@@ -223,6 +230,23 @@ async def frame_chart(frame_id: str, body: ChartRequest, svc: Svc, user: Current
     to the work it showed)."""
     _frame(svc, frame_id)
     await run_in_threadpool(svc.frames.show_chart, frame_id, body.on)
+    _draw(svc, frame_id)
+    return await _view(svc, frame_id, user)
+
+
+@router.post("/{frame_id}/trial", response_model=FrameView, dependencies=owner)
+async def frame_trial(frame_id: str, body: TrialRequest, svc: Svc, user: CurrentUser) -> FrameView:
+    """The work the frame shows in several manners side by side, at its
+    next wake: which looks right is said on the frame itself, and kept
+    with ``manner`` in the frame's settings (``on`` False: back to the
+    work)."""
+    _frame(svc, frame_id)
+    unknown = [name for name in body.manners or [] if name not in inked.MANNERS]
+    if unknown:
+        raise HTTPException(422, f"nie ma takiego sposobu: {', '.join(unknown)}")
+    done = await run_in_threadpool(svc.frames.show_trial, frame_id, body.manners, body.on)
+    if not done:
+        raise HTTPException(409, "ramka nie pokazuje teraz dzieła")
     _draw(svc, frame_id)
     return await _view(svc, frame_id, user)
 

@@ -199,3 +199,98 @@ def nearest(linear: FloatArray, pal_linear: FloatArray, *, match_oklab: bool = T
         closer = d < best_d
         best[closer], best_d[closer] = k, d[closer]
     return best
+
+
+def coverage(linear: FloatArray, inks: FloatArray, black: int, white: int) -> FloatArray:
+    """(h, w, n): how much of each of ``inks`` (linear RGB, as measured)
+    a place of ``linear`` is to be covered with, the fewest inks that mix
+    to its colour: black, white and the two coloured inks its hue lies
+    between. A grey on the way from the black ink to the white is those
+    two alone, and no colour is mixed of two that cancel each other (a
+    red dot beside a green one for a grey): what an error diffusion that
+    takes the nearest ink does all over a picture where an ink is dull
+    and of a middle lightness, as a Spectra 6's green is.
+
+    Inks mix as light, so the shares are the colour's own in the
+    tetrahedron of the four (barycentric, in linear RGB). A colour is to
+    be brought within the inks first (``gamut.within``): of one they
+    cannot mix the shares that would be negative are left out, which is
+    near it only just outside them. Fewer than two coloured inks: black
+    and white alone, by how light it is."""
+    inks = np.asarray(inks, dtype=np.float64)
+    n = len(inks)
+    k, w = inks[black], inks[white]
+    axis = w - k
+    out = np.zeros((*linear.shape[:2], n), dtype=np.float32)
+    rel = linear.astype(np.float64) - k
+    coloured = [i for i in range(n) if i not in (black, white)]
+    if len(coloured) < 2:
+        share = np.clip(rel @ axis / max(float(axis @ axis), 1e-9), 0.0, 1.0)
+        out[..., white] = share
+        out[..., black] = 1.0 - share
+        return out
+    # The coloured inks in the order of their hues about the black-white axis.
+    unit = axis / max(float(np.linalg.norm(axis)), 1e-9)
+    off = [inks[i] - k - ((inks[i] - k) @ unit) * unit for i in coloured]
+    e1 = off[0] / max(float(np.linalg.norm(off[0])), 1e-9)
+    e2 = np.cross(unit, e1)
+    order = [coloured[j] for j in np.argsort([np.arctan2(p @ e2, p @ e1) for p in off])]
+    best = np.full(linear.shape[:2], -np.inf)
+    for a, b in zip(order, order[1:] + order[:1], strict=True):
+        edges = np.stack([axis, inks[a] - k, inks[b] - k], axis=1)
+        if abs(np.linalg.det(edges)) < 1e-12:
+            continue
+        x = rel @ np.linalg.inv(edges).T  # shares of white, a, b
+        shares = np.concatenate([1.0 - x.sum(-1, keepdims=True), x], axis=-1)
+        least = shares.min(-1)
+        better = least > best
+        best = np.where(better, least, best)
+        shares = np.clip(shares, 0.0, None)
+        shares /= np.maximum(shares.sum(-1, keepdims=True), 1e-9)
+        for column, ink in enumerate((black, white, a, b)):
+            out[..., ink] = np.where(better, shares[..., column], out[..., ink])
+        for ink in range(n):
+            if ink not in (black, white, a, b):
+                out[..., ink] = np.where(better, 0.0, out[..., ink])
+    return out
+
+
+@numba.njit(cache=True)
+def _cover(shares: np.ndarray, serpentine: bool) -> np.ndarray:  # pragma: no cover - numba
+    h, w, n = shares.shape
+    out = np.empty((h, w), dtype=np.uint8)
+    here = np.zeros((w + 2, n), dtype=np.float32)
+    below = np.zeros((w + 2, n), dtype=np.float32)
+    for y in range(h):
+        forward = (y % 2 == 0) or not serpentine
+        step = 1 if forward else -1
+        for i in range(w):
+            x = i if forward else w - 1 - i
+            pick = 0
+            most = -1e9
+            for ink in range(n):
+                v = shares[y, x, ink] + here[x + 1, ink]
+                if v > most:
+                    most = v
+                    pick = ink
+            out[y, x] = pick
+            for ink in range(n):
+                e = shares[y, x, ink] + here[x + 1, ink]
+                if ink == pick:
+                    e -= 1.0
+                here[x + 1 + step, ink] += e * 0.4375
+                below[x + 1 - step, ink] += e * 0.1875
+                below[x + 1, ink] += e * 0.3125
+                below[x + 1 + step, ink] += e * 0.0625
+        for x in range(w + 2):
+            for ink in range(n):
+                here[x, ink] = below[x, ink]
+                below[x, ink] = 0.0
+    return out
+
+
+def covered(shares: FloatArray, *, serpentine: bool = True) -> np.ndarray:
+    """Ink indices for ``shares`` (:func:`coverage`): each place the ink
+    most owed there, what it was not given carried on to its neighbours
+    (Floyd-Steinberg's weights, on the shares themselves)."""
+    return np.asarray(_cover(np.ascontiguousarray(shares, dtype=np.float32), serpentine))

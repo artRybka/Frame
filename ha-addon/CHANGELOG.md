@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.145.630
+
+- Kolejne ramki: po aktualizacji ramka pokazuje to samo dzieło w czterech wariantach rysowania (A–D), żeby wybrać na oko ten, który wygląda najlepiej. Przycisk z tyłu przywraca dzieło. Domyślnie jasne partie idą do bieli papieru, jak na ramce Samsung.
+
 ## 1.145.629
 
 - Nocny strażnik katalogu znów działa: od 19.12 padał na nowej wersji biblioteki `tokenizers` (1.0), która zmieniła sposób dzielenia tekstu. Serwer zostaje przy wersji 0.x.
