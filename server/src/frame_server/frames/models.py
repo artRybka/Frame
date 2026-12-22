@@ -8,6 +8,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from ..imaging.pipeline import RenderSettings
 from ..library import ItemSummary
 from .inked import MANNERS, InkLook, Tint
 
@@ -138,6 +139,9 @@ class Drawn(BaseModel):
     #: the order of the letters on it).
     what: Literal["work", "notice", "chart", "trial"] = "work"
     manners: list[str] = Field(default_factory=list)
+    #: A trial's sheet drawn away from the server and handed to it
+    #: (``ExtraFrames.give``): nothing here can draw it again.
+    given: bool = False
     title: str = ""
     etag: str
     drawn_at: str
@@ -181,6 +185,9 @@ class FrameState(BaseModel):
     #: A trial of these manners is to be shown at the frame's next call
     #: (``inked.trial``), of the work it shows.
     trial: list[str] | None = None
+    #: Further works that trial shows too, a row each under the frame's
+    #: own (``inked.trial``'s ``further``).
+    trial_with: list[str] = Field(default_factory=list)
     #: When each work was last on *this* frame (its own no-repeat period).
     shown: dict[str, str] = Field(default_factory=dict)
     history: list[str] = Field(default_factory=list)
@@ -202,6 +209,21 @@ class FrameState(BaseModel):
     #: The way its pictures were last drawn (``inked.WAY``): what a frame
     #: shows drawn another way is drawn again after an update.
     way: int = 0
+
+
+class FrameDrawing(BaseModel):
+    """How a work is drawn for a frame, for whoever draws a sheet of it
+    away from the server (``frames/given.py``)."""
+
+    kind: str
+    #: Width and height as the frame is looked at.
+    canvas: tuple[int, int]
+    flipped: bool
+    #: Its inks as seen (``Palette.to_json``).
+    palette: dict[str, object]
+    #: ``ExtraFrames.settings_for`` without the frame's ``look``: a sheet's
+    #: field is tuned by its own or the frame's (``inked.trial``).
+    settings: RenderSettings
 
 
 class InkSwatch(BaseModel):

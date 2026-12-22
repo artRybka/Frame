@@ -9,13 +9,14 @@ from typing import Annotated, Literal
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field, ValidationError
 from starlette.concurrency import run_in_threadpool
 
 from ..frames import ExtraFrame, FrameUpdate, FrameView, NewFrame, inked
 from ..frames.chart import ChartError
 from ..frames.extra import shape
-from ..frames.models import InkSwatch
+from ..frames.models import FrameDrawing, InkSwatch
 from ..imaging.layout import Crop, Fit, Orientation, fit_area
 from ..library import Item
 from ..library.models import Framing
@@ -90,6 +91,9 @@ class TrialRequest(BaseModel):
     #: manner's letter; more, or any with a tint: three by three, numbered.
     #: None: ``inked.TRIAL``.
     manners: list[str] | None = Field(None, min_length=1, max_length=inked.TRIAL_MOST)
+    #: Further works on the sheet, a row each under the one the frame
+    #: shows; the manners (up to three then) side by side in every row.
+    items: list[str] = Field(default_factory=list, max_length=inked.TRIAL_WORKS - 1)
 
 
 class InksRequest(BaseModel):
@@ -249,11 +253,58 @@ async def frame_trial(frame_id: str, body: TrialRequest, svc: Svc, user: Current
             inked.spec(text)
         except ValueError as err:
             raise HTTPException(422, f"nie ma takiego sposobu: {text} ({err})") from None
-    done = await run_in_threadpool(svc.frames.show_trial, frame_id, body.manners, body.on)
+    missing = [item_id for item_id in body.items if svc.library.get(item_id) is None]
+    if missing:
+        raise HTTPException(404, f"nie ma takiego dzieła: {', '.join(missing)}")
+    done = await run_in_threadpool(
+        svc.frames.show_trial, frame_id, body.manners, body.on, body.items
+    )
     if not done:
         raise HTTPException(409, "ramka nie pokazuje teraz dzieła")
     _draw(svc, frame_id)
     return await _view(svc, frame_id, user)
+
+
+#: The longest a handed-in sheet may be: no panel's file is (the L's is
+#: under a megabyte).
+GIVEN_MOST = 8 * 1024 * 1024
+
+
+@router.post("/{frame_id}/given", response_model=FrameView, dependencies=owner)
+async def frame_given(frame_id: str, request: Request, svc: Svc, user: CurrentUser) -> FrameView:
+    """A trial's sheet drawn away from the server (``frames/given.py``,
+    ``scripts/frame_sheet.py``) on the frame at its next wake: the body is
+    the panel's own file. Its button brings the work back, as after a
+    trial drawn here."""
+    _frame(svc, frame_id)
+    data = await request.body()
+    if len(data) > GIVEN_MOST:
+        raise HTTPException(413, "za duży plik")
+    try:
+        await run_in_threadpool(svc.frames.give, frame_id, data)
+    except ValueError as err:
+        raise HTTPException(422, f"to nie jest plik tej ramki: {err}") from None
+    return await _view(svc, frame_id, user)
+
+
+@router.get(
+    "/{frame_id}/drawing/{item_id:item}/original", dependencies=owner, response_class=FileResponse
+)
+async def frame_drawing_original(frame_id: str, item_id: str, svc: Svc) -> FileResponse:
+    """The picture the frame's drawing of the work is made from."""
+    _frame(svc, frame_id)
+    item = await _work(svc, item_id)
+    path = await run_in_threadpool(svc.frames.original, item)
+    return FileResponse(path, headers={"Cache-Control": "no-store"})
+
+
+@router.get("/{frame_id}/drawing/{item_id:item}", response_model=FrameDrawing, dependencies=owner)
+async def frame_drawing(frame_id: str, item_id: str, svc: Svc) -> FrameDrawing:
+    """How the work is drawn for the frame, for a sheet of it drawn away
+    from the server (``POST …/given``)."""
+    frame = _frame(svc, frame_id)
+    item = await _work(svc, item_id)
+    return await run_in_threadpool(svc.frames.drawing, frame, item)
 
 
 @router.post("/{frame_id}/inks", response_model=InksRead, dependencies=owner)

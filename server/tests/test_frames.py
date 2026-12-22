@@ -518,6 +518,37 @@ def test_a_trial_of_tints_is_nine_numbered_fields() -> None:
     untuned = inked.render(bars, _filling(), (w, h), HIS, "mid", inked.Tint(a=0.012)).indices
     assert (looks.indices[80 : h - strip - 4, 2 * w + 80 : -20] == untuned[inner]).all()
     assert (alone[inner] != untuned[inner]).mean() > 0.02
+    # Larger, and on more than one work (16:30 UTC, of the nine: "Tak małe
+    # obrazki jak teraz utrudniają ocenę. Może po 2 na raz (w poziomie
+    # jeden obok drugiego. Na różnych dziełach."): a row a work, the ways
+    # side by side under one number in every row.
+    other = _patches((200, 60, 50), (70, 90, 160), (235, 235, 230), (20, 20, 20))
+    drawing = _filling()
+    drawing.inks = ["black", "white"]
+    pair = ("mid:0,0/0.012,0/0.006,-0.012", "mid:0,0/0.012,0/0.006,-0.012:-0.4,0.5,0")
+    rows = inked.trial(
+        bars, _filling(), canvas, HIS, pair, further=[(other, _filling()), (other, drawing)]
+    )
+    assert rows.indices.shape == (1600, 1200) and len(rows.file(KIND)) == 118 + 600 * 1600
+    cw, ch = 600, 533
+    deep = max(8, round(ch * inked.GREY_STRIP))
+    inner = (slice(80, ch - deep - 4), slice(80, cw - 20))
+    for row, (picture, s) in enumerate(((bars, _filling()), (other, _filling()))):
+        for k, text in enumerate(pair):
+            _, moved, own = inked.spec(text)
+            tuned = s.model_copy(deep=True)
+            if own is not None:
+                tuned.tone = inked.tuned(tuned.tone, own)
+            alone = inked.render(picture, tuned, (cw, ch), HIS, "mid", moved).indices
+            cell = rows.indices[row * ch : (row + 1) * ch, k * cw : (k + 1) * cw]
+            assert (cell[inner] == alone[inner]).all(), (row, k)
+    # One number for a way, whichever work it is on.
+    assert (rows.indices[:60, :60] == rows.indices[ch : ch + 60, :60]).all()
+    assert (rows.indices[:60, cw : cw + 60] == rows.indices[ch : ch + 60, cw : cw + 60]).all()
+    assert (rows.indices[:60, :60] != rows.indices[:60, cw : cw + 60]).any()
+    # A work of black and white alone is of those two among the panel's.
+    plain = set(np.unique(rows.indices[2 * ch + 80 : 3 * ch - deep - 4, 80:-20]).tolist())
+    assert plain == {HIS.black_index(), HIS.white_index()}
     # Up to four with no tint of their own: the sheet of letters.
     four = inked.trial(bars, _filling(), canvas, HIS, tint=inked.Tint(a=0.024))
     alone = inked.render(bars, _filling(), (600, 800), HIS, "paper", inked.Tint(a=0.024)).indices
@@ -1056,7 +1087,7 @@ def test_which_manner_looks_right_is_tried_on_the_frame_itself(service) -> None:
     """The work the frame shows, four times on one sheet and each in
     another manner; its button brings the work back, and the manner he
     chose is kept with the frame and its picture drawn again in it."""
-    _works(service, 4)
+    works = _works(service, 4)
     frame = service.frames.add(NewFrame(name="Korytarz", upright=True))
     assert not service.frames.show_trial(frame.id)  # it shows no work yet
     service.frames.draw(frame.id)
@@ -1116,8 +1147,37 @@ def test_which_manner_looks_right_is_tried_on_the_frame_itself(service) -> None:
     service.frames.draw(frame.id)
     state = service.frames.state(frame.id)
     assert state.ahead.what == "trial" and state.ahead.manners == nine
-    assert service.frames.show_trial(frame.id, on=False)
+    # Two ways side by side on the work it shows and on another under it.
+    beside = next(w.id for w in works if w.id != showing)
+    assert service.frames.show_trial(frame.id, nine[:2], further=[beside, showing, "nobody's"])
     service.frames.draw(frame.id)
+    state = service.frames.state(frame.id)
+    assert state.trial_with == [beside, "nobody's"]
+    assert state.ahead.what == "trial" and state.ahead.manners == nine[:2]
+    assert service.frames.show_trial(frame.id, nine)
+    service.frames.draw(frame.id)
+    assert service.frames.state(frame.id).trial_with == []
+    # He looks at it, and a further sheet is put in its place: the button
+    # shows that one, it does not bring the work back.
+    sheet = _asks(service, frame, NOON + timedelta(hours=5), etag=moved.etag, wakeup="button")
+    assert sheet.status == 200 and service.frames.state(frame.id).current.manners == nine
+    further = [f"mid:0,0/0.012,{b}/{a},{b}" for b in (0, -0.006, -0.012) for a in (0.012, 0.006, 0)]
+    assert service.frames.show_trial(frame.id, further)
+    service.frames.draw(frame.id)
+    second = _asks(service, frame, NOON + timedelta(hours=6), etag=sheet.etag, wakeup="button")
+    state = service.frames.state(frame.id)
+    assert second.status == 200 and second.etag != sheet.etag
+    assert state.current.what == "trial" and state.current.manners == further
+    assert state.before_chart == showing
+    # And that one's button, once looked at: the work again.
+    service.frames.draw(frame.id)
+    pressed = _asks(service, frame, NOON + timedelta(hours=7), etag=second.etag, wakeup="button")
+    assert pressed.status == 304
+    service.frames.draw(frame.id)
+    back = _asks(service, frame, NOON + timedelta(hours=7, minutes=1), etag=second.etag)
+    state = service.frames.state(frame.id)
+    assert back.status == 200 and state.current.what == "work"
+    assert state.current.item_id == showing
     # Other manners on another sheet, and the sheet taken back unseen.
     assert service.frames.show_trial(frame.id, ["even", "clean"])
     service.frames.draw(frame.id)
@@ -1592,7 +1652,7 @@ def test_the_chart_scanned_from_the_frames_page_is_never_a_work_of_his(service) 
 def test_the_frame_and_the_app_over_http(service) -> None:
     from frame_server.web import create_app
 
-    _works(service)
+    works = _works(service)
     app = create_app(service.settings)
     svc = app.state.service
     with TestClient(app) as client:
@@ -1660,6 +1720,12 @@ def test_the_frame_and_the_app_over_http(service) -> None:
         assert client.post(trial, json={"manners": ["mid:0.2,0"]}).status_code == 422
         assert client.post(trial, json={"manners": ["mid:pink"]}).status_code == 422
         assert client.post(trial, json={"manners": ["mid:0.012,0:0,3,0"]}).status_code == 422
+        both = {"manners": ["mid:0.012,0", "mid:0.012,0:0,0.5,0"], "items": ["nobody's"]}
+        assert client.post(trial, json=both).status_code == 404
+        others = [w.id for w in works if w.id != shown["current"]["id"]]
+        assert client.post(trial, json={**both, "items": others[:1]}).status_code == 200
+        assert svc.frames.state(frame_id).trial_with == others[:1]
+        assert client.post(trial, json={**both, "items": [*others, *others]}).status_code == 422
         tuned = [f"mid:0.012,0:{li},{c},0" for li in (0, -0.4, -0.8) for c in (0, 0.5, 1)]
         assert client.post(trial, json={"manners": tuned}).status_code == 200
         assert client.post(trial, json={"on": False}).status_code == 200
@@ -1718,6 +1784,142 @@ def test_the_frame_and_the_app_over_http(service) -> None:
         assert client.delete(f"/api/frames/{frame_id}").status_code == 204
         assert client.get(path, headers=SAID).status_code == 404
         assert client.get("/api/frames").json() == []
+
+
+def test_a_sheet_drawn_away_from_the_server_is_handed_to_it(service) -> None:
+    """His Mac draws a trial's sheet with the code as a branch has it, of
+    what the server says of the works and from its pictures, and hands
+    the panel's file over: the frame shows it as a trial drawn here, and
+    no release is needed for a further round."""
+    from frame_server.frames import given
+    from frame_server.frames.models import FrameDrawing, FrameView
+    from frame_server.web import create_app
+
+    works = _works(service, 4)
+    app = create_app(service.settings)
+    svc = app.state.service
+    with TestClient(app) as client:
+        view = client.post("/api/frames", json={"name": "Korytarz", "upright": True}).json()
+        frame_id = view["frame"]["id"]
+        path = view["url"].removeprefix("http://127.0.0.1:8099")
+        tinted = {"tint": {"a": 0.006, "b": 0.0}, "look": {"contrast": 0.3}}
+        client.patch(f"/api/frames/{frame_id}", json=tinted)
+        svc.frames.draw(frame_id)
+        first = client.get(path, headers=SAID)
+        svc.frames.draw(frame_id)
+        state = svc.frames.state(frame_id)
+        showing, waited = state.current.item_id, state.ahead.item_id
+        other = next(w.id for w in works if w.id not in (showing, waited))
+        frame = FrameView.model_validate(client.get(f"/api/frames/{frame_id}").json()).frame
+
+        # What the Mac asks: how each work is drawn, and its picture.
+        fetched = []
+        for item_id in (showing, other):
+            at = f"/api/frames/{frame_id}/drawing/{item_id}"
+            said = client.get(at)
+            assert said.status_code == 200
+            drawing = FrameDrawing.model_validate(said.json())
+            assert drawing.canvas == (1200, 1600) and not drawing.flipped
+            picture = client.get(f"{at}/original")
+            assert picture.status_code == 200
+            assert picture.content == svc.frames.original(svc.library.get(item_id)).read_bytes()
+            fetched.append((picture.content, drawing))
+        assert client.get(f"/api/frames/{frame_id}/drawing/nobody").status_code == 404
+        assert client.get(f"/api/frames/nobody/drawing/{showing}").status_code == 404
+
+        # Drawn there as the server draws a trial of the same.
+        hows = ("mid:0,0/0.012,0/0.006,-0.012", "mid::-0.4,0.5,0")
+        made = given.sheet(frame, fetched, hows)
+        here = svc.frames.render(frame, svc.library.get(showing), hows, [svc.library.get(other)])
+        assert np.array_equal(made.indices, here.indices)
+        data = given.file(made, fetched[0][1])
+        assert data == here.file(KIND, frame.flipped)
+        # One work in one way: the work whole, as the frame kept that way.
+        whole = given.sheet(frame, fetched[:1], ("mid:0.012,0:0,0.5,0",))
+        kept = frame.model_copy(
+            update={
+                "manner": "mid",
+                "tint": inked.Tint(a=0.012, b=0.0),
+                "look": inked.InkLook(contrast=0.5),
+            }
+        )
+        assert np.array_equal(
+            whole.indices, svc.frames.render(kept, svc.library.get(showing)).indices
+        )
+
+        # Handed over: it waits as a trial does, what waited keeps its turn.
+        give = f"/api/frames/{frame_id}/given"
+        assert client.post(give, content=b"BM nothing").status_code == 422
+        assert client.post(give, content=data[:-4]).status_code == 422
+        lying = bytearray(data)
+        lying[-1] = 0x44  # a code that is no ink
+        assert client.post(give, content=bytes(lying)).status_code == 422
+        across = bmp.encode(np.zeros((1200, 1600), dtype=np.uint8), PALETTE)
+        assert client.post(give, content=across).status_code == 422
+        assert client.post("/api/frames/nobody/given", content=data).status_code == 404
+        assert svc.frames.state(frame_id).ahead.what == "work"
+        after = client.post(give, content=data)
+        assert after.status_code == 200
+        assert after.json()["waiting_what"] == "trial" and after.json()["waiting"] is None
+        state = svc.frames.state(frame_id)
+        assert state.ahead.given and state.ahead.now and state.before_chart == showing
+        assert state.queue[0] == waited
+        assert not svc.frames.draw(frame_id) or svc.frames.state(frame_id).ahead.given
+        seen = client.get(f"/api/frames/{frame_id}/picture?which=next&width=300")
+        assert Image.open(io.BytesIO(seen.content)).size == (300, 400)
+
+        # The frame takes it as it came at its button, and keeps it.
+        pressed = SAID | {"x-openpaper-wakeup": "button", "If-None-Match": first.headers["etag"]}
+        sheet = client.get(path, headers=pressed)
+        assert sheet.status_code == 200 and sheet.content == data
+        state = svc.frames.state(frame_id)
+        assert state.current.what == "trial" and state.current.given
+        svc.frames.draw(frame_id)
+        assert svc.frames.state(frame_id).ahead.item_id in {w.id for w in works}
+        # A further sheet in its place: the button is for that one.
+        again = given.file(given.sheet(frame, fetched, ("mid", "fine")), fetched[0][1])
+        assert client.post(give, content=again).status_code == 200
+        pressed["If-None-Match"] = sheet.headers["etag"]
+        second = client.get(path, headers=pressed)
+        assert second.status_code == 200 and second.content == again
+        # A change of the frame's look draws nothing of a sheet again.
+        client.patch(f"/api/frames/{frame_id}", json={"tint": {"a": 0.012, "b": 0.0}})
+        svc.frames.draw(frame_id)
+        state = svc.frames.state(frame_id)
+        assert state.current.given and state.trial is None
+        # Its button once he has looked: the work is back.
+        later = datetime.now(UTC) + timedelta(minutes=5)  # another wake of the frame's
+        has = second.headers["etag"].strip('"')
+        soon = _asks(svc, svc.frames.get(frame_id), later, etag=has, wakeup="button")
+        assert soon.status == 304 and soon.sleep <= 120
+        svc.frames.draw(frame_id)
+        state = svc.frames.state(frame_id)
+        assert state.ahead.item_id == showing and state.ahead.now
+
+        # The script his Mac runs does the same over the API.
+        import contextlib
+        import importlib.util
+        from pathlib import Path
+
+        at = Path(__file__).parent.parent / "scripts" / "frame_sheet.py"
+        found = importlib.util.spec_from_file_location("frame_sheet", at)
+        script = importlib.util.module_from_spec(found)
+        found.loader.exec_module(script)
+        script.httpx = type("Borrowed", (), {"Client": lambda **_: contextlib.nullcontext(client)})
+        out = service.settings.data_dir / "sheet"
+        token = service.settings.data_dir / "token"
+        token.write_text("secret\n")
+        said = ["http://nas", "Korytarz", "mid", "fine", "--token-file", str(token)]
+        said += ["--work", showing, "--work", other, "--out", str(out)]
+        assert script.main(said) == 0
+        assert not svc.frames.state(frame_id).ahead.given  # nothing sent unasked
+        assert (out / "sheet.bmp").read_bytes() != again  # the frame's tint is another now
+        assert Image.open(out / "seen.jpg").size == Image.open(out / "own.jpg").size == (1200, 1600)
+        assert script.main([*said, "--send"]) == 0
+        state = svc.frames.state(frame_id)
+        assert state.ahead.given and state.ahead.now
+        assert svc.frames.file(frame_id, "next").read_bytes() == (out / "sheet.bmp").read_bytes()
+        assert script.main(["http://nas", "Nobody", "mid", "--token-file", str(token)]) == 2
 
 
 def test_the_main_frames_api_is_as_before_with_a_further_frame(service) -> None:

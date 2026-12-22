@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.145.636
+
+- Kolejne ramki: plansze próbne wyglądu liczy Mac i wysyła gotowe na ramkę, więc kolejne rundy doboru barw nie wymagają aktualizacji serwera. Następna plansza zostaje na ekranie (nie wraca do dzieła), a plansza może pokazać dwa warianty obok siebie na kilku dziełach.
+
 ## 1.145.635
 
 - Kolejne ramki: odcień ramki ustawiany osobno dla ciemnych, średnich i jasnych partii obrazu. Pola planszy próbnej mogą mieć własny kontrast i jasność, więc kolejne rundy doboru nie wymagają już aktualizacji.

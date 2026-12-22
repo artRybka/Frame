@@ -46,6 +46,7 @@ from .kinds import KINDS, Kind
 from .models import (
     Drawn,
     ExtraFrame,
+    FrameDrawing,
     FrameState,
     FrameUpdate,
     FrameView,
@@ -392,7 +393,7 @@ class ExtraFrames:
                 state.queue.insert(0, waiting.item_id)
         if waiting is not None and waiting.what == "chart":
             state.chart = True
-        if waiting is not None and waiting.what == "trial":
+        if waiting is not None and waiting.what == "trial" and not waiting.given:
             state.trial = waiting.manners
         if state.at_once is None and not state.chart and not state.trial:
             current = state.current
@@ -400,7 +401,7 @@ class ExtraFrames:
                 state.at_once = current.item_id
             elif current is not None and current.what == "chart":
                 state.chart = True
-            elif current is not None and current.what == "trial":
+            elif current is not None and current.what == "trial" and not current.given:
                 state.trial = current.manners
 
     def _drop_ahead(self, frame_id: str, state: FrameState, back: bool = True) -> None:
@@ -500,12 +501,18 @@ class ExtraFrames:
             return True
 
     def show_trial(
-        self, frame_id: str, manners: Sequence[str] | None = None, on: bool = True
+        self,
+        frame_id: str,
+        manners: Sequence[str] | None = None,
+        on: bool = True,
+        further: Sequence[str] = (),
     ) -> bool:
         """The work the frame shows in several manners side by side at its
         next call (``inked.trial``; ``manners`` None: ``inked.TRIAL``; each
         a manner's name, or one with a tint of its own, ``inked.spec``), for
-        him to say which looks right on the frame itself. ``on`` False, or
+        him to say which looks right on the frame itself. ``further``: these
+        works too, a row each under it and the manners side by side in every
+        row. ``on`` False, or
         its button once he has looked: back to the work. False: no such
         frame, or it shows no work to try them on."""
         with self._lock:
@@ -519,9 +526,12 @@ class ExtraFrames:
                 if not state.before_chart:
                     return False
                 state.trial = list(manners or inked.TRIAL)[: inked.TRIAL_MOST]
+                state.trial_with = [
+                    item_id for item_id in further if item_id != state.before_chart
+                ][: inked.TRIAL_WORKS - 1]
                 state.chart = False
             else:
-                state.trial = None
+                state.trial, state.trial_with = None, []
                 showing = current is not None and current.what == "trial"
                 waiting = state.ahead is not None and state.ahead.what == "trial"
                 if (showing or waiting) and state.before_chart and state.at_once is None:
@@ -531,6 +541,69 @@ class ExtraFrames:
             state.version += 1
             self._keep(frame_id)
             return True
+
+    def give(self, frame_id: str, data: bytes) -> bool:
+        """A sheet drawn away from the server put to wait for the frame as
+        a trial of the server's own is: shown at its next call, the work
+        back at its button once he has looked. ``data``: the panel's own
+        file (``Inked.file``), made with this code as a branch has it
+        (``frames/given.py``), so that a further round of a look tried by
+        eye needs no release (Mateusz 2026-12-22 16:50 UTC: "Po co
+        wydajemy serwer co chwilę? Ograj to tak, żeby mac sam wysyłał
+        obraz."). False: no such frame. ValueError: not its panel's file."""
+        frame = self.get(frame_id)
+        if frame is None:
+            return False
+        kind = self.kind(frame)
+        codes = bmp.checked(data, kind)
+        table = np.zeros(16, dtype=np.uint8)
+        for index, name in enumerate(kind.palette.names):
+            table[bmp.INK_CODES[name]] = index
+        file = bmp.encode(table[codes], kind.palette)  # the head as we write it
+        seen = io.BytesIO()
+        self._as_seen(frame, codes).save(seen, "JPEG", quality=88)
+        with self._lock:
+            if self.get(frame_id) is None:
+                return False
+            state = self.state(frame_id)
+            current = state.current
+            if current is not None and current.what == "work" and current.item_id:
+                state.before_chart = current.item_id
+            state.trial, state.trial_with, state.chart = None, [], False
+            self._drop_ahead(frame_id, state)
+            state.version += 1  # a drawing begun before it is not put in its place
+            _write(self.file(frame_id, "next"), file)
+            _write(self.file(frame_id, "next", "jpg"), seen.getvalue())
+            state.ahead = Drawn(
+                what="trial",
+                given=True,
+                title="Próba wyglądu",
+                etag=hashlib.sha256(file).hexdigest()[:20],
+                drawn_at=_iso(utcnow()),
+                now=True,
+            )
+            state.last_error = None
+            self._keep(frame_id)
+        log.info("frame %s: a sheet drawn elsewhere was given, waits for it", frame.name)
+        return True
+
+    def original(self, item: Item) -> Path:
+        """The picture ``item`` is drawn from (fetched if need be)."""
+        return self.service.player._original(item, False)
+
+    def drawing(self, frame: ExtraFrame, item: Item) -> FrameDrawing:
+        """How ``item`` is drawn for the frame, said to whoever draws a
+        sheet of it away from the server (:meth:`give`): what
+        :meth:`render` goes by for a trial's field."""
+        size = load_image(self.original(item).read_bytes()).size
+        plain = frame.model_copy(update={"look": inked.InkLook()})
+        return FrameDrawing(
+            kind=frame.kind,
+            canvas=self.canvas(frame),
+            flipped=frame.flipped,
+            palette=self.palette(frame).to_json(),
+            settings=self.settings_for(plain, item, size),
+        )
 
     # -- the frame asks ---------------------------------------------------------
 
@@ -573,6 +646,9 @@ class ExtraFrames:
             if not again:
                 self._learn_clock(frame, state, seen, now)
                 shown = state.current
+                further = state.trial is not None or (
+                    state.ahead is not None and state.ahead.what == "trial"
+                )
                 if (
                     shown is not None
                     and shown.what == "trial"
@@ -580,9 +656,13 @@ class ExtraFrames:
                     and seen.wakeup in ("button", "motion")
                     and state.before_chart
                     and state.at_once is None
-                    and state.trial is None
+                    and not further
                 ):
-                    # Looked at: its button brings the work back.
+                    # Looked at: its button brings the work back. Not
+                    # while a further sheet waits or is being drawn: the
+                    # button is for that one then (his second sheet of
+                    # tints, 2026-12-22 16:18 UTC: "Nadal nie mam
+                    # planszy.", the work had come back in its place).
                     state.at_once, state.before_chart = state.before_chart, None
                     self._drop_ahead(frame.id, state)
             if self._change_if_due(frame, state, seen, now):
@@ -862,20 +942,29 @@ class ExtraFrames:
         return base
 
     def render(
-        self, frame: ExtraFrame, item: Item, trial: tuple[str, ...] | None = None
+        self,
+        frame: ExtraFrame,
+        item: Item,
+        trial: tuple[str, ...] | None = None,
+        beside: Sequence[Item] = (),
     ) -> inked.Inked:
         """``item`` drawn for the frame (its original fetched if need be),
-        in the frame's manner; ``trial``: in each of these, side by side."""
-        path = self.service.player._original(item, False)
-        img = load_image(path.read_bytes())
+        in the frame's manner; ``trial``: in each of these, side by side,
+        and the works ``beside`` it under it the same way."""
+        img = load_image(self.original(item).read_bytes())
         settings = self.settings_for(frame, item, img.size)
         canvas, palette = self.canvas(frame), self.palette(frame)
         if trial is not None:
             # Each field is tuned by its own look or the frame's.
             plain = frame.model_copy(update={"look": inked.InkLook()})
-            settings = self.settings_for(plain, item, img.size)
+            works = []
+            for work in (item, *beside):
+                picture = load_image(self.original(work).read_bytes())
+                works.append((picture, self.settings_for(plain, work, picture.size)))
             hows = tuple(trial or inked.TRIAL)
-            return inked.trial(img, settings, canvas, palette, hows, frame.tint, frame.look)
+            return inked.trial(
+                *works[0], canvas, palette, hows, frame.tint, frame.look, further=works[1:]
+            )
         return inked.render(img, settings, canvas, palette, frame.manner, frame.tint)
 
     # -- a work's cut for the frame's shape -----------------------------------
@@ -1010,9 +1099,9 @@ class ExtraFrames:
                         and state.at_once == shown.item_id
                     ):
                         state.before_chart, state.at_once = shown.item_id, None
-                        state.trial = list(inked.TRIAL)
+                        state.trial, state.trial_with = list(inked.TRIAL), []
                     elif state.trial and state.before_chart:
-                        state.trial = list(inked.TRIAL)
+                        state.trial, state.trial_with = list(inked.TRIAL), []
                 state.way = inked.WAY
                 self._keep(frame_id)
             if state.ahead is not None and self.file(frame_id, "next").is_file():
@@ -1025,6 +1114,7 @@ class ExtraFrames:
                 if trying is None:
                     state.trial = None
             manners = tuple(state.trial or ())
+            beside = [w for w in map(library.get, state.trial_with) if w is not None]
             if state.chart:
                 item, now, what = None, True, "chart"
             elif trying is not None:
@@ -1038,7 +1128,7 @@ class ExtraFrames:
             if now:
                 self._at_once.add(frame_id)
         try:
-            return self._drawn(frame, item, now, what, version, manners)
+            return self._drawn(frame, item, now, what, version, manners, beside)
         finally:
             with self._lock:
                 self._at_once.discard(frame_id)
@@ -1051,6 +1141,7 @@ class ExtraFrames:
         what: str,
         version: int,
         manners: tuple[str, ...] = (),
+        beside: Sequence[Item] = (),
     ) -> bool | None:
         """The picked work (or the chart) drawn and put to wait (the slow
         half of :meth:`_draw_once`, outside the lock)."""
@@ -1061,7 +1152,7 @@ class ExtraFrames:
                 made = chart.draw(self.canvas(frame), palette)
                 title = "Plansza barw"
             elif what == "trial":
-                made = self.render(frame, item, manners)
+                made = self.render(frame, item, manners, beside)
                 title = "Próba wyglądu"
             else:
                 made = self.render(frame, item)
@@ -1117,7 +1208,7 @@ class ExtraFrames:
             log.info(
                 "frame %s: a trial of %s drawn (%s), waits for it",
                 frame.name,
-                item.id if item else "?",
+                ", ".join(work.id for work in (item, *beside) if work is not None) or "?",
                 ", ".join(
                     f"{k + 1} {name}" if inked.numbered(manners) else f"{inked.letter(name)} {name}"
                     for k, name in enumerate(manners)
@@ -1397,6 +1488,19 @@ class ExtraFrames:
             last_error=state.last_error,
         )
 
+    def _as_seen(self, frame: ExtraFrame, codes: np.ndarray) -> Image.Image:
+        """About how the frame's inks show a panel's file of ``codes``,
+        the way the frame is looked at."""
+        if frame.flipped:
+            codes = codes[::-1, ::-1]
+        if (codes.shape[1], codes.shape[0]) != self.canvas(frame):
+            codes = np.rot90(codes, k=-1)  # back from the panel's own way
+        measured = self.palette(frame)
+        table = np.full(16, measured.white_index(), dtype=np.uint8)
+        for index, name in enumerate(measured.names):
+            table[bmp.INK_CODES[name]] = index
+        return inked.simulated(table[codes], measured)
+
     def picture(
         self, frame_id: str, which: str = "current", inks: bool = True, width: int | None = None
     ) -> bytes | None:
@@ -1411,16 +1515,7 @@ class ExtraFrames:
             path = self.file(frame_id, which)
             if not path.is_file():
                 return None
-            codes = bmp.decode(path.read_bytes())
-            if frame.flipped:
-                codes = codes[::-1, ::-1]
-            if (codes.shape[1], codes.shape[0]) != self.canvas(frame):
-                codes = np.rot90(codes, k=-1)  # back from the panel's own way
-            measured = self.palette(frame)
-            table = np.full(16, measured.white_index(), dtype=np.uint8)
-            for index, name in enumerate(measured.names):
-                table[bmp.INK_CODES[name]] = index
-            img = inked.simulated(table[codes], measured)
+            img = self._as_seen(frame, bmp.decode(path.read_bytes()))
         else:
             path = self.file(frame_id, which, "jpg")
             if not path.is_file():
