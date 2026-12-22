@@ -83,6 +83,10 @@ class InkLook(BaseModel):
     lightness: float = Field(0.0, ge=-1, le=1, description=">0 lighter midtones")
     contrast: float = Field(0.0, ge=-1, le=1)
     saturation: float = Field(0.0, ge=-1, le=1)
+    #: Over the preset's own (``ToneSettings.shadows``): what a deeper
+    #: contrast takes of the dark parts given back (Mateusz 2026-12-22
+    #: 19:02 UTC, of a sheet with more contrast: "za ciemno w cieniach").
+    shadows: float = Field(0.0, ge=-1, le=1, description=">0 lifts the dark parts")
 
 
 # Where the tuning by eye starts: the tones that came out best in the
@@ -122,6 +126,7 @@ def tuned(tone: ToneSettings, look: InkLook) -> ToneSettings:
             "gamma": min(max(tone.gamma * 1.5**look.lightness, 0.25), 3.0),
             "contrast": min(max(tone.contrast * 1.5**look.contrast, 0.25), 3.0),
             "saturation": min(tone.saturation * 1.6**look.saturation, 3.0),
+            "shadows": min(max(tone.shadows + look.shadows, -1.0), 1.0),
         }
     )
 
@@ -273,8 +278,9 @@ def spec(text: str) -> tuple[str, Tint | None, InkLook | None]:
     the dark, the middle and the light tones' apart,
     "mid:0,0/0.012,-0.01/0.006,0"), and
     after a second colon a look of its own ("mid:0.012,0:-0.4,0.5,0":
-    lightness, contrast, saturation as the frame's ``look`` has them;
-    "mid::0,0.5,0" leaves the tint the frame's). ValueError where it
+    lightness, contrast, saturation as the frame's ``look`` has them,
+    and its shadows where a fourth number is; "mid::0,0.5,0" leaves the
+    tint the frame's). ValueError where it
     names no manner or the numbers are not as many or out of range."""
     name, _, rest = text.partition(":")
     if name not in MANNERS:
@@ -292,10 +298,15 @@ def spec(text: str) -> tuple[str, Tint | None, InkLook | None]:
             tint = Tint(a=middle.a, b=middle.b, dark=shifts[0], light=shifts[2])
     if tuned_by:
         parts = tuned_by.split(",")
-        if len(parts) != 3:
-            raise ValueError(f"a look is lightness, contrast and saturation: {tuned_by!r}")
+        if len(parts) not in (3, 4):
+            raise ValueError(
+                f"a look is lightness, contrast, saturation and maybe shadows: {tuned_by!r}"
+            )
         look = InkLook(
-            lightness=float(parts[0]), contrast=float(parts[1]), saturation=float(parts[2])
+            lightness=float(parts[0]),
+            contrast=float(parts[1]),
+            saturation=float(parts[2]),
+            shadows=float(parts[3]) if len(parts) == 4 else 0.0,
         )
     return name, tint, look
 

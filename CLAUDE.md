@@ -519,7 +519,12 @@ uv run mypy src
   over (`POST /api/frames/{id}/given`, `ExtraFrames.give`: shown as a
   trial drawn here is, `Drawn.given`, never drawn again here). A new
   kind of sheet, a new manner to try, is a change on the branch and
-  no release: only what he chose in the end is released. Until he chose a
+  no release: only what he chose in the end is released. A look has
+  the dark parts' lift too (`InkLook.shadows`, a field's fourth number,
+  "mid::-0.2,0.35,-0.2,0.35"; 19:02 UTC, of a sheet with more
+  contrast: "2, ale za ciemno w cieniach. Twarz zbyt różowa."): not
+  among the app's sliders, so what the app sends of a look must leave
+  it as it was once a frame keeps one. Until he chose a
   frame is drawn as the main frame's pictures are made for its own
   dither, found by his eye there (E14: light parts to the bare paper
   and muted; `inked.MANNER` "paper"). A new manner is a new name, never

@@ -433,6 +433,13 @@ def test_a_frames_colours_are_moved_by_eye() -> None:
     deeper = inked.InkLook(lightness=-0.4, contrast=0.5)
     assert inked.spec("mid:0.012,0:-0.4,0.5,0") == ("mid", inked.Tint(a=0.012), deeper)
     assert inked.spec("mid::-0.4,0.5,0") == ("mid", None, deeper)
+    # A fourth number: the dark parts lifted over the preset's own.
+    lifted = inked.spec("mid::-0.4,0.5,0,0.5")[2]
+    assert lifted == deeper.model_copy(update={"shadows": 0.5})
+    tone = inked.PRESETS["painting"].tone
+    assert inked.tuned(tone, lifted).shadows == pytest.approx(tone.shadows + 0.5)
+    assert inked.tuned(tone, deeper).shadows == tone.shadows
+    assert inked.InkLook.model_validate({"contrast": 0.5}).shadows == 0.0
     assert inked.spec("mid:0,0/0.012,-0.008/0.006,0")[1] == inked.Tint(
         a=0.012, b=-0.008, dark=inked.Shift(), light=inked.Shift(a=0.006)
     )
