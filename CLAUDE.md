@@ -462,14 +462,32 @@ uv run mypy src
   (`inked.trial`, `inked.LETTERED`, `ExtraFrames.show_trial`,
   `POST /api/frames/{id}/trial`; its button brings the work back), and
   the one he says looks right is kept with the frame
-  (`ExtraFrame.manner`, `PATCH /api/frames/{id}`). An update that
+  (`ExtraFrame.manner`, `PATCH /api/frames/{id}`). None of that is in
+  the app (Mateusz 2026-12-22 13:00 UTC, of a button for the sheet and
+  a choice of the manner there: "Nie, nie dodawaj tego do aplikacji.
+  Zróbmy to z mąką.", from the Mac): a sheet is put on and what he
+  chose is kept through the API from his Mac, when he asks. An update that
   brings manners to try shows that sheet by itself, once, on a frame
   with no manner chosen, also in place of an earlier sheet it still
   shows (`inked.TRIAL`, `TRIAL_FIRST`). Of the first (A room, B paper,
   C pure, D warm) he said (2026-12-21 23:08 UTC): "Najlepiej wygląda
   B. Optymalne byłoby coś pomiędzy B a C", so the second is B and
   three steps from it towards C (E "fine", F "mid", G "crisp":
-  `Manner.fewest` 0.25, 0.5, 0.75). Until he chose a
+  `Manner.fewest` 0.25, 0.5, 0.75). Of those (13:03 UTC, his Little
+  Street): "Najlepiej E albo F, ale zbyt zielono. A może masz lepszy
+  pomysł na kalibrację? Np. Wrzucasz z maca wersje i na telefonie
+  pokazujesz mi wzorzec." The green is the aim's own (a grey is the
+  black ink and the paper mixed, and the paper is cool; B's dither
+  hid some of it), so a frame has a tint found by his eye as the main
+  frame's look was (E14): every colour moved by so much of OKLab's a
+  and b (`inked.Tint`, `ExtraFrame.tint`, `tone.map_to_inks`), less
+  and less over the lightest parts (`tone.TINT_BARE`: the bare paper
+  stays bare, a warmer white would be yellow dots in it), kept apart
+  from the app's sliders (`look`). A sheet's field can have a tint of
+  its own ("mid:0.012,-0.01", `inked.spec`); more than four fields, or
+  any with a tint, are three by three, numbered, three plain greys
+  under each picture (`inked.GREYS`: a cast shows there first), and
+  the pattern is shown to him in the thread beside every sheet. Until he chose a
   frame is drawn as the main frame's pictures are made for its own
   dither, found by his eye there (E14: light parts to the bare paper
   and muted; `inked.MANNER` "paper"). A new manner is a new name, never

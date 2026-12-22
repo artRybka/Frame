@@ -9,7 +9,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from ..library import ItemSummary
-from .inked import MANNERS, InkLook
+from .inked import MANNERS, InkLook, Tint
 
 Mat = Literal["white", "cream", "grey", "black", "picture", "picture_dark"]
 
@@ -73,6 +73,9 @@ class ExtraFrame(BaseModel):
     #: one frames are drawn in where none was chosen), his by what he saw
     #: on the frame itself (``ExtraFrames.show_trial``).
     manner: str = ""
+    #: Its colours moved by eye, every picture's the same (``inked.Tint``):
+    #: his by the field he chose on a trial of nine.
+    tint: Tint = Field(default_factory=Tint)
     #: No longer gone by (the inks are their plain fields', always:
     #: ``Calibration.palette``): what an app before 1.145.627 sends and
     #: frames kept before it have.
@@ -122,6 +125,7 @@ class FrameUpdate(BaseModel):
     button_next: bool | None = None
     look: InkLook | None = None
     manner: str | None = None
+    tint: Tint | None = None
     inks_mixed: bool | None = None
 
 
