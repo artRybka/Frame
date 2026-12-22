@@ -106,6 +106,13 @@ def map_to_panel(linear: FloatArray, palette: Palette, s: ToneSettings) -> Float
 #: A further frame's tint fades out between these lightnesses of the
 #: picture as toned (0 its darkest, 1 the bare paper).
 TINT_BARE = (0.9, 1.0)
+#: Its dark tones' tint gives way to the middle tones' between these, the
+#: middle tones' to the light tones' over :data:`HIGHLIGHT_RAMP`.
+TINT_DARK = (0.0, 0.4)
+
+#: A tint: so much of OKLab's a and b for the dark, the middle and the
+#: light tones.
+Moved = tuple[tuple[float, float], tuple[float, float], tuple[float, float]]
 
 
 def map_to_inks(
@@ -115,6 +122,7 @@ def map_to_inks(
     span: tuple[float, float] = (0.0, 1.0),
     given: float = GIVEN,
     plain: bool = False,
+    moved: Moved | None = None,
 ) -> FloatArray:
     """Source linear RGB -> what a panel dithered whole to ``palette``'s
     measured inks is to show of it, in linear RGB as a colour chart beside
@@ -124,11 +132,12 @@ def map_to_inks(
     of their colour (both as :func:`grade_for_panel` has them for a
     panel that dithers itself). ``given`` and ``plain``: how a
     colour is brought to what the inks can mix (:func:`gamut.within`).
-    ``s.tint`` and ``s.temperature`` move every colour by so much of
-    OKLab's a and b (towards magenta, towards yellow), found by eye on
-    the frame itself, less and less of it over the lightest parts
-    (:data:`TINT_BARE`): the bare paper stays bare, a warmer white would
-    be yellow dots in it."""
+    ``moved`` moves every colour by so much of OKLab's a and b (towards
+    magenta, towards yellow), found by eye on the frame itself: one
+    shift for the dark tones, one for the middle and one for the light
+    (as the picture is toned, :data:`TINT_DARK`, :data:`HIGHLIGHT_RAMP`),
+    less and less of it over the lightest parts (:data:`TINT_BARE`): the
+    bare paper stays bare, a warmer white would be yellow dots in it."""
     rgb = linear * np.float32(2.0**s.exposure) if s.exposure else linear
     lab = linear_to_oklab(np.clip(rgb, 0.0, None))
     top = min(span[1], s.white_point)
@@ -138,9 +147,21 @@ def map_to_inks(
     if s.highlight_chroma != 1.0:
         factor = 1.0 + (s.highlight_chroma - 1.0) * _smoothstep(*HIGHLIGHT_RAMP, light)
         a, b = a * factor, b * factor
-    if s.tint or s.temperature:
-        moved = 1.0 - _smoothstep(*TINT_BARE, light)
-        a, b = a + np.float32(s.tint) * moved, b + np.float32(s.temperature) * moved
+    if moved is not None and any(v for pair in moved for v in pair):
+        dark = 1.0 - _smoothstep(*TINT_DARK, light)
+        lit = _smoothstep(*HIGHLIGHT_RAMP, light)
+        parts = (dark, 1.0 - dark - lit, lit)
+        bare = 1.0 - _smoothstep(*TINT_BARE, light)
+        a = (
+            a
+            + sum(np.float32(pair[0]) * part for pair, part in zip(moved, parts, strict=True))
+            * bare
+        )
+        b = (
+            b
+            + sum(np.float32(pair[1]) * part for pair, part in zip(moved, parts, strict=True))
+            * bare
+        )
     lo, hi = palette.neutral_range()
     mapped = np.stack([lo + (hi - lo) * light, a, b], axis=-1).astype(np.float32)
     out = oklab_to_linear(within(mapped, palette, s.gamut_knee, given, plain))

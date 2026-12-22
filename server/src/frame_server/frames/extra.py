@@ -871,7 +871,11 @@ class ExtraFrames:
         settings = self.settings_for(frame, item, img.size)
         canvas, palette = self.canvas(frame), self.palette(frame)
         if trial is not None:
-            return inked.trial(img, settings, canvas, palette, trial or inked.TRIAL, frame.tint)
+            # Each field is tuned by its own look or the frame's.
+            plain = frame.model_copy(update={"look": inked.InkLook()})
+            settings = self.settings_for(plain, item, img.size)
+            hows = tuple(trial or inked.TRIAL)
+            return inked.trial(img, settings, canvas, palette, hows, frame.tint, frame.look)
         return inked.render(img, settings, canvas, palette, frame.manner, frame.tint)
 
     # -- a work's cut for the frame's shape -----------------------------------
@@ -1115,7 +1119,7 @@ class ExtraFrames:
                 frame.name,
                 item.id if item else "?",
                 ", ".join(
-                    f"{k + 1} {name}" if ":" in name else f"{inked.letter(name)} {name}"
+                    f"{k + 1} {name}" if inked.numbered(manners) else f"{inked.letter(name)} {name}"
                     for k, name in enumerate(manners)
                 ),
             )

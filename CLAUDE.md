@@ -487,7 +487,18 @@ uv run mypy src
   its own ("mid:0.012,-0.01", `inked.spec`); more than four fields, or
   any with a tint, are three by three, numbered, three plain greys
   under each picture (`inked.GREYS`: a cast shows there first), and
-  the pattern is shown to him in the thread beside every sheet. Until he chose a
+  the pattern is shown to him in the thread beside every sheet. Of the
+  first such sheet (13:56 UTC): "8? Ale w ciemnych partiach mało
+  kontrastu. Nie jest idealnie."; 13:58: "Na chmurach trochę za dużo
+  czerwieni. Zieleń koninie za mało niebieskiego. W czerni drzwi za
+  dużo czerwonego." One tint for every tone is not it (the aim's
+  green is in the middle and light greys alone, and the black ink is
+  violet by itself): a tint has the dark and the light tones' shifts
+  apart from the middle ones' (`Tint.dark`, `light`, `three`;
+  `tone.TINT_DARK`, `HIGHLIGHT_RAMP`), and a sheet's field can have
+  them ("mid:0,0/0.012,-0.008/0.006,0") and a look of its own after a
+  second colon ("mid:0.012,0:-0.4,0.5,0": the frame's `look` for that
+  field), so that a further round needs no release. Until he chose a
   frame is drawn as the main frame's pictures are made for its own
   dither, found by his eye there (E14: light parts to the bare paper
   and muted; `inked.MANNER` "paper"). A new manner is a new name, never

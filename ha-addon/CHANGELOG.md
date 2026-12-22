@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.145.635
+
+- Kolejne ramki: odcień ramki ustawiany osobno dla ciemnych, średnich i jasnych partii obrazu. Pola planszy próbnej mogą mieć własny kontrast i jasność, więc kolejne rundy doboru nie wymagają już aktualizacji.
+
 ## 1.145.634
 
 - Kolejne ramki: odcień ramki dobierany na oko. Plansza próbna może pokazać dzieło w dziewięciu polach z numerami, każde z innym odcieniem i paskiem szarości pod spodem; wybrany odcień zostaje zapisany przy ramce. Plansze ustawia się z Maca, w aplikacji nic się nie zmienia.
