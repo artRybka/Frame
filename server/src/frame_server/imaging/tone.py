@@ -122,6 +122,11 @@ TINT_BARE = (0.9, 1.0)
 #: Its dark tones' tint gives way to the middle tones' between these, the
 #: middle tones' to the light tones' over :data:`HIGHLIGHT_RAMP`.
 TINT_DARK = (0.0, 0.4)
+#: The warm colours turned towards yellow (``map_to_inks``'s ``warm``):
+#: the hue (OKLab, degrees) they are turned most at, an orange between
+#: the red ink's and the yellow's, and how far either side of it
+#: anything is turned at all (a magenta and a green are not).
+WARM_AT, WARM_WIDE = 55.0, 60.0
 
 #: A tint: so much of OKLab's a and b for the dark, the middle and the
 #: light tones.
@@ -137,6 +142,7 @@ def map_to_inks(
     plain: bool = False,
     moved: Moved | None = None,
     coloured: float = 0.0,
+    warm: float = 0.0,
 ) -> FloatArray:
     """Source linear RGB -> what a panel dithered whole to ``palette``'s
     measured inks is to show of it, in linear RGB as a colour chart beside
@@ -152,7 +158,12 @@ def map_to_inks(
     shift for the dark tones, one for the middle and one for the light
     (as the picture is toned, :data:`TINT_DARK`, :data:`HIGHLIGHT_RAMP`),
     less and less of it over the lightest parts (:data:`TINT_BARE`): the
-    bare paper stays bare, a warmer white would be yellow dots in it."""
+    bare paper stays bare, a warmer white would be yellow dots in it.
+    ``warm``: the reds, oranges and skin turned towards yellow by so much
+    of their own colour (:data:`WARM_AT`), also found by eye: a few
+    yellow dots in the paper show less than the red ones among them, and
+    a light orange came out a pale pink. A grey, a sky and a green are
+    as they were."""
     rgb = linear * np.float32(2.0**s.exposure) if s.exposure else linear
     lab = linear_to_oklab(np.clip(rgb, 0.0, None))
     top = min(span[1], s.white_point)
@@ -162,6 +173,9 @@ def map_to_inks(
     if s.highlight_chroma != 1.0:
         factor = 1.0 + (s.highlight_chroma - 1.0) * _smoothstep(*HIGHLIGHT_RAMP, light)
         a, b = a * factor, b * factor
+    if warm:
+        off = (np.degrees(np.arctan2(b, a)) - WARM_AT) / WARM_WIDE
+        b = b + np.float32(warm) * np.hypot(a, b) * np.cos(np.pi / 2 * np.clip(off, -1, 1)) ** 2
     if moved is not None and any(v for pair in moved for v in pair):
         dark = 1.0 - _smoothstep(*TINT_DARK, light)
         lit = _smoothstep(*HIGHLIGHT_RAMP, light)

@@ -533,7 +533,14 @@ uv run mypy src
   gives no lightness up for a colour): "hale" and "glow" are "mid"
   with a light colour that has colour drawn a little darker in its
   own colour, and one nearly without (a cloud) left the paper
-  (`Manner.given`, `coloured`; `gamut.within`). Until he chose a
+  (`Manner.given`, `coloured`; `gamut.within`). Of those (21:41
+  UTC): "Moim zdaniem 2. Na chuście (kubraku) z przodu i twarzy
+  brakuje trochę pomarańczu. W pejzażu na ścieżce także." ("glow").
+  The aim had the path's orange and the frame showed a pale pink (a
+  few yellow dots in the paper show less than the red ones among
+  them), so a tint can turn the warm colours towards yellow by so
+  much of their own colour (`Tint.warm`, a field's fourth stroke,
+  ".../0.25"; `tone.WARM_AT`): a grey, a sky and a green stay. Until he chose a
   frame is drawn as the main frame's pictures are made for its own
   dither, found by his eye there (E14: light parts to the bare paper
   and muted; `inked.MANNER` "paper"). A new manner is a new name, never

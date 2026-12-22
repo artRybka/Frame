@@ -472,10 +472,28 @@ def test_a_frames_colours_are_moved_by_eye() -> None:
     assert inked.spec("mid:0,0/0.012,-0.008/0.006,0")[1] == inked.Tint(
         a=0.012, b=-0.008, dark=inked.Shift(), light=inked.Shift(a=0.006)
     )
+    # The warm colours turned towards yellow, after a fourth stroke.
+    warmer = inked.spec("glow:0,0/0.008,0.008/0.004,0/0.25")[1]
+    assert warmer is not None and warmer.warm == 0.25 and warmer.light == inked.Shift(a=0.004)
+    assert inked.Tint(warm=0.25) and not inked.Tint()
+    assert inked.Tint.model_validate({"a": 0.01}).warm == 0.0
+    flat = np.ones((1, 4, 3), np.float32) * np.array(
+        [[0.75, 0.55, 0.35], [0.5, 0.5, 0.5], [0.3, 0.5, 0.75], [0.35, 0.6, 0.3]], np.float32
+    )
+    plain = linear_to_oklab(
+        tone_map(u8_to_linear((flat * 255).astype(np.uint8)), HIS, ToneSettings())
+    )
+    turned = linear_to_oklab(
+        tone_map(u8_to_linear((flat * 255).astype(np.uint8)), HIS, ToneSettings(), warm=0.5)
+    )
+    assert turned[0, 0, 2] > plain[0, 0, 2] + 0.01  # an orange is yellower
+    assert np.allclose(turned[0, 1:], plain[0, 1:], atol=2e-3)  # a grey, a blue, a green stay
     for bad in (
         "nobody's",
         "nobody's:0,0",
         "mid:0.01",
+        "mid:0,0/0,0/0,0/2",
+        "mid:0,0/0,0/0,0/0.1,0",
         "mid:a,b",
         "mid:0.2,0",
         "mid:0,0,0",
@@ -1775,6 +1793,7 @@ def test_the_frame_and_the_app_over_http(service) -> None:
             "b": -0.01,
             "dark": None,
             "light": None,
+            "warm": 0.0,
         }
         assert tinted.json()["frame"]["manner"] == "warm"
         bad = client.patch(f"/api/frames/{frame_id}", json={"tint": {"a": 0.2}})
@@ -1788,6 +1807,7 @@ def test_the_frame_and_the_app_over_http(service) -> None:
             "b": -0.008,
             "dark": {"a": 0.0, "b": 0.0},
             "light": {"a": 0.006, "b": 0.0},
+            "warm": 0.0,
         }
         assert kept.json()["frame"]["look"]["contrast"] == 0.5
 

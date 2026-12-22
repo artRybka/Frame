@@ -292,9 +292,14 @@ class Tint(Shift):
 
     dark: Shift | None = None
     light: Shift | None = None
+    #: The reds, oranges and skin turned towards yellow by so much of
+    #: their own colour (``tone.map_to_inks``; Mateusz 2026-12-22 21:41
+    #: UTC: "Na chuście (kubraku) z przodu i twarzy brakuje trochę
+    #: pomarańczu. W pejzażu na ścieżce także.").
+    warm: float = Field(0.0, ge=0, le=1)
 
     def __bool__(self) -> bool:
-        return any(v for pair in self.three() for v in pair)
+        return bool(self.warm) or any(v for pair in self.three() for v in pair)
 
     def three(self) -> Moved:
         """The dark, the middle and the light tones' (a, b)."""
@@ -306,7 +311,8 @@ def spec(text: str) -> tuple[str, Tint | None, InkLook | None]:
     """What one field of a trial is drawn as: a manner's name, a manner
     with a tint of its own after a colon ("mid:0.012,-0.01": a, b; or
     the dark, the middle and the light tones' apart,
-    "mid:0,0/0.012,-0.01/0.006,0"), and
+    "mid:0,0/0.012,-0.01/0.006,0", and after a fourth stroke how much
+    the warm colours are turned towards yellow, ".../0.3"), and
     after a second colon a look of its own ("mid:0.012,0:-0.4,0.5,0":
     lightness, contrast, saturation as the frame's ``look`` has them,
     and its shadows where a fourth number is; "mid::0,0.5,0" leaves the
@@ -319,13 +325,17 @@ def spec(text: str) -> tuple[str, Tint | None, InkLook | None]:
     tint = look = None
     if moved:
         pairs = [pair.split(",") for pair in moved.split("/")]
+        warm = float(pairs.pop()[0]) if len(pairs) == 4 and len(pairs[3]) == 1 else 0.0
         if len(pairs) not in (1, 3) or any(len(pair) != 2 for pair in pairs):
-            raise ValueError(f"a tint is a and b, or three such for dark/middle/light: {moved!r}")
+            raise ValueError(
+                "a tint is a and b, or three such for dark/middle/light"
+                f" and maybe how much warmer the warm colours are: {moved!r}"
+            )
         shifts = [Shift(a=float(a), b=float(b)) for a, b in pairs]
         middle = shifts[len(shifts) // 2]
-        tint = Tint(a=middle.a, b=middle.b)
+        tint = Tint(a=middle.a, b=middle.b, warm=warm)
         if len(shifts) == 3:
-            tint = Tint(a=middle.a, b=middle.b, dark=shifts[0], light=shifts[2])
+            tint = Tint(a=middle.a, b=middle.b, dark=shifts[0], light=shifts[2], warm=warm)
     if tuned_by:
         parts = tuned_by.split(",")
         if len(parts) not in (3, 4):
@@ -440,8 +450,11 @@ def _drawn(
             original[top:, at] = grey
     tone = how.toned(tuned(s.tone, look) if look is not None else s.tone)
     moved = tint.three() if tint is not None else None
+    warm = tint.warm if tint is not None else 0.0
     target = by_rows(
-        lambda part: map_to_inks(part, pal, tone, ends, how.given, how.plain, moved, how.coloured),
+        lambda part: map_to_inks(
+            part, pal, tone, ends, how.given, how.plain, moved, how.coloured, warm
+        ),
         linear,
     )
     board = paint_mat(target, plan, pal, s.layout.mat)
