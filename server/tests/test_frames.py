@@ -384,6 +384,92 @@ def test_a_trial_shows_a_picture_in_four_manners() -> None:
     assert (other.indices[:60, :60] == made.indices[:60, 600:660]).all()  # E
 
 
+def test_a_frames_colours_are_moved_by_eye() -> None:
+    """Mateusz 2026-12-22 13:03 UTC, of the second trial: "Najlepiej E albo
+    F, ale zbyt zielono." The frame's tint moves every colour by so much
+    of OKLab's a and b, and the bare paper stays bare."""
+    bars = _patches((128, 128, 128), (226, 216, 190), (255, 255, 255), (40, 40, 40))
+
+    def fields(tint: inked.Tint | None, how: str = "mid") -> list[np.ndarray]:
+        made = inked.render(bars, _filling(), (600, 800), HIS, how, tint).indices
+        return [made[100:-100, 150 * k + 30 : 150 * (k + 1) - 30] for k in range(4)]
+
+    for how in ("paper", "mid"):
+        plain = fields(None, how)
+        pink = fields(inked.Tint(a=0.02), how)
+        warm = fields(inked.Tint(b=0.02), how)
+        grey, rosy, sunny = _shown(plain[0], HIS), _shown(pink[0], HIS), _shown(warm[0], HIS)
+        assert rosy[1] - grey[1] == pytest.approx(0.02, abs=0.004), how
+        assert abs(rosy[0] - grey[0]) < 0.01 and abs(rosy[2] - grey[2]) < 0.004, how
+        assert sunny[2] - grey[2] == pytest.approx(0.02, abs=0.004), how
+        # White is the bare paper whatever the tint: a warmer white would
+        # be yellow dots in it.
+        for made in (pink, warm, fields(inked.Tint(a=-0.03, b=0.05), how)):
+            assert (made[2] == HIS.white_index()).all(), how
+    # No tint and a tint of nothing are one picture.
+    none = inked.render(bars, _filling(), (600, 800), HIS, "mid").indices
+    assert (
+        inked.render(bars, _filling(), (600, 800), HIS, "mid", inked.Tint()).indices == none
+    ).all()
+    # What a trial's field is drawn as.
+    assert inked.spec("mid") == ("mid", None)
+    assert inked.spec("fine:0.012,-0.01") == ("fine", inked.Tint(a=0.012, b=-0.01))
+    assert inked.spec("mid:0,0") == ("mid", inked.Tint())
+    for bad in ("nobody's", "nobody's:0,0", "mid:0.01", "mid:a,b", "mid:0.2,0", "mid:0,0,0"):
+        with pytest.raises(ValueError):
+            inked.spec(bad)
+
+
+def test_a_trial_of_tints_is_nine_numbered_fields() -> None:
+    """The work nine times on one sheet, each with a tint of its own, a
+    number in its corner and three plain greys under it: he says the
+    number on the frame itself, the pattern on his phone beside it."""
+    bars = _patches((128, 128, 128), (226, 216, 190), (240, 213, 170), (60, 110, 70))
+    canvas = KIND.canvas(True)
+    tints = [(a, b) for b in (0.012, 0.0, -0.012) for a in (0.0, 0.012, 0.024)]
+    hows = tuple(f"mid:{a},{b}" for a, b in tints)
+    made = inked.trial(bars, _filling(), canvas, HIS, hows)
+    assert made.indices.shape == (1600, 1200) and made.original.shape == (1600, 1200, 3)
+    assert len(made.file(KIND)) == 118 + 600 * 1600
+    w, h = 400, 533
+    strip = max(8, round(h * inked.GREY_STRIP))
+    cells = [made.indices[y : y + h, x : x + w] for y in (0, h, 2 * h) for x in (0, w, 2 * w)]
+    corners = []
+    for k, (a, b) in enumerate(tints):
+        alone = inked.render(bars, _filling(), (w, h), HIS, "mid", inked.Tint(a=a, b=b)).indices
+        # The picture with that tint at a third of the size, down to its
+        # greys, but for its number's corner and the lines between.
+        inner = (slice(80, h - strip - 4), slice(80, -20))
+        assert (cells[k][inner] == alone[inner]).all(), k
+        corner = cells[k][:60, :60]
+        assert set(np.unique(corner).tolist()) == {HIS.black_index(), HIS.white_index()}, k
+        corners.append(corner)
+    # Nine numbers, each another.
+    assert all((corners[i] != corners[j]).any() for i in range(9) for j in range(i + 1, 9))
+
+    def grey(k: int, which: int) -> np.ndarray:
+        third = w // 3
+        field = cells[k][h - strip + 8 : -8, which * third + 12 : (which + 1) * third - 12]
+        return _shown(field, HIS)
+
+    # The greys are plain fields, darker to lighter, and take the tint.
+    assert grey(3, 0)[0] < grey(3, 1)[0] < grey(3, 2)[0]
+    assert grey(5, 1)[1] - grey(3, 1)[1] == pytest.approx(0.024, abs=0.005)
+    assert grey(1, 1)[2] - grey(7, 1)[2] == pytest.approx(0.024, abs=0.006)
+    # A field that names no tint has the frame's; more than four manners
+    # are numbered too.
+    names = ("paper", "fine", "mid", "crisp", "pure")
+    kept = inked.trial(bars, _filling(), canvas, HIS, names, inked.Tint(a=0.024))
+    assert (
+        kept.indices[80 : h - strip - 4, 2 * w + 80 : -20] == cells[5][80 : h - strip - 4, 80:-20]
+    ).all()
+    assert (kept.indices[:60, :60] == made.indices[:60, :60]).all()  # "1"
+    # Up to four with no tint of their own: the sheet of letters.
+    four = inked.trial(bars, _filling(), canvas, HIS, tint=inked.Tint(a=0.024))
+    alone = inked.render(bars, _filling(), (600, 800), HIS, "paper", inked.Tint(a=0.024)).indices
+    assert (four.indices[100:780, 100:580] == alone[100:780, 100:580]).all()
+
+
 def test_a_pictures_darkest_is_the_panels_black_and_its_lightest_its_white() -> None:
     """Mateusz 2026-12-20 23:12 UTC: "Nadal wygląda to źle." (flat: the
     file's black and white were the panel's, and no picture has them)."""
@@ -957,6 +1043,27 @@ def test_which_manner_looks_right_is_tried_on_the_frame_itself(service) -> None:
     assert again.status == 200 and again.etag != back.etag
     with pytest.raises(ValueError, match="no such manner"):
         service.frames.update(frame.id, FrameUpdate(manner="nobody's"))
+    # The tint he chose: kept with the frame, its picture drawn again.
+    tinted = service.frames.update(frame.id, FrameUpdate(tint=inked.Tint(a=0.012, b=-0.01)))
+    assert tinted.tint == inked.Tint(a=0.012, b=-0.01) and tinted.manner == "warm"
+    service.frames.draw(frame.id)
+    state = service.frames.state(frame.id)
+    assert state.ahead.item_id == showing and state.ahead.now
+    moved = _asks(service, frame, NOON + timedelta(hours=3), etag=again.etag)
+    assert moved.status == 200 and moved.etag != again.etag
+    # What the app sends of the frame's look leaves the tint as it was.
+    looked = service.frames.update(frame.id, FrameUpdate(look=inked.InkLook(contrast=0.5)))
+    assert looked.tint == inked.Tint(a=0.012, b=-0.01)
+    # A sheet of nine tints waits as it was asked for.
+    nine = [f"mid:{a},{b}" for b in (0.012, 0.0, -0.012) for a in (0.0, 0.012, 0.024)]
+    service.frames.draw(frame.id)
+    _asks(service, frame, NOON + timedelta(hours=4), etag=moved.etag)
+    assert service.frames.show_trial(frame.id, nine)
+    service.frames.draw(frame.id)
+    state = service.frames.state(frame.id)
+    assert state.ahead.what == "trial" and state.ahead.manners == nine
+    assert service.frames.show_trial(frame.id, on=False)
+    service.frames.draw(frame.id)
     # Other manners on another sheet, and the sheet taken back unseen.
     assert service.frames.show_trial(frame.id, ["even", "clean"])
     service.frames.draw(frame.id)
@@ -1493,10 +1600,20 @@ def test_the_frame_and_the_app_over_http(service) -> None:
         assert client.post(trial, json={"manners": ["room", "pure"]}).status_code == 200
         assert svc.frames.state(frame_id).before_chart == shown["current"]["id"]
         assert client.post(trial, json={"manners": ["nobody's"]}).status_code == 422
+        nine = [f"fine:{a},{b}" for b in (0.01, 0, -0.01) for a in (0, 0.012, 0.024)]
+        assert client.post(trial, json={"manners": nine}).status_code == 200
+        assert client.post(trial, json={"manners": [*nine, "mid"]}).status_code == 422
+        assert client.post(trial, json={"manners": ["mid:0.2,0"]}).status_code == 422
+        assert client.post(trial, json={"manners": ["mid:pink"]}).status_code == 422
         assert client.post(trial, json={"on": False}).status_code == 200
         kept = client.patch(f"/api/frames/{frame_id}", json={"manner": "warm"})
         assert kept.json()["frame"]["manner"] == "warm"
         bad = client.patch(f"/api/frames/{frame_id}", json={"manner": "nobody's"})
+        assert bad.status_code == 422
+        tinted = client.patch(f"/api/frames/{frame_id}", json={"tint": {"a": 0.012, "b": -0.01}})
+        assert tinted.json()["frame"]["tint"] == {"a": 0.012, "b": -0.01}
+        assert tinted.json()["frame"]["manner"] == "warm"
+        bad = client.patch(f"/api/frames/{frame_id}", json={"tint": {"a": 0.2}})
         assert bad.status_code == 422
 
         item_id = shown["current"]["id"]

@@ -84,9 +84,12 @@ class ChartRequest(BaseModel):
 
 class TrialRequest(BaseModel):
     on: bool = True
-    #: Up to four of ``inked.MANNERS``, in the order of the letters on
-    #: the sheet; None: ``inked.TRIAL``.
-    manners: list[str] | None = Field(None, min_length=1, max_length=4)
+    #: What each field of the sheet is drawn as, in their order on it: a
+    #: manner's name (``inked.MANNERS``), or one with a tint of its own
+    #: ("mid:0.012,-0.01", ``inked.spec``). Up to four: each under its
+    #: manner's letter; more, or any with a tint: three by three, numbered.
+    #: None: ``inked.TRIAL``.
+    manners: list[str] | None = Field(None, min_length=1, max_length=inked.TRIAL_MOST)
 
 
 class InksRequest(BaseModel):
@@ -238,12 +241,14 @@ async def frame_chart(frame_id: str, body: ChartRequest, svc: Svc, user: Current
 async def frame_trial(frame_id: str, body: TrialRequest, svc: Svc, user: CurrentUser) -> FrameView:
     """The work the frame shows in several manners side by side, at its
     next wake: which looks right is said on the frame itself, and kept
-    with ``manner`` in the frame's settings (``on`` False: back to the
-    work)."""
+    with ``manner`` and ``tint`` in the frame's settings (``on`` False:
+    back to the work)."""
     _frame(svc, frame_id)
-    unknown = [name for name in body.manners or [] if name not in inked.MANNERS]
-    if unknown:
-        raise HTTPException(422, f"nie ma takiego sposobu: {', '.join(unknown)}")
+    for text in body.manners or []:
+        try:
+            inked.spec(text)
+        except ValueError as err:
+            raise HTTPException(422, f"nie ma takiego sposobu: {text} ({err})") from None
     done = await run_in_threadpool(svc.frames.show_trial, frame_id, body.manners, body.on)
     if not done:
         raise HTTPException(409, "ramka nie pokazuje teraz dzieła")

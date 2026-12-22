@@ -363,7 +363,7 @@ class ExtraFrames:
             self._load()[frame_id] = new
             self._save()
             state = self.state(frame_id)
-            looks = ("upright", "flipped", "art", "photo", "look", "manner")
+            looks = ("upright", "flipped", "art", "photo", "look", "manner", "tint")
             if any(getattr(old, k) != getattr(new, k) for k in looks):
                 self._again(new, state)
             elif (old.playlist_id, old.shuffle) != (new.playlist_id, new.shuffle):
@@ -503,7 +503,8 @@ class ExtraFrames:
         self, frame_id: str, manners: Sequence[str] | None = None, on: bool = True
     ) -> bool:
         """The work the frame shows in several manners side by side at its
-        next call (``inked.trial``; ``manners`` None: ``inked.TRIAL``), for
+        next call (``inked.trial``; ``manners`` None: ``inked.TRIAL``; each
+        a manner's name, or one with a tint of its own, ``inked.spec``), for
         him to say which looks right on the frame itself. ``on`` False, or
         its button once he has looked: back to the work. False: no such
         frame, or it shows no work to try them on."""
@@ -517,7 +518,7 @@ class ExtraFrames:
                     state.before_chart = current.item_id
                 if not state.before_chart:
                     return False
-                state.trial = list(manners or inked.TRIAL)[:4]
+                state.trial = list(manners or inked.TRIAL)[: inked.TRIAL_MOST]
                 state.chart = False
             else:
                 state.trial = None
@@ -870,8 +871,8 @@ class ExtraFrames:
         settings = self.settings_for(frame, item, img.size)
         canvas, palette = self.canvas(frame), self.palette(frame)
         if trial is not None:
-            return inked.trial(img, settings, canvas, palette, trial or inked.TRIAL)
-        return inked.render(img, settings, canvas, palette, frame.manner)
+            return inked.trial(img, settings, canvas, palette, trial or inked.TRIAL, frame.tint)
+        return inked.render(img, settings, canvas, palette, frame.manner, frame.tint)
 
     # -- a work's cut for the frame's shape -----------------------------------
 
@@ -1113,7 +1114,10 @@ class ExtraFrames:
                 "frame %s: a trial of %s drawn (%s), waits for it",
                 frame.name,
                 item.id if item else "?",
-                ", ".join(f"{inked.letter(name)} {name}" for name in manners),
+                ", ".join(
+                    f"{k + 1} {name}" if ":" in name else f"{inked.letter(name)} {name}"
+                    for k, name in enumerate(manners)
+                ),
             )
             return True
         log.info("frame %s: %s drawn, waits for it", frame.name, item.id if item else what)

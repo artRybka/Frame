@@ -54,7 +54,7 @@ from PIL import Image
 from pydantic import BaseModel, ConfigDict, Field
 
 from ..imaging.bands import by_rows
-from ..imaging.color import linear_to_oklab, linear_to_u8, u8_to_linear
+from ..imaging.color import linear_to_oklab, linear_to_u8, oklab_to_linear, u8_to_linear
 from ..imaging.dither import Kernel, coverage, covered, habit
 from ..imaging.filters import sharpen
 from ..imaging.layout import Fit, Plan, load_image
@@ -232,6 +232,40 @@ def letter(name: str) -> str:
     return "ABCDEFGHIJKLMNOPQRSTUVWXYZ"[LETTERED.index(name)] if name in LETTERED else "?"
 
 
+#: How far a frame's colours can be moved by eye, in OKLab's a and b.
+TINT_MOST = 0.05
+
+
+class Tint(BaseModel):
+    """A frame's colours moved by eye, the same for every picture: so much
+    of OKLab's a (more: towards magenta, less green) and b (more: warmer).
+    Found on the frame itself, on a sheet of the work in nine of them
+    (:func:`trial`), as the main frame's look was (docs/EXPERIMENTS.md
+    E14)."""
+
+    a: float = Field(0.0, ge=-TINT_MOST, le=TINT_MOST)
+    b: float = Field(0.0, ge=-TINT_MOST, le=TINT_MOST)
+
+    def __bool__(self) -> bool:
+        return bool(self.a or self.b)
+
+
+def spec(text: str) -> tuple[str, Tint | None]:
+    """What one field of a trial is drawn as: a manner's name, or a
+    manner with a tint of its own after a colon ("mid:0.012,-0.01": a,
+    b). ValueError where it names no manner or the tint is not two
+    numbers within :data:`TINT_MOST`."""
+    name, _, moved = text.partition(":")
+    if name not in MANNERS:
+        raise ValueError(f"no such manner: {name!r} (there are {sorted(MANNERS)})")
+    if not moved:
+        return name, None
+    parts = moved.split(",")
+    if len(parts) != 2:
+        raise ValueError(f"a tint is two numbers, a and b: {moved!r}")
+    return name, Tint(a=float(parts[0]), b=float(parts[1]))
+
+
 #: The picture's lightness (OKLab) that few of its parts are under and
 #: few over, in hundredths of them: its darkest and its lightest.
 DARKEST, LIGHTEST = 1.0, 99.0
@@ -302,16 +336,34 @@ def simulated(indices: np.ndarray, palette: Palette) -> Image.Image:
 
 
 def _drawn(
-    linear: np.ndarray, plan: Plan, s: RenderSettings, palette: Palette, how: Manner
+    linear: np.ndarray,
+    plan: Plan,
+    s: RenderSettings,
+    palette: Palette,
+    how: Manner,
+    tint: Tint | None = None,
+    greys: bool = False,
 ) -> tuple[np.ndarray, np.ndarray]:
     """(ink indices, the framed picture in its own colours) of a canvas
-    composed as ``plan`` says."""
+    composed as ``plan`` says. ``greys``: three plain greys in a strip
+    along its lower edge, drawn as the picture is (:data:`GREYS`)."""
     pal = palette.subset(s.inks)
     original = linear.copy()
     paint_mat(original, plan, palette.nominal(), s.layout.mat)
     ends = span(linear, ~plan.mat_mask())
     linear = sharpen(linear, s.sharpen)
+    if greys:
+        h, w = linear.shape[:2]
+        top = h - max(8, round(h * GREY_STRIP))
+        for k, level in enumerate(GREYS):
+            field = np.float32(ends[0] + (ends[1] - ends[0]) * level)
+            grey = oklab_to_linear(np.array([[[field, 0.0, 0.0]]], dtype=np.float32))[0, 0]
+            at = slice(k * w // len(GREYS), (k + 1) * w // len(GREYS))
+            linear[top:, at] = grey
+            original[top:, at] = grey
     tone = how.toned(s.tone)
+    if tint is not None:
+        tone = tone.model_copy(update={"tint": tint.a, "temperature": tint.b})
     target = by_rows(lambda part: map_to_inks(part, pal, tone, ends, how.given, how.plain), linear)
     board = paint_mat(target, plan, pal, s.layout.mat)
     dark_board = board is not None and is_dark(board, pal)
@@ -345,18 +397,27 @@ def render(
     canvas: tuple[int, int],
     palette: Palette,
     how: str = "",
+    tint: Tint | None = None,
 ) -> Inked:
     """``source`` framed on ``canvas`` as ``settings`` say and dithered to
     ``palette``'s inks as they were measured, in the manner ``how`` names
-    (:data:`MANNERS`), lettering and the mat's crease in pure ink."""
+    (:data:`MANNERS`) and with the frame's ``tint``, lettering and the
+    mat's crease in pure ink."""
     linear, plan = _compose_one(load_image(source), settings, canvas=canvas)
-    indices, original = _drawn(linear, plan, settings, palette, manner(how))
+    indices, original = _drawn(linear, plan, settings, palette, manner(how), tint or None)
     return Inked(indices=indices, palette=palette.subset(settings.inks), original=original)
 
 
 #: A trial's letters: the side of the white field each stands in, over
 #: the canvas's short side.
 LETTER = 0.05
+#: A trial of tints has three plain greys under each of its pictures,
+#: where a cast shows first: how light they are between the picture's
+#: darkest and lightest parts, and the strip's height over the field's.
+GREYS = (0.3, 0.55, 0.8)
+GREY_STRIP = 0.11
+#: A trial has at most so many fields (three by three).
+TRIAL_MOST = 9
 
 
 def trial(
@@ -365,33 +426,48 @@ def trial(
     canvas: tuple[int, int],
     palette: Palette,
     hows: tuple[str, ...] = TRIAL,
+    tint: Tint | None = None,
 ) -> Inked:
-    """``source`` four times on one ``canvas``, each at half its size and
-    in another manner, the manner's own letter in the corner of each
-    (:func:`letter`; the first top left, the second top right, the others
-    under them): for him to say on the frame itself which looks right.
-    The dither's dots are the panel's own in each, only the picture is
-    smaller."""
+    """``source`` several times on one ``canvas``, each smaller and drawn
+    another way (:func:`spec`), for him to say on the frame itself which
+    looks right. Up to four: each at half the size, the manner's own
+    letter in its corner (:func:`letter`; the first top left, the second
+    top right, the others under them). More, or any with a tint of its
+    own: three by three at a third of the size, numbered from 1 along
+    the rows, three plain greys under each picture. ``tint``: the
+    frame's, for a field that names none. The dither's dots are the
+    panel's own in each, only the picture is smaller."""
     from PIL import ImageDraw, ImageFont
 
+    specs = [spec(text) for text in hows[:TRIAL_MOST]]
+    numbered = len(specs) > 4 or any(moved is not None for _, moved in specs)
+    side_by = 3 if numbered else 2
     w, h = canvas
-    half = (w // 2, h // 2)
+    cell = (w // side_by, h // side_by)
     img = load_image(source)
     pal = palette.subset(settings.inks)
     indices = np.full((h, w), pal.white_index(), dtype=np.uint8)
     original = np.full((h, w, 3), 255, dtype=np.uint8)
     side = max(24, round(min(w, h) * LETTER))
     font = ImageFont.load_default(size=round(side * 0.8))
-    linear, plan = _compose_one(img, settings, canvas=half)
-    for k, how in enumerate(hows[:4]):
-        part, own = _drawn(linear.copy(), plan, settings, palette, manner(how))
-        x, y = (k % 2) * half[0], (k // 2) * half[1]
-        indices[y : y + half[1], x : x + half[0]] = part
-        original[y : y + half[1], x : x + half[0]] = own
+    linear, plan = _compose_one(img, settings, canvas=cell)
+    for k, (name, moved) in enumerate(specs):
+        part, own = _drawn(
+            linear.copy(),
+            plan,
+            settings,
+            palette,
+            manner(name),
+            moved if moved is not None else tint or None,
+            greys=numbered,
+        )
+        x, y = (k % side_by) * cell[0], (k // side_by) * cell[1]
+        indices[y : y + cell[1], x : x + cell[0]] = part
+        original[y : y + cell[1], x : x + cell[0]] = own
         field = Image.new("L", (side, side), 255)
         draw = ImageDraw.Draw(field)
         draw.fontmode = "1"  # black ink or white, no grey edge
-        sign = letter(how)
+        sign = str(k + 1) if numbered else letter(name)
         box = draw.textbbox((0, 0), sign, font=font)
         at = ((side - box[2] - box[0]) / 2, (side - box[3] - box[1]) / 2)
         draw.text(at, sign, fill=0, font=font)
@@ -399,13 +475,15 @@ def trial(
         corner = indices[y : y + side, x : x + side]
         corner[...] = np.where(dark, pal.black_index(), pal.white_index())
         original[y : y + side, x : x + side] = pal.device_u8()[corner]
-    # A white line between the four.
+    # A white line between the fields.
     line = max(2, round(min(w, h) * 0.004))
-    for a, b in ((half[1] - line // 2, half[1] + line - line // 2),):
+    for k in range(1, side_by):
+        a, b = k * cell[1] - line // 2, k * cell[1] + line - line // 2
         indices[a:b, :] = pal.white_index()
         original[a:b, :] = 255
-    indices[:, half[0] - line // 2 : half[0] + line - line // 2] = pal.white_index()
-    original[:, half[0] - line // 2 : half[0] + line - line // 2] = 255
+        a, b = k * cell[0] - line // 2, k * cell[0] + line - line // 2
+        indices[:, a:b] = pal.white_index()
+        original[:, a:b] = 255
     return Inked(indices=indices, palette=pal, original=original)
 
 
