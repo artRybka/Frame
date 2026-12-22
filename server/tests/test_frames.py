@@ -406,16 +406,49 @@ def test_a_frames_colours_are_moved_by_eye() -> None:
         # be yellow dots in it.
         for made in (pink, warm, fields(inked.Tint(a=-0.03, b=0.05), how)):
             assert (made[2] == HIS.white_index()).all(), how
+    # The dark and the light tones moved another way than the middle ones
+    # (13:58 UTC, of one tint for every tone: "Na chmurach trochę za dużo
+    # czerwieni. … W czerni drzwi za dużo czerwonego.").
+    apart = inked.Tint(a=0.02, dark=inked.Shift(), light=inked.Shift(a=-0.01))
+    assert apart.three() == ((0.0, 0.0), (0.02, 0.0), (-0.01, 0.0))
+    assert inked.Tint(a=0.02).three() == ((0.02, 0.0),) * 3
+    assert not inked.Tint() and inked.Tint(light=inked.Shift(b=0.01))
+    plain, whole, parted = fields(None), fields(inked.Tint(a=0.02)), fields(apart)
+    grey = [_shown(made[0], HIS) for made in (plain, whole, parted)]
+    assert grey[2][1] - grey[0][1] == pytest.approx(0.02, abs=0.005)
+    dark = [_shown(made[3], HIS) for made in (plain, whole, parted)]
+    assert dark[1][1] - dark[0][1] > 0.012
+    assert abs(dark[2][1] - dark[0][1]) < 0.004
+    cream = [_shown(made[1], HIS) for made in (plain, whole, parted)]
+    assert cream[2][1] < cream[0][1] < cream[1][1]
     # No tint and a tint of nothing are one picture.
     none = inked.render(bars, _filling(), (600, 800), HIS, "mid").indices
     assert (
         inked.render(bars, _filling(), (600, 800), HIS, "mid", inked.Tint()).indices == none
     ).all()
     # What a trial's field is drawn as.
-    assert inked.spec("mid") == ("mid", None)
-    assert inked.spec("fine:0.012,-0.01") == ("fine", inked.Tint(a=0.012, b=-0.01))
-    assert inked.spec("mid:0,0") == ("mid", inked.Tint())
-    for bad in ("nobody's", "nobody's:0,0", "mid:0.01", "mid:a,b", "mid:0.2,0", "mid:0,0,0"):
+    assert inked.spec("mid") == ("mid", None, None)
+    assert inked.spec("fine:0.012,-0.01") == ("fine", inked.Tint(a=0.012, b=-0.01), None)
+    assert inked.spec("mid:0,0") == ("mid", inked.Tint(), None)
+    deeper = inked.InkLook(lightness=-0.4, contrast=0.5)
+    assert inked.spec("mid:0.012,0:-0.4,0.5,0") == ("mid", inked.Tint(a=0.012), deeper)
+    assert inked.spec("mid::-0.4,0.5,0") == ("mid", None, deeper)
+    assert inked.spec("mid:0,0/0.012,-0.008/0.006,0")[1] == inked.Tint(
+        a=0.012, b=-0.008, dark=inked.Shift(), light=inked.Shift(a=0.006)
+    )
+    for bad in (
+        "nobody's",
+        "nobody's:0,0",
+        "mid:0.01",
+        "mid:a,b",
+        "mid:0.2,0",
+        "mid:0,0,0",
+        "mid:0,0/0,0",
+        "mid:0,0/0,0/0.2,0",
+        "mid:0,0:0.5",
+        "mid:0,0:0,2,0",
+        "mid:0,0:0,0,0:0",
+    ):
         with pytest.raises(ValueError):
             inked.spec(bad)
 
@@ -464,6 +497,27 @@ def test_a_trial_of_tints_is_nine_numbered_fields() -> None:
         kept.indices[80 : h - strip - 4, 2 * w + 80 : -20] == cells[5][80 : h - strip - 4, 80:-20]
     ).all()
     assert (kept.indices[:60, :60] == made.indices[:60, :60]).all()  # "1"
+    # A field's own look (Mateusz 2026-12-22 13:56 UTC, of field 8: "w
+    # ciemnych partiach mało kontrastu"): the picture tuned as the frame's
+    # look would tune it, in place of the frame's.
+    looks = inked.trial(
+        bars,
+        _filling(),
+        canvas,
+        HIS,
+        ("mid:0.012,0", "mid:0.012,0:-0.4,0.5,0", "mid::0,0,0"),
+        inked.Tint(a=0.012),
+        inked.InkLook(lightness=-0.4, contrast=0.5),
+    )
+    tuned = _filling()
+    tuned.tone = inked.tuned(tuned.tone, inked.InkLook(lightness=-0.4, contrast=0.5))
+    alone = inked.render(bars, tuned, (w, h), HIS, "mid", inked.Tint(a=0.012)).indices
+    inner = (slice(80, h - strip - 4), slice(80, w - 20))
+    assert (looks.indices[inner] == alone[inner]).all()  # the frame's look
+    assert (looks.indices[80 : h - strip - 4, w + 80 : 2 * w - 20] == alone[inner]).all()
+    untuned = inked.render(bars, _filling(), (w, h), HIS, "mid", inked.Tint(a=0.012)).indices
+    assert (looks.indices[80 : h - strip - 4, 2 * w + 80 : -20] == untuned[inner]).all()
+    assert (alone[inner] != untuned[inner]).mean() > 0.02
     # Up to four with no tint of their own: the sheet of letters.
     four = inked.trial(bars, _filling(), canvas, HIS, tint=inked.Tint(a=0.024))
     alone = inked.render(bars, _filling(), (600, 800), HIS, "paper", inked.Tint(a=0.024)).indices
@@ -1605,16 +1659,35 @@ def test_the_frame_and_the_app_over_http(service) -> None:
         assert client.post(trial, json={"manners": [*nine, "mid"]}).status_code == 422
         assert client.post(trial, json={"manners": ["mid:0.2,0"]}).status_code == 422
         assert client.post(trial, json={"manners": ["mid:pink"]}).status_code == 422
+        assert client.post(trial, json={"manners": ["mid:0.012,0:0,3,0"]}).status_code == 422
+        tuned = [f"mid:0.012,0:{li},{c},0" for li in (0, -0.4, -0.8) for c in (0, 0.5, 1)]
+        assert client.post(trial, json={"manners": tuned}).status_code == 200
         assert client.post(trial, json={"on": False}).status_code == 200
         kept = client.patch(f"/api/frames/{frame_id}", json={"manner": "warm"})
         assert kept.json()["frame"]["manner"] == "warm"
         bad = client.patch(f"/api/frames/{frame_id}", json={"manner": "nobody's"})
         assert bad.status_code == 422
         tinted = client.patch(f"/api/frames/{frame_id}", json={"tint": {"a": 0.012, "b": -0.01}})
-        assert tinted.json()["frame"]["tint"] == {"a": 0.012, "b": -0.01}
+        assert tinted.json()["frame"]["tint"] == {
+            "a": 0.012,
+            "b": -0.01,
+            "dark": None,
+            "light": None,
+        }
         assert tinted.json()["frame"]["manner"] == "warm"
         bad = client.patch(f"/api/frames/{frame_id}", json={"tint": {"a": 0.2}})
         assert bad.status_code == 422
+        parted = {"a": 0.012, "b": -0.008, "dark": {"a": 0, "b": 0}, "light": {"a": 0.006, "b": 0}}
+        kept = client.patch(
+            f"/api/frames/{frame_id}", json={"tint": parted, "look": {"contrast": 0.5}}
+        )
+        assert kept.json()["frame"]["tint"] == {
+            "a": 0.012,
+            "b": -0.008,
+            "dark": {"a": 0.0, "b": 0.0},
+            "light": {"a": 0.006, "b": 0.0},
+        }
+        assert kept.json()["frame"]["look"]["contrast"] == 0.5
 
         item_id = shown["current"]["id"]
         sent = client.post(f"/api/frames/{frame_id}/show", json={"item_id": item_id})

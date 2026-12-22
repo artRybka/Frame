@@ -47,6 +47,7 @@ bare paper and muted, a grey of the tone black and white ink mix to.
 from __future__ import annotations
 
 import io
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 import numpy as np
@@ -68,7 +69,7 @@ from ..imaging.pipeline import (
     _dither,
     _marks,
 )
-from ..imaging.tone import ToneSettings, map_to_inks
+from ..imaging.tone import Moved, ToneSettings, map_to_inks
 from . import bmp
 from .kinds import Kind
 
@@ -236,34 +237,67 @@ def letter(name: str) -> str:
 TINT_MOST = 0.05
 
 
-class Tint(BaseModel):
-    """A frame's colours moved by eye, the same for every picture: so much
-    of OKLab's a (more: towards magenta, less green) and b (more: warmer).
-    Found on the frame itself, on a sheet of the work in nine of them
-    (:func:`trial`), as the main frame's look was (docs/EXPERIMENTS.md
-    E14)."""
+class Shift(BaseModel):
+    """So much of OKLab's a (more: towards magenta, less green) and b
+    (more: warmer)."""
 
     a: float = Field(0.0, ge=-TINT_MOST, le=TINT_MOST)
     b: float = Field(0.0, ge=-TINT_MOST, le=TINT_MOST)
 
+
+class Tint(Shift):
+    """A frame's colours moved by eye, the same for every picture. Found
+    on the frame itself, on a sheet of the work in nine of them
+    (:func:`trial`), as the main frame's look was (docs/EXPERIMENTS.md
+    E14). ``dark`` and ``light``: the dark and the light tones moved
+    another way than the middle ones (None: as they are); of the first
+    such sheet, one tint for every tone, he said (2026-12-22 13:58 UTC):
+    "Na chmurach trochę za dużo czerwieni. … W czerni drzwi za dużo
+    czerwonego." """
+
+    dark: Shift | None = None
+    light: Shift | None = None
+
     def __bool__(self) -> bool:
-        return bool(self.a or self.b)
+        return any(v for pair in self.three() for v in pair)
+
+    def three(self) -> Moved:
+        """The dark, the middle and the light tones' (a, b)."""
+        dark, light = self.dark or self, self.light or self
+        return (dark.a, dark.b), (self.a, self.b), (light.a, light.b)
 
 
-def spec(text: str) -> tuple[str, Tint | None]:
-    """What one field of a trial is drawn as: a manner's name, or a
-    manner with a tint of its own after a colon ("mid:0.012,-0.01": a,
-    b). ValueError where it names no manner or the tint is not two
-    numbers within :data:`TINT_MOST`."""
-    name, _, moved = text.partition(":")
+def spec(text: str) -> tuple[str, Tint | None, InkLook | None]:
+    """What one field of a trial is drawn as: a manner's name, a manner
+    with a tint of its own after a colon ("mid:0.012,-0.01": a, b; or
+    the dark, the middle and the light tones' apart,
+    "mid:0,0/0.012,-0.01/0.006,0"), and
+    after a second colon a look of its own ("mid:0.012,0:-0.4,0.5,0":
+    lightness, contrast, saturation as the frame's ``look`` has them;
+    "mid::0,0.5,0" leaves the tint the frame's). ValueError where it
+    names no manner or the numbers are not as many or out of range."""
+    name, _, rest = text.partition(":")
     if name not in MANNERS:
         raise ValueError(f"no such manner: {name!r} (there are {sorted(MANNERS)})")
-    if not moved:
-        return name, None
-    parts = moved.split(",")
-    if len(parts) != 2:
-        raise ValueError(f"a tint is two numbers, a and b: {moved!r}")
-    return name, Tint(a=float(parts[0]), b=float(parts[1]))
+    moved, _, tuned_by = rest.partition(":")
+    tint = look = None
+    if moved:
+        pairs = [pair.split(",") for pair in moved.split("/")]
+        if len(pairs) not in (1, 3) or any(len(pair) != 2 for pair in pairs):
+            raise ValueError(f"a tint is a and b, or three such for dark/middle/light: {moved!r}")
+        shifts = [Shift(a=float(a), b=float(b)) for a, b in pairs]
+        middle = shifts[len(shifts) // 2]
+        tint = Tint(a=middle.a, b=middle.b)
+        if len(shifts) == 3:
+            tint = Tint(a=middle.a, b=middle.b, dark=shifts[0], light=shifts[2])
+    if tuned_by:
+        parts = tuned_by.split(",")
+        if len(parts) != 3:
+            raise ValueError(f"a look is lightness, contrast and saturation: {tuned_by!r}")
+        look = InkLook(
+            lightness=float(parts[0]), contrast=float(parts[1]), saturation=float(parts[2])
+        )
+    return name, tint, look
 
 
 #: The picture's lightness (OKLab) that few of its parts are under and
@@ -343,10 +377,12 @@ def _drawn(
     how: Manner,
     tint: Tint | None = None,
     greys: bool = False,
+    look: InkLook | None = None,
 ) -> tuple[np.ndarray, np.ndarray]:
     """(ink indices, the framed picture in its own colours) of a canvas
     composed as ``plan`` says. ``greys``: three plain greys in a strip
-    along its lower edge, drawn as the picture is (:data:`GREYS`)."""
+    along its lower edge, drawn as the picture is (:data:`GREYS`).
+    ``look``: a tuning ``s.tone`` does not have yet (:func:`tuned`)."""
     pal = palette.subset(s.inks)
     original = linear.copy()
     paint_mat(original, plan, palette.nominal(), s.layout.mat)
@@ -361,10 +397,11 @@ def _drawn(
             at = slice(k * w // len(GREYS), (k + 1) * w // len(GREYS))
             linear[top:, at] = grey
             original[top:, at] = grey
-    tone = how.toned(s.tone)
-    if tint is not None:
-        tone = tone.model_copy(update={"tint": tint.a, "temperature": tint.b})
-    target = by_rows(lambda part: map_to_inks(part, pal, tone, ends, how.given, how.plain), linear)
+    tone = how.toned(tuned(s.tone, look) if look is not None else s.tone)
+    moved = tint.three() if tint is not None else None
+    target = by_rows(
+        lambda part: map_to_inks(part, pal, tone, ends, how.given, how.plain, moved), linear
+    )
     board = paint_mat(target, plan, pal, s.layout.mat)
     dark_board = board is not None and is_dark(board, pal)
     d = s.dither
@@ -408,6 +445,13 @@ def render(
     return Inked(indices=indices, palette=palette.subset(settings.inks), original=original)
 
 
+def numbered(hows: Sequence[str]) -> bool:
+    """Whether a trial of ``hows`` is the sheet of nine numbered fields
+    (more than four, or any with a tint or a look of its own), not the
+    four under their manners' letters."""
+    return len(hows) > 4 or any(":" in text for text in hows)
+
+
 #: A trial's letters: the side of the white field each stands in, over
 #: the canvas's short side.
 LETTER = 0.05
@@ -427,21 +471,24 @@ def trial(
     palette: Palette,
     hows: tuple[str, ...] = TRIAL,
     tint: Tint | None = None,
+    look: InkLook | None = None,
 ) -> Inked:
     """``source`` several times on one ``canvas``, each smaller and drawn
     another way (:func:`spec`), for him to say on the frame itself which
     looks right. Up to four: each at half the size, the manner's own
     letter in its corner (:func:`letter`; the first top left, the second
-    top right, the others under them). More, or any with a tint of its
-    own: three by three at a third of the size, numbered from 1 along
-    the rows, three plain greys under each picture. ``tint``: the
-    frame's, for a field that names none. The dither's dots are the
-    panel's own in each, only the picture is smaller."""
+    top right, the others under them). More, or any with a tint or a
+    look of its own: three by three at a third of the size, numbered
+    from 1 along the rows, three plain greys under each picture.
+    ``tint`` and ``look``: the frame's, for a field that names none
+    (``settings`` come without that look: each field is tuned here). The
+    dither's dots are the panel's own in each, only the picture is
+    smaller."""
     from PIL import ImageDraw, ImageFont
 
     specs = [spec(text) for text in hows[:TRIAL_MOST]]
-    numbered = len(specs) > 4 or any(moved is not None for _, moved in specs)
-    side_by = 3 if numbered else 2
+    by_number = numbered(hows[:TRIAL_MOST])
+    side_by = 3 if by_number else 2
     w, h = canvas
     cell = (w // side_by, h // side_by)
     img = load_image(source)
@@ -451,7 +498,7 @@ def trial(
     side = max(24, round(min(w, h) * LETTER))
     font = ImageFont.load_default(size=round(side * 0.8))
     linear, plan = _compose_one(img, settings, canvas=cell)
-    for k, (name, moved) in enumerate(specs):
+    for k, (name, moved, tuned_by) in enumerate(specs):
         part, own = _drawn(
             linear.copy(),
             plan,
@@ -459,7 +506,8 @@ def trial(
             palette,
             manner(name),
             moved if moved is not None else tint or None,
-            greys=numbered,
+            greys=by_number,
+            look=tuned_by if tuned_by is not None else look,
         )
         x, y = (k % side_by) * cell[0], (k // side_by) * cell[1]
         indices[y : y + cell[1], x : x + cell[0]] = part
@@ -467,7 +515,7 @@ def trial(
         field = Image.new("L", (side, side), 255)
         draw = ImageDraw.Draw(field)
         draw.fontmode = "1"  # black ink or white, no grey edge
-        sign = str(k + 1) if numbered else letter(name)
+        sign = str(k + 1) if by_number else letter(name)
         box = draw.textbbox((0, 0), sign, font=font)
         at = ((side - box[2] - box[0]) / 2, (side - box[3] - box[1]) / 2)
         draw.text(at, sign, fill=0, font=font)
