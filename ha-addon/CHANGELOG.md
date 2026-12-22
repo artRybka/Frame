@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.145.636
+
+- Kolejne ramki: następna plansza próbna wysłana na miejsce poprzedniej zostaje na ekranie (wcześniej po dwóch minutach wracało dzieło).
+
 ## 1.145.635
 
 - Kolejne ramki: odcień ramki ustawiany osobno dla ciemnych, średnich i jasnych partii obrazu. Pola planszy próbnej mogą mieć własny kontrast i jasność, więc kolejne rundy doboru nie wymagają już aktualizacji.
