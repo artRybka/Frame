@@ -573,6 +573,9 @@ class ExtraFrames:
             if not again:
                 self._learn_clock(frame, state, seen, now)
                 shown = state.current
+                further = state.trial is not None or (
+                    state.ahead is not None and state.ahead.what == "trial"
+                )
                 if (
                     shown is not None
                     and shown.what == "trial"
@@ -580,9 +583,13 @@ class ExtraFrames:
                     and seen.wakeup in ("button", "motion")
                     and state.before_chart
                     and state.at_once is None
-                    and state.trial is None
+                    and not further
                 ):
-                    # Looked at: its button brings the work back.
+                    # Looked at: its button brings the work back. Not
+                    # while a further sheet waits or is being drawn: the
+                    # button is for that one then (his second sheet of
+                    # tints, 2026-12-22 16:18 UTC: "Nadal nie mam
+                    # planszy.", the work had come back in its place).
                     state.at_once, state.before_chart = state.before_chart, None
                     self._drop_ahead(frame.id, state)
             if self._change_if_due(frame, state, seen, now):

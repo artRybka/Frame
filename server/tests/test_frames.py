@@ -1116,8 +1116,27 @@ def test_which_manner_looks_right_is_tried_on_the_frame_itself(service) -> None:
     service.frames.draw(frame.id)
     state = service.frames.state(frame.id)
     assert state.ahead.what == "trial" and state.ahead.manners == nine
-    assert service.frames.show_trial(frame.id, on=False)
+    # He looks at it, and a further sheet is put in its place: the button
+    # shows that one, it does not bring the work back.
+    sheet = _asks(service, frame, NOON + timedelta(hours=5), etag=moved.etag, wakeup="button")
+    assert sheet.status == 200 and service.frames.state(frame.id).current.manners == nine
+    further = [f"mid:0,0/0.012,{b}/{a},{b}" for b in (0, -0.006, -0.012) for a in (0.012, 0.006, 0)]
+    assert service.frames.show_trial(frame.id, further)
     service.frames.draw(frame.id)
+    second = _asks(service, frame, NOON + timedelta(hours=6), etag=sheet.etag, wakeup="button")
+    state = service.frames.state(frame.id)
+    assert second.status == 200 and second.etag != sheet.etag
+    assert state.current.what == "trial" and state.current.manners == further
+    assert state.before_chart == showing
+    # And that one's button, once looked at: the work again.
+    service.frames.draw(frame.id)
+    pressed = _asks(service, frame, NOON + timedelta(hours=7), etag=second.etag, wakeup="button")
+    assert pressed.status == 304
+    service.frames.draw(frame.id)
+    back = _asks(service, frame, NOON + timedelta(hours=7, minutes=1), etag=second.etag)
+    state = service.frames.state(frame.id)
+    assert back.status == 200 and state.current.what == "work"
+    assert state.current.item_id == showing
     # Other manners on another sheet, and the sheet taken back unseen.
     assert service.frames.show_trial(frame.id, ["even", "clean"])
     service.frames.draw(frame.id)
