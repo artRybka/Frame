@@ -384,6 +384,27 @@ def test_a_trial_shows_a_picture_in_four_manners() -> None:
     assert (other.indices[:60, :60] == made.indices[:60, 600:660]).all()  # E
 
 
+def test_a_lit_face_keeps_its_colour_and_a_cloud_stays_the_paper() -> None:
+    """A light colour with colour in it gives lightness up for it, one
+    nearly without is the bare paper as before ("hale", "glow")."""
+    lo, hi = HIS.neutral_range()
+    at = lo + 0.9 * (hi - lo)
+    face = np.array([[at, 0.03, 0.08]], np.float32)
+    cloud = np.array([[at, 0.004, 0.012]], np.float32)
+    for colour, gives in ((face, True), (cloud, False)):
+        kept = gamut.within(colour, HIS, 0.75, 0.0, True)
+        all_of_it = gamut.within(colour, HIS, 0.75, 0.5, True)
+        told = gamut.within(colour, HIS, 0.75, 0.5, True, 0.05)
+        assert np.allclose(told, all_of_it if gives else kept, atol=1e-5)
+        assert not gives or all_of_it[0, 0] < kept[0, 0] - 0.01
+    assert np.hypot(*gamut.within(face, HIS, 0.75, 0.5, True, 0.05)[0, 1:]) > 1.5 * np.hypot(
+        *gamut.within(face, HIS, 0.75, 0.0, True)[0, 1:]
+    )
+    hale, mid = inked.MANNERS["hale"], inked.MANNERS["mid"]
+    assert (hale.fewest, hale.white_point, hale.plain) == (mid.fewest, mid.white_point, mid.plain)
+    assert inked.MANNERS["glow"].given > hale.given > mid.given == 0
+
+
 def test_a_frames_colours_are_moved_by_eye() -> None:
     """Mateusz 2026-12-22 13:03 UTC, of the second trial: "Najlepiej E albo
     F, ale zbyt zielono." The frame's tint moves every colour by so much
@@ -437,8 +458,16 @@ def test_a_frames_colours_are_moved_by_eye() -> None:
     lifted = inked.spec("mid::-0.4,0.5,0,0.5")[2]
     assert lifted == deeper.model_copy(update={"shadows": 0.5})
     tone = inked.PRESETS["painting"].tone
-    assert inked.tuned(tone, lifted).shadows == pytest.approx(tone.shadows + 0.5)
-    assert inked.tuned(tone, deeper).shadows == tone.shadows
+    assert inked.tuned(tone, lifted).toe == pytest.approx(0.5)
+    assert inked.tuned(tone, deeper) == inked.tuned(tone, lifted).model_copy(update={"toe": 0.0})
+    # The darkest parts alone: a deep shadow is lifted, a sky is not.
+    from frame_server.imaging.tone import ToneSettings, tone_curve
+
+    steps = np.linspace(0, 1, 101, dtype=np.float32)
+    plain, raised = tone_curve(steps, ToneSettings()), tone_curve(steps, ToneSettings(toe=1.0))
+    assert raised[14] - plain[14] == pytest.approx(0.25, abs=0.01)
+    assert raised[55] - plain[55] < 0.025 and raised[0] == plain[0] == 0.0
+    assert (np.diff(raised) > 0).all()
     assert inked.InkLook.model_validate({"contrast": 0.5}).shadows == 0.0
     assert inked.spec("mid:0,0/0.012,-0.008/0.006,0")[1] == inked.Tint(
         a=0.012, b=-0.008, dark=inked.Shift(), light=inked.Shift(a=0.006)

@@ -161,7 +161,12 @@ def greys(
 
 
 def within(
-    lab: FloatArray, palette: Palette, knee: float, given: float = GIVEN, plain: bool = False
+    lab: FloatArray,
+    palette: Palette,
+    knee: float,
+    given: float = GIVEN,
+    plain: bool = False,
+    coloured: float = 0.0,
 ) -> FloatArray:
     """OKLab colours brought to what ``palette``'s inks can mix, the
     colours as they are measured and not as beside the panel's paper.
@@ -173,7 +178,10 @@ def within(
     :data:`MIDDLE`), giving up some of its lightness to keep its colour:
     the paper is the lightest there is and a cool grey, and a warm light
     colour drawn at its own lightness is that paper with a few dots.
-    ``knee`` as in :func:`compress_chroma`.
+    ``coloured``: only a colour of so much chroma gives all of that, one
+    of half as much nothing (a lit face keeps its colour and its
+    drawing, a cloud stays the bare paper). ``knee`` as in
+    :func:`compress_chroma`.
     """
     light, ab = greys(palette, plain=plain)
     lo, hi = float(light[0]), float(light[-1])
@@ -190,7 +198,11 @@ def within(
     if len(planes[0]) < 4:  # no volume: black, white and what is between
         return np.concatenate([at[..., None], own], axis=-1).astype(np.float32)
     middle = lo + MIDDLE * (hi - lo)
-    down = np.where(at > middle, at - given * (at - middle), at).astype(np.float32)
+    gives: FloatArray | float = given
+    if coloured > 0:
+        share = np.clip(np.hypot(lab[..., 1], lab[..., 2]) / (coloured / 2) - 1.0, 0.0, 1.0)
+        gives = (given * share * share * (3 - 2 * share)).astype(np.float32)
+    down = np.where(at > middle, at - gives * (at - middle), at).astype(np.float32)
     centre = np.concatenate([down[..., None], grey(down)], axis=-1)
     way = want - centre
     # How far along the way from the grey the inks reach, looked for a

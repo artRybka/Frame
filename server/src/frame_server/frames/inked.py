@@ -83,10 +83,12 @@ class InkLook(BaseModel):
     lightness: float = Field(0.0, ge=-1, le=1, description=">0 lighter midtones")
     contrast: float = Field(0.0, ge=-1, le=1)
     saturation: float = Field(0.0, ge=-1, le=1)
-    #: Over the preset's own (``ToneSettings.shadows``): what a deeper
-    #: contrast takes of the dark parts given back (Mateusz 2026-12-22
-    #: 19:02 UTC, of a sheet with more contrast: "za ciemno w cieniach").
-    shadows: float = Field(0.0, ge=-1, le=1, description=">0 lifts the dark parts")
+    #: What a deeper contrast takes of the darkest parts given back
+    #: (``ToneSettings.toe``; Mateusz 2026-12-22 19:02 UTC, of a sheet
+    #: with more contrast: "za ciemno w cieniach"), and the middle tones
+    #: left where they are: by the preset's ``shadows`` the sky of the
+    #: next sheet went grey with them.
+    shadows: float = Field(0.0, ge=-1, le=1, description=">0 lifts the darkest parts")
 
 
 # Where the tuning by eye starts: the tones that came out best in the
@@ -126,7 +128,7 @@ def tuned(tone: ToneSettings, look: InkLook) -> ToneSettings:
             "gamma": min(max(tone.gamma * 1.5**look.lightness, 0.25), 3.0),
             "contrast": min(max(tone.contrast * 1.5**look.contrast, 0.25), 3.0),
             "saturation": min(tone.saturation * 1.6**look.saturation, 3.0),
-            "shadows": min(max(tone.shadows + look.shadows, -1.0), 1.0),
+            "toe": min(max(tone.toe + look.shadows, -1.0), 1.0),
         }
     )
 
@@ -150,6 +152,9 @@ class Manner:
     #: How much of its lightness a light colour gives up for its colour
     #: (``gamut.within``).
     given: float = 0.0
+    #: The chroma (OKLab) a light colour gives all of that at, one of
+    #: half as much nothing; 0: every light colour alike.
+    coloured: float = 0.0
     #: The lightness of a file that is the bare paper at the least (a
     #: picture's own lightest part where that is darker), and how much of
     #: their colour its light parts keep (``ToneSettings``).
@@ -211,13 +216,38 @@ MANNERS: dict[str, Manner] = {
     # The lightest: more of the picture is bare paper, its light parts
     # nearly without colour.
     "clean": Manner(plain=True, white_point=0.88, highlight_chroma=0.3, saturation=1.2),
+    # "mid" with a light colour that has colour kept: a lit face is
+    # drawn of red and yellow dots a little darker, not left the bare
+    # paper (Mateusz 2026-12-22 19:24 UTC, of a portrait in "mid":
+    # "twarz nadal jest zbyt blada, na dodatek brakuje jej rysunku
+    # twarzy. Np. Oczy są mdłe i giną."), and a cloud stays the paper.
+    # "glow" keeps more of it.
+    "hale": Manner(
+        plain=True, given=0.35, coloured=0.05, white_point=0.93, highlight_chroma=0.55, fewest=0.5
+    ),
+    "glow": Manner(
+        plain=True, given=0.5, coloured=0.05, white_point=0.93, highlight_chroma=0.85, fewest=0.5
+    ),
 }
 #: The one a frame's pictures are drawn in where he chose none.
 MANNER = "paper"
 #: Each manner's own letter on a trial, by its place here: what he says
 #: of a letter is said of one manner, whichever sheet he saw it on. A new
 #: manner goes to the end.
-LETTERED = ("room", "paper", "pure", "warm", "fine", "mid", "crisp", "vivid", "even", "clean")
+LETTERED = (
+    "room",
+    "paper",
+    "pure",
+    "warm",
+    "fine",
+    "mid",
+    "crisp",
+    "vivid",
+    "even",
+    "clean",
+    "hale",
+    "glow",
+)
 #: Those a trial shows where none are named: the one he found best on
 #: the first trial (A room, B paper, C pure, D warm; 1.145.630) and the
 #: steps from it towards "pure".
@@ -411,7 +441,8 @@ def _drawn(
     tone = how.toned(tuned(s.tone, look) if look is not None else s.tone)
     moved = tint.three() if tint is not None else None
     target = by_rows(
-        lambda part: map_to_inks(part, pal, tone, ends, how.given, how.plain, moved), linear
+        lambda part: map_to_inks(part, pal, tone, ends, how.given, how.plain, moved, how.coloured),
+        linear,
     )
     board = paint_mat(target, plan, pal, s.layout.mat)
     dark_board = board is not None and is_dark(board, pal)

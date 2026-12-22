@@ -25,6 +25,9 @@ class ToneSettings(BaseModel):
     gamma: float = Field(1.0, gt=0.2, le=3, description=">1 brightens midtones")
     shadows: float = Field(0.0, ge=-1, le=1, description=">0 lifts shadow detail")
     highlights: float = Field(0.0, ge=-1, le=1, description=">0 recovers highlight detail")
+    toe: float = Field(
+        0.0, ge=-1, le=1, description=">0 lifts the darkest parts alone, the middle tones stay"
+    )
     contrast: float = Field(1.0, gt=0.2, le=3, description="S-curve strength, 1 = neutral")
     saturation: float = Field(1.0, ge=0, le=3)
     compress_range: bool = Field(
@@ -67,6 +70,14 @@ def _bump(x: FloatArray, peak: float) -> FloatArray:
     return (27 / 4) * x**2 * (1 - x)  # peak at 2/3
 
 
+def _toe(x: FloatArray) -> FloatArray:
+    """A bump of the darkest tones alone: 0 at x=0, 1 at a seventh, a
+    twelfth of that by the middle tones (``shadows``' own bump is still
+    three quarters there: lifting a picture's shadows by it took the blue
+    out of its sky, Mateusz's fifth sheet of 2026-12-22)."""
+    return (7**7 / 6**6) * x * (1 - x) ** 6
+
+
 def _s_curve(x: FloatArray, strength: float) -> FloatArray:
     lo = 0.5 * (2 * x) ** strength
     hi = 1 - 0.5 * (2 * (1 - x)) ** strength
@@ -81,6 +92,8 @@ def tone_curve(lightness: FloatArray, s: ToneSettings) -> FloatArray:
         x = x + 0.25 * s.shadows * _bump(x, 1 / 3)
     if s.highlights:
         x = x - 0.25 * s.highlights * _bump(x, 2 / 3)
+    if s.toe:
+        x = x + 0.25 * s.toe * _toe(x)
     x = np.clip(x, 0.0, 1.0)
     if s.contrast != 1.0:
         x = _s_curve(x, s.contrast)
@@ -123,6 +136,7 @@ def map_to_inks(
     given: float = GIVEN,
     plain: bool = False,
     moved: Moved | None = None,
+    coloured: float = 0.0,
 ) -> FloatArray:
     """Source linear RGB -> what a panel dithered whole to ``palette``'s
     measured inks is to show of it, in linear RGB as a colour chart beside
@@ -130,8 +144,9 @@ def map_to_inks(
     that become the panel's black and its white, the white never from
     above ``s.white_point``; the light parts keep ``s.highlight_chroma``
     of their colour (both as :func:`grade_for_panel` has them for a
-    panel that dithers itself). ``given`` and ``plain``: how a
-    colour is brought to what the inks can mix (:func:`gamut.within`).
+    panel that dithers itself). ``given``, ``plain`` and ``coloured``:
+    how a colour is brought to what the inks can mix
+    (:func:`gamut.within`).
     ``moved`` moves every colour by so much of OKLab's a and b (towards
     magenta, towards yellow), found by eye on the frame itself: one
     shift for the dark tones, one for the middle and one for the light
@@ -164,7 +179,7 @@ def map_to_inks(
         )
     lo, hi = palette.neutral_range()
     mapped = np.stack([lo + (hi - lo) * light, a, b], axis=-1).astype(np.float32)
-    out = oklab_to_linear(within(mapped, palette, s.gamut_knee, given, plain))
+    out = oklab_to_linear(within(mapped, palette, s.gamut_knee, given, plain, coloured))
     return np.clip(out, 0.0, 1.0).astype(np.float32)
 
 
