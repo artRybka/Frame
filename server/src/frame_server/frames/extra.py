@@ -364,7 +364,7 @@ class ExtraFrames:
             self._load()[frame_id] = new
             self._save()
             state = self.state(frame_id)
-            looks = ("upright", "flipped", "art", "photo", "look", "manner", "tint")
+            looks = ("upright", "flipped", "art", "photo", "look", "grade", "manner", "tint")
             if any(getattr(old, k) != getattr(new, k) for k in looks):
                 self._again(new, state)
             elif (old.playlist_id, old.shuffle) != (new.playlist_id, new.shuffle):
@@ -596,7 +596,7 @@ class ExtraFrames:
         sheet of it away from the server (:meth:`give`): what
         :meth:`render` goes by for a trial's field."""
         size = load_image(self.original(item).read_bytes()).size
-        plain = frame.model_copy(update={"look": inked.InkLook()})
+        plain = frame.model_copy(update={"look": inked.InkLook(), "grade": inked.InkLook()})
         return FrameDrawing(
             kind=frame.kind,
             canvas=self.canvas(frame),
@@ -938,7 +938,7 @@ class ExtraFrames:
         base.layout.fit_crop = own.fit or main.fit
         if label:
             base.caption = caption_for(item, self.service.pl_text.text(item), dated=False)
-        base.tone = inked.tuned(base.tone, frame.look)
+        base.tone = inked.tuned(base.tone, inked.both(frame.grade, frame.look))
         return base
 
     def render(
@@ -956,14 +956,15 @@ class ExtraFrames:
         canvas, palette = self.canvas(frame), self.palette(frame)
         if trial is not None:
             # Each field is tuned by its own look or the frame's.
-            plain = frame.model_copy(update={"look": inked.InkLook()})
+            plain = frame.model_copy(update={"look": inked.InkLook(), "grade": inked.InkLook()})
             works = []
             for work in (item, *beside):
                 picture = load_image(self.original(work).read_bytes())
                 works.append((picture, self.settings_for(plain, work, picture.size)))
             hows = tuple(trial or inked.TRIAL)
+            look = inked.both(frame.grade, frame.look)
             return inked.trial(
-                *works[0], canvas, palette, hows, frame.tint, frame.look, further=works[1:]
+                *works[0], canvas, palette, hows, frame.tint, look, further=works[1:]
             )
         return inked.render(img, settings, canvas, palette, frame.manner, frame.tint)
 

@@ -35,10 +35,11 @@ def sheet(frame: ExtraFrame, works: Sequence[Work], hows: Sequence[str]) -> inke
     show it kept that way."""
     (source, first), *further = works
     canvas, palette = first.canvas, Palette.from_json(first.palette)
+    whole = inked.both(frame.grade, frame.look)
     if len(works) == 1 and len(hows) == 1:
         name, tint, look = inked.spec(hows[0])
         settings = first.settings.model_copy(deep=True)
-        settings.tone = inked.tuned(settings.tone, look if look is not None else frame.look)
+        settings.tone = inked.tuned(settings.tone, look if look is not None else whole)
         return inked.render(
             source, settings, canvas, palette, name, tint if tint is not None else frame.tint
         )
@@ -49,7 +50,7 @@ def sheet(frame: ExtraFrame, works: Sequence[Work], hows: Sequence[str]) -> inke
         palette,
         tuple(hows),
         frame.tint,
-        frame.look,
+        whole,
         further=[(picture, drawing.settings) for picture, drawing in further],
     )
 

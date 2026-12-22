@@ -70,6 +70,10 @@ class ExtraFrame(BaseModel):
     #: shows the next work.
     button_next: bool = True
     look: InkLook = Field(default_factory=InkLook)
+    #: The look found by his eye on the frame's sheets, with its manner
+    #: and its tint: under the app's sliders (``look``, ``inked.both``),
+    #: which start from it and go back to it.
+    grade: InkLook = Field(default_factory=InkLook)
     #: The manner its pictures are drawn in (``inked.MANNERS``; "": the
     #: one frames are drawn in where none was chosen), his by what he saw
     #: on the frame itself (``ExtraFrames.show_trial``).
@@ -125,6 +129,7 @@ class FrameUpdate(BaseModel):
     photo: Show | None = None
     button_next: bool | None = None
     look: InkLook | None = None
+    grade: InkLook | None = None
     manner: str | None = None
     tint: Tint | None = None
     inks_mixed: bool | None = None

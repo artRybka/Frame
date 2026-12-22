@@ -386,7 +386,7 @@ def test_a_trial_shows_a_picture_in_four_manners() -> None:
 
 def test_a_lit_face_keeps_its_colour_and_a_cloud_stays_the_paper() -> None:
     """A light colour with colour in it gives lightness up for it, one
-    nearly without is the bare paper as before ("hale", "glow")."""
+    nearly without is the bare paper as before ("glow")."""
     lo, hi = HIS.neutral_range()
     at = lo + 0.9 * (hi - lo)
     face = np.array([[at, 0.03, 0.08]], np.float32)
@@ -400,9 +400,9 @@ def test_a_lit_face_keeps_its_colour_and_a_cloud_stays_the_paper() -> None:
     assert np.hypot(*gamut.within(face, HIS, 0.75, 0.5, True, 0.05)[0, 1:]) > 1.5 * np.hypot(
         *gamut.within(face, HIS, 0.75, 0.0, True)[0, 1:]
     )
-    hale, mid = inked.MANNERS["hale"], inked.MANNERS["mid"]
-    assert (hale.fewest, hale.white_point, hale.plain) == (mid.fewest, mid.white_point, mid.plain)
-    assert inked.MANNERS["glow"].given > hale.given > mid.given == 0
+    glow, mid = inked.MANNERS["glow"], inked.MANNERS["mid"]
+    assert (glow.fewest, glow.white_point, glow.plain) == (mid.fewest, mid.white_point, mid.plain)
+    assert glow.given > mid.given == 0
 
 
 def test_a_frames_colours_are_moved_by_eye() -> None:
@@ -1810,6 +1810,18 @@ def test_the_frame_and_the_app_over_http(service) -> None:
             "warm": 0.0,
         }
         assert kept.json()["frame"]["look"]["contrast"] == 0.5
+        # The look found on the sheets is kept apart from the app's
+        # sliders: they go over it, and what the app sends leaves it.
+        found = {"lightness": -0.2, "contrast": 0.35, "saturation": -0.15, "shadows": 0.5}
+        graded = client.patch(f"/api/frames/{frame_id}", json={"grade": found}).json()["frame"]
+        assert graded["grade"] == found and graded["look"]["contrast"] == 0.5
+        reset = {"lightness": 0, "contrast": 0, "saturation": 0}
+        back = client.patch(f"/api/frames/{frame_id}", json={"look": reset}).json()["frame"]
+        assert back["grade"] == found and back["look"]["shadows"] == 0
+        over = inked.both(inked.InkLook(**found), inked.InkLook(contrast=0.5, lightness=-0.9))
+        assert (over.contrast, over.lightness, over.shadows) == (0.85, -1.0, 0.5)
+        kept = client.patch(f"/api/frames/{frame_id}", json={"grade": reset | {"shadows": 0}})
+        assert kept.json()["frame"]["grade"]["contrast"] == 0
 
         item_id = shown["current"]["id"]
         sent = client.post(f"/api/frames/{frame_id}/show", json={"item_id": item_id})
@@ -1858,7 +1870,12 @@ def test_a_sheet_drawn_away_from_the_server_is_handed_to_it(service) -> None:
         view = client.post("/api/frames", json={"name": "Korytarz", "upright": True}).json()
         frame_id = view["frame"]["id"]
         path = view["url"].removeprefix("http://127.0.0.1:8099")
-        tinted = {"tint": {"a": 0.006, "b": 0.0}, "look": {"contrast": 0.3}}
+        tinted = {
+            "tint": {"a": 0.006, "b": 0.0, "warm": 0.5},
+            "look": {"contrast": 0.3},
+            "grade": {"lightness": -0.2, "shadows": 0.5},
+            "manner": "glow",
+        }
         client.patch(f"/api/frames/{frame_id}", json=tinted)
         svc.frames.draw(frame_id)
         first = client.get(path, headers=SAID)
@@ -1897,6 +1914,8 @@ def test_a_sheet_drawn_away_from_the_server_is_handed_to_it(service) -> None:
                 "manner": "mid",
                 "tint": inked.Tint(a=0.012, b=0.0),
                 "look": inked.InkLook(contrast=0.5),
+                # A field's own look is the whole of it, the found one too.
+                "grade": inked.InkLook(),
             }
         )
         assert np.array_equal(

@@ -530,17 +530,23 @@ uv run mypy src
   "twarz nadal jest zbyt blada, na dodatek brakuje jej rysunku
   twarzy. Np. Oczy są mdłe i giną."; 19:25: "czerwony kubrak też
   jest zbyt wybielony." A lit face went to the bare paper ("mid"
-  gives no lightness up for a colour): "hale" and "glow" are "mid"
-  with a light colour that has colour drawn a little darker in its
-  own colour, and one nearly without (a cloud) left the paper
-  (`Manner.given`, `coloured`; `gamut.within`). Of those (21:41
-  UTC): "Moim zdaniem 2. Na chuście (kubraku) z przodu i twarzy
-  brakuje trochę pomarańczu. W pejzażu na ścieżce także." ("glow").
+  gives no lightness up for a colour): "glow" is "mid" with a light
+  colour that has colour drawn a little darker in its own colour,
+  and one nearly without (a cloud) left the paper (`Manner.given`,
+  `coloured`; `gamut.within`). Of two steps of that (21:41 UTC):
+  "Moim zdaniem 2. Na chuście (kubraku) z przodu i twarzy brakuje
+  trochę pomarańczu. W pejzażu na ścieżce także." (the nearer step,
+  "hale", is gone).
   The aim had the path's orange and the frame showed a pale pink (a
   few yellow dots in the paper show less than the red ones among
   them), so a tint can turn the warm colours towards yellow by so
   much of their own colour (`Tint.warm`, a field's fourth stroke,
-  ".../0.25"; `tone.WARM_AT`): a grey, a sky and a green stay. Until he chose a
+  ".../0.25"; `tone.WARM_AT`): a grey, a sky and a green stay; of 0.25
+  and 0.5 he chose the second (22:38 UTC). The look found on the
+  sheets is kept with the frame apart from the app's sliders
+  (`ExtraFrame.grade`, `PATCH` from his Mac; `inked.both`): the
+  sliders start from it and "Przywróć ustawienia domyślne" goes back
+  to it, never past it. Until he chose a
   frame is drawn as the main frame's pictures are made for its own
   dither, found by his eye there (E14: light parts to the bare paper
   and muted; `inked.MANNER` "paper"). A new manner is a new name, never

@@ -91,6 +91,17 @@ class InkLook(BaseModel):
     shadows: float = Field(0.0, ge=-1, le=1, description=">0 lifts the darkest parts")
 
 
+def both(found: InkLook, look: InkLook) -> InkLook:
+    """``look`` over ``found``: the app's sliders over the look found by
+    eye on the frame's sheets (``ExtraFrame.grade``)."""
+    return InkLook(
+        **{
+            name: min(max(getattr(found, name) + getattr(look, name), -1.0), 1.0)
+            for name in InkLook.model_fields
+        }
+    )
+
+
 # Where the tuning by eye starts: the tones that came out best in the
 # simulation of 2026-12-20 against the maker's measurements of the panel
 # (lighter midtones, as for the EM32DX; a little more colour, the dither
@@ -221,10 +232,7 @@ MANNERS: dict[str, Manner] = {
     # paper (Mateusz 2026-12-22 19:24 UTC, of a portrait in "mid":
     # "twarz nadal jest zbyt blada, na dodatek brakuje jej rysunku
     # twarzy. Np. Oczy są mdłe i giną."), and a cloud stays the paper.
-    # "glow" keeps more of it.
-    "hale": Manner(
-        plain=True, given=0.35, coloured=0.05, white_point=0.93, highlight_chroma=0.55, fewest=0.5
-    ),
+    # Of two steps of it he chose the further (21:41 UTC).
     "glow": Manner(
         plain=True, given=0.5, coloured=0.05, white_point=0.93, highlight_chroma=0.85, fewest=0.5
     ),
@@ -245,7 +253,6 @@ LETTERED = (
     "vivid",
     "even",
     "clean",
-    "hale",
     "glow",
 )
 #: Those a trial shows where none are named: the one he found best on
