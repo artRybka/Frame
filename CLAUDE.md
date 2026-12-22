@@ -542,7 +542,15 @@ uv run mypy src
   them), so a tint can turn the warm colours towards yellow by so
   much of their own colour (`Tint.warm`, a field's fourth stroke,
   ".../0.25"; `tone.WARM_AT`): a grey, a sky and a green stay; of 0.25
-  and 0.5 he chose the second (22:38 UTC). The look found on the
+  and 0.5 he chose the second (22:38 UTC). His Little Street whole
+  in that look (22:49 UTC): "Jest zdecydowanie zbyt pomarańczowo na
+  cegle. … A może pokaż jeszcze pasy gradientów. Albo inny obraz
+  testowy, wzór który pozwoli na ocenę. Wskazanie słabych punktów."
+  So only the light warm colours are turned (`tone.WARM_LIGHT`: a
+  brick is red ink with little paper between), and a look is judged
+  on a test pattern too (`frames/pattern.py`: the colour chart's
+  patches, he has the chart to hold beside the frame, and ramps;
+  `frame_sheet.py --pattern`, drawn whole, `given.whole`). The look found on the
   sheets is kept with the frame apart from the app's sliders
   (`ExtraFrame.grade`, `PATCH` from his Mac; `inked.both`): the
   sliders start from it and "Przywróć ustawienia domyślne" goes back

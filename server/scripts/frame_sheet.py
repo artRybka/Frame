@@ -14,8 +14,10 @@ frame shows); several are a row each, the ways side by side. Each way as
 ``inked.spec`` reads it; one work in one way is that work whole. In
 ``--out`` it leaves the panel's file (``sheet.bmp``), about how the inks
 show it (``seen.jpg``) and the same sheet in the works' own colours to
-look at beside the frame (``own.jpg``). Without ``--send`` nothing
-reaches the frame. The token is read from its file and never printed.
+look at beside the frame (``own.jpg``). ``--pattern``: the test pattern
+(``frames/pattern.py``) as the first of the works, drawn as the first
+work named is but whole. Without ``--send`` nothing reaches the frame.
+The token is read from its file and never printed.
 """
 
 from __future__ import annotations
@@ -27,7 +29,7 @@ from pathlib import Path
 
 import httpx
 
-from frame_server.frames import given, inked
+from frame_server.frames import given, inked, pattern
 from frame_server.frames.models import FrameDrawing, FrameView
 
 
@@ -38,6 +40,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("ways", nargs="+", help="what each field is drawn as (inked.spec)")
     parser.add_argument("--token-file", type=Path, required=True)
     parser.add_argument("--work", action="append", default=[], help="a work's id")
+    parser.add_argument("--pattern", action="store_true", help="the test pattern first")
     parser.add_argument("--out", type=Path, help="a folder for the sheet's files")
     parser.add_argument("--send", action="store_true", help="hand the sheet to the server")
     args = parser.parse_args(argv)
@@ -60,12 +63,14 @@ def main(argv: Sequence[str] | None = None) -> int:
             print("the frame shows no work: say which with --work", file=sys.stderr)
             return 2
         works = []
-        for item_id in ids[: inked.TRIAL_WORKS]:
+        for item_id in ids[: inked.TRIAL_WORKS - args.pattern]:
             at = f"/api/frames/{view.frame.id}/drawing/{item_id}"
             drawing = FrameDrawing.model_validate(_json(api.get(at)))
             picture = api.get(f"{at}/original")
             picture.raise_for_status()
             works.append((picture.content, drawing))
+        if args.pattern:
+            works.insert(0, (pattern.png(works[0][1].canvas), given.whole(works[0][1])))
         made = given.sheet(view.frame, works, args.ways)
         data = given.file(made, works[0][1])
         if args.out is not None:

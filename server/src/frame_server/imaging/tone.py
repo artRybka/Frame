@@ -127,6 +127,13 @@ TINT_DARK = (0.0, 0.4)
 #: the red ink's and the yellow's, and how far either side of it
 #: anything is turned at all (a magenta and a green are not).
 WARM_AT, WARM_WIDE = 55.0, 60.0
+#: And how light (as the picture is toned) a colour is to be turned: not
+#: at all under the first, wholly from the second. A light orange is a
+#: few yellow and red dots in the paper; a brick is red ink with little
+#: paper between, and turned as far it was an orange wall (Mateusz
+#: 2026-12-22 22:49 UTC, of his Little Street: "Jest zdecydowanie zbyt
+#: pomarańczowo na cegle.").
+WARM_LIGHT = (0.45, 0.75)
 
 #: A tint: so much of OKLab's a and b for the dark, the middle and the
 #: light tones.
@@ -159,8 +166,9 @@ def map_to_inks(
     (as the picture is toned, :data:`TINT_DARK`, :data:`HIGHLIGHT_RAMP`),
     less and less of it over the lightest parts (:data:`TINT_BARE`): the
     bare paper stays bare, a warmer white would be yellow dots in it.
-    ``warm``: the reds, oranges and skin turned towards yellow by so much
-    of their own colour (:data:`WARM_AT`), also found by eye: a few
+    ``warm``: the light reds, oranges and skin turned towards yellow by
+    so much of their own colour (:data:`WARM_AT`, :data:`WARM_LIGHT`),
+    also found by eye: a few
     yellow dots in the paper show less than the red ones among them, and
     a light orange came out a pale pink. A grey, a sky and a green are
     as they were."""
@@ -175,7 +183,8 @@ def map_to_inks(
         a, b = a * factor, b * factor
     if warm:
         off = (np.degrees(np.arctan2(b, a)) - WARM_AT) / WARM_WIDE
-        b = b + np.float32(warm) * np.hypot(a, b) * np.cos(np.pi / 2 * np.clip(off, -1, 1)) ** 2
+        turned = np.cos(np.pi / 2 * np.clip(off, -1, 1)) ** 2 * _smoothstep(*WARM_LIGHT, light)
+        b = b + np.float32(warm) * np.hypot(a, b) * turned
     if moved is not None and any(v for pair in moved for v in pair):
         dark = 1.0 - _smoothstep(*TINT_DARK, light)
         lit = _smoothstep(*HIGHLIGHT_RAMP, light)

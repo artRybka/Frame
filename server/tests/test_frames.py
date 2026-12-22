@@ -486,7 +486,11 @@ def test_a_frames_colours_are_moved_by_eye() -> None:
     turned = linear_to_oklab(
         tone_map(u8_to_linear((flat * 255).astype(np.uint8)), HIS, ToneSettings(), warm=0.5)
     )
-    assert turned[0, 0, 2] > plain[0, 0, 2] + 0.01  # an orange is yellower
+    assert turned[0, 0, 2] > plain[0, 0, 2] + 0.01  # a light orange is yellower
+    brick = u8_to_linear(np.full((1, 1, 3), (120, 60, 45), np.uint8))
+    assert np.allclose(  # a brick is the red it was
+        tone_map(brick, HIS, ToneSettings(), warm=0.5), tone_map(brick, HIS, ToneSettings())
+    )
     assert np.allclose(turned[0, 1:], plain[0, 1:], atol=2e-3)  # a grey, a blue, a green stay
     for bad in (
         "nobody's",
@@ -2013,3 +2017,32 @@ def test_the_main_frames_api_is_as_before_with_a_further_frame(service) -> None:
         for key in ("playlist", "current", "upcoming", "queued", "next_change_at", "hold"):
             assert after[key] == player[key]
         assert client.get("/panel/content.json").status_code == 200
+
+
+def test_the_test_pattern_is_the_chart_and_ramps_drawn_whole() -> None:
+    """A look is judged on the colour chart's patches and on ramps, drawn
+    as a work is: the sheet script puts the pattern first."""
+    from frame_server.frames import given, pattern
+    from frame_server.frames.models import FrameDrawing
+    from frame_server.imaging.colorchecker import REFERENCE
+
+    seen = np.asarray(pattern.picture((600, 800)))
+    assert seen.shape == (800, 600, 3)
+    top = round(800 * pattern.PATCHES)
+    for k in (0, 6, 14, 18, 23):  # each patch its colour, in the chart's own order
+        row, col = divmod(k, 6)
+        at = seen[top * row // 4 + top // 8, 100 * col + 50]
+        assert tuple(at) == tuple(REFERENCE[k].astype(np.uint8))
+    ramps = seen[top + 4 : top + round(800 * pattern.RAMPED) - 4]
+    assert (ramps[:, 0] == 0).any() and (ramps[:, -1] == 255).any()
+    assert tuple(ramps[4, 300]) == pattern.RAMPS[0]
+    assert Image.open(io.BytesIO(pattern.png((60, 80)))).size == (60, 80)
+    cut = _filling()
+    cut.layout.margin = 0.1
+    cut.caption = "A work's own"
+    drawing = FrameDrawing(
+        kind=KIND.id, canvas=(600, 800), flipped=False, palette=HIS.to_json(), settings=cut
+    )
+    whole = given.whole(drawing).settings
+    assert (whole.layout.margin, whole.caption, whole.layout.fit) == (0.0, None, Fit.FILL)
+    assert drawing.settings.caption == "A work's own"

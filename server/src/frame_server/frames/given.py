@@ -18,6 +18,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
+from ..imaging.layout import Fit
 from ..imaging.palette import Palette
 from . import inked
 from .kinds import KINDS
@@ -53,6 +54,17 @@ def sheet(frame: ExtraFrame, works: Sequence[Work], hows: Sequence[str]) -> inke
         whole,
         further=[(picture, drawing.settings) for picture, drawing in further],
     )
+
+
+def whole(drawing: FrameDrawing) -> FrameDrawing:
+    """``drawing`` for a picture of the canvas's own shape shown whole: a
+    work's cut, its mat and its caption are not that picture's."""
+    settings = drawing.settings.model_copy(deep=True)
+    settings.layout.crop = settings.layout.fit_crop = settings.layout.picture_crop = None
+    settings.layout.fit = Fit.FILL
+    settings.layout.margin = 0.0
+    settings.caption = None
+    return drawing.model_copy(update={"settings": settings})
 
 
 def file(made: inked.Inked, drawing: FrameDrawing) -> bytes:
