@@ -992,16 +992,22 @@ class ExtraFrames:
                 if (
                     state.way < inked.TRIAL_FIRST <= inked.WAY
                     and not frame.manner
-                    and shown is not None
-                    and shown.what == "work"
-                    and shown.item_id
-                    and state.at_once == shown.item_id
                     and not state.chart
                 ):
-                    # The update that brings the manners: the work it shows
-                    # in four of them first, the work itself at its button.
-                    state.before_chart, state.at_once = shown.item_id, None
-                    state.trial = list(inked.TRIAL)
+                    # The update that brings manners to try: the work it
+                    # shows in four of them first, the work itself at its
+                    # button. A trial of earlier ones it still shows (or
+                    # has waiting) gives way to this one.
+                    if (
+                        shown is not None
+                        and shown.what == "work"
+                        and shown.item_id
+                        and state.at_once == shown.item_id
+                    ):
+                        state.before_chart, state.at_once = shown.item_id, None
+                        state.trial = list(inked.TRIAL)
+                    elif state.trial and state.before_chart:
+                        state.trial = list(inked.TRIAL)
                 state.way = inked.WAY
                 self._keep(frame_id)
             if state.ahead is not None and self.file(frame_id, "next").is_file():
@@ -1107,9 +1113,7 @@ class ExtraFrames:
                 "frame %s: a trial of %s drawn (%s), waits for it",
                 frame.name,
                 item.id if item else "?",
-                ", ".join(
-                    f"{letter} {name}" for letter, name in zip("ABCD", manners, strict=False)
-                ),
+                ", ".join(f"{inked.letter(name)} {name}" for name in manners),
             )
             return True
         log.info("frame %s: %s drawn, waits for it", frame.name, item.id if item else what)

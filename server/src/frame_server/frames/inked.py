@@ -55,7 +55,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from ..imaging.bands import by_rows
 from ..imaging.color import linear_to_oklab, linear_to_u8, u8_to_linear
-from ..imaging.dither import coverage, covered
+from ..imaging.dither import Kernel, coverage, covered, habit
 from ..imaging.filters import sharpen
 from ..imaging.layout import Fit, Plan, load_image
 from ..imaging.mat import is_dark, paint_mat
@@ -127,8 +127,10 @@ def tuned(tone: ToneSettings, look: InkLook) -> ToneSettings:
 
 #: How pictures are drawn here: raised with every change of it, and what
 #: a frame shows or has waiting drawn an earlier way is drawn again
-#: (``FrameState.way``).
-WAY = 4
+#: (``FrameState.way``). 5: the manners between "paper" and "pure" (the
+#: way "paper" is drawn did not change: it is raised for the trial of
+#: them, :data:`TRIAL_FIRST`).
+WAY = 5
 
 
 @dataclass(frozen=True)
@@ -150,10 +152,13 @@ class Manner:
     #: Over the preset's own.
     saturation: float = 1.0
     contrast: float = 1.0
-    #: Each place of the fewest inks that mix to its colour
-    #: (``dither.coverage``): no green or red dot in a grey. False: the
-    #: nearest ink with its error carried on, smoother and of every ink.
-    fewest: bool = False
+    #: How far the dither is from the nearest ink with its error carried
+    #: on (0: finer, of every ink, a green and a red dot in a grey) to
+    #: the fewest inks that mix to each place's colour (1:
+    #: ``dither.coverage``, nothing in a grey but black and white,
+    #: coarser). Between the two the shares of both are mixed
+    #: (``dither.habit``).
+    fewest: float = 0.0
 
     def toned(self, tone: ToneSettings) -> ToneSettings:
         return tone.model_copy(
@@ -181,7 +186,13 @@ MANNERS: dict[str, Manner] = {
     "paper": Manner(plain=True, white_point=0.93, highlight_chroma=0.55),
     # The same of the fewest inks: coarser, and nothing in a grey but
     # black and white.
-    "pure": Manner(plain=True, white_point=0.93, highlight_chroma=0.55, fewest=True),
+    "pure": Manner(plain=True, white_point=0.93, highlight_chroma=0.55, fewest=1.0),
+    # Between "paper" and "pure", a quarter, half and three quarters of
+    # the way (Mateusz 2026-12-21 23:08 UTC, of the first trial:
+    # "Najlepiej wygląda B. Optymalne byłoby coś pomiędzy B a C").
+    "fine": Manner(plain=True, white_point=0.93, highlight_chroma=0.55, fewest=0.25),
+    "mid": Manner(plain=True, white_point=0.93, highlight_chroma=0.55, fewest=0.5),
+    "crisp": Manner(plain=True, white_point=0.93, highlight_chroma=0.55, fewest=0.75),
     # The same with more colour and contrast.
     "vivid": Manner(
         plain=True, white_point=0.93, highlight_chroma=0.55, saturation=1.3, contrast=1.1
@@ -197,17 +208,28 @@ MANNERS: dict[str, Manner] = {
 }
 #: The one a frame's pictures are drawn in where he chose none.
 MANNER = "paper"
-#: Those a trial shows where none are named, in the order of its letters.
-TRIAL = ("room", "paper", "pure", "warm")
-#: The way (:data:`WAY`) that came with the manners: a frame drawn an
-#: earlier way, and with no manner chosen, shows a trial of the work it
-#: has before that work drawn again (once, at the update that brings
-#: them: he is to say which looks right).
-TRIAL_FIRST = 4
+#: Each manner's own letter on a trial, by its place here: what he says
+#: of a letter is said of one manner, whichever sheet he saw it on. A new
+#: manner goes to the end.
+LETTERED = ("room", "paper", "pure", "warm", "fine", "mid", "crisp", "vivid", "even", "clean")
+#: Those a trial shows where none are named: the one he found best on
+#: the first trial (A room, B paper, C pure, D warm; 1.145.630) and the
+#: steps from it towards "pure".
+TRIAL = ("paper", "fine", "mid", "crisp")
+#: The way (:data:`WAY`) that came with the manners of :data:`TRIAL`: a
+#: frame drawn an earlier way, and with no manner chosen, shows a trial
+#: of the work it has before that work drawn again (once, at the update
+#: that brings them: he is to say which looks right).
+TRIAL_FIRST = 5
 
 
 def manner(name: str = "") -> Manner:
     return MANNERS.get(name) or MANNERS[MANNER]
+
+
+def letter(name: str) -> str:
+    """The letter a trial shows the manner ``name`` under."""
+    return "ABCDEFGHIJKLMNOPQRSTUVWXYZ"[LETTERED.index(name)] if name in LETTERED else "?"
 
 
 #: The picture's lightness (OKLab) that few of its parts are under and
@@ -293,11 +315,23 @@ def _drawn(
     target = by_rows(lambda part: map_to_inks(part, pal, tone, ends, how.given, how.plain), linear)
     board = paint_mat(target, plan, pal, s.layout.mat)
     dark_board = board is not None and is_dark(board, pal)
-    if how.fewest:
-        shares = coverage(target, pal.perceived_linear(), pal.black_index(), pal.white_index())
-        indices = covered(shares, serpentine=s.dither.serpentine)
+    d = s.dither
+    if how.fewest > 0 and d.method != "none":
+        inks = pal.perceived_linear()
+        shares = coverage(target, inks, pal.black_index(), pal.white_index())
+        if how.fewest < 1:
+            usual = habit(
+                target,
+                inks,
+                Kernel(d.method),
+                serpentine=d.serpentine,
+                match_oklab=d.match == "oklab",
+                error_clamp=d.error_clamp,
+            )
+            shares = how.fewest * shares + (1 - how.fewest) * usual
+        indices = covered(shares, serpentine=d.serpentine)
     else:
-        indices = _dither(target, pal, s.dither)
+        indices = _dither(target, pal, d)
     original_u8 = by_rows(linear_to_u8, original)
     for index, where in _marks(plan, s, pal, dark_board):
         indices[where] = index
@@ -333,10 +367,11 @@ def trial(
     hows: tuple[str, ...] = TRIAL,
 ) -> Inked:
     """``source`` four times on one ``canvas``, each at half its size and
-    in another manner, a letter in the corner of each (A top left, B top
-    right, C and D under them): for him to say on the frame itself which
-    looks right. The dither's dots are the panel's own in each, only the
-    picture is smaller."""
+    in another manner, the manner's own letter in the corner of each
+    (:func:`letter`; the first top left, the second top right, the others
+    under them): for him to say on the frame itself which looks right.
+    The dither's dots are the panel's own in each, only the picture is
+    smaller."""
     from PIL import ImageDraw, ImageFont
 
     w, h = canvas
@@ -356,10 +391,10 @@ def trial(
         field = Image.new("L", (side, side), 255)
         draw = ImageDraw.Draw(field)
         draw.fontmode = "1"  # black ink or white, no grey edge
-        letter = "ABCD"[k]
-        box = draw.textbbox((0, 0), letter, font=font)
+        sign = letter(how)
+        box = draw.textbbox((0, 0), sign, font=font)
         at = ((side - box[2] - box[0]) / 2, (side - box[3] - box[1]) / 2)
-        draw.text(at, letter, fill=0, font=font)
+        draw.text(at, sign, fill=0, font=font)
         dark = np.asarray(field) < 128
         corner = indices[y : y + side, x : x + side]
         corner[...] = np.where(dark, pal.black_index(), pal.white_index())
