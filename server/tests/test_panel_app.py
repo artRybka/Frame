@@ -1750,7 +1750,7 @@ async def test_an_app_starting_itself_is_not_started_by_the_launchers_question(
     tmp_path: Path, server_ssl: ssl.SSLContext
 ) -> None:
     """Tizen's alarm starts the app at the last alarm of a sleep (PLAN 2.6j):
-    the server leaves that one to it (``KICK_AFTER`` later if it stays
+    the server leaves that one to it (``SELF_START_WAIT`` later if it stays
     silent), but a check with something new it starts at once."""
     panel = FakePanel(server_ssl)
     await panel.start()
@@ -1785,10 +1785,23 @@ async def test_an_app_starting_itself_is_not_started_by_the_launchers_question(
         app._kicked = None
 
         # The 19:00 change: Tizen's alarm starts it, the server waits ...
-        await app.launcher_up(_at("2026-10-28T18:59:40"))
+        app.self_start_wait = 0.2
+        waiting = asyncio.create_task(app.launcher_up(_at("2026-10-28T18:59:40")))
+        await asyncio.sleep(0.05)
+        await app.launcher_up(_at("2026-10-28T18:59:44"))  # asked twice: one wait
+        app.contacts += 1  # the app asked
+        await waiting
         assert panel.received == []
-        # ... and starts it itself only when it stays silent.
-        await service.power.tick(_at("2026-10-28T19:01:10"))
+        # ... and starts it itself when it stays silent, while the panel is
+        # still up (2026-12-22: asked 4 min before the change, tried only a
+        # minute after it, the panel asleep again).
+        await app.launcher_up(_at("2026-10-28T18:55:46"))
+        assert panel.received == START
+        panel.received.clear()
+        app._kicked = None
+        # Long after a missed alarm it is the button: at once.
+        app.self_start_wait = 60
+        await asyncio.wait_for(app.launcher_up(_at("2026-10-28T20:20:00")), 20)
         assert panel.received == START
     finally:
         await panel.stop()
@@ -2160,11 +2173,14 @@ def test_alarms_are_set_later_by_what_the_panel_clock_gains(
     assert app.state.refresh_for == due.isoformat()
 
 
-def test_the_panel_clock_rate_is_learnt_from_the_app(tmp_path: Path) -> None:
+def test_the_panel_clock_rate_is_learnt_from_the_app(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """The app sets the panel's clock right when it is 2 min off ("clock":
     before_s, after_s): the rate it gained at since it was last set counts
     for the next alarms; until the clock is 2 min off again they are made up
     for from that time."""
+    monkeypatch.setattr(panel_app_module, "CLOCK_GAIN", 0.0076)
     service = _service(tmp_path)
     app = service.app
     first = _at("2026-11-15T20:52")
@@ -2172,14 +2188,16 @@ def test_the_panel_clock_rate_is_learnt_from_the_app(tmp_path: Path) -> None:
     assert app.state.clock_set_at == first.isoformat()
     assert app.state.clock_gain is None  # nothing to count from
     second = first + timedelta(hours=24)
-    app._note_clock({"ok": True, "value": None, "before_s": 864, "after_s": 0}, second)
-    assert app.state.clock_gain == pytest.approx(0.01)
+    app._note_clock({"ok": True, "value": None, "before_s": 691.2, "after_s": 0}, second)
+    assert app.state.clock_gain == pytest.approx(0.008)
     third = second + timedelta(hours=24)
-    app._note_clock({"ok": True, "value": None, "before_s": 432, "after_s": 1}, third)
+    app._note_clock({"ok": True, "value": None, "before_s": 604.8, "after_s": 1}, third)
     assert app.state.clock_gain == pytest.approx(0.0075)
-    # Too short to count, or no rate at all: kept.
+    # Too short to count, or no rate at all (the panel set its clock right by
+    # itself in between, 2026-12-17: 148 s in 87 h): kept.
     app._note_clock({"ok": True, "before_s": 200, "after_s": 0}, third + timedelta(hours=1))
     app._note_clock({"ok": True, "before_s": 99999, "after_s": 0}, third + timedelta(hours=9))
+    app._note_clock({"ok": True, "before_s": 148, "after_s": 0}, third + timedelta(hours=96))
     assert app.state.clock_gain == pytest.approx(0.0075)
 
     # Set 1 h ago (gained 27 s, not set again): counted from then.
@@ -2193,6 +2211,8 @@ def test_the_panel_clock_rate_is_learnt_from_the_app(tmp_path: Path) -> None:
     assert ms == int(expected.timestamp() * 1000)
     # Set a day ago: the app sets it right as it sleeps, counted from now.
     [ms] = app._on_panel([due], second + timedelta(hours=9, minutes=59))
+    # A rate learnt from such readings before (0.61 %) is not gone by.
+    assert panel_app_module._clock_gain(state.model_copy(update={"clock_gain": 0.0061})) == 0.0076
     sleep_at = second + timedelta(hours=9, minutes=59)
     expected = due + timedelta(seconds=0.0075 * (due - sleep_at).total_seconds())
     assert ms == int(expected.timestamp() * 1000)

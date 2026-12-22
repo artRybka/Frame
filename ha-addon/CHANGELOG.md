@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.145.637
+
+- Ramka Samsung: obraz zmienia się o czasie także wtedy, gdy ramka obudzi się kilka minut za wcześnie, a aplikacja nie uruchomi się na niej sama. Serwer włącza ją po półtorej minuty, zanim ramka znów zaśnie. Dokładniejsza korekta zegara ramki.
+
 ## 1.145.636
 
 - Kolejne ramki: plansze próbne wyglądu liczy Mac i wysyła gotowe na ramkę, więc kolejne rundy doboru barw nie wymagają aktualizacji serwera. Następna plansza zostaje na ekranie (nie wraca do dzieła), a plansza może pokazać dwa warianty obok siebie na kilku dziełach.
