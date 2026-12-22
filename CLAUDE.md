@@ -508,7 +508,18 @@ uv run mypy src
   under one number in every row: two ways on two works is the size to
   judge by. A sheet put in place of a sheet stays until its own button
   (`ExtraFrames.answer`: the button on a sheet brings the work back
-  only while no further sheet waits or is being drawn). Until he chose a
+  only while no further sheet waits or is being drawn). A sheet is
+  drawn on his Mac, not here (Mateusz 2026-12-22 16:50 UTC: "Po co
+  wydajemy serwer co chwilę? Ograj to tak, żeby mac sam wysyłał
+  obraz."): the server says how a work is drawn for the frame and
+  gives its picture (`GET /api/frames/{id}/drawing/{item}`, its
+  `/original`), `scripts/frame_sheet.py` makes the sheet of them with
+  the code as the branch checked out there has it (`frames/given.py`,
+  held to `ExtraFrames.render` by a test) and hands the panel's file
+  over (`POST /api/frames/{id}/given`, `ExtraFrames.give`: shown as a
+  trial drawn here is, `Drawn.given`, never drawn again here). A new
+  kind of sheet, a new manner to try, is a change on the branch and
+  no release: only what he chose in the end is released. Until he chose a
   frame is drawn as the main frame's pictures are made for its own
   dither, found by his eye there (E14: light parts to the bare paper
   and muted; `inked.MANNER` "paper"). A new manner is a new name, never

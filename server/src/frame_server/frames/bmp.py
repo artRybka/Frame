@@ -16,7 +16,7 @@ import struct
 import numpy as np
 
 from ..imaging.palette import Palette
-from .kinds import INK_CODES
+from .kinds import INK_CODES, Kind
 
 HEAD = 14 + 40 + 16 * 4  # file header, info header, sixteen colours
 _PER_METRE = 2835  # 72 dpi, as the maker's page says
@@ -71,3 +71,23 @@ def decode(data: bytes) -> np.ndarray:
     out[:, 0::2] = packed >> 4
     out[:, 1::2] = packed & 0x0F
     return out
+
+
+def checked(data: bytes, kind: Kind) -> np.ndarray:
+    """The inks' codes (height × width) of a file handed in for a panel of
+    ``kind``, drawn away from the server (``ExtraFrames.give``).
+    ValueError: not that panel's file, which its firmware would dither
+    again its own way without a word."""
+    width, height = kind.native
+    if len(data) != HEAD + width // 2 * height:
+        raise ValueError(f"not a 4-bit BMP of {width} × {height}")
+    try:
+        found = decode(data)
+    except struct.error as err:
+        raise ValueError(str(err)) from err
+    if found.shape != (height, width):
+        raise ValueError(f"{found.shape[1]} × {found.shape[0]}, not {width} × {height}")
+    inks = [INK_CODES[name] for name in kind.palette.names]
+    if not np.isin(found, inks).all():
+        raise ValueError("codes that are none of the panel's inks")
+    return found
