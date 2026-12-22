@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.145.634
+
+- Kolejne ramki: odcień ramki dobierany na oko. Plansza próbna może pokazać dzieło w dziewięciu polach z numerami, każde z innym odcieniem i paskiem szarości pod spodem; wybrany odcień zostaje zapisany przy ramce. Plansze ustawia się z Maca, w aplikacji nic się nie zmienia.
+
 ## 1.145.633
 
 - Teksty i analizy pisze nowa wersja Claude (Opus 5.6 i Sonnet 5.6): notki Kuratora, studium, kompozycja, rysunek piórem, detale, fakty z sieci, Kurator w Odkrywaj. W próbie wypadła lepiej lub tak samo we wszystkim oprócz ruchu w kompozycji, który zostaje przy poprzedniej.
