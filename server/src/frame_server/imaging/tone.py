@@ -174,7 +174,12 @@ def map_to_inks(
     also found by eye: a few
     yellow dots in the paper show less than the red ones among them, and
     a light orange came out a pale pink. A grey, a sky and a green are
-    as they were."""
+    as they were. ``muted``: how much of its colour a colour drawn
+    lighter than it is loses, 1 keeping its chroma for its lightness (a
+    panel's black is a dark grey: a dark brick lifted with it and as
+    coloured as it was looked a brighter colour, Mateusz 2026-12-22
+    23:07 UTC: "Powinna być bardziej stonowana"). ``strong`` and
+    ``tinged`` as :func:`gamut.within` has them."""
     rgb = linear * np.float32(2.0**s.exposure) if s.exposure else linear
     lab = linear_to_oklab(np.clip(rgb, 0.0, None))
     top = min(span[1], s.white_point)

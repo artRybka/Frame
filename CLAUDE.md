@@ -550,7 +550,25 @@ uv run mypy src
   brick is red ink with little paper between), and a look is judged
   on a test pattern too (`frames/pattern.py`: the colour chart's
   patches, he has the chart to hold beside the frame, and ramps;
-  `frame_sheet.py --pattern`, drawn whole, `given.whole`). The look found on the
+  `frame_sheet.py --pattern`, drawn whole, `given.whole`). Of the pattern
+  (23:07 UTC): "cegła nadal zbyt czerwona. Powinna być bardziej
+  stonowana. Niebo - odrobinę za mało niebieskie? … [pasy] powinny się
+  równiej kończyć urwanie powinno być bardziej na 10, może nawet 6%.
+  Widać że żółty się dziwnie składa w połowie. [pomarańcz karty] chyba
+  ma dziwne składowe. To powinien być mocny pomarańcz." Measured on
+  the pattern: the orange was the paper with some red and yellow, a
+  brick took the black ink's violet with the grey's tone and was a
+  red, a light yellow took the paper's cyan and called for green ink,
+  and everything over 0.93 was the bare paper. So a manner can draw a
+  colour of much chroma down where its hue is strong
+  (`Manner.strong`, `gamut.tips`, `reach`: looked for from the
+  palette's own grey, the true one is not among the inks' mixes above
+  the yellow ink), leave the grey's tone out of a colour (`tinged`),
+  take colour from what is lifted with the panel's black (`muted`,
+  `tone.map_to_inks`), and a sheet's field can change a manner's
+  numbers for itself ("glow+strong=0.6+muted=1", `inked.manner`: a
+  round needs no new manner, and only a manner by its name is kept
+  with a frame). The look found on the
   sheets is kept with the frame apart from the app's sliders
   (`ExtraFrame.grade`, `PATCH` from his Mac; `inked.both`): the
   sliders start from it and "Przywróć ustawienia domyślne" goes back

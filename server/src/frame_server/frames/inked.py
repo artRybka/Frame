@@ -349,7 +349,8 @@ def spec(text: str) -> tuple[str, Tint | None, InkLook | None]:
     after a second colon a look of its own ("mid:0.012,0:-0.4,0.5,0":
     lightness, contrast, saturation as the frame's ``look`` has them,
     and its shadows where a fourth number is; "mid::0,0.5,0" leaves the
-    tint the frame's). ValueError where it
+    tint the frame's). The manner can have numbers of its own
+    ("glow+strong=0.6", :func:`manner`). ValueError where it
     names no manner or the numbers are not as many or out of range."""
     name, _, rest = text.partition(":")
     if name.partition("+")[0] not in MANNERS:
