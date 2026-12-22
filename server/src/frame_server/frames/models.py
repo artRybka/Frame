@@ -181,6 +181,9 @@ class FrameState(BaseModel):
     #: A trial of these manners is to be shown at the frame's next call
     #: (``inked.trial``), of the work it shows.
     trial: list[str] | None = None
+    #: Further works that trial shows too, a row each under the frame's
+    #: own (``inked.trial``'s ``further``).
+    trial_with: list[str] = Field(default_factory=list)
     #: When each work was last on *this* frame (its own no-repeat period).
     shown: dict[str, str] = Field(default_factory=dict)
     history: list[str] = Field(default_factory=list)

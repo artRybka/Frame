@@ -462,6 +462,9 @@ GREYS = (0.3, 0.55, 0.8)
 GREY_STRIP = 0.11
 #: A trial has at most so many fields (three by three).
 TRIAL_MOST = 9
+#: A trial of several works has at most so many of them, a row each,
+#: and so many ways side by side in a row.
+TRIAL_WORKS, TRIAL_ACROSS = 3, 3
 
 
 def trial(
@@ -472,6 +475,7 @@ def trial(
     hows: tuple[str, ...] = TRIAL,
     tint: Tint | None = None,
     look: InkLook | None = None,
+    further: Sequence[tuple[Source, RenderSettings]] = (),
 ) -> Inked:
     """``source`` several times on one ``canvas``, each smaller and drawn
     another way (:func:`spec`), for him to say on the frame itself which
@@ -480,59 +484,75 @@ def trial(
     top right, the others under them). More, or any with a tint or a
     look of its own: three by three at a third of the size, numbered
     from 1 along the rows, three plain greys under each picture.
-    ``tint`` and ``look``: the frame's, for a field that names none
-    (``settings`` come without that look: each field is tuned here). The
-    dither's dots are the panel's own in each, only the picture is
-    smaller."""
+    ``further``: other works under it, a row each, and the ways (up to
+    three) side by side in every row under one number (Mateusz
+    2026-12-22 16:30 UTC, of the nine: "Tak małe obrazki jak teraz
+    utrudniają ocenę. Może po 2 na raz (w poziomie jeden obok drugiego.
+    Na różnych dziełach."). ``tint`` and ``look``: the frame's, for a
+    field that names none (the settings come without that look: each
+    field is tuned here). The dither's dots are the panel's own in each,
+    only the picture is smaller."""
     from PIL import ImageDraw, ImageFont
 
-    specs = [spec(text) for text in hows[:TRIAL_MOST]]
-    by_number = numbered(hows[:TRIAL_MOST])
-    side_by = 3 if by_number else 2
+    works = [(source, settings), *further][:TRIAL_WORKS]
+    rows = len(works) > 1
+    specs = [spec(text) for text in hows[: TRIAL_ACROSS if rows else TRIAL_MOST]]
+    by_number = rows or numbered(hows[:TRIAL_MOST])
+    across = len(specs) if rows else 3 if by_number else 2
+    down = len(works) if rows else across
     w, h = canvas
-    cell = (w // side_by, h // side_by)
-    img = load_image(source)
-    pal = palette.subset(settings.inks)
-    indices = np.full((h, w), pal.white_index(), dtype=np.uint8)
+    cell = (w // across, h // down)
+    indices = np.full((h, w), palette.white_index(), dtype=np.uint8)
     original = np.full((h, w, 3), 255, dtype=np.uint8)
     side = max(24, round(min(w, h) * LETTER))
     font = ImageFont.load_default(size=round(side * 0.8))
-    linear, plan = _compose_one(img, settings, canvas=cell)
-    for k, (name, moved, tuned_by) in enumerate(specs):
-        part, own = _drawn(
-            linear.copy(),
-            plan,
-            settings,
-            palette,
-            manner(name),
-            moved if moved is not None else tint or None,
-            greys=by_number,
-            look=tuned_by if tuned_by is not None else look,
-        )
-        x, y = (k % side_by) * cell[0], (k // side_by) * cell[1]
-        indices[y : y + cell[1], x : x + cell[0]] = part
-        original[y : y + cell[1], x : x + cell[0]] = own
-        field = Image.new("L", (side, side), 255)
-        draw = ImageDraw.Draw(field)
-        draw.fontmode = "1"  # black ink or white, no grey edge
-        sign = str(k + 1) if by_number else letter(name)
-        box = draw.textbbox((0, 0), sign, font=font)
-        at = ((side - box[2] - box[0]) / 2, (side - box[3] - box[1]) / 2)
-        draw.text(at, sign, fill=0, font=font)
-        dark = np.asarray(field) < 128
-        corner = indices[y : y + side, x : x + side]
-        corner[...] = np.where(dark, pal.black_index(), pal.white_index())
-        original[y : y + side, x : x + side] = pal.device_u8()[corner]
+    black, white = palette.black_index(), palette.white_index()
+    for row, (picture, s) in enumerate(works):
+        # A work of fewer inks (a drawing: black and white) is drawn of
+        # those and written among the panel's.
+        among = np.array([palette.names.index(n) for n in palette.subset(s.inks).names], np.uint8)
+        linear, plan = _compose_one(load_image(picture), s, canvas=cell)
+        for k, (name, moved, tuned_by) in enumerate(specs):
+            part, own = _drawn(
+                linear.copy(),
+                plan,
+                s,
+                palette,
+                manner(name),
+                moved if moved is not None else tint or None,
+                greys=by_number,
+                look=tuned_by if tuned_by is not None else look,
+            )
+            at = (k, row) if rows else (k % across, k // across)
+            x, y = at[0] * cell[0], at[1] * cell[1]
+            indices[y : y + cell[1], x : x + cell[0]] = among[part]
+            original[y : y + cell[1], x : x + cell[0]] = own
+            field = Image.new("L", (side, side), 255)
+            draw = ImageDraw.Draw(field)
+            draw.fontmode = "1"  # black ink or white, no grey edge
+            sign = str(k + 1) if by_number else letter(name)
+            box = draw.textbbox((0, 0), sign, font=font)
+            draw.text(
+                ((side - box[2] - box[0]) / 2, (side - box[3] - box[1]) / 2),
+                sign,
+                fill=0,
+                font=font,
+            )
+            dark = np.asarray(field) < 128
+            corner = indices[y : y + side, x : x + side]
+            corner[...] = np.where(dark, black, white)
+            original[y : y + side, x : x + side] = palette.device_u8()[corner]
     # A white line between the fields.
     line = max(2, round(min(w, h) * 0.004))
-    for k in range(1, side_by):
+    for k in range(1, down):
         a, b = k * cell[1] - line // 2, k * cell[1] + line - line // 2
-        indices[a:b, :] = pal.white_index()
+        indices[a:b, :] = white
         original[a:b, :] = 255
+    for k in range(1, across):
         a, b = k * cell[0] - line // 2, k * cell[0] + line - line // 2
-        indices[:, a:b] = pal.white_index()
+        indices[:, a:b] = white
         original[:, a:b] = 255
-    return Inked(indices=indices, palette=pal, original=original)
+    return Inked(indices=indices, palette=palette, original=original)
 
 
 def framed(

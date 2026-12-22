@@ -90,6 +90,9 @@ class TrialRequest(BaseModel):
     #: manner's letter; more, or any with a tint: three by three, numbered.
     #: None: ``inked.TRIAL``.
     manners: list[str] | None = Field(None, min_length=1, max_length=inked.TRIAL_MOST)
+    #: Further works on the sheet, a row each under the one the frame
+    #: shows; the manners (up to three then) side by side in every row.
+    items: list[str] = Field(default_factory=list, max_length=inked.TRIAL_WORKS - 1)
 
 
 class InksRequest(BaseModel):
@@ -249,7 +252,12 @@ async def frame_trial(frame_id: str, body: TrialRequest, svc: Svc, user: Current
             inked.spec(text)
         except ValueError as err:
             raise HTTPException(422, f"nie ma takiego sposobu: {text} ({err})") from None
-    done = await run_in_threadpool(svc.frames.show_trial, frame_id, body.manners, body.on)
+    missing = [item_id for item_id in body.items if svc.library.get(item_id) is None]
+    if missing:
+        raise HTTPException(404, f"nie ma takiego dzieła: {', '.join(missing)}")
+    done = await run_in_threadpool(
+        svc.frames.show_trial, frame_id, body.manners, body.on, body.items
+    )
     if not done:
         raise HTTPException(409, "ramka nie pokazuje teraz dzieła")
     _draw(svc, frame_id)

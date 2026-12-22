@@ -498,7 +498,17 @@ uv run mypy src
   `tone.TINT_DARK`, `HIGHLIGHT_RAMP`), and a sheet's field can have
   them ("mid:0,0/0.012,-0.008/0.006,0") and a look of its own after a
   second colon ("mid:0.012,0:-0.4,0.5,0": the frame's `look` for that
-  field), so that a further round needs no release. Until he chose a
+  field), so that a further round needs no release. Of the second
+  (16:30 UTC): "Niebo i chmury - 8; kamienica jednak zbyt czerwona.
+  Chyba lepiej wygląda na 2. Tak małe obrazki jak teraz utrudniają
+  ocenę. Może po 2 na raz (w poziomie jeden obok drugiego. Na różnych
+  dziełach.": a sheet can show further works under the frame's own
+  (`items` of the trial's request, `FrameState.trial_with`,
+  `inked.trial`'s `further`), a row a work and the ways side by side
+  under one number in every row: two ways on two works is the size to
+  judge by. A sheet put in place of a sheet stays until its own button
+  (`ExtraFrames.answer`: the button on a sheet brings the work back
+  only while no further sheet waits or is being drawn). Until he chose a
   frame is drawn as the main frame's pictures are made for its own
   dither, found by his eye there (E14: light parts to the bare paper
   and muted; `inked.MANNER` "paper"). A new manner is a new name, never
