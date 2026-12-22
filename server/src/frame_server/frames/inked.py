@@ -48,7 +48,7 @@ from __future__ import annotations
 
 import io
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, fields, replace
 
 import numpy as np
 from PIL import Image
@@ -166,6 +166,16 @@ class Manner:
     #: The chroma (OKLab) a light colour gives all of that at, one of
     #: half as much nothing; 0: every light colour alike.
     coloured: float = 0.0
+    #: How much of the way to where its hue is strongest a light colour
+    #: of much chroma is drawn, and the chroma a colour no longer takes
+    #: the grey's own tone at (``gamut.within``); 0: neither.
+    strong: float = 0.0
+    tinged: float = 0.0
+    #: How much of its colour a colour drawn lighter than it is loses
+    #: (the panel's black is a dark grey, and a dark colour is lifted
+    #: with it): 1 keeps it as saturated as it was, its chroma for its
+    #: lightness (``tone.map_to_inks``); 0 keeps its chroma.
+    muted: float = 0.0
     #: The lightness of a file that is the bare paper at the least (a
     #: picture's own lightest part where that is darker), and how much of
     #: their colour its light parts keep (``ToneSettings``).
@@ -267,7 +277,23 @@ TRIAL_FIRST = 5
 
 
 def manner(name: str = "") -> Manner:
-    return MANNERS.get(name) or MANNERS[MANNER]
+    """The manner ``name`` ("": the one frames are drawn in until he
+    chose). A sheet's field can change a manner's numbers for itself
+    ("glow+strong=0.6+muted=1": a further round needs no new manner);
+    ValueError where such a name has no manner or no such number."""
+    base, *changes = name.split("+")
+    if not changes:
+        return MANNERS.get(name) or MANNERS[MANNER]
+    if base not in MANNERS:
+        raise ValueError(f"no such manner: {base!r} (there are {sorted(MANNERS)})")
+    numbers = {f.name for f in fields(Manner) if f.type == "float"}
+    made = MANNERS[base]
+    for change in changes:
+        key, _, value = change.partition("=")
+        if key not in numbers:
+            raise ValueError(f"a manner has no number {key!r} (it has {sorted(numbers)})")
+        made = replace(made, **{key: float(value)})  # type: ignore[arg-type]
+    return made
 
 
 def letter(name: str) -> str:
@@ -326,8 +352,9 @@ def spec(text: str) -> tuple[str, Tint | None, InkLook | None]:
     tint the frame's). ValueError where it
     names no manner or the numbers are not as many or out of range."""
     name, _, rest = text.partition(":")
-    if name not in MANNERS:
+    if name.partition("+")[0] not in MANNERS:
         raise ValueError(f"no such manner: {name!r} (there are {sorted(MANNERS)})")
+    manner(name)
     moved, _, tuned_by = rest.partition(":")
     tint = look = None
     if moved:
@@ -460,7 +487,18 @@ def _drawn(
     warm = tint.warm if tint is not None else 0.0
     target = by_rows(
         lambda part: map_to_inks(
-            part, pal, tone, ends, how.given, how.plain, moved, how.coloured, warm
+            part,
+            pal,
+            tone,
+            ends,
+            how.given,
+            how.plain,
+            moved,
+            how.coloured,
+            warm,
+            how.strong,
+            how.tinged,
+            how.muted,
         ),
         linear,
     )

@@ -405,6 +405,114 @@ def test_a_lit_face_keeps_its_colour_and_a_cloud_stays_the_paper() -> None:
     assert glow.given > mid.given == 0
 
 
+def _lch(lab: np.ndarray) -> tuple[float, float, float]:
+    light, a, b = (float(v) for v in np.ravel(lab))
+    return light, float(np.hypot(a, b)), float(np.degrees(np.arctan2(b, a)) % 360)
+
+
+def _of(light: float, chroma: float, hue: float) -> np.ndarray:
+    at = np.radians(hue)
+    return np.array([[light, chroma * np.cos(at), chroma * np.sin(at)]], np.float32)
+
+
+def test_a_strong_colour_is_drawn_where_its_hue_is_strong() -> None:
+    """Mateusz 2026-12-22 23:07 UTC, of the test pattern on his frame: the
+    chart's orange "chyba ma dziwne składowe. To powinien być mocny
+    pomarańcz." It was the paper with some red and yellow: a colour of
+    much chroma is drawn further down, where its hue is strong."""
+    lo, hi = HIS.neutral_range()
+    inks = dict(zip(HIS.names, HIS.perceived_oklab(), strict=True))
+    yellow, red = _lch(inks["yellow"]), _lch(inks["red"])
+    tip_yellow = float(gamut.tip(HIS, np.radians(np.float32(yellow[2]))))
+    tip_red = float(gamut.tip(HIS, np.radians(np.float32(red[2]))))
+    assert yellow[0] - 0.05 < tip_yellow <= yellow[0] + 0.01  # nearly the ink itself
+    assert red[0] - 0.01 <= tip_red < red[0] + 0.06
+    # The true grey is not among the inks' mixes up there, a light yellow is.
+    under = np.float32(yellow[0] - 0.01), np.radians(np.float32(yellow[2]))
+    assert float(gamut.reached(HIS, *under)) > 0.06
+
+    orange = _of(lo + 0.7 * (hi - lo), 0.12, 59)
+    pale = _lch(gamut.within(orange, HIS, 0.75, 0.5, True, 0.05))
+    full = _lch(gamut.within(orange, HIS, 0.75, 0.5, True, 0.05, 0.6))
+    assert full[1] > 1.3 * pale[1] and full[0] < pale[0] - 0.03
+    assert abs(full[2] - 59) < 4
+    # A lit face has less colour than that and stays as light as it was.
+    face = _of(lo + 0.8 * (hi - lo), 0.06, 50)
+    was = _lch(gamut.within(face, HIS, 0.75, 0.5, True, 0.05))
+    now = _lch(gamut.within(face, HIS, 0.75, 0.5, True, 0.05, 0.6))
+    assert abs(now[0] - was[0]) < 0.02
+    # And a colour the inks can mix is not moved for it.
+    mixed = _of(lo + 0.5 * (hi - lo), 0.04, 40)
+    assert np.allclose(
+        gamut.within(mixed, HIS, 0.75, 0.5, True, 0.05, 0.6),
+        gamut.within(mixed, HIS, 0.75, 0.5, True, 0.05),
+        atol=2e-3,
+    )
+
+
+def test_a_colour_does_not_take_the_greys_tone() -> None:
+    """The same message: "cegła nadal zbyt czerwona", and of the yellow
+    ramp "Widać że żółty się dziwnie składa w połowie." A grey is the
+    panel's own at its lightness, violet with the black ink and cyan
+    with the paper; added to a brick it made a red of it, and to a light
+    yellow a colour past the yellow ink's hue, which only green ink
+    mixes."""
+    lo, hi = HIS.neutral_range()
+    brick = _of(lo + 0.4 * (hi - lo), 0.06, 46)
+    toned = _lch(gamut.within(brick, HIS, 0.75, 0.5, True, 0.05))
+    kept = _lch(gamut.within(brick, HIS, 0.75, 0.5, True, 0.05, 0.0, 0.06))
+    assert toned[2] < 46 - 5  # redder
+    assert abs(kept[2] - 46) < 2 and abs(kept[1] - 0.06) < 0.005
+    yellow_ink = _lch(dict(zip(HIS.names, HIS.perceived_oklab(), strict=True))["yellow"])[2]
+    light = _of(hi - 0.01, 0.07, yellow_ink - 5)
+    toned = _lch(gamut.within(light, HIS, 0.75, 0.5, True, 0.05, 0.6))
+    kept = _lch(gamut.within(light, HIS, 0.75, 0.5, True, 0.05, 0.6, 0.06))
+    assert toned[2] > yellow_ink + 20 and kept[2] < yellow_ink + 5
+    # A grey is the panel's grey either way, and nearly one nearly so.
+    grey = _of(lo + 0.4 * (hi - lo), 0.0, 0.0)
+    assert np.allclose(
+        gamut.within(grey, HIS, 0.75, 0.5, True, 0.05, 0.0, 0.06),
+        gamut.within(grey, HIS, 0.75, 0.5, True, 0.05),
+    )
+
+
+def test_a_colour_lifted_with_the_panels_black_is_muted() -> None:
+    """ "Powinna być bardziej stonowana": the panel's black is a dark grey,
+    a dark brick is drawn much lighter than it is and looked a brighter
+    colour for it. It keeps its chroma for its lightness."""
+    tone = inked.PRESETS["painting"].tone
+    brick = u8_to_linear(np.array([[[87, 49, 31]]], np.uint8))
+    light = u8_to_linear(np.array([[[224, 190, 160]]], np.uint8))
+
+    def drawn(colour: np.ndarray, muted: float) -> tuple[float, float, float]:
+        made = tone_map(colour, HIS, tone, (0.1, 0.9), 0.5, True, None, 0.05, muted=muted)
+        return _lch(linear_to_oklab(made))
+
+    source = _lch(linear_to_oklab(brick))
+    as_it_was, muted = drawn(brick, 0.0), drawn(brick, 1.0)
+    assert as_it_was[0] > source[0] + 0.08  # lifted
+    assert muted[0] == pytest.approx(as_it_was[0], abs=0.01)
+    assert muted[1] < 0.9 * as_it_was[1]
+    assert drawn(light, 1.0)[1] == pytest.approx(drawn(light, 0.0)[1], abs=0.003)
+
+
+def test_a_sheets_field_can_change_a_manners_numbers() -> None:
+    """A further round of sheets needs no new manner: "glow+strong=0.6"."""
+    glow = inked.MANNERS["glow"]
+    changed = inked.manner("glow+strong=0.6+white_point=1")
+    assert (changed.strong, changed.white_point) == (0.6, 1.0)
+    assert (changed.given, changed.coloured, changed.plain) == (glow.given, glow.coloured, True)
+    assert inked.manner("glow") is glow and glow.strong == 0
+    name, tint, look = inked.spec("glow+muted=1:0.01,0:0,0.2,0")
+    assert name == "glow+muted=1" and tint is not None and look is not None
+    for wrong in ("glue+strong=1", "glow+plain=1", "glow+strength=1", "glow+strong=much"):
+        with pytest.raises(ValueError):
+            inked.spec(wrong)
+    # Only a manner by its name is kept with a frame.
+    with pytest.raises(ValueError):
+        ExtraFrame(id="a", name="A", token="t" * 16, kind="openpaper_l", manner="glow+strong=0.6")
+
+
 def test_a_frames_colours_are_moved_by_eye() -> None:
     """Mateusz 2026-12-22 13:03 UTC, of the second trial: "Najlepiej E albo
     F, ale zbyt zielono." The frame's tint moves every colour by so much

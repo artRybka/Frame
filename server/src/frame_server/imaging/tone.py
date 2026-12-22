@@ -150,6 +150,9 @@ def map_to_inks(
     moved: Moved | None = None,
     coloured: float = 0.0,
     warm: float = 0.0,
+    strong: float = 0.0,
+    tinged: float = 0.0,
+    muted: float = 0.0,
 ) -> FloatArray:
     """Source linear RGB -> what a panel dithered whole to ``palette``'s
     measured inks is to show of it, in linear RGB as a colour chart beside
@@ -178,6 +181,11 @@ def map_to_inks(
     lightness = (lab[..., 0] - np.float32(span[0])) / np.float32(max(top - span[0], 1e-3))
     light = tone_curve(lightness, s)
     a, b = lab[..., 1] * s.saturation, lab[..., 2] * s.saturation
+    lo, hi = palette.neutral_range()
+    if muted:
+        drawn = np.float32(lo) + np.float32(hi - lo) * light
+        kept = np.clip(lab[..., 0] / np.maximum(drawn, 1e-3), 0.0, 1.0) ** np.float32(muted)
+        a, b = a * kept, b * kept
     if s.highlight_chroma != 1.0:
         factor = 1.0 + (s.highlight_chroma - 1.0) * _smoothstep(*HIGHLIGHT_RAMP, light)
         a, b = a * factor, b * factor
@@ -200,9 +208,10 @@ def map_to_inks(
             + sum(np.float32(pair[1]) * part for pair, part in zip(moved, parts, strict=True))
             * bare
         )
-    lo, hi = palette.neutral_range()
     mapped = np.stack([lo + (hi - lo) * light, a, b], axis=-1).astype(np.float32)
-    out = oklab_to_linear(within(mapped, palette, s.gamut_knee, given, plain, coloured))
+    out = oklab_to_linear(
+        within(mapped, palette, s.gamut_knee, given, plain, coloured, strong, tinged)
+    )
     return np.clip(out, 0.0, 1.0).astype(np.float32)
 
 
