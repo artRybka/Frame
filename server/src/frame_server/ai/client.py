@@ -17,7 +17,7 @@ import threading
 import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
@@ -33,8 +33,17 @@ if TYPE_CHECKING:
 log = logging.getLogger(__name__)
 
 HAIKU = "claude-haiku-5-5"
-SONNET = "claude-sonnet-5-5"
-OPUS = "claude-opus-5-5"
+SONNET = "claude-sonnet-5-6"
+OPUS = "claude-opus-5-6"
+#: The models before them, until 2026-12-21: in a trial of every kind of
+#: question the 5.6 ones came out better, or as good and cheaper, in all but
+#: the movement in a composition (``ai.motion``). What an order for later
+#: kept of the earlier ones' answers still counts, and is paid for as theirs.
+SONNET_BEFORE, OPUS_BEFORE = "claude-sonnet-5-5", "claude-opus-5-5"
+BEFORE = {SONNET_BEFORE: SONNET, OPUS_BEFORE: OPUS}
+#: Why the 5.6 models stop when their answer does not come out in its
+#: schema: it ends midway (4 of 47 notes in the trial).
+CUT_OFF = "schema_enforcement_failed"
 #: Tried as the judge of copies (``ai.twins_judge``), nothing else yet.
 FABLE = "claude-fable-5-2"
 SPEND_KEY = "ai_spend"
@@ -64,6 +73,8 @@ PRICES = {
     HAIKU: Price(0.10, 0.125, 0.01, 0.50),
     SONNET: Price(2.00, 2.50, 0.10, 10.00),
     OPUS: Price(4.00, 5.00, 0.20, 20.00),
+    SONNET_BEFORE: Price(2.00, 2.50, 0.10, 10.00),
+    OPUS_BEFORE: Price(4.00, 5.00, 0.20, 20.00),
     FABLE: Price(8.00, 10.00, 0.20, 40.00),
 }
 
@@ -82,6 +93,9 @@ class Answer:
     refused: bool
     cost_usd: float
     model: str
+    #: Ended midway (:data:`CUT_OFF`), nothing in it to read: worth asking
+    #: for once more.
+    cut_off: bool = False
 
 
 def _price(model: str) -> Price:
@@ -91,6 +105,12 @@ def _price(model: str) -> Price:
         if model == known or model.startswith(f"{known}-"):
             return price
     return PRICES[SONNET]
+
+
+def answered_for(model: str, asked: str) -> bool:
+    """Whether an answer of ``model`` is one to a question for ``asked``:
+    of that model (its id may be dated) or of the one before it."""
+    return model.startswith((asked, *(old for old, new in BEFORE.items() if new == asked)))
 
 
 def cost(model: str, usage: Any, batch: bool = False) -> float:
@@ -302,7 +322,18 @@ class Claude:
     ) -> Answer:
         """One question now (``params`` from :func:`request`). With
         ``on_text``, the answer is streamed and each piece of its text is
-        passed on as it comes (e.g. a title before the rest is written)."""
+        passed on as it comes (e.g. a title before the rest is written).
+        An answer that ended midway is asked for once more, no other is."""
+        answer = self._ask(kind, params, on_text)
+        if not answer.cut_off:
+            return answer
+        log.info("%s: the answer ended midway: asked once more", kind)
+        again = self._ask(kind, params)  # (its beginning was passed on already)
+        return replace(again, cost_usd=answer.cost_usd + again.cost_usd)
+
+    def _ask(
+        self, kind: str, params: dict[str, Any], on_text: Callable[[str], None] | None = None
+    ) -> Answer:
         self.check_budget()
         started = time.monotonic()
         try:
@@ -363,7 +394,7 @@ class Claude:
             data = json.loads(_text(message))
         except ValueError:
             log.warning("%s: an answer that is not JSON (%s)", kind, message.stop_reason)
-            return Answer(None, False, usd, model)
+            return Answer(None, False, usd, model, message.stop_reason == CUT_OFF)
         return Answer(data if isinstance(data, dict) else None, False, usd, model)
 
     # -- batches -----------------------------------------------------------

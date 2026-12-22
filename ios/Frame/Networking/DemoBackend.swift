@@ -1618,7 +1618,7 @@ actor DemoBackend: FrameBackend {
             ],
             byArtist: byArtist(wave, skip: Set(similar.map(\.item.id))),
             sources: ["obraz", "Wikipedia"],
-            model: "claude-opus-5-5"
+            model: "claude-opus-5-6"
         )
         // The artist's life, the paints and "Inni w tym samym czasie", as a
         // server from 1.85 sends them (CI screenshots).

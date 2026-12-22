@@ -57,7 +57,9 @@ MODEL = SONNET
 #: są skąpe już przy pierwszym wyszukaniu to może nie warto robić kolejnych?").
 #: On ten works through the Batch: 2 searches a work instead of 6, 0.036 USD
 #: instead of 0.088, 40 facts instead of 43, three technical studies instead
-#: of one (six asked at once had all gone on general pages).
+#: of one (six asked at once had all gone on general pages). Sonnet 5.6 goes on
+#: more often (0.15 USD a work asked at once, 0.04 before) and finds more: two
+#: judges had it better on all four works of the trial (2026-12-21).
 SEARCHES = 6
 #: Facts kept for a study at most.
 MOST = 16
