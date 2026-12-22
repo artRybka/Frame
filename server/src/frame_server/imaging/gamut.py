@@ -160,10 +160,12 @@ def greys(
     return light, out
 
 
-#: How many times the chroma a light colour gives its lightness up at
-#: (``coloured``) one has that is drawn at its hue's strongest
-#: (:func:`within`'s ``strong``).
-STRONG = 2.5
+#: The chroma (OKLab) from which a light colour the inks cannot mix is
+#: itself drawn down towards where its hue is strong, and the chroma it
+#: is drawn all of ``strong`` of the way at (:func:`within`): a lit
+#: face has less than the first, the colour chart's orange more than
+#: the second.
+STRONG = (0.05, 0.125)
 
 
 def _step(lo: float, hi: float, x: FloatArray) -> FloatArray:
@@ -270,7 +272,7 @@ def within(
     strongest (:func:`tips`: a yellow is strongest nearly as light as
     the paper, an orange far below it) and not to the range's middle,
     and one of much colour that the inks cannot mix at its lightness
-    (from ``coloured`` to :data:`STRONG` times that) is itself drawn so
+    (:data:`STRONG`) is itself drawn so
     much of the way down there: the chart's orange is an orange of red
     and yellow ink, not the paper with some of both. ``tinged``: a colour
     of so much chroma no longer takes the grey's own tone at its
@@ -295,12 +297,11 @@ def within(
     if strong > 0:
         hue = np.arctan2(lab[..., 2], lab[..., 1])
         middle = tip(palette, hue)
-        if coloured > 0:
-            limit = np.maximum(reached(palette, at, hue), 1e-4)
-            # Only one the inks cannot mix as light as it is.
-            past = _step(1.0, 1.5, (chroma / limit).astype(np.float32))
-            much = np.float32(strong) * _step(coloured, STRONG * coloured, chroma) * past
-            at = np.where(at > middle, at - much * (at - middle), at).astype(np.float32)
+        limit = np.maximum(reached(palette, at, hue), 1e-4)
+        # Only one the inks cannot mix as light as it is.
+        past = _step(1.0, 1.5, (chroma / limit).astype(np.float32))
+        much = np.float32(strong) * _step(*STRONG, chroma) * past
+        at = np.where(at > middle, at - much * (at - middle), at).astype(np.float32)
     own = grey(at)
     if tinged > 0:
         own = own * (1.0 - _step(tinged / 2, tinged, chroma))[..., None]
