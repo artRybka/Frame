@@ -36,6 +36,7 @@ from frame_server.imaging.layout import Crop, Fit, Orientation, canvas_size
 from frame_server.imaging.palette import Palette, PaletteColor
 from frame_server.imaging.pipeline import LayoutSettings, RenderSettings, plan_for
 from frame_server.imaging.tone import map_to_inks as tone_map
+from frame_server.imaging.tone import tone_curve
 from frame_server.library import Item, ItemKind, Playlist, PlaylistKind, PlaylistRules
 from frame_server.library.models import Framing
 
@@ -494,6 +495,36 @@ def test_a_colour_lifted_with_the_panels_black_is_muted() -> None:
     assert muted[0] == pytest.approx(as_it_was[0], abs=0.01)
     assert muted[1] < 0.9 * as_it_was[1]
     assert drawn(light, 1.0)[1] == pytest.approx(drawn(light, 0.0)[1], abs=0.003)
+
+
+def test_a_light_blue_gives_its_lightness_up_sooner_than_a_light_red() -> None:
+    """Mateusz 2026-12-22 23:35 UTC, of the test pattern: "Chyba błękit
+    kończy się za wcześnie."; 23:50, of both ending by the blue's
+    number: "gradient czerwony chyba za daleko sięga?" The paper is a
+    pale blue itself: a cool colour has a number of its own."""
+    lo, hi = HIS.neutral_range()
+    light = lo + 0.92 * (hi - lo)
+    sky, pink, grey = _of(light, 0.028, 252), _of(light, 0.028, 15), _of(light, 0.0, 0)
+
+    def drawn(colour: np.ndarray, cool: float) -> float:
+        return _lch(gamut.within(colour, HIS, 0.75, 0.5, True, 0.05, cool=cool))[0]
+
+    assert drawn(sky, 0.03) < drawn(sky, 0.0) - 0.01
+    assert drawn(pink, 0.03) == pytest.approx(drawn(pink, 0.0), abs=1e-4)
+    assert drawn(grey, 0.03) == pytest.approx(drawn(grey, 0.0), abs=1e-4)
+
+
+def test_a_manners_lights_lift_the_lightest_parts_alone() -> None:
+    """Mateusz 2026-12-22 23:50 UTC, of a landscape's clouds: their greys
+    "zbyt ciemne". The bare paper and the middle tones stay."""
+    tone = inked.PRESETS["painting"].tone
+    lifted = inked.manner("glow+lights=0.2").toned(tone)
+    as_it_was = inked.manner("glow").toned(tone)
+    at = np.array([0.0, 0.5, 0.85, 1.0], np.float32)
+    was, now = tone_curve(at, as_it_was), tone_curve(at, lifted)
+    assert now[2] > was[2] + 0.03
+    assert now[1] - was[1] < (now[2] - was[2]) / 3
+    assert (now[0], now[3]) == (was[0], was[3])
 
 
 def test_a_sheets_field_can_change_a_manners_numbers() -> None:

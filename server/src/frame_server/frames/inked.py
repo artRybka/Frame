@@ -171,6 +171,9 @@ class Manner:
     #: the grey's own tone at (``gamut.within``); 0: neither.
     strong: float = 0.0
     tinged: float = 0.0
+    #: The chroma a cool colour (a sky) gives all of that at, where
+    #: another than ``coloured`` (``gamut.within``); 0: as every colour.
+    cool: float = 0.0
     #: How much of its colour a colour drawn lighter than it is loses
     #: (the panel's black is a dark grey, and a dark colour is lifted
     #: with it): 1 keeps it as saturated as it was, its chroma for its
@@ -181,6 +184,10 @@ class Manner:
     #: their colour its light parts keep (``ToneSettings``).
     white_point: float = 1.0
     highlight_chroma: float = 1.0
+    #: The lightest parts under the bare paper lifted, the middle tones
+    #: left (``ToneSettings.shoulder``, over the preset's own): a
+    #: cloud's shade (Mateusz 2026-12-22 23:50 UTC: "zbyt ciemne").
+    lights: float = 0.0
     #: Over the preset's own.
     saturation: float = 1.0
     contrast: float = 1.0
@@ -197,6 +204,7 @@ class Manner:
             update={
                 "white_point": self.white_point,
                 "highlight_chroma": self.highlight_chroma,
+                "shoulder": min(max(tone.shoulder + self.lights, -1.0), 1.0),
                 "saturation": min(tone.saturation * self.saturation, 3.0),
                 "contrast": min(tone.contrast * self.contrast, 3.0),
             }
@@ -500,6 +508,7 @@ def _drawn(
             how.strong,
             how.tinged,
             how.muted,
+            how.cool,
         ),
         linear,
     )

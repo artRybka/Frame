@@ -166,6 +166,10 @@ def greys(
 #: face has less than the first, the colour chart's orange more than
 #: the second.
 STRONG = (0.05, 0.125)
+#: The hue (OKLab, degrees) about which a light colour is cool, and how
+#: far either side of it anything is (:func:`within`'s ``cool``): the
+#: blue ink's, a sky's; a red, an orange and a yellow are not.
+COOL_AT, COOL_WIDE = 250.0, 90.0
 
 
 def _step(lo: float, hi: float, x: FloatArray) -> FloatArray:
@@ -252,6 +256,7 @@ def within(
     coloured: float = 0.0,
     strong: float = 0.0,
     tinged: float = 0.0,
+    cool: float = 0.0,
 ) -> FloatArray:
     """OKLab colours brought to what ``palette``'s inks can mix, the
     colours as they are measured and not as beside the panel's paper.
@@ -265,7 +270,14 @@ def within(
     colour drawn at its own lightness is that paper with a few dots.
     ``coloured``: only a colour of so much chroma gives all of that, one
     of half as much nothing (a lit face keeps its colour and its
-    drawing, a cloud stays the bare paper). ``knee`` as in
+    drawing, a cloud stays the bare paper). ``cool``: the chroma a cool
+    colour gives all of it at (:data:`COOL_AT`), where that is another
+    than ``coloured``: the paper is itself a pale blue, a light blue of
+    little colour was the paper with a few dots long before a light red
+    was, and with one number for both the red went on as a pale mauve
+    where the blue had ended (Mateusz 2026-12-22 23:35 UTC: "Chyba
+    błękit kończy się za wcześnie"; 23:50, of both at the blue's:
+    "gradient czerwony chyba za daleko sięga?"). ``knee`` as in
     :func:`compress_chroma`.
 
     ``strong``: a light colour goes down towards where its own hue is
@@ -308,7 +320,14 @@ def within(
     want = np.stack([at, lab[..., 1] + own[..., 0], lab[..., 2] + own[..., 1]], axis=-1)
     gives: FloatArray | float = given
     if coloured > 0:
-        gives = (given * _step(coloured / 2, coloured, chroma)).astype(np.float32)
+        from_: FloatArray | float = coloured
+        if cool > 0:
+            off = np.degrees(np.arctan2(lab[..., 2], lab[..., 1])) - COOL_AT
+            off = (off + 180.0) % 360.0 - 180.0
+            is_cool = np.cos(np.pi / 2 * np.clip(off / COOL_WIDE, -1, 1)) ** 2
+            from_ = (coloured + (cool - coloured) * is_cool).astype(np.float32)
+        t = np.clip((chroma - from_ / 2) / (from_ / 2), 0.0, 1.0)
+        gives = (given * t * t * (3 - 2 * t)).astype(np.float32)
     down = np.where(at > middle, at - gives * (at - middle), at).astype(np.float32)
     centre = np.concatenate([down[..., None], grey(down)], axis=-1)
     way = want - centre

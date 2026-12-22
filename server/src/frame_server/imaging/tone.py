@@ -28,6 +28,9 @@ class ToneSettings(BaseModel):
     toe: float = Field(
         0.0, ge=-1, le=1, description=">0 lifts the darkest parts alone, the middle tones stay"
     )
+    shoulder: float = Field(
+        0.0, ge=-1, le=1, description=">0 lifts the lightest parts alone, the middle tones stay"
+    )
     contrast: float = Field(1.0, gt=0.2, le=3, description="S-curve strength, 1 = neutral")
     saturation: float = Field(1.0, ge=0, le=3)
     compress_range: bool = Field(
@@ -94,6 +97,8 @@ def tone_curve(lightness: FloatArray, s: ToneSettings) -> FloatArray:
         x = x - 0.25 * s.highlights * _bump(x, 2 / 3)
     if s.toe:
         x = x + 0.25 * s.toe * _toe(x)
+    if s.shoulder:
+        x = x + 0.25 * s.shoulder * _toe(1.0 - x)
     x = np.clip(x, 0.0, 1.0)
     if s.contrast != 1.0:
         x = _s_curve(x, s.contrast)
@@ -153,6 +158,7 @@ def map_to_inks(
     strong: float = 0.0,
     tinged: float = 0.0,
     muted: float = 0.0,
+    cool: float = 0.0,
 ) -> FloatArray:
     """Source linear RGB -> what a panel dithered whole to ``palette``'s
     measured inks is to show of it, in linear RGB as a colour chart beside
@@ -179,7 +185,7 @@ def map_to_inks(
     panel's black is a dark grey: a dark brick lifted with it and as
     coloured as it was looked a brighter colour, Mateusz 2026-12-22
     23:07 UTC: "Powinna być bardziej stonowana"). ``strong`` and
-    ``tinged`` as :func:`gamut.within` has them."""
+    ``tinged`` and ``cool`` as :func:`gamut.within` has them."""
     rgb = linear * np.float32(2.0**s.exposure) if s.exposure else linear
     lab = linear_to_oklab(np.clip(rgb, 0.0, None))
     top = min(span[1], s.white_point)
@@ -215,7 +221,7 @@ def map_to_inks(
         )
     mapped = np.stack([lo + (hi - lo) * light, a, b], axis=-1).astype(np.float32)
     out = oklab_to_linear(
-        within(mapped, palette, s.gamut_knee, given, plain, coloured, strong, tinged)
+        within(mapped, palette, s.gamut_knee, given, plain, coloured, strong, tinged, cool)
     )
     return np.clip(out, 0.0, 1.0).astype(np.float32)
 
