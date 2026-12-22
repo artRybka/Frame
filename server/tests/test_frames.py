@@ -1786,6 +1786,142 @@ def test_the_frame_and_the_app_over_http(service) -> None:
         assert client.get("/api/frames").json() == []
 
 
+def test_a_sheet_drawn_away_from_the_server_is_handed_to_it(service) -> None:
+    """His Mac draws a trial's sheet with the code as a branch has it, of
+    what the server says of the works and from its pictures, and hands
+    the panel's file over: the frame shows it as a trial drawn here, and
+    no release is needed for a further round."""
+    from frame_server.frames import given
+    from frame_server.frames.models import FrameDrawing, FrameView
+    from frame_server.web import create_app
+
+    works = _works(service, 4)
+    app = create_app(service.settings)
+    svc = app.state.service
+    with TestClient(app) as client:
+        view = client.post("/api/frames", json={"name": "Korytarz", "upright": True}).json()
+        frame_id = view["frame"]["id"]
+        path = view["url"].removeprefix("http://127.0.0.1:8099")
+        tinted = {"tint": {"a": 0.006, "b": 0.0}, "look": {"contrast": 0.3}}
+        client.patch(f"/api/frames/{frame_id}", json=tinted)
+        svc.frames.draw(frame_id)
+        first = client.get(path, headers=SAID)
+        svc.frames.draw(frame_id)
+        state = svc.frames.state(frame_id)
+        showing, waited = state.current.item_id, state.ahead.item_id
+        other = next(w.id for w in works if w.id not in (showing, waited))
+        frame = FrameView.model_validate(client.get(f"/api/frames/{frame_id}").json()).frame
+
+        # What the Mac asks: how each work is drawn, and its picture.
+        fetched = []
+        for item_id in (showing, other):
+            at = f"/api/frames/{frame_id}/drawing/{item_id}"
+            said = client.get(at)
+            assert said.status_code == 200
+            drawing = FrameDrawing.model_validate(said.json())
+            assert drawing.canvas == (1200, 1600) and not drawing.flipped
+            picture = client.get(f"{at}/original")
+            assert picture.status_code == 200
+            assert picture.content == svc.frames.original(svc.library.get(item_id)).read_bytes()
+            fetched.append((picture.content, drawing))
+        assert client.get(f"/api/frames/{frame_id}/drawing/nobody").status_code == 404
+        assert client.get(f"/api/frames/nobody/drawing/{showing}").status_code == 404
+
+        # Drawn there as the server draws a trial of the same.
+        hows = ("mid:0,0/0.012,0/0.006,-0.012", "mid::-0.4,0.5,0")
+        made = given.sheet(frame, fetched, hows)
+        here = svc.frames.render(frame, svc.library.get(showing), hows, [svc.library.get(other)])
+        assert np.array_equal(made.indices, here.indices)
+        data = given.file(made, fetched[0][1])
+        assert data == here.file(KIND, frame.flipped)
+        # One work in one way: the work whole, as the frame kept that way.
+        whole = given.sheet(frame, fetched[:1], ("mid:0.012,0:0,0.5,0",))
+        kept = frame.model_copy(
+            update={
+                "manner": "mid",
+                "tint": inked.Tint(a=0.012, b=0.0),
+                "look": inked.InkLook(contrast=0.5),
+            }
+        )
+        assert np.array_equal(
+            whole.indices, svc.frames.render(kept, svc.library.get(showing)).indices
+        )
+
+        # Handed over: it waits as a trial does, what waited keeps its turn.
+        give = f"/api/frames/{frame_id}/given"
+        assert client.post(give, content=b"BM nothing").status_code == 422
+        assert client.post(give, content=data[:-4]).status_code == 422
+        lying = bytearray(data)
+        lying[-1] = 0x44  # a code that is no ink
+        assert client.post(give, content=bytes(lying)).status_code == 422
+        across = bmp.encode(np.zeros((1200, 1600), dtype=np.uint8), PALETTE)
+        assert client.post(give, content=across).status_code == 422
+        assert client.post("/api/frames/nobody/given", content=data).status_code == 404
+        assert svc.frames.state(frame_id).ahead.what == "work"
+        after = client.post(give, content=data)
+        assert after.status_code == 200
+        assert after.json()["waiting_what"] == "trial" and after.json()["waiting"] is None
+        state = svc.frames.state(frame_id)
+        assert state.ahead.given and state.ahead.now and state.before_chart == showing
+        assert state.queue[0] == waited
+        assert not svc.frames.draw(frame_id) or svc.frames.state(frame_id).ahead.given
+        seen = client.get(f"/api/frames/{frame_id}/picture?which=next&width=300")
+        assert Image.open(io.BytesIO(seen.content)).size == (300, 400)
+
+        # The frame takes it as it came at its button, and keeps it.
+        pressed = SAID | {"x-openpaper-wakeup": "button", "If-None-Match": first.headers["etag"]}
+        sheet = client.get(path, headers=pressed)
+        assert sheet.status_code == 200 and sheet.content == data
+        state = svc.frames.state(frame_id)
+        assert state.current.what == "trial" and state.current.given
+        svc.frames.draw(frame_id)
+        assert svc.frames.state(frame_id).ahead.item_id in {w.id for w in works}
+        # A further sheet in its place: the button is for that one.
+        again = given.file(given.sheet(frame, fetched, ("mid", "fine")), fetched[0][1])
+        assert client.post(give, content=again).status_code == 200
+        pressed["If-None-Match"] = sheet.headers["etag"]
+        second = client.get(path, headers=pressed)
+        assert second.status_code == 200 and second.content == again
+        # A change of the frame's look draws nothing of a sheet again.
+        client.patch(f"/api/frames/{frame_id}", json={"tint": {"a": 0.012, "b": 0.0}})
+        svc.frames.draw(frame_id)
+        state = svc.frames.state(frame_id)
+        assert state.current.given and state.trial is None
+        # Its button once he has looked: the work is back.
+        later = datetime.now(UTC) + timedelta(minutes=5)  # another wake of the frame's
+        has = second.headers["etag"].strip('"')
+        soon = _asks(svc, svc.frames.get(frame_id), later, etag=has, wakeup="button")
+        assert soon.status == 304 and soon.sleep <= 120
+        svc.frames.draw(frame_id)
+        state = svc.frames.state(frame_id)
+        assert state.ahead.item_id == showing and state.ahead.now
+
+        # The script his Mac runs does the same over the API.
+        import contextlib
+        import importlib.util
+        from pathlib import Path
+
+        at = Path(__file__).parent.parent / "scripts" / "frame_sheet.py"
+        found = importlib.util.spec_from_file_location("frame_sheet", at)
+        script = importlib.util.module_from_spec(found)
+        found.loader.exec_module(script)
+        script.httpx = type("Borrowed", (), {"Client": lambda **_: contextlib.nullcontext(client)})
+        out = service.settings.data_dir / "sheet"
+        token = service.settings.data_dir / "token"
+        token.write_text("secret\n")
+        said = ["http://nas", "Korytarz", "mid", "fine", "--token-file", str(token)]
+        said += ["--work", showing, "--work", other, "--out", str(out)]
+        assert script.main(said) == 0
+        assert not svc.frames.state(frame_id).ahead.given  # nothing sent unasked
+        assert (out / "sheet.bmp").read_bytes() != again  # the frame's tint is another now
+        assert Image.open(out / "seen.jpg").size == Image.open(out / "own.jpg").size == (1200, 1600)
+        assert script.main([*said, "--send"]) == 0
+        state = svc.frames.state(frame_id)
+        assert state.ahead.given and state.ahead.now
+        assert svc.frames.file(frame_id, "next").read_bytes() == (out / "sheet.bmp").read_bytes()
+        assert script.main(["http://nas", "Nobody", "mid", "--token-file", str(token)]) == 2
+
+
 def test_the_main_frames_api_is_as_before_with_a_further_frame(service) -> None:
     """An older app knows nothing of further frames: what it asks is the
     main frame's, as it was."""

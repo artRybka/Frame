@@ -46,6 +46,7 @@ from .kinds import KINDS, Kind
 from .models import (
     Drawn,
     ExtraFrame,
+    FrameDrawing,
     FrameState,
     FrameUpdate,
     FrameView,
@@ -392,7 +393,7 @@ class ExtraFrames:
                 state.queue.insert(0, waiting.item_id)
         if waiting is not None and waiting.what == "chart":
             state.chart = True
-        if waiting is not None and waiting.what == "trial":
+        if waiting is not None and waiting.what == "trial" and not waiting.given:
             state.trial = waiting.manners
         if state.at_once is None and not state.chart and not state.trial:
             current = state.current
@@ -400,7 +401,7 @@ class ExtraFrames:
                 state.at_once = current.item_id
             elif current is not None and current.what == "chart":
                 state.chart = True
-            elif current is not None and current.what == "trial":
+            elif current is not None and current.what == "trial" and not current.given:
                 state.trial = current.manners
 
     def _drop_ahead(self, frame_id: str, state: FrameState, back: bool = True) -> None:
@@ -540,6 +541,69 @@ class ExtraFrames:
             state.version += 1
             self._keep(frame_id)
             return True
+
+    def give(self, frame_id: str, data: bytes) -> bool:
+        """A sheet drawn away from the server put to wait for the frame as
+        a trial of the server's own is: shown at its next call, the work
+        back at its button once he has looked. ``data``: the panel's own
+        file (``Inked.file``), made with this code as a branch has it
+        (``frames/given.py``), so that a further round of a look tried by
+        eye needs no release (Mateusz 2026-12-22 16:50 UTC: "Po co
+        wydajemy serwer co chwilę? Ograj to tak, żeby mac sam wysyłał
+        obraz."). False: no such frame. ValueError: not its panel's file."""
+        frame = self.get(frame_id)
+        if frame is None:
+            return False
+        kind = self.kind(frame)
+        codes = bmp.checked(data, kind)
+        table = np.zeros(16, dtype=np.uint8)
+        for index, name in enumerate(kind.palette.names):
+            table[bmp.INK_CODES[name]] = index
+        file = bmp.encode(table[codes], kind.palette)  # the head as we write it
+        seen = io.BytesIO()
+        self._as_seen(frame, codes).save(seen, "JPEG", quality=88)
+        with self._lock:
+            if self.get(frame_id) is None:
+                return False
+            state = self.state(frame_id)
+            current = state.current
+            if current is not None and current.what == "work" and current.item_id:
+                state.before_chart = current.item_id
+            state.trial, state.trial_with, state.chart = None, [], False
+            self._drop_ahead(frame_id, state)
+            state.version += 1  # a drawing begun before it is not put in its place
+            _write(self.file(frame_id, "next"), file)
+            _write(self.file(frame_id, "next", "jpg"), seen.getvalue())
+            state.ahead = Drawn(
+                what="trial",
+                given=True,
+                title="Próba wyglądu",
+                etag=hashlib.sha256(file).hexdigest()[:20],
+                drawn_at=_iso(utcnow()),
+                now=True,
+            )
+            state.last_error = None
+            self._keep(frame_id)
+        log.info("frame %s: a sheet drawn elsewhere was given, waits for it", frame.name)
+        return True
+
+    def original(self, item: Item) -> Path:
+        """The picture ``item`` is drawn from (fetched if need be)."""
+        return self.service.player._original(item, False)
+
+    def drawing(self, frame: ExtraFrame, item: Item) -> FrameDrawing:
+        """How ``item`` is drawn for the frame, said to whoever draws a
+        sheet of it away from the server (:meth:`give`): what
+        :meth:`render` goes by for a trial's field."""
+        size = load_image(self.original(item).read_bytes()).size
+        plain = frame.model_copy(update={"look": inked.InkLook()})
+        return FrameDrawing(
+            kind=frame.kind,
+            canvas=self.canvas(frame),
+            flipped=frame.flipped,
+            palette=self.palette(frame).to_json(),
+            settings=self.settings_for(plain, item, size),
+        )
 
     # -- the frame asks ---------------------------------------------------------
 
@@ -887,8 +951,7 @@ class ExtraFrames:
         """``item`` drawn for the frame (its original fetched if need be),
         in the frame's manner; ``trial``: in each of these, side by side,
         and the works ``beside`` it under it the same way."""
-        path = self.service.player._original(item, False)
-        img = load_image(path.read_bytes())
+        img = load_image(self.original(item).read_bytes())
         settings = self.settings_for(frame, item, img.size)
         canvas, palette = self.canvas(frame), self.palette(frame)
         if trial is not None:
@@ -896,7 +959,7 @@ class ExtraFrames:
             plain = frame.model_copy(update={"look": inked.InkLook()})
             works = []
             for work in (item, *beside):
-                picture = load_image(self.service.player._original(work, False).read_bytes())
+                picture = load_image(self.original(work).read_bytes())
                 works.append((picture, self.settings_for(plain, work, picture.size)))
             hows = tuple(trial or inked.TRIAL)
             return inked.trial(
@@ -1425,6 +1488,19 @@ class ExtraFrames:
             last_error=state.last_error,
         )
 
+    def _as_seen(self, frame: ExtraFrame, codes: np.ndarray) -> Image.Image:
+        """About how the frame's inks show a panel's file of ``codes``,
+        the way the frame is looked at."""
+        if frame.flipped:
+            codes = codes[::-1, ::-1]
+        if (codes.shape[1], codes.shape[0]) != self.canvas(frame):
+            codes = np.rot90(codes, k=-1)  # back from the panel's own way
+        measured = self.palette(frame)
+        table = np.full(16, measured.white_index(), dtype=np.uint8)
+        for index, name in enumerate(measured.names):
+            table[bmp.INK_CODES[name]] = index
+        return inked.simulated(table[codes], measured)
+
     def picture(
         self, frame_id: str, which: str = "current", inks: bool = True, width: int | None = None
     ) -> bytes | None:
@@ -1439,16 +1515,7 @@ class ExtraFrames:
             path = self.file(frame_id, which)
             if not path.is_file():
                 return None
-            codes = bmp.decode(path.read_bytes())
-            if frame.flipped:
-                codes = codes[::-1, ::-1]
-            if (codes.shape[1], codes.shape[0]) != self.canvas(frame):
-                codes = np.rot90(codes, k=-1)  # back from the panel's own way
-            measured = self.palette(frame)
-            table = np.full(16, measured.white_index(), dtype=np.uint8)
-            for index, name in enumerate(measured.names):
-                table[bmp.INK_CODES[name]] = index
-            img = inked.simulated(table[codes], measured)
+            img = self._as_seen(frame, bmp.decode(path.read_bytes()))
         else:
             path = self.file(frame_id, which, "jpg")
             if not path.is_file():

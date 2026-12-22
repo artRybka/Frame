@@ -2,8 +2,7 @@
 
 ## 1.145.636
 
-- Kolejne ramki: następna plansza próbna wysłana na miejsce poprzedniej zostaje na ekranie (wcześniej po dwóch minutach wracało dzieło).
-- Kolejne ramki: plansza próbna może pokazać dwa warianty obok siebie na kilku dziełach, w większych polach.
+- Kolejne ramki: plansze próbne wyglądu liczy Mac i wysyła gotowe na ramkę, więc kolejne rundy doboru barw nie wymagają aktualizacji serwera. Następna plansza zostaje na ekranie (nie wraca do dzieła), a plansza może pokazać dwa warianty obok siebie na kilku dziełach.
 
 ## 1.145.635
 
