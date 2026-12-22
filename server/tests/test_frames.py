@@ -518,6 +518,37 @@ def test_a_trial_of_tints_is_nine_numbered_fields() -> None:
     untuned = inked.render(bars, _filling(), (w, h), HIS, "mid", inked.Tint(a=0.012)).indices
     assert (looks.indices[80 : h - strip - 4, 2 * w + 80 : -20] == untuned[inner]).all()
     assert (alone[inner] != untuned[inner]).mean() > 0.02
+    # Larger, and on more than one work (16:30 UTC, of the nine: "Tak małe
+    # obrazki jak teraz utrudniają ocenę. Może po 2 na raz (w poziomie
+    # jeden obok drugiego. Na różnych dziełach."): a row a work, the ways
+    # side by side under one number in every row.
+    other = _patches((200, 60, 50), (70, 90, 160), (235, 235, 230), (20, 20, 20))
+    drawing = _filling()
+    drawing.inks = ["black", "white"]
+    pair = ("mid:0,0/0.012,0/0.006,-0.012", "mid:0,0/0.012,0/0.006,-0.012:-0.4,0.5,0")
+    rows = inked.trial(
+        bars, _filling(), canvas, HIS, pair, further=[(other, _filling()), (other, drawing)]
+    )
+    assert rows.indices.shape == (1600, 1200) and len(rows.file(KIND)) == 118 + 600 * 1600
+    cw, ch = 600, 533
+    deep = max(8, round(ch * inked.GREY_STRIP))
+    inner = (slice(80, ch - deep - 4), slice(80, cw - 20))
+    for row, (picture, s) in enumerate(((bars, _filling()), (other, _filling()))):
+        for k, text in enumerate(pair):
+            _, moved, own = inked.spec(text)
+            tuned = s.model_copy(deep=True)
+            if own is not None:
+                tuned.tone = inked.tuned(tuned.tone, own)
+            alone = inked.render(picture, tuned, (cw, ch), HIS, "mid", moved).indices
+            cell = rows.indices[row * ch : (row + 1) * ch, k * cw : (k + 1) * cw]
+            assert (cell[inner] == alone[inner]).all(), (row, k)
+    # One number for a way, whichever work it is on.
+    assert (rows.indices[:60, :60] == rows.indices[ch : ch + 60, :60]).all()
+    assert (rows.indices[:60, cw : cw + 60] == rows.indices[ch : ch + 60, cw : cw + 60]).all()
+    assert (rows.indices[:60, :60] != rows.indices[:60, cw : cw + 60]).any()
+    # A work of black and white alone is of those two among the panel's.
+    plain = set(np.unique(rows.indices[2 * ch + 80 : 3 * ch - deep - 4, 80:-20]).tolist())
+    assert plain == {HIS.black_index(), HIS.white_index()}
     # Up to four with no tint of their own: the sheet of letters.
     four = inked.trial(bars, _filling(), canvas, HIS, tint=inked.Tint(a=0.024))
     alone = inked.render(bars, _filling(), (600, 800), HIS, "paper", inked.Tint(a=0.024)).indices
@@ -1056,7 +1087,7 @@ def test_which_manner_looks_right_is_tried_on_the_frame_itself(service) -> None:
     """The work the frame shows, four times on one sheet and each in
     another manner; its button brings the work back, and the manner he
     chose is kept with the frame and its picture drawn again in it."""
-    _works(service, 4)
+    works = _works(service, 4)
     frame = service.frames.add(NewFrame(name="Korytarz", upright=True))
     assert not service.frames.show_trial(frame.id)  # it shows no work yet
     service.frames.draw(frame.id)
@@ -1116,6 +1147,16 @@ def test_which_manner_looks_right_is_tried_on_the_frame_itself(service) -> None:
     service.frames.draw(frame.id)
     state = service.frames.state(frame.id)
     assert state.ahead.what == "trial" and state.ahead.manners == nine
+    # Two ways side by side on the work it shows and on another under it.
+    beside = next(w.id for w in works if w.id != showing)
+    assert service.frames.show_trial(frame.id, nine[:2], further=[beside, showing, "nobody's"])
+    service.frames.draw(frame.id)
+    state = service.frames.state(frame.id)
+    assert state.trial_with == [beside, "nobody's"]
+    assert state.ahead.what == "trial" and state.ahead.manners == nine[:2]
+    assert service.frames.show_trial(frame.id, nine)
+    service.frames.draw(frame.id)
+    assert service.frames.state(frame.id).trial_with == []
     # He looks at it, and a further sheet is put in its place: the button
     # shows that one, it does not bring the work back.
     sheet = _asks(service, frame, NOON + timedelta(hours=5), etag=moved.etag, wakeup="button")
@@ -1611,7 +1652,7 @@ def test_the_chart_scanned_from_the_frames_page_is_never_a_work_of_his(service) 
 def test_the_frame_and_the_app_over_http(service) -> None:
     from frame_server.web import create_app
 
-    _works(service)
+    works = _works(service)
     app = create_app(service.settings)
     svc = app.state.service
     with TestClient(app) as client:
@@ -1679,6 +1720,12 @@ def test_the_frame_and_the_app_over_http(service) -> None:
         assert client.post(trial, json={"manners": ["mid:0.2,0"]}).status_code == 422
         assert client.post(trial, json={"manners": ["mid:pink"]}).status_code == 422
         assert client.post(trial, json={"manners": ["mid:0.012,0:0,3,0"]}).status_code == 422
+        both = {"manners": ["mid:0.012,0", "mid:0.012,0:0,0.5,0"], "items": ["nobody's"]}
+        assert client.post(trial, json=both).status_code == 404
+        others = [w.id for w in works if w.id != shown["current"]["id"]]
+        assert client.post(trial, json={**both, "items": others[:1]}).status_code == 200
+        assert svc.frames.state(frame_id).trial_with == others[:1]
+        assert client.post(trial, json={**both, "items": [*others, *others]}).status_code == 422
         tuned = [f"mid:0.012,0:{li},{c},0" for li in (0, -0.4, -0.8) for c in (0, 0.5, 1)]
         assert client.post(trial, json={"manners": tuned}).status_code == 200
         assert client.post(trial, json={"on": False}).status_code == 200

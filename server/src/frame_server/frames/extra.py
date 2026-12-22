@@ -500,12 +500,18 @@ class ExtraFrames:
             return True
 
     def show_trial(
-        self, frame_id: str, manners: Sequence[str] | None = None, on: bool = True
+        self,
+        frame_id: str,
+        manners: Sequence[str] | None = None,
+        on: bool = True,
+        further: Sequence[str] = (),
     ) -> bool:
         """The work the frame shows in several manners side by side at its
         next call (``inked.trial``; ``manners`` None: ``inked.TRIAL``; each
         a manner's name, or one with a tint of its own, ``inked.spec``), for
-        him to say which looks right on the frame itself. ``on`` False, or
+        him to say which looks right on the frame itself. ``further``: these
+        works too, a row each under it and the manners side by side in every
+        row. ``on`` False, or
         its button once he has looked: back to the work. False: no such
         frame, or it shows no work to try them on."""
         with self._lock:
@@ -519,9 +525,12 @@ class ExtraFrames:
                 if not state.before_chart:
                     return False
                 state.trial = list(manners or inked.TRIAL)[: inked.TRIAL_MOST]
+                state.trial_with = [
+                    item_id for item_id in further if item_id != state.before_chart
+                ][: inked.TRIAL_WORKS - 1]
                 state.chart = False
             else:
-                state.trial = None
+                state.trial, state.trial_with = None, []
                 showing = current is not None and current.what == "trial"
                 waiting = state.ahead is not None and state.ahead.what == "trial"
                 if (showing or waiting) and state.before_chart and state.at_once is None:
@@ -869,10 +878,15 @@ class ExtraFrames:
         return base
 
     def render(
-        self, frame: ExtraFrame, item: Item, trial: tuple[str, ...] | None = None
+        self,
+        frame: ExtraFrame,
+        item: Item,
+        trial: tuple[str, ...] | None = None,
+        beside: Sequence[Item] = (),
     ) -> inked.Inked:
         """``item`` drawn for the frame (its original fetched if need be),
-        in the frame's manner; ``trial``: in each of these, side by side."""
+        in the frame's manner; ``trial``: in each of these, side by side,
+        and the works ``beside`` it under it the same way."""
         path = self.service.player._original(item, False)
         img = load_image(path.read_bytes())
         settings = self.settings_for(frame, item, img.size)
@@ -880,9 +894,14 @@ class ExtraFrames:
         if trial is not None:
             # Each field is tuned by its own look or the frame's.
             plain = frame.model_copy(update={"look": inked.InkLook()})
-            settings = self.settings_for(plain, item, img.size)
+            works = []
+            for work in (item, *beside):
+                picture = load_image(self.service.player._original(work, False).read_bytes())
+                works.append((picture, self.settings_for(plain, work, picture.size)))
             hows = tuple(trial or inked.TRIAL)
-            return inked.trial(img, settings, canvas, palette, hows, frame.tint, frame.look)
+            return inked.trial(
+                *works[0], canvas, palette, hows, frame.tint, frame.look, further=works[1:]
+            )
         return inked.render(img, settings, canvas, palette, frame.manner, frame.tint)
 
     # -- a work's cut for the frame's shape -----------------------------------
@@ -1017,9 +1036,9 @@ class ExtraFrames:
                         and state.at_once == shown.item_id
                     ):
                         state.before_chart, state.at_once = shown.item_id, None
-                        state.trial = list(inked.TRIAL)
+                        state.trial, state.trial_with = list(inked.TRIAL), []
                     elif state.trial and state.before_chart:
-                        state.trial = list(inked.TRIAL)
+                        state.trial, state.trial_with = list(inked.TRIAL), []
                 state.way = inked.WAY
                 self._keep(frame_id)
             if state.ahead is not None and self.file(frame_id, "next").is_file():
@@ -1032,6 +1051,7 @@ class ExtraFrames:
                 if trying is None:
                     state.trial = None
             manners = tuple(state.trial or ())
+            beside = [w for w in map(library.get, state.trial_with) if w is not None]
             if state.chart:
                 item, now, what = None, True, "chart"
             elif trying is not None:
@@ -1045,7 +1065,7 @@ class ExtraFrames:
             if now:
                 self._at_once.add(frame_id)
         try:
-            return self._drawn(frame, item, now, what, version, manners)
+            return self._drawn(frame, item, now, what, version, manners, beside)
         finally:
             with self._lock:
                 self._at_once.discard(frame_id)
@@ -1058,6 +1078,7 @@ class ExtraFrames:
         what: str,
         version: int,
         manners: tuple[str, ...] = (),
+        beside: Sequence[Item] = (),
     ) -> bool | None:
         """The picked work (or the chart) drawn and put to wait (the slow
         half of :meth:`_draw_once`, outside the lock)."""
@@ -1068,7 +1089,7 @@ class ExtraFrames:
                 made = chart.draw(self.canvas(frame), palette)
                 title = "Plansza barw"
             elif what == "trial":
-                made = self.render(frame, item, manners)
+                made = self.render(frame, item, manners, beside)
                 title = "Próba wyglądu"
             else:
                 made = self.render(frame, item)
@@ -1124,7 +1145,7 @@ class ExtraFrames:
             log.info(
                 "frame %s: a trial of %s drawn (%s), waits for it",
                 frame.name,
-                item.id if item else "?",
+                ", ".join(work.id for work in (item, *beside) if work is not None) or "?",
                 ", ".join(
                     f"{k + 1} {name}" if inked.numbered(manners) else f"{inked.letter(name)} {name}"
                     for k, name in enumerate(manners)

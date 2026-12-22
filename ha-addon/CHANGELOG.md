@@ -3,6 +3,7 @@
 ## 1.145.636
 
 - Kolejne ramki: następna plansza próbna wysłana na miejsce poprzedniej zostaje na ekranie (wcześniej po dwóch minutach wracało dzieło).
+- Kolejne ramki: plansza próbna może pokazać dwa warianty obok siebie na kilku dziełach, w większych polach.
 
 ## 1.145.635
 
