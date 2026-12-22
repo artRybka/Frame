@@ -5,6 +5,7 @@ and that nothing of it touches the main frame."""
 from __future__ import annotations
 
 import io
+import itertools
 import json
 import shutil
 import struct
@@ -310,6 +311,49 @@ def test_a_colour_is_mixed_of_the_fewest_inks() -> None:
     assert grey_bar["black"] + grey_bar["white"] > 0.99, grey_bar
 
 
+def test_a_picture_is_drawn_between_the_two_dithers() -> None:
+    """Mateusz 2026-12-21 23:08 UTC, of the first trial: "Najlepiej wygląda
+    B. Optymalne byłoby coś pomiędzy B a C". B is the nearest ink with its
+    error carried on, C the fewest inks: between them the shares of the
+    two are mixed, the first one's measured on flat fields."""
+    from frame_server.imaging.dither import coverage, covered, error_diffusion, habit
+
+    inks = HIS.perceived_linear().astype(np.float32)
+    black, white = HIS.black_index(), HIS.white_index()
+    # What the nearest-ink dither covers a flat field with, as shares.
+    rng = np.random.default_rng(7)
+    parts = rng.dirichlet(np.ones(6) * 0.5, size=6)
+    for colour in (parts @ inks).astype(np.float32):
+        flat = np.broadcast_to(colour, (96, 96, 3)).copy()
+        said = habit(flat, inks)
+        assert said.min() >= 0 and np.allclose(said.sum(-1), 1.0, atol=1e-4)
+        drawn = error_diffusion(flat, inks)[16:, 16:-16]
+        counted = np.bincount(drawn.ravel(), minlength=6) / drawn.size
+        assert np.abs(said[0, 0] - counted).max() < 0.06, (colour, said[0, 0], counted)
+    # A middle grey: green and red dots in the one, none in the other,
+    # and step by step fewer between them.
+    grey = (inks[black] + (inks[white] - inks[black]) * 0.4).astype(np.float32)
+    flat = np.broadcast_to(grey, (96, 96, 3)).copy()
+    usual, few = habit(flat, inks), coverage(flat, inks, black, white)
+    green = HIS.names.index("green")
+    assert usual[0, 0, green] > 0.2 and few[0, 0, green] == 0
+    half = covered(0.5 * usual + 0.5 * few)
+    assert abs((half == green).mean() - usual[0, 0, green] / 2) < 0.02
+    # In a picture, by the manners' names.
+    bars = _patches((128, 128, 128), (226, 216, 190), (240, 213, 170), (60, 110, 70))
+    greens, blacks = [], []
+    for name in ("paper", "fine", "mid", "crisp", "pure"):
+        made = inked.render(bars, _filling(), KIND.canvas(True), HIS, name)
+        bar = _shares(made.indices[200:1400, 40:260], HIS)
+        greens.append(bar["green"])
+        blacks.append(bar["black"])
+    assert all(a > b + 0.02 for a, b in itertools.pairwise(greens)), greens
+    assert all(a < b - 0.02 for a, b in itertools.pairwise(blacks)), blacks
+    assert greens[-1] < 0.01
+    # "paper" is the dither it was: nothing of this touches it.
+    assert inked.MANNERS["paper"].fewest == 0 and inked.MANNERS["pure"].fewest == 1
+
+
 def test_a_trial_shows_a_picture_in_four_manners() -> None:
     bars = _patches((128, 128, 128), (226, 216, 190), (240, 213, 170), (60, 110, 70))
     canvas = KIND.canvas(True)
@@ -328,6 +372,16 @@ def test_a_trial_shows_a_picture_in_four_manners() -> None:
     assert (quarters[0] != quarters[1]).mean() > 0.05
     # A name nobody gave a manner is the one frames are drawn in.
     assert inked.manner("nobody's") is inked.MANNERS[inked.MANNER]
+    # Every manner has a letter of its own, the first trial's as he saw them.
+    assert set(inked.LETTERED) == set(inked.MANNERS) and len(set(inked.LETTERED)) == len(
+        inked.LETTERED
+    )
+    assert [inked.letter(name) for name in ("room", "paper", "pure", "warm")] == list("ABCD")
+    assert [inked.letter(name) for name in inked.TRIAL] == list("BEFG")
+    # The letter drawn is the manner's own, wherever on the sheet it is.
+    other = inked.trial(bars, _filling(), canvas, HIS, ("fine", "paper"))
+    assert (other.indices[:60, 600:660] == made.indices[:60, :60]).all()  # B
+    assert (other.indices[:60, :60] == made.indices[:60, 600:660]).all()  # E
 
 
 def test_a_pictures_darkest_is_the_panels_black_and_its_lightest_its_white() -> None:
@@ -946,6 +1000,36 @@ def test_the_update_that_brings_the_manners_shows_a_trial_first(service) -> None
     service.frames.draw(frame.id)
     state = service.frames.state(frame.id)
     assert state.ahead.what == "work" and state.trial is None
+
+
+def test_a_trial_of_earlier_manners_gives_way_to_the_new_one(service) -> None:
+    """He looked at the first trial and left it on the frame: the update
+    that brings further manners shows those, not the same sheet again."""
+    _works(service)
+    frame = service.frames.add(NewFrame(name="Korytarz", upright=True))
+    service.frames.draw(frame.id)
+    first = _asks(service, frame, NOON)
+    showing = service.frames.state(frame.id).current.item_id
+    assert service.frames.show_trial(frame.id, ["room", "paper", "pure", "warm"])
+    service.frames.draw(frame.id)
+    sheet = _asks(service, frame, NOON + timedelta(hours=1), etag=first.etag)
+    state = service.frames.state(frame.id)
+    assert state.current.what == "trial" and state.current.manners[0] == "room"
+    state.way = inked.TRIAL_FIRST - 1
+    service.frames.draw(frame.id)
+    state = service.frames.state(frame.id)
+    assert state.way == inked.WAY
+    assert state.ahead.what == "trial" and state.ahead.manners == list(inked.TRIAL)
+    again = _asks(service, frame, NOON + timedelta(hours=2), etag=sheet.etag)
+    assert again.status == 200 and again.etag != sheet.etag
+    # Its button still brings the work back.
+    service.frames.draw(frame.id)
+    _asks(service, frame, NOON + timedelta(hours=3), etag=again.etag, wakeup="button")
+    service.frames.draw(frame.id)
+    back = _asks(service, frame, NOON + timedelta(hours=3, minutes=1), etag=again.etag)
+    state = service.frames.state(frame.id)
+    assert back.status == 200 and state.current.what == "work"
+    assert state.current.item_id == showing
 
 
 def test_a_picture_drawn_an_earlier_way_is_drawn_again(service, monkeypatch) -> None:

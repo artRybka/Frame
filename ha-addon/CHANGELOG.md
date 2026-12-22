@@ -1,9 +1,13 @@
 # Changelog
 
-## 1.145.632
+## 1.145.633
 
 - Teksty i analizy pisze nowa wersja Claude (Opus 5.6 i Sonnet 5.6): notki Kuratora, studium, kompozycja, rysunek piórem, detale, fakty z sieci, Kurator w Odkrywaj. W próbie wypadła lepiej lub tak samo we wszystkim oprócz ruchu w kompozycji, który zostaje przy poprzedniej.
 - Gdy odpowiedź Claude urwie się w połowie, serwer pyta o nią jeszcze raz, tylko raz.
+
+## 1.145.632
+
+- Kolejne ramki: druga plansza próbna. Po aktualizacji ramka pokazuje dzieło w wariancie B i w trzech stopniach pośrednich między B a C (E, F, G). Przycisk z tyłu przywraca dzieło.
 
 ## 1.145.631
 

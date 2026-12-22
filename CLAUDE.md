@@ -457,20 +457,35 @@ uv run mypy src
   looked right, so the look is no longer guessed at. There are several
   manners (`inked.MANNERS`: what a grey is, how light the light parts
   are and how much colour they keep, which dither), a frame shows the
-  work it has in four of them side by side with a letter on each
-  (`inked.trial`, `ExtraFrames.show_trial`,
+  work it has in four of them side by side with a letter on each,
+  the manner's own on every sheet
+  (`inked.trial`, `inked.LETTERED`, `ExtraFrames.show_trial`,
   `POST /api/frames/{id}/trial`; its button brings the work back), and
   the one he says looks right is kept with the frame
-  (`ExtraFrame.manner`, `PATCH /api/frames/{id}`). The update that
-  brought the manners shows that sheet by itself, once, on a frame with
-  no manner chosen (`inked.TRIAL_FIRST`). Until he chose a
+  (`ExtraFrame.manner`, `PATCH /api/frames/{id}`). An update that
+  brings manners to try shows that sheet by itself, once, on a frame
+  with no manner chosen, also in place of an earlier sheet it still
+  shows (`inked.TRIAL`, `TRIAL_FIRST`). Of the first (A room, B paper,
+  C pure, D warm) he said (2026-12-21 23:08 UTC): "Najlepiej wygląda
+  B. Optymalne byłoby coś pomiędzy B a C", so the second is B and
+  three steps from it towards C (E "fine", F "mid", G "crisp":
+  `Manner.fewest` 0.25, 0.5, 0.75). Until he chose a
   frame is drawn as the main frame's pictures are made for its own
   dither, found by his eye there (E14: light parts to the bare paper
   and muted; `inked.MANNER` "paper"). A new manner is a new name, never
   another meaning for a name a frame may have kept. `dither.coverage`
   and `covered` are the dither of the fewest inks (black, white and the
   two coloured inks a hue lies between: no green and red dots in a
-  grey, coarser), a manner's to ask for (`Manner.fewest`). A change of how pictures are drawn there raises
+  grey, coarser), a manner's to ask for (`Manner.fewest`, 1). Between
+  that and the nearest ink with its error carried on (0) the shares of
+  the two are mixed: the second's are measured, flat fields of every
+  colour dithered once for a set of inks and the inks counted
+  (`dither.habit`; no rule says what it mixes a colour of, and it is
+  not quite the colour asked for: dark warm parts come out cooler, by
+  up to 0.018 of OKLab in his picture). Tried and not the way between
+  them: the nearest ink among the fewest alone (its error has nowhere
+  to go, the colour is 0.02 off) and the inks nearest each other in
+  lightness by a rule (a third of the way at most). A change of how pictures are drawn there raises
   `inked.WAY`: what a frame shows and has waiting is drawn again. A frame that asks without `X-OpenPaper-*` headers is
   somebody looking: nothing of the frame's state changes. In the app each
   has a block of its own on "Ramka" under the main frame's "Następne"
