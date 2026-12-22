@@ -17,11 +17,14 @@ from typing import Any
 
 from PIL import Image
 
-from .client import SONNET, request
+from .client import SONNET_BEFORE, request
 from .daily import Mark, View, _dicts, _list, _mark, _object, _str, _text, image_block
 from .lines import Found
 from .sketch import draw
 
+#: Sonnet 5.6 was no better at this and dearer (six works, two judges,
+#: 2026-12-21).
+MODEL = SONNET_BEFORE
 MAX_MOTION = 2
 BUILDS = ("statyczna", "dynamiczna", "statyczna z ruchem")
 
@@ -137,7 +140,7 @@ def question(
         {"type": "text", "text": "\n".join(lines)},
     ]
     return request(
-        model=SONNET, system=SYSTEM, content=content, schema=SCHEMA, max_tokens=8000,
+        model=MODEL, system=SYSTEM, content=content, schema=SCHEMA, max_tokens=8000,
         effort="medium",
     )  # fmt: skip
 

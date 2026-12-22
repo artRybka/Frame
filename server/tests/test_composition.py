@@ -17,7 +17,7 @@ from frame_server.ai import lines as found_lines
 from frame_server.ai.check import SYSTEM as CHECK_SYSTEM
 from frame_server.ai.check import checked
 from frame_server.ai.check import question as check_question
-from frame_server.ai.client import FABLE, HAIKU, OPUS, SONNET, AiUnavailable, Answer
+from frame_server.ai.client import FABLE, HAIKU, OPUS, AiUnavailable, Answer
 from frame_server.ai.composition import (
     AGAIN_KEY,
     BEFORE,
@@ -46,6 +46,7 @@ from frame_server.ai.daily import (
     takes,
     to_fractions,
 )
+from frame_server.ai.motion import MODEL as MOTION_MODEL
 from frame_server.ai.motion import SYSTEM as MOTION_SYSTEM
 from frame_server.ai.motion import Movement, movement
 from frame_server.ai.pen import CLOSE_SYSTEM, read_size
@@ -563,7 +564,7 @@ def _pipeline(
                 ],
                 "why": "łuki",
             }
-            return Answer(reply, False, 0.03, SONNET)
+            return Answer(reply, False, 0.03, MOTION_MODEL)
         return Answer(analysis, False, 0.07, OPUS)
 
     return ask
@@ -581,7 +582,7 @@ def test_the_analysis_is_asked_apart_in_steps(service: FrameService) -> None:
     text = first["messages"][0]["content"][1]["text"]
     assert "OBRAZ: 900 × 600 px" in text and "OPIS MUZEUM" not in text  # the picture alone
     assert check["model"] == HAIKU and "loop „Fudżi”" in check["messages"][0]["content"][-1]["text"]
-    assert motion["model"] == SONNET
+    assert motion["model"] == MOTION_MODEL
     assert "po: stożek góry" in check["messages"][0]["content"][-1]["text"]
     # The pen's drawing: the picture alone, as large as a model reads one,
     # and once more under a grid of coordinates; then the place it asked to

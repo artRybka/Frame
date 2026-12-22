@@ -58,8 +58,9 @@ FIELDS = ("headline", "context", "colour")
 WORTH = 2
 #: About what each step costs a study through the Batch API: the search
 #: (Sonnet's tokens halved, its searches not; 0.072 a study before 1.145.102,
-#: about 0.036 searching sparingly) and the rewrite (Opus, text only).
-FACTS_USD = 0.04
+#: about 0.036 searching sparingly, about 0.10 since Sonnet 5.6, which searches
+#: five or six times where 5.5 did one to four) and the rewrite (Opus, text only).
+FACTS_USD = 0.10
 REWRITE_USD = 0.06
 #: Of the studies asked about, about how many get rewritten (a guess, told
 #: as "up to" in the app until the first answers are in).

@@ -279,7 +279,7 @@ final class FrameAPITests: XCTestCase {
           "obraz",
           "Wikipedia"
          ],
-         "model": "claude-opus-5-5",
+         "model": "claude-opus-5-6",
          "previous": []
         }
         """

@@ -18,7 +18,7 @@ from conftest import jpeg_bytes
 from fastapi.testclient import TestClient
 
 from frame_server.ai import AiConfigUpdate, AiUnavailable
-from frame_server.ai.client import HAIKU, cost
+from frame_server.ai.client import CUT_OFF, HAIKU, OPUS, answered_for, cost
 from frame_server.ai.keywords import KIND, words_and_terms
 from frame_server.config import Settings
 from frame_server.library import Item, ItemKind, Look, PhotoInfo, PlaylistRules
@@ -510,3 +510,66 @@ def test_the_ai_view_does_not_count_the_catalogue(tmp_path: Path) -> None:
     assert view["keywords_progress"] == {
         "done": 0, "waiting": 0, "refused": 0, "batch_items": 0, "batch_done": 0
     }  # fmt: skip
+
+
+def test_an_answer_that_ended_midway_is_asked_for_once_more(
+    service: FrameService, fake: FakeAnthropic, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    whole = fake._create
+
+    def first_cut(**params: Any) -> SimpleNamespace:
+        message = whole(**params)
+        if len(fake.asked) == 1:
+            message.stop_reason = CUT_OFF
+            message.content[0].text = message.content[0].text[:9]
+        return message
+
+    monkeypatch.setattr(fake.messages, "create", first_cut)
+    _add(service, "met:1")
+    params = service.ai.jobs[KIND].params(service.library.get("met:1"))
+    answer = service.claude.ask(KIND, params)
+    assert answer.data == ANSWER and not answer.cut_off and len(fake.asked) == 2
+    single = service.claude.ask(KIND, params)
+    assert answer.cost_usd == pytest.approx(2 * single.cost_usd)  # both are paid for
+
+
+def test_an_answer_that_ends_midway_twice_is_not_asked_for_again(
+    service: FrameService, fake: FakeAnthropic, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def cut(**params: Any) -> SimpleNamespace:
+        message = fake._create(**params)
+        message.stop_reason = CUT_OFF
+        message.content[0].text = message.content[0].text[:9]
+        return message
+
+    monkeypatch.setattr(fake.messages, "create", cut)
+    _add(service, "met:1")
+    answer = service.claude.ask(KIND, service.ai.jobs[KIND].params(service.library.get("met:1")))
+    assert answer.data is None and answer.cut_off and len(fake.asked) == 2
+
+
+def test_a_batch_answer_that_ended_midway_waits_for_the_next_batch_once(
+    service: FrameService, fake: FakeAnthropic, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def results(batch_id: str) -> list[SimpleNamespace]:
+        found = fake._results(batch_id)
+        for r in found:
+            r.result.message.stop_reason = CUT_OFF
+            r.result.message.content[0].text = "{"
+        return found
+
+    monkeypatch.setattr(fake.messages.batches, "results", results)
+    _add(service, "met:1")
+    fake.ended = True
+    assert service.ai.order_night() == 1
+    service.ai.poll_batches()
+    assert service.ai.progress(KIND).waiting == 1  # nothing kept: asked again
+    assert service.ai.order_night() == 1
+    service.ai.poll_batches()
+    assert service.ai.progress(KIND).waiting == 0  # and only once
+    assert len(fake.batches) == 2
+
+
+def test_what_the_model_before_answered_still_counts() -> None:
+    assert answered_for("claude-opus-5-5", OPUS) and answered_for(f"{OPUS}-20261201", OPUS)
+    assert not answered_for("claude-sonnet-5-5", OPUS) and not answered_for("", OPUS)

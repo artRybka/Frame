@@ -39,7 +39,7 @@ import httpx
 from pydantic import BaseModel
 
 from ..library.models import Note
-from .client import FABLE, OPUS, AiUnavailable, Answer, cost
+from .client import FABLE, OPUS, AiUnavailable, Answer, answered_for, cost
 
 if TYPE_CHECKING:
     from ..library import ImageCache, Item, Library
@@ -75,6 +75,9 @@ LATER_KEY = "ai_later"
 #: The questions an order for later sends through the Batch API (the
 #: others are asked at once: they cost little).
 DEFERRED_MODELS = (OPUS, FABLE)
+#: The works whose answer from a batch ended midway ("kind|item id"): asked
+#: about in the next one, and only once more.
+CUT_KEY = "ai_cut_off"
 
 
 class Deferred(BaseException):
@@ -109,7 +112,7 @@ class Ask:
         self.seq = itertools.count()
 
     def _kept(self, n: int, params: dict[str, Any]) -> Answer | None:
-        if n < len(self.kept) and self.kept[n].get("model", "").startswith(params["model"]):
+        if n < len(self.kept) and answered_for(self.kept[n].get("model", ""), params["model"]):
             k = self.kept[n]
             return Answer(k.get("data"), bool(k.get("refused")), k.get("cost_usd", 0.0), k["model"])
         return None
@@ -575,7 +578,7 @@ class AiWorker:
                     kind, model, message, batch=True
                 )
         for n in range(len(record["ids"])):  # in their order, up to the first that failed
-            if n not in answers:
+            if n not in answers or self._once_more(kind, item_id, answers[n]):
                 break
             self._save_answer(kind, item_id, seq + n, answers[n])
         with self._lock:  # failed: no answer kept, the next go sends it again
@@ -622,6 +625,18 @@ class AiWorker:
                     self._asked[key] = (lock, users - 1)
                 else:
                     del self._asked[key]
+
+    def _once_more(self, kind: str, item_id: str, answer: Answer) -> bool:
+        """Whether a batch's answer is left unkept, so that the next batch
+        asks again: it ended midway, for the first time."""
+        key = f"{kind}|{item_id}"
+        before = key in listed(self.library, CUT_KEY)
+        if before or answer.cut_off:
+            relist(self.library, CUT_KEY, key, on=answer.cut_off and not before)
+        if not answer.cut_off or before:
+            return False
+        log.info("%s for %s: the answer ended midway: asked once more", kind, item_id)
+        return True
 
     def _keep(self, job: NoteJob, item: Item, answer: Answer) -> Note:
         if answer.data is not None:
@@ -1091,6 +1106,8 @@ class AiWorker:
             model = str(getattr(message, "model", "") or record["model"])
             answer = self.claude.answer(job.kind, model, message, batch=True)
             if record["prompt_version"] != job.prompt_version:
+                continue
+            if self._once_more(job.kind, item.id, answer):
                 continue
             if job.follow_up and answer.data is not None:
                 saved += self._follow(job.kind, item.id, answer)
