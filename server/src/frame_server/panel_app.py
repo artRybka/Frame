@@ -104,6 +104,13 @@ KICK_EVERY = timedelta(minutes=2)
 # 256 s fast at the checks of 2026-12-20 (13:57:45 for 14:00), which two
 # minutes took for the button.
 RING_EARLY = timedelta(minutes=5)
+# Tizen's own alarm starts the app at the last alarm of a sleep (app.js
+# launchAlarms), 82 s after the launcher's question on 2026-12-20. Silent
+# this long after it the server starts the app: on 2026-12-22 the launcher
+# asked at 20:55:46 for the 21:00 change, Tizen's alarm did not start the
+# app, and ``KICK_AFTER`` after 21:00 the panel was asleep again (it stays
+# up ~5.5 min), so the picture did not change.
+SELF_START_WAIT = timedelta(seconds=90)
 # An economy check with nothing new: left alone the panel stays up ~5.5 min
 # with the Wi-Fi on (app.js AUTO_SLEEP, the panel refuses shorter) and goes
 # back to sleep without redrawing.
@@ -156,8 +163,12 @@ CHANGE_EARLY_WAIT = 20.0
 CLOCK_GAIN = 0.0076
 # A rate read over less than this is too coarse (the clock reads to 1 s).
 CLOCK_LEARN_AFTER = timedelta(hours=6)
-# A reading past this is no rate (a clock set by hand, a reset to 2024).
-CLOCK_GAIN_MAX = 0.03
+# A rate further than this share from ``CLOCK_GAIN`` is no rate: a clock set
+# by hand, a reset to 2024, or one the panel set right by itself somewhere in
+# between (2026-12-17 and 20: 0.05 % and 0.10 % over three days of checks,
+# where a sleep of its own gave 0.70-0.76 %). Those two brought the learnt
+# rate down to 0.61 %, and the alarm of 2026-12-22 rang 4 min early.
+CLOCK_GAIN_NEAR = 0.15
 # The app sets the panel's clock when it is off by this much (CLOCK_RIGHT_MS).
 CLOCK_SET_OFF = timedelta(minutes=2)
 # An alarm rings this long before its time, as it did before the clock was
@@ -490,6 +501,8 @@ class PanelApp:
         self._waiting: set[asyncio.Task[None]] = set()
         self.empty_sleep_after = EMPTY_SLEEP_AFTER.total_seconds()
         self.change_early_wait = CHANGE_EARLY_WAIT
+        self.self_start_wait = SELF_START_WAIT.total_seconds()
+        self._self_starting = False
         self._early: asyncio.Task[object] | None = None
 
     # -- persisted state ------------------------------------------------------
@@ -993,7 +1006,7 @@ class PanelApp:
         to sleep when it is ``CLOCK_SET_OFF`` off by then (app.js); else it
         keeps gaining from the last time it was set."""
         state = self.state
-        gain = state.clock_gain if state.clock_gain is not None else CLOCK_GAIN
+        gain = _clock_gain(state)
         since = now
         if state.clock_set_at is not None:
             set_at = min(datetime.fromisoformat(state.clock_set_at), now)
@@ -1017,9 +1030,10 @@ class PanelApp:
             spent = now - datetime.fromisoformat(state.clock_set_at)
             if spent >= CLOCK_LEARN_AFTER:
                 gain = before / spent.total_seconds()
-                if abs(gain) <= CLOCK_GAIN_MAX:
+                if _is_rate(gain):
                     old = state.clock_gain
-                    state.clock_gain = gain if old is None else (old + gain) / 2
+                    known = old is not None and _is_rate(old)
+                    state.clock_gain = (old + gain) / 2 if known and old is not None else gain
                     log.info(
                         "the panel's clock gained %+d s in %.1f h (%.2f %%), counted as %.2f %%",
                         before,
@@ -1547,7 +1561,7 @@ class PanelApp:
             return False
         if _near_alarm(state, now):
             return False
-        gain = state.clock_gain if state.clock_gain is not None else CLOCK_GAIN
+        gain = _clock_gain(state)
         day = timedelta(days=1) / (1 + gain)  # a day of the panel's clock
         slept = datetime.fromisoformat(state.slept_at) if state.slept_at else None
         moment = datetime.fromisoformat(state.refresh_for) - day
@@ -1607,8 +1621,14 @@ class PanelApp:
             await self.panel_up(now)
             return
         rung = self._rung(now + RING_EARLY)
-        if rung is not None and state.self_start and rung == _alarms(state)[-1]:
-            return  # Tizen's alarm starts it ~30 s after the alarm's time
+        if (
+            rung is not None
+            and state.self_start
+            and rung == _alarms(state)[-1]
+            and now <= rung + RING_EARLY
+        ):
+            await self._self_start(rung)
+            return
         if rung is not None:
             self._kicked = now
             await self._kick(why="was not started by the launcher after its alarm")
@@ -1623,6 +1643,26 @@ class PanelApp:
             await self._kick(quiet=True)
         else:
             await self._sleep_empty_check(now)
+
+    async def _self_start(self, rung: datetime) -> None:
+        """Tizen's alarm starts the app some 30 s after the panel's; silent
+        ``SELF_START_WAIT`` after the launcher's question, the server does,
+        while the panel is still up."""
+        if self._self_starting:
+            return  # the launcher asks twice within seconds now and then
+        contacts, kicked = self.contacts, self._kicked
+        self._self_starting = True
+        try:
+            await asyncio.sleep(self.self_start_wait)
+        finally:
+            self._self_starting = False
+        state = self.state
+        if self.contacts != contacts or self._kicked != kicked:
+            return
+        if not state.active or not state.asleep or rung not in _alarms(state):
+            return
+        self._kicked = datetime.now(UTC)
+        await self._kick(why="was not started by Tizen's alarm")
 
     def _empty_check(self, now: datetime) -> datetime | None:
         """The economy check whose alarm woke the panel just now: not the
@@ -2091,6 +2131,18 @@ def _near_alarm(state: AppState, now: datetime) -> bool:
         datetime.fromisoformat(a) - STRAY_BEFORE <= now <= datetime.fromisoformat(a) + STRAY_AFTER
         for a in [*state.stray, *state.wakes]
     )
+
+
+def _is_rate(gain: float) -> bool:
+    """What the panel's clock can gain in a sleep (``CLOCK_GAIN_NEAR``)."""
+    return abs(gain - CLOCK_GAIN) <= CLOCK_GAIN * CLOCK_GAIN_NEAR
+
+
+def _clock_gain(state: AppState) -> float:
+    """What the panel's clock gains per second: as learnt, unless what was
+    learnt (before 1.145.637) is no rate."""
+    learnt = state.clock_gain
+    return learnt if learnt is not None and _is_rate(learnt) else CLOCK_GAIN
 
 
 def _ms(moment: datetime) -> int:
