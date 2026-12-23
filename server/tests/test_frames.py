@@ -528,12 +528,13 @@ def test_a_manners_lights_lift_the_lightest_parts_alone() -> None:
 
 
 def test_the_manner_he_chose_is_what_his_sheets_showed() -> None:
-    """Mateusz 2026-12-23: six series of sheets, each field a manner
+    """Mateusz 2026-12-23: eleven series of sheets, each field a manner
     with numbers of its own; what he chose in the end is kept under a
     name, and is those very numbers."""
     shown = (
         "glow+strong=0.6+tinged=0.06+muted=2.4+white_point=0.97+lights=0.25"
         "+coloured=0.03+cool=0.02+fewest=0.75+blue=0.25+deep=0.3+spared=0.12"
+        "+opened=1+drawn=1"
     )
     assert inked.manner("tuned") == inked.manner(shown)
     assert inked.letter("tuned") == "L"
@@ -603,8 +604,9 @@ def test_a_dark_picture_has_its_dark_tones_opened_and_a_light_one_not() -> None:
         assert opened[35] > was[35] + 0.03  # a tone at 0.07 of the way
         assert opened[x >= 0.5] == pytest.approx(was[x >= 0.5], abs=1e-6)
         assert np.abs(opened - was)[x >= 0.35].max() < 0.02
-    assert inked.manner("tuned+opened=1").opened == 1.0
-    assert inked.manner("tuned").opened == 0.0
+    assert inked.manner("tuned").opened == 1.0
+    assert inked.manner("tuned+opened=0").opened == 0.0
+    assert inked.manner("glow").opened == 0.0
 
 
 def test_a_light_wall_keeps_its_colour_and_its_drawing() -> None:
@@ -663,7 +665,8 @@ def test_a_light_wall_keeps_its_colour_and_its_drawing() -> None:
 
     shawl = striped((235, 150, 40), (120, 30, 25))
     assert drawn(shawl, 1.0)[lit] == pytest.approx(drawn(shawl, 0.0)[lit], abs=0.02)
-    assert inked.manner("tuned+drawn=1").drawn == 1.0
+    assert inked.manner("tuned").drawn == 1.0
+    assert inked.manner("glow").drawn == 0.0
 
 
 def test_a_pale_sky_is_turned_off_the_green_ink() -> None:

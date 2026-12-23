@@ -296,7 +296,13 @@ MANNERS: dict[str, Manner] = {
     # kubrak za mało czerwony?", "za ciemno w cieniach": a dark colour
     # is drawn a little lighter for its colour (of a further step he
     # kept the nearer) and a strong red is not muted with the brick
-    # (17:56: "wygląda świetnie").
+    # (17:56: "wygląda świetnie"). Of five dark works whole (20:55): "dół
+    # obrazu to prawie ciemna plama", "Nic nie widać": a dark picture's
+    # dark tones are opened (of a step further: "Na pewno 1"; the middle
+    # tones stay), and of a boulevard in the sun "rysunku ginie w
+    # jasnych partiach": a colour gives of its lightness what the place
+    # about it gives (23:38, of four sheets: "wyraźnie lepsza",
+    # "wygrywa").
     "tuned": Manner(
         plain=True,
         given=0.5,
@@ -312,6 +318,8 @@ MANNERS: dict[str, Manner] = {
         blue=0.25,
         deep=0.3,
         spared=0.12,
+        opened=1.0,
+        drawn=1.0,
     ),
 }
 #: The one a frame's pictures are drawn in where he chose none.
