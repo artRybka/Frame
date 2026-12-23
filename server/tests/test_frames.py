@@ -2139,6 +2139,64 @@ def test_a_sheet_drawn_away_from_the_server_is_handed_to_it(service) -> None:
         assert svc.frames.file(frame_id, "next").read_bytes() == (out / "sheet.bmp").read_bytes()
         assert script.main(["http://nas", "Nobody", "mid", "--token-file", str(token)]) == 2
 
+        # A series of sheets goes one by one, each once the frame took
+        # the one before it: his button on a sheet brings the next.
+        import json
+
+        at = Path(__file__).parent.parent / "scripts" / "frame_series.py"
+        found = importlib.util.spec_from_file_location("frame_series", at)
+        series = importlib.util.module_from_spec(found)
+        found.loader.exec_module(series)
+        series.httpx = type(
+            "Borrowed",
+            (),
+            {"Client": lambda **_: contextlib.nullcontext(client), "HTTPError": OSError},
+        )
+        slides = service.settings.data_dir / "slides.json"
+        rows = [{"work": showing}, {"work": showing, "part": [0.5, 0.4, 2]}]
+        slides.write_text(
+            json.dumps(
+                [
+                    {"rows": rows, "ways": ["mid", "fine"]},
+                    {
+                        "rows": [{"pattern": "lights"}, {"pattern": "greys"}],
+                        "ways": ["mid", "glow"],
+                    },
+                ]
+            )
+        )
+        took: list[bytes] = []
+        woke = [later]
+
+        def pressed_again(_seconds: float) -> None:
+            state = svc.frames.state(frame_id)
+            if state.ahead is None or not state.ahead.given:
+                return  # he presses only for a sheet that waits
+            woke[0] += timedelta(minutes=3)
+            has = state.current.etag
+            _asks(svc, svc.frames.get(frame_id), woke[0], etag=has, wakeup="button")
+            took.append(svc.frames.file(frame_id, "current").read_bytes())
+
+        series.time = type(
+            "Clock", (), {"sleep": staticmethod(pressed_again), "monotonic": lambda: 0.0}
+        )
+        out = service.settings.data_dir / "series"
+        said = ["http://nas", "Korytarz", str(slides), "--token-file", str(token)]
+        said += ["--out", str(out)]
+        before = svc.frames.file(frame_id, "next").read_bytes()
+        assert series.main(said) == 0
+        assert svc.frames.file(frame_id, "next").read_bytes() == before  # nothing sent unasked
+        first_sheet = (out / "01" / "sheet.bmp").read_bytes()
+        second_sheet = (out / "02" / "sheet.bmp").read_bytes()
+        assert first_sheet != second_sheet
+        assert Image.open(out / "02" / "own.jpg").size == (1200, 1600)
+        # Each has its number in the series in its top right corner.
+        corner = np.asarray(Image.open(out / "02" / "own.jpg").convert("L"))[:60, -110:]
+        assert (corner < 80).mean() > 0.03 and (corner > 200).mean() > 0.5
+        assert series.main([*said, "--send"]) == 0
+        assert took == [first_sheet, second_sheet]
+        assert svc.frames.state(frame_id).current.given
+
 
 def test_the_main_frames_api_is_as_before_with_a_further_frame(service) -> None:
     """An older app knows nothing of further frames: what it asks is the
@@ -2176,6 +2234,14 @@ def test_the_test_pattern_is_the_chart_and_ramps_drawn_whole() -> None:
     assert (ramps[:, 0] == 0).any() and (ramps[:, -1] == 255).any()
     assert tuple(ramps[4, 300]) == pattern.RAMPS[0]
     assert Image.open(io.BytesIO(pattern.png((60, 80)))).size == (60, 80)
+    # The lightest tones alone, and greys alone, for a series' sheets.
+    pale = np.asarray(pattern.lights((320, 480)))
+    assert tuple(pale[30, 20]) == (255, 255, 255)  # a row begins with no colour
+    assert pale[30, 300].max() < 250 and pale[30, 20:300].min() >= pale[30, 300].min()
+    grey = np.asarray(pattern.greys((330, 400)))
+    assert tuple(grey[10, 10]) == (0, 0, 0) and tuple(grey[10, 325]) == (255, 255, 255)
+    assert (grey[..., 0] == grey[..., 1]).all() and (grey[..., 1] == grey[..., 2]).all()
+    assert Image.open(io.BytesIO(pattern.png((60, 80), "greys"))).size == (60, 80)
     cut = _filling()
     cut.layout.margin = 0.1
     cut.caption = "A work's own"

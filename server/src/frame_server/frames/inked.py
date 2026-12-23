@@ -586,6 +586,7 @@ def trial(
     tint: Tint | None = None,
     look: InkLook | None = None,
     further: Sequence[tuple[Source, RenderSettings]] = (),
+    titled: str = "",
 ) -> Inked:
     """``source`` several times on one ``canvas``, each smaller and drawn
     another way (:func:`spec`), for him to say on the frame itself which
@@ -601,7 +602,8 @@ def trial(
     Na różnych dziełach."). ``tint`` and ``look``: the frame's, for a
     field that names none (the settings come without that look: each
     field is tuned here). The dither's dots are the panel's own in each,
-    only the picture is smaller."""
+    only the picture is smaller. ``titled``: a few signs in the sheet's
+    top right corner, which sheet of a series it is ("3/8")."""
     from PIL import ImageDraw, ImageFont
 
     works = [(source, settings), *further][:TRIAL_WORKS]
@@ -662,6 +664,16 @@ def trial(
         a, b = k * cell[0] - line // 2, k * cell[0] + line - line // 2
         indices[:, a:b] = white
         original[:, a:b] = 255
+    if titled:
+        box = font.getbbox(titled)
+        tag = Image.new("L", (int(box[2]) + side // 2, side), 255)
+        draw = ImageDraw.Draw(tag)
+        draw.fontmode = "1"
+        draw.text((side // 4, (side - box[3] - box[1]) / 2), titled, fill=0, font=font)
+        x = w - tag.width
+        head = indices[:side, x : x + tag.width]
+        head[...] = np.where(np.asarray(tag) < 128, black, white)
+        original[:side, x : x + tag.width] = palette.device_u8()[head]
     return Inked(indices=indices, palette=palette, original=original)
 
 

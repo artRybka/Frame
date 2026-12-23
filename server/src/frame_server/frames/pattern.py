@@ -70,7 +70,64 @@ def picture(size: tuple[int, int] = (1200, 1600)) -> Image.Image:
     return Image.fromarray(out)
 
 
-def png(size: tuple[int, int] = (1200, 1600)) -> bytes:
+#: The colours :func:`lights` thins out towards white, a row each: a
+#: grey, a red, a skin, a yellow, a green, a sky, a blue and a violet.
+TINTED: tuple[tuple[int, int, int], ...] = (
+    (122, 122, 121),
+    (175, 54, 60),
+    (224, 172, 138),
+    (231, 199, 31),
+    (70, 148, 73),
+    (120, 160, 205),
+    (56, 61, 150),
+    (94, 60, 108),
+)
+#: How much of its colour each field of a row has, the first none.
+THIN = (0.0, 0.03, 0.06, 0.1, 0.15, 0.22, 0.32, 0.45)
+
+
+def lights(size: tuple[int, int] = (1200, 1600)) -> Image.Image:
+    """The lightest tones alone: each of :data:`TINTED` from white to
+    nearly half of itself in plain fields, on white. Where the bare
+    paper ends and a pale colour begins is told here, field by field
+    (Mateusz 2026-12-22 23:50 UTC, of the chart's white patch: "na bieli
+    są kropki? Chyba powinno być czysto")."""
+    w, h = size
+    out = np.full((h, w, 3), 255, np.uint8)
+    gap = max(2, round(w * 0.01))
+    foot = round(h * (PATCHES + RAMPED))  # a trial's field lays its greys over the rest
+    for row, colour in enumerate(TINTED):
+        y0, y1 = foot * row // len(TINTED) + gap, foot * (row + 1) // len(TINTED) - gap
+        for col, share in enumerate(THIN):
+            x0, x1 = w * col // len(THIN) + gap, w * (col + 1) // len(THIN) - gap
+            mixed = 255.0 + (np.array(colour, np.float64) - 255.0) * share
+            out[y0:y1, x0:x1] = np.round(mixed).astype(np.uint8)
+    return Image.fromarray(out)
+
+
+#: The plain greys of :func:`greys`, black to white.
+STEPS = 11
+
+
+def greys(size: tuple[int, int] = (1200, 1600)) -> Image.Image:
+    """Greys alone: :data:`STEPS` plain ones from black to white and,
+    under them, the same way without a step. A cast shows in a grey
+    before it shows in a picture."""
+    w, h = size
+    out = np.full((h, w, 3), 122, np.uint8)
+    foot = round(h * (PATCHES + RAMPED))
+    half = foot * 3 // 5
+    for k in range(STEPS):
+        out[:half, w * k // STEPS : w * (k + 1) // STEPS] = round(255 * k / (STEPS - 1))
+    out[half:foot] = np.round(np.linspace(0.0, 255.0, w)).astype(np.uint8)[None, :, None]
+    return Image.fromarray(out)
+
+
+#: The patterns by name, for a sheet's row (``scripts/frame_series.py``).
+KINDS = {"chart": picture, "lights": lights, "greys": greys}
+
+
+def png(size: tuple[int, int] = (1200, 1600), kind: str = "chart") -> bytes:
     held = io.BytesIO()
-    picture(size).save(held, "PNG")
+    KINDS[kind](size).save(held, "PNG")
     return held.getvalue()
