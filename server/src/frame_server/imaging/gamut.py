@@ -172,6 +172,17 @@ STRONG = (0.05, 0.125)
 COOL_AT, COOL_WIDE = 250.0, 90.0
 
 
+#: How far a colour may be from the place about it and still give of
+#: its lightness what that place gives (``within``'s ``about``): in its
+#: colour (OKLab's a and b) and in its lightness, wholly up to the first
+#: of each, not at all from the second. A wall's lighter and darker
+#: strokes are of one colour; an orange stroke in a shawl is not of the
+#: red about it and keeps its own orange (tried with one distance for
+#: both: the shawl's strokes paled), and a cloud beside a tree is not of
+#: the tree's place.
+ABOUT, ABOUT_LIGHT = (0.015, 0.04), (0.08, 0.16)
+
+
 def _step(lo: float, hi: float, x: FloatArray) -> FloatArray:
     t = np.clip((x - lo) / (hi - lo), 0.0, 1.0)
     return (t * t * (3 - 2 * t)).astype(np.float32)
@@ -257,6 +268,8 @@ def within(
     strong: float = 0.0,
     tinged: float = 0.0,
     cool: float = 0.0,
+    about: FloatArray | None = None,
+    drawn: float = 0.0,
 ) -> FloatArray:
     """OKLab colours brought to what ``palette``'s inks can mix, the
     colours as they are measured and not as beside the panel's paper.
@@ -291,6 +304,19 @@ def within(
     lightness, one of half as much all of it (the black ink's violet in
     a brick made it a red, the paper's cyan in a light yellow called for
     green ink).
+
+    ``about``: the colours of the place about each one (the picture
+    blurred), and ``drawn``: how much of what a colour gives of its
+    lightness is what the place about it would give, where the two are
+    alike (:data:`ABOUT`). A light warm wall drawn darker for its colour
+    had every tone of it at one lightness, and its drawing was gone
+    (Mateusz 2026-12-23 20:55 UTC, of a boulevard in the sun: "trochę
+    detali, rysunku ginie w jasnych partiach"); drawn as light as it is
+    it kept its drawing and was pale (23:10 UTC: "na chuście brakuje
+    pomarańczu. Podobnie na karcie. Za blado.", "mniejsza spójność i
+    niskie nasycenie?"). Lowered by what its place gives, the wall is
+    as dark and as coloured as it was and its lighter and darker
+    strokes are as far apart as in the picture.
     """
     light, ab = greys(palette, plain=plain)
     lo, hi = float(light[0]), float(light[-1])
@@ -305,30 +331,52 @@ def within(
     if len(planes[0]) < 4:  # no volume: black, white and what is between
         return np.concatenate([at[..., None], grey(at)], axis=-1).astype(np.float32)
     chroma = np.hypot(lab[..., 1], lab[..., 2]).astype(np.float32)
-    middle: FloatArray | float = lo + MIDDLE * (hi - lo)
-    if strong > 0:
-        hue = np.arctan2(lab[..., 2], lab[..., 1])
-        middle = tip(palette, hue)
-        limit = np.maximum(reached(palette, at, hue), 1e-4)
-        # Only one the inks cannot mix as light as it is.
-        past = _step(1.0, 1.5, (chroma / limit).astype(np.float32))
-        much = np.float32(strong) * _step(*STRONG, chroma) * past
-        at = np.where(at > middle, at - much * (at - middle), at).astype(np.float32)
+
+    def given_up(of: FloatArray) -> tuple[FloatArray | float, FloatArray | float]:
+        """What a colour gives of its lightness: for being of much
+        colour (``strong``), and then for the way to its grey."""
+        was = np.clip(of[..., 0], lo, hi)
+        much_colour = np.hypot(of[..., 1], of[..., 2]).astype(np.float32)
+        middle: FloatArray | float = lo + MIDDLE * (hi - lo)
+        first: FloatArray | float = 0.0
+        if strong > 0:
+            hue = np.arctan2(of[..., 2], of[..., 1])
+            middle = tip(palette, hue)
+            limit = np.maximum(reached(palette, was, hue), 1e-4)
+            # Only one the inks cannot mix as light as it is.
+            past = _step(1.0, 1.5, (much_colour / limit).astype(np.float32))
+            much = np.float32(strong) * _step(*STRONG, much_colour) * past
+            first = np.where(was > middle, much * (was - middle), 0.0).astype(np.float32)
+        lower = was - first
+        gives: FloatArray | float = given
+        if coloured > 0:
+            from_: FloatArray | float = coloured
+            if cool > 0:
+                off = np.degrees(np.arctan2(of[..., 2], of[..., 1])) - COOL_AT
+                off = (off + 180.0) % 360.0 - 180.0
+                is_cool = np.cos(np.pi / 2 * np.clip(off / COOL_WIDE, -1, 1)) ** 2
+                from_ = (coloured + (cool - coloured) * is_cool).astype(np.float32)
+            t = np.clip((much_colour - from_ / 2) / (from_ / 2), 0.0, 1.0)
+            gives = (given * t * t * (3 - 2 * t)).astype(np.float32)
+        then = np.where(lower > middle, gives * (lower - middle), 0.0).astype(np.float32)
+        return first, then
+
+    first, then = given_up(lab)
+    if about is not None and drawn > 0:
+        apart = np.hypot(lab[..., 1] - about[..., 1], lab[..., 2] - about[..., 2])
+        alike = (1.0 - _step(*ABOUT, apart.astype(np.float32))) * (
+            1.0 - _step(*ABOUT_LIGHT, np.abs(lab[..., 0] - about[..., 0]).astype(np.float32))
+        )
+        by = (np.float32(drawn) * alike).astype(np.float32)
+        its_first, its_then = given_up(about)
+        first = np.asarray(first + by * (its_first - first), dtype=np.float32)
+        then = np.asarray(then + by * (its_then - then), dtype=np.float32)
+    at = np.clip(at - first, lo, hi).astype(np.float32)
     own = grey(at)
     if tinged > 0:
         own = own * (1.0 - _step(tinged / 2, tinged, chroma))[..., None]
     want = np.stack([at, lab[..., 1] + own[..., 0], lab[..., 2] + own[..., 1]], axis=-1)
-    gives: FloatArray | float = given
-    if coloured > 0:
-        from_: FloatArray | float = coloured
-        if cool > 0:
-            off = np.degrees(np.arctan2(lab[..., 2], lab[..., 1])) - COOL_AT
-            off = (off + 180.0) % 360.0 - 180.0
-            is_cool = np.cos(np.pi / 2 * np.clip(off / COOL_WIDE, -1, 1)) ** 2
-            from_ = (coloured + (cool - coloured) * is_cool).astype(np.float32)
-        t = np.clip((chroma - from_ / 2) / (from_ / 2), 0.0, 1.0)
-        gives = (given * t * t * (3 - 2 * t)).astype(np.float32)
-    down = np.where(at > middle, at - gives * (at - middle), at).astype(np.float32)
+    down = np.clip(at - then, lo, hi).astype(np.float32)
     centre = np.concatenate([down[..., None], grey(down)], axis=-1)
     way = want - centre
     # How far along the way from the grey the inks reach, looked for a

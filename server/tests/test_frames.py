@@ -607,6 +607,65 @@ def test_a_dark_picture_has_its_dark_tones_opened_and_a_light_one_not() -> None:
     assert inked.manner("tuned").opened == 0.0
 
 
+def test_a_light_wall_keeps_its_colour_and_its_drawing() -> None:
+    """Mateusz 2026-12-23 20:55 UTC, of a boulevard in the sun: "trochę
+    detali, rysunku ginie w jasnych partiach"; 23:10 UTC, of the wall
+    drawn as light as it is: "Za blado", "mniejsza spójność i niskie
+    nasycenie?". A light orange wall gives of its lightness what the
+    place about it gives: its lighter and darker strokes stay apart and
+    it is as coloured as it was. An orange stroke in a red cloth is not
+    of the red's place and stays the orange it was."""
+    pal = OPENPAPER_L.palette
+    look = inked.InkLook(lightness=-0.2, contrast=0.35, saturation=-0.15, shadows=-0.2)
+    how = inked.manner("tuned")
+    tone = how.toned(inked.tuned(inked.PRESETS["painting"].tone, look))
+
+    def drawn(lin: np.ndarray, by: float, **other: float) -> np.ndarray:
+        numbers = {"given": how.given, "strong": how.strong, **other}
+        aim = tone_map(
+            lin,
+            pal,
+            tone,
+            (0.0, 1.0),
+            numbers["given"],
+            True,
+            coloured=how.coloured,
+            strong=numbers["strong"],
+            tinged=how.tinged,
+            muted=how.muted,
+            cool=how.cool,
+            about=cv2.GaussianBlur(lin, (0, 0), 6.0),
+            drawn=by,
+        )
+        return linear_to_oklab(aim)
+
+    def striped(one: tuple[int, int, int], other: tuple[int, int, int]) -> np.ndarray:
+        rows = np.where((np.arange(64) // 4 % 2 == 0)[:, None, None], one, other)
+        return u8_to_linear(np.broadcast_to(rows, (64, 64, 3)).astype(np.uint8).copy())
+
+    wall = striped((236, 178, 110), (190, 138, 80))
+    lit, shaded = np.s_[25:27, 16:48], np.s_[29:31, 16:48]
+
+    def apart(lab: np.ndarray) -> float:
+        return float(lab[lit][..., 0].mean() - lab[shaded][..., 0].mean())
+
+    def colour(lab: np.ndarray) -> float:
+        return float(np.hypot(lab[16:48, 16:48, 1], lab[16:48, 16:48, 2]).mean())
+
+    as_was, kept, pale = (
+        drawn(wall, 0.0),
+        drawn(wall, 1.0),
+        drawn(wall, 0.0, given=0.25, strong=0.0),
+    )
+    assert apart(kept) > 2 * apart(as_was)
+    assert colour(kept) > 0.85 * colour(as_was)
+    assert colour(kept) > 1.2 * colour(pale)
+
+    shawl = striped((235, 150, 40), (120, 30, 25))
+    assert drawn(shawl, 1.0)[lit] == pytest.approx(drawn(shawl, 0.0)[lit], abs=0.02)
+    assert inked.manner("tuned+drawn=1").drawn == 1.0
+
+
 def test_a_pale_sky_is_turned_off_the_green_ink() -> None:
     """Mateusz 2026-12-23, of a landscape's clouds: "cienie na chmurach
     są zielonkawe"; of a tint towards magenta: "nadal zostało trochę

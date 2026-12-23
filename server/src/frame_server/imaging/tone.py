@@ -201,6 +201,8 @@ def map_to_inks(
     blue: float = 0.0,
     deep: float = 0.0,
     spared: float = 0.0,
+    about: FloatArray | None = None,
+    drawn: float = 0.0,
 ) -> FloatArray:
     """Source linear RGB -> what a panel dithered whole to ``palette``'s
     measured inks is to show of it, in linear RGB as a colour chart beside
@@ -243,14 +245,54 @@ def map_to_inks(
     mało zieleni w tle (za ciemne tło) i kubrak za mało czerwony?", "za
     ciemno w cieniach": a dark green background was the black ink's
     violet, a meadow's shadows black, and a red jacket had lost half
-    its red with the brick it was muted for)."""
+    its red with the brick it was muted for). ``about``: the same
+    picture blurred, and ``drawn``: how much of the lightness a colour
+    gives up is what the place about it gives (:func:`gamut.within`)."""
+    lo, hi = palette.neutral_range()
+
+    def toned(linear: FloatArray) -> FloatArray:
+        return _toned(linear, s, span, (lo, hi), moved, warm, muted, blue, deep, spared)
+
+    near = toned(about) if about is not None and drawn > 0 else None
+    out = oklab_to_linear(
+        within(
+            toned(linear),
+            palette,
+            s.gamut_knee,
+            given,
+            plain,
+            coloured,
+            strong,
+            tinged,
+            cool,
+            near,
+            drawn,
+        )
+    )
+    return np.clip(out, 0.0, 1.0).astype(np.float32)
+
+
+def _toned(
+    linear: FloatArray,
+    s: ToneSettings,
+    span: tuple[float, float],
+    panel: tuple[float, float],
+    moved: Moved | None,
+    warm: float,
+    muted: float,
+    blue: float,
+    deep: float,
+    spared: float,
+) -> FloatArray:
+    """A picture toned for a panel dithered whole, in OKLab, before it
+    is brought to what the inks can mix (:func:`map_to_inks`)."""
+    lo, hi = panel
     rgb = linear * np.float32(2.0**s.exposure) if s.exposure else linear
     lab = linear_to_oklab(np.clip(rgb, 0.0, None))
     top = min(span[1], s.white_point)
     lightness = (lab[..., 0] - np.float32(span[0])) / np.float32(max(top - span[0], 1e-3))
     light = tone_curve(lightness, s)
     a, b = lab[..., 1] * s.saturation, lab[..., 2] * s.saturation
-    lo, hi = palette.neutral_range()
     chroma = np.hypot(a, b)
     lifted: FloatArray | float = 0.0
     if deep:
@@ -294,11 +336,7 @@ def map_to_inks(
             + sum(np.float32(pair[1]) * part for pair, part in zip(moved, parts, strict=True))
             * bare
         )
-    mapped = np.stack([lo + (hi - lo) * light, a, b], axis=-1).astype(np.float32)
-    out = oklab_to_linear(
-        within(mapped, palette, s.gamut_knee, given, plain, coloured, strong, tinged, cool)
-    )
-    return np.clip(out, 0.0, 1.0).astype(np.float32)
+    return np.stack([lo + (hi - lo) * light, a, b], axis=-1).astype(np.float32)
 
 
 def _smoothstep(lo: float, hi: float, x: FloatArray) -> FloatArray:

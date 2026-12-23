@@ -50,6 +50,7 @@ import io
 from collections.abc import Sequence
 from dataclasses import dataclass, fields, replace
 
+import cv2
 import numpy as np
 from PIL import Image
 from pydantic import BaseModel, ConfigDict, Field
@@ -186,6 +187,10 @@ class Manner:
     #: ``spared``).
     deep: float = 0.0
     spared: float = 0.0
+    #: How much of the lightness a colour gives up for its colour is
+    #: what the place about it gives (``gamut.within``'s ``drawn``): a
+    #: light warm wall keeps its colour and its drawing.
+    drawn: float = 0.0
     #: How far a dark picture's dark tones are opened (:func:`opening`):
     #: 1 brings its darkest tenth to :data:`OPEN_TO`.
     opened: float = 0.0
@@ -524,6 +529,10 @@ def span(linear: np.ndarray, picture: np.ndarray | None = None) -> tuple[float, 
 #: zbyt jasne, a kubrak blady").
 OPEN_AT, OPEN_TO, OPEN_TIMES, OPEN_MOST = 10.0, 0.14, 2.0, 1.9
 
+#: The place about a colour (``Manner.drawn``): the picture blurred by
+#: the canvas's longer side over this.
+DRAWN_ABOUT = 200.0
+
 
 def opening(
     linear: np.ndarray, picture: np.ndarray | None, ends: tuple[float, float], top: float, by: float
@@ -632,9 +641,13 @@ def _drawn(
         tone = tone.model_copy(update={"opened": wide})
     moved = tint.three() if tint is not None else None
     warm = tint.warm if tint is not None else 0.0
+    both = linear
+    if how.drawn > 0:
+        wide = max(linear.shape[:2]) / DRAWN_ABOUT
+        both = np.concatenate([linear, cv2.GaussianBlur(linear, (0, 0), wide)], axis=-1)
     target = by_rows(
         lambda part: map_to_inks(
-            part,
+            part[..., :3],
             pal,
             tone,
             ends,
@@ -650,8 +663,10 @@ def _drawn(
             how.blue,
             how.deep,
             how.spared,
+            part[..., 3:] if how.drawn > 0 else None,
+            how.drawn,
         ),
-        linear,
+        both,
     )
     board = paint_mat(target, plan, pal, s.layout.mat)
     dark_board = board is not None and is_dark(board, pal)
