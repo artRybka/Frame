@@ -619,7 +619,34 @@ uv run mypy src
   four series settled on is the manner "tuned" (EXPERIMENTS P16),
   with the light tones' tint and the look kept with the frame; a
   series' slide of one work in one way is that work whole
-  (`frame_series.py`), looked at before it is kept. The look found on the
+  (`frame_series.py`), looked at before it is kept. Whole works
+  showed what sheets of half-size works had not (EXPERIMENTS P17;
+  a look is judged on whole works, and on others than it was tuned
+  on). 16:42 UTC, of a portrait and a landscape: "trochę za mało
+  zieleni w tle (za ciemne tło) i kubrak za mało czerwony?", "za
+  ciemno w cieniach": a dark colour is drawn a little lighter for
+  its colour and a dark grey stays (`Manner.deep`, `tone.DEEP_*`),
+  and a colour of much chroma is not muted with the brick
+  (`spared`). 20:55, of five dark works: "dół obrazu to prawie
+  ciemna plama", "Nic nie widać": a picture whose darkest tenth
+  lies in the panel's lowest tones has its dark tones opened
+  (`Manner.opened`, `inked.opening`, `ToneSettings.opened`): the
+  dark tones alone, up to half the scale (opened over most of it,
+  21:57: "homar stracił na czerwieni. Jest za blady i płaski",
+  "trochę brakuje kontrastu?"), the dark tenth to `OPEN_TO` and
+  never more than `OPEN_TIMES` lighter (of a portrait opened all
+  the way: "2 jest zbyt jasne"), and his Little Street not at all.
+  Of a boulevard in the sun "rysunku ginie w jasnych partiach":
+  `given` and `strong` bring every tone of a light warm wall to one
+  lightness. Drawn as light as it is, it was pale (23:10: "na
+  chuście brakuje pomarańczu. Podobnie na karcie. Za blado."), so a
+  colour gives of its lightness what the place about it gives, where
+  it is of that place's colour (`Manner.drawn`, `gamut.within`'s
+  `about`, `gamut.ABOUT`; the picture blurred goes through
+  `by_rows` beside it): the wall as coloured as it was, its strokes
+  as far apart as in the picture (23:38, of four sheets: "wyraźnie
+  lepsza", "wygrywa"). The middle tones' tint is a +0.006 (a sea
+  and its sky less green). The look found on the
   sheets is kept with the frame apart from the app's sliders
   (`ExtraFrame.grade`, `PATCH` from his Mac; `inked.both`): the
   sliders start from it and "Przywróć ustawienia domyślne" goes back
