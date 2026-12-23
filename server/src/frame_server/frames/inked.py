@@ -55,13 +55,14 @@ from PIL import Image
 from pydantic import BaseModel, ConfigDict, Field
 
 from ..imaging.bands import by_rows
-from ..imaging.color import linear_to_oklab, linear_to_u8, oklab_to_linear, u8_to_linear
+from ..imaging.color import FloatArray, linear_to_oklab, linear_to_u8, oklab_to_linear, u8_to_linear
 from ..imaging.dither import Kernel, coverage, covered, habit
 from ..imaging.filters import sharpen
 from ..imaging.layout import Fit, Plan, load_image
 from ..imaging.mat import is_dark, paint_mat
 from ..imaging.palette import Palette
 from ..imaging.pipeline import (
+    DitherSettings,
     LayoutSettings,
     RenderSettings,
     Source,
@@ -198,6 +199,14 @@ class Manner:
     #: coarser). Between the two the shares of both are mixed
     #: (``dither.habit``).
     fewest: float = 0.0
+    #: The same for what is a grey or nearly one, where more than
+    #: ``fewest``: a grey of black and white alone while a colour is
+    #: dithered finer (Mateusz 2026-12-23, of the finer dither: "lekko
+    #: wpada w zieleń. Szczególnie widać to na paskach szarości", and
+    #: of the grey steps at 0.5: the dark ones "ciepła/brązowa"; the
+    #: usual dither mixes a grey of green, red and blue dots too, which
+    #: measure a grey and do not look one).
+    grey: float = 0.0
 
     def toned(self, tone: ToneSettings) -> ToneSettings:
         return tone.model_copy(
@@ -302,6 +311,38 @@ def manner(name: str = "") -> Manner:
             raise ValueError(f"a manner has no number {key!r} (it has {sorted(numbers)})")
         made = replace(made, **{key: float(value)})  # type: ignore[arg-type]
     return made
+
+
+#: How much of a place the coloured inks cover, of the fewest that mix
+#: to its colour, where it is a grey to a manner (``Manner.grey``) and
+#: where no longer.
+GREY_INKS = (0.03, 0.12)
+
+
+def shared(target: FloatArray, pal: Palette, d: DitherSettings, how: Manner) -> FloatArray:
+    """(h, w, n): how much of each ink of ``pal`` a place of ``target``
+    is covered with in the manner ``how`` (``Manner.fewest``, ``grey``):
+    the fewest inks' shares and the usual dither's own, mixed."""
+    inks = pal.perceived_linear()
+    black, white = pal.black_index(), pal.white_index()
+    shares = coverage(target, inks, black, white)
+    fewest: FloatArray | float = how.fewest
+    if how.grey > how.fewest:
+        inked = 1.0 - shares[..., black] - shares[..., white]
+        t = np.clip((inked - GREY_INKS[0]) / (GREY_INKS[1] - GREY_INKS[0]), 0.0, 1.0)
+        plain = 1.0 - t * t * (3.0 - 2.0 * t)
+        fewest = (how.fewest + (how.grey - how.fewest) * plain)[..., None].astype(np.float32)
+    if np.min(fewest) < 1:
+        usual = habit(
+            target,
+            inks,
+            Kernel(d.method),
+            serpentine=d.serpentine,
+            match_oklab=d.match == "oklab",
+            error_clamp=d.error_clamp,
+        )
+        shares = fewest * shares + (1 - fewest) * usual
+    return np.asarray(shares, dtype=np.float32)
 
 
 def letter(name: str) -> str:
@@ -515,20 +556,8 @@ def _drawn(
     board = paint_mat(target, plan, pal, s.layout.mat)
     dark_board = board is not None and is_dark(board, pal)
     d = s.dither
-    if how.fewest > 0 and d.method != "none":
-        inks = pal.perceived_linear()
-        shares = coverage(target, inks, pal.black_index(), pal.white_index())
-        if how.fewest < 1:
-            usual = habit(
-                target,
-                inks,
-                Kernel(d.method),
-                serpentine=d.serpentine,
-                match_oklab=d.match == "oklab",
-                error_clamp=d.error_clamp,
-            )
-            shares = how.fewest * shares + (1 - how.fewest) * usual
-        indices = covered(shares, serpentine=d.serpentine)
+    if max(how.fewest, how.grey) > 0 and d.method != "none":
+        indices = covered(shared(target, pal, d, how), serpentine=d.serpentine)
     else:
         indices = _dither(target, pal, d)
     original_u8 = by_rows(linear_to_u8, original)

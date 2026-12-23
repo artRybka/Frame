@@ -527,6 +527,30 @@ def test_a_manners_lights_lift_the_lightest_parts_alone() -> None:
     assert (now[0], now[3]) == (was[0], was[3])
 
 
+def test_a_grey_is_of_black_and_white_while_a_colour_is_dithered_finer() -> None:
+    """Mateusz 2026-12-23, of the grey steps: the dark ones "ciepła/
+    brązowa", and of the finer dither "lekko wpada w zieleń. Szczególnie
+    widać to na paskach szarości". A manner's ``grey`` is its dither of
+    the fewest inks for a grey alone."""
+    pal = OPENPAPER_L.palette
+    inks = pal.perceived_linear()
+    black, white = inks[pal.black_index()], inks[pal.white_index()]
+    grey = (black + (white - black) * 0.4)[None, None].repeat(8, 0).repeat(8, 1)
+    red = (0.5 * inks[pal.names.index("red")] + 0.5 * white)[None, None].repeat(8, 0).repeat(8, 1)
+    d = inked.PRESETS["painting"].dither
+    plain = [pal.black_index(), pal.white_index()]
+
+    def of(field: np.ndarray, how: str) -> np.ndarray:
+        shares = inked.shared(field.astype(np.float32), pal, d, inked.manner(how))
+        return np.asarray(shares[0, 0])
+
+    assert of(grey, "glow")[plain].sum() < 0.9  # other inks in a grey
+    assert of(grey, "glow+grey=1")[plain].sum() == pytest.approx(1.0, abs=1e-3)
+    assert of(red, "glow+grey=1") == pytest.approx(of(red, "glow"), abs=1e-4)
+    # Never less of the fewest than the manner has for every colour.
+    assert of(grey, "pure+grey=0.5") == pytest.approx(of(grey, "pure"), abs=1e-5)
+
+
 def test_a_sheets_field_can_change_a_manners_numbers() -> None:
     """A further round of sheets needs no new manner: "glow+strong=0.6"."""
     glow = inked.MANNERS["glow"]
