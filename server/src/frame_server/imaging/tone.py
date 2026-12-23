@@ -28,6 +28,12 @@ class ToneSettings(BaseModel):
     toe: float = Field(
         0.0, ge=-1, le=1, description=">0 lifts the darkest parts alone, the middle tones stay"
     )
+    opened: float = Field(
+        1.0,
+        ge=1.0,
+        le=3.0,
+        description="the dark tones' own gamma: >1 opens them, the light ones stay",
+    )
     shoulder: float = Field(
         0.0, ge=-1, le=1, description=">0 lifts the lightest parts alone, the middle tones stay"
     )
@@ -87,10 +93,19 @@ def _s_curve(x: FloatArray, strength: float) -> FloatArray:
     return np.where(x < 0.5, lo, hi)
 
 
+#: The tones ``ToneSettings.opened`` gives way over: wholly opened below
+#: the first, as they were from the second. So wide that the tones
+#: between keep more than half their slope at 1.6 (given way over 0.15
+#: to 0.5 they were all but one tone there).
+OPENED = (0.1, 0.8)
+
+
 def tone_curve(lightness: FloatArray, s: ToneSettings) -> FloatArray:
     x = np.clip(lightness, 0.0, 1.0)
     if s.gamma != 1.0:
         x = x ** (1.0 / s.gamma)
+    if s.opened != 1.0:
+        x = x + (x ** (1.0 / s.opened) - x) * (1.0 - _smoothstep(*OPENED, x))
     if s.shadows:
         x = x + 0.25 * s.shadows * _bump(x, 1 / 3)
     if s.highlights:

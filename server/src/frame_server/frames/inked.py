@@ -185,6 +185,9 @@ class Manner:
     #: ``spared``).
     deep: float = 0.0
     spared: float = 0.0
+    #: How far a dark picture's dark tones are opened (:func:`opening`):
+    #: 1 brings its darkest tenth to :data:`OPEN_TO`.
+    opened: float = 0.0
     #: How much of its colour a colour drawn lighter than it is loses
     #: (the panel's black is a dark grey, and a dark colour is lifted
     #: with it): 1 keeps it as saturated as it was, its chroma for its
@@ -502,6 +505,41 @@ def span(linear: np.ndarray, picture: np.ndarray | None = None) -> tuple[float, 
     return min(UNDER * darkest, BLACK_MOST), max(min(lightest + OVER, 1.0), WHITE_LEAST)
 
 
+#: A dark picture's dark tones opened (``Manner.opened``): the part of
+#: the picture taken for its dark tones (a percentile of its lightness
+#: between the ends of :func:`span`), where on the panel's scale they
+#: are brought to, and the most they are opened (the dark tones' own
+#: gamma, ``ToneSettings.opened``). A panel's black is a dark grey and
+#: the step from it to its next tone a coarse one: a picture that is
+#: mostly dark had nine tenths of itself in the panel's lowest tenth
+#: (Mateusz 2026-12-23 20:55 UTC, of five dark works whole: "dół obrazu
+#: to prawie ciemna plama", "tło i ciemne partie … za ciemne. Nic nie
+#: widać."), while one whose dark parts are a door and a window has
+#: them as deep as the panel goes, as he chose them (15:15 UTC).
+OPEN_AT, OPEN_TO, OPEN_MOST = 10.0, 0.18, 1.6
+
+
+def opening(
+    linear: np.ndarray, picture: np.ndarray | None, ends: tuple[float, float], top: float, by: float
+) -> float:
+    """The dark tones' gamma for a picture: more than 1 where its
+    darkest tenth lies under :data:`OPEN_TO` of the way from ``ends``'
+    black to its white (``top``: the white never from above that), so
+    much of the way there as ``by`` says."""
+    if by <= 0:
+        return 1.0
+    light = linear_to_oklab(np.ascontiguousarray(linear[::4, ::4]))[..., 0]
+    if picture is not None and picture[::4, ::4].any():
+        light = light[picture[::4, ::4]]
+    white = min(ends[1], top)
+    dark = float(np.percentile(light, OPEN_AT) - ends[0]) / max(white - ends[0], 1e-3)
+    dark = min(max(dark, 0.01), 1.0)
+    if dark >= OPEN_TO:
+        return 1.0
+    aim = min(dark + by * (OPEN_TO - dark), 0.9)
+    return float(min(np.log(dark) / np.log(aim), 1.0 + (OPEN_MOST - 1.0) * max(by, 1.0)))
+
+
 @dataclass
 class Inked:
     #: The canvas as it is looked at: indices into ``palette``.
@@ -575,6 +613,9 @@ def _drawn(
             linear[top:, at] = grey
             original[top:, at] = grey
     tone = how.toned(tuned(s.tone, look) if look is not None else s.tone)
+    if how.opened > 0:
+        wide = opening(linear, ~plan.mat_mask(), ends, tone.white_point, how.opened)
+        tone = tone.model_copy(update={"opened": wide})
     moved = tint.three() if tint is not None else None
     warm = tint.warm if tint is not None else 0.0
     target = by_rows(

@@ -566,6 +566,42 @@ def test_a_dark_colour_is_lifted_for_its_colour_and_a_strong_one_not_muted() -> 
     assert drawn(green, spared=0.12) == pytest.approx(drawn(green), abs=1e-4)
 
 
+def test_a_dark_picture_has_its_dark_tones_opened_and_a_light_one_not() -> None:
+    """Mateusz 2026-12-23 20:55 UTC, of five dark works whole in what
+    his sheets had settled on: "dół obrazu to prawie ciemna plama",
+    "tło i ciemne partie … za ciemne. Nic nie widać." A picture that is
+    mostly dark has its dark tones spread over more of the panel's
+    scale; one whose dark parts are a door and a window keeps them as
+    deep as he chose them, and no picture's light tones move."""
+    rng = np.random.default_rng(3)
+
+    def picture(dark: float) -> np.ndarray:
+        """So much of it dark paint, the rest a lit wall."""
+        tones = np.where(rng.random((64, 64)) < dark, 0.02, 0.5)
+        tones = tones * rng.uniform(0.6, 1.4, tones.shape)
+        return np.repeat(tones[..., None], 3, -1).astype(np.float32)
+
+    night, street = picture(0.8), picture(0.04)
+    by = [inked.opening(lin, None, inked.span(lin), 0.97, 1.0) for lin in (night, street)]
+    assert 1.2 < by[0] <= inked.OPEN_MOST
+    assert by[1] == 1.0
+    assert inked.opening(night, None, inked.span(night), 0.97, 0.0) == 1.0
+    half = inked.opening(night, None, inked.span(night), 0.97, 0.5)
+    more = inked.opening(night, None, inked.span(night), 0.97, 1.5)
+    assert 1.0 < half < by[0] < more
+
+    x = np.linspace(0.0, 1.0, 501, dtype=np.float32)
+    plain = inked.PRESETS["painting"].tone
+    for gamma in (by[0], inked.OPEN_MOST, more):
+        opened = tone_curve(x, plain.model_copy(update={"opened": gamma}))
+        was = tone_curve(x, plain)
+        assert np.all(np.diff(opened) >= 0)
+        assert opened[35] > was[35] + 0.05  # a tone at 0.07 of the way
+        assert opened[x >= 0.8] == pytest.approx(was[x >= 0.8], abs=1e-6)
+    assert inked.manner("tuned+opened=1").opened == 1.0
+    assert inked.manner("tuned").opened == 0.0
+
+
 def test_a_pale_sky_is_turned_off_the_green_ink() -> None:
     """Mateusz 2026-12-23, of a landscape's clouds: "cienie na chmurach
     są zielonkawe"; of a tint towards magenta: "nadal zostało trochę
