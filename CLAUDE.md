@@ -568,7 +568,29 @@ uv run mypy src
   `tone.map_to_inks`), and a sheet's field can change a manner's
   numbers for itself ("glow+strong=0.6+muted=1", `inked.manner`: a
   round needs no new manner, and only a manner by its name is kept
-  with a frame). The look found on the
+  with a frame). Of that (23:35 UTC): "2. Chyba błękit kończy się za
+  wcześnie."; of a lower number for every light colour (23:50): "2
+  wygląda lepiej. na bieli są kropki? Chyba powinno być czysto.
+  szeleści chmur zbyt ciemne. gradient czerwony chyba za daleko
+  sięga?" The paper is a pale blue itself, a light blue of little
+  chroma is the paper with a few dots long before a light red is: a
+  cool colour has its own number for giving its lightness up
+  (`Manner.cool`, `gamut.COOL_AT`). The chart's white patch is not the
+  file's white and had black dots (`white_point` 0.97 has it bare),
+  and the lightest parts under the paper can be lifted alone
+  (`Manner.lights`, `ToneSettings.shoulder`): a cloud's shade and a
+  pale sky are one colour to the inks, lighter clouds are a sky that
+  ends sooner. He then asked for a series (2026-12-23 00:02 UTC:
+  "przygotuj serię slajdów z porównaniem 2 opcji. Obrazy na ramce
+  poziomo, jeden obok drugiego. Tak dobierz testy i porównania żeby
+  dojść do perfekcji"): `scripts/frame_series.py` draws a list of
+  sheets, a question each (two ways side by side, a work whole over a
+  part of it as large as the frame shows it, `given.detail`; the
+  lightest tones and the greys alone, `pattern.lights`, `greys`), and
+  hands each over once the frame took the one before: his button
+  brings the next, and each has its number in its corner
+  (`inked.trial`'s `titled`). The left is what he chose so far, the
+  right one change of it. The look found on the
   sheets is kept with the frame apart from the app's sliders
   (`ExtraFrame.grade`, `PATCH` from his Mac; `inked.both`): the
   sliders start from it and "Przywróć ustawienia domyślne" goes back
