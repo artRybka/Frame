@@ -547,7 +547,7 @@ def opening(
     low, high = 1.0, OPEN_MOST
     for _ in range(24):
         gamma = (low + high) / 2
-        if float(opened_tones(np.float32(dark), gamma)) < aim:
+        if float(opened_tones(np.array([dark], np.float32), gamma)[0]) < aim:
             low = gamma
         else:
             high = gamma
