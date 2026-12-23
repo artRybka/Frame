@@ -572,32 +572,37 @@ def test_a_dark_picture_has_its_dark_tones_opened_and_a_light_one_not() -> None:
     "tło i ciemne partie … za ciemne. Nic nie widać." A picture that is
     mostly dark has its dark tones spread over more of the panel's
     scale; one whose dark parts are a door and a window keeps them as
-    deep as he chose them, and no picture's light tones move."""
+    deep as he chose them. The middle tones stay (21:57 UTC, of an
+    opening that lifted them: "homar stracił na czerwieni", "trochę
+    brakuje kontrastu?"), and a figure against the dark is not made a
+    light picture ("2 jest zbyt jasne")."""
     rng = np.random.default_rng(3)
 
-    def picture(dark: float) -> np.ndarray:
-        """So much of it dark paint, the rest a lit wall."""
-        tones = np.where(rng.random((64, 64)) < dark, 0.02, 0.5)
-        tones = tones * rng.uniform(0.6, 1.4, tones.shape)
+    def picture(dark: float, depth: float) -> np.ndarray:
+        """So much of it dark paint of that depth, the rest a lit wall."""
+        tones = np.where(rng.random((64, 64)) < dark, depth, 0.5)
+        tones = tones * rng.uniform(0.8, 1.25, tones.shape)
         return np.repeat(tones[..., None], 3, -1).astype(np.float32)
 
-    night, street = picture(0.8), picture(0.04)
-    by = [inked.opening(lin, None, inked.span(lin), 0.97, 1.0) for lin in (night, street)]
-    assert 1.2 < by[0] <= inked.OPEN_MOST
-    assert by[1] == 1.0
-    assert inked.opening(night, None, inked.span(night), 0.97, 0.0) == 1.0
-    half = inked.opening(night, None, inked.span(night), 0.97, 0.5)
-    more = inked.opening(night, None, inked.span(night), 0.97, 1.5)
-    assert 1.0 < half < by[0] < more
+    def opening(lin: np.ndarray, by: float = 1.0) -> float:
+        return inked.opening(lin, None, inked.span(lin), 0.97, by)
+
+    night, street, figure = picture(0.8, 0.012), picture(0.04, 0.012), picture(0.9, 0.004)
+    assert 1.2 < opening(night) < inked.OPEN_MOST
+    assert opening(street) == 1.0
+    assert opening(night, 0.0) == 1.0
+    assert 1.0 < opening(night, 0.5) < opening(night)
+    assert 1.0 < opening(figure) < opening(night)
 
     x = np.linspace(0.0, 1.0, 501, dtype=np.float32)
     plain = inked.PRESETS["painting"].tone
-    for gamma in (by[0], inked.OPEN_MOST, more):
+    was = tone_curve(x, plain)
+    for gamma in (opening(night), inked.OPEN_MOST):
         opened = tone_curve(x, plain.model_copy(update={"opened": gamma}))
-        was = tone_curve(x, plain)
         assert np.all(np.diff(opened) >= 0)
-        assert opened[35] > was[35] + 0.05  # a tone at 0.07 of the way
-        assert opened[x >= 0.8] == pytest.approx(was[x >= 0.8], abs=1e-6)
+        assert opened[35] > was[35] + 0.03  # a tone at 0.07 of the way
+        assert opened[x >= 0.5] == pytest.approx(was[x >= 0.5], abs=1e-6)
+        assert np.abs(opened - was)[x >= 0.35].max() < 0.02
     assert inked.manner("tuned+opened=1").opened == 1.0
     assert inked.manner("tuned").opened == 0.0
 

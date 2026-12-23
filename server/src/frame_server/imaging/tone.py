@@ -93,11 +93,19 @@ def _s_curve(x: FloatArray, strength: float) -> FloatArray:
     return np.where(x < 0.5, lo, hi)
 
 
-#: The tones ``ToneSettings.opened`` gives way over: wholly opened below
-#: the first, as they were from the second. So wide that the tones
-#: between keep more than half their slope at 1.6 (given way over 0.15
-#: to 0.5 they were all but one tone there).
-OPENED = (0.1, 0.8)
+#: The tone ``ToneSettings.opened`` ends at: the dark tones alone are
+#: opened, less and less up to it, and the middle tones stay where they
+#: were. Given way over most of the scale it lifted them too, and a
+#: colour lifted is a colour ``muted`` (Mateusz 2026-12-23 21:57 UTC, of
+#: a still life so opened: "homar stracił na czerwieni. Jest za blady i
+#: płaski", "trochę brakuje kontrastu?").
+OPENED = 0.5
+
+
+def opened(x: FloatArray, gamma: float) -> FloatArray:
+    """Tones with the dark ones under :data:`OPENED` opened by their own
+    ``gamma``."""
+    return x + (x ** (1.0 / gamma) - x) * np.clip(1.0 - x / OPENED, 0.0, 1.0) ** 2
 
 
 def tone_curve(lightness: FloatArray, s: ToneSettings) -> FloatArray:
@@ -105,7 +113,7 @@ def tone_curve(lightness: FloatArray, s: ToneSettings) -> FloatArray:
     if s.gamma != 1.0:
         x = x ** (1.0 / s.gamma)
     if s.opened != 1.0:
-        x = x + (x ** (1.0 / s.opened) - x) * (1.0 - _smoothstep(*OPENED, x))
+        x = opened(x, s.opened)
     if s.shadows:
         x = x + 0.25 * s.shadows * _bump(x, 1 / 3)
     if s.highlights:

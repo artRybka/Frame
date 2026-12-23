@@ -71,6 +71,7 @@ from ..imaging.pipeline import (
     _marks,
 )
 from ..imaging.tone import Moved, ToneSettings, map_to_inks
+from ..imaging.tone import opened as opened_tones
 from . import bmp
 from .kinds import Kind
 
@@ -508,15 +509,20 @@ def span(linear: np.ndarray, picture: np.ndarray | None = None) -> tuple[float, 
 #: A dark picture's dark tones opened (``Manner.opened``): the part of
 #: the picture taken for its dark tones (a percentile of its lightness
 #: between the ends of :func:`span`), where on the panel's scale they
-#: are brought to, and the most they are opened (the dark tones' own
-#: gamma, ``ToneSettings.opened``). A panel's black is a dark grey and
-#: the step from it to its next tone a coarse one: a picture that is
-#: mostly dark had nine tenths of itself in the panel's lowest tenth
-#: (Mateusz 2026-12-23 20:55 UTC, of five dark works whole: "dół obrazu
-#: to prawie ciemna plama", "tło i ciemne partie … za ciemne. Nic nie
-#: widać."), while one whose dark parts are a door and a window has
-#: them as deep as the panel goes, as he chose them (15:15 UTC).
-OPEN_AT, OPEN_TO, OPEN_MOST = 10.0, 0.18, 1.6
+#: are brought to, how many times lighter at most, and the most they are
+#: opened (the dark tones' own gamma, ``ToneSettings.opened``). A
+#: panel's black is a dark grey and the step from it to its next tone a
+#: coarse one: a picture that is mostly dark had nine tenths of itself
+#: in the panel's lowest tenth (Mateusz 2026-12-23 20:55 UTC, of five
+#: dark works whole: "dół obrazu to prawie ciemna plama", "tło i ciemne
+#: partie … za ciemne. Nic nie widać."), while one whose dark parts are
+#: a door and a window has them as deep as the panel goes, as he chose
+#: them (15:15 UTC; with them at 0.18 his Little Street was opened a
+#: little too, 21:57 UTC: "chyba wolę opcję 1"). A figure against the
+#: dark is dark by its painter's will, so never by more than so many
+#: times (of a portrait opened all the way: "zdecydowanie 1. 2 jest
+#: zbyt jasne, a kubrak blady").
+OPEN_AT, OPEN_TO, OPEN_TIMES, OPEN_MOST = 10.0, 0.14, 2.0, 1.9
 
 
 def opening(
@@ -534,10 +540,18 @@ def opening(
     white = min(ends[1], top)
     dark = float(np.percentile(light, OPEN_AT) - ends[0]) / max(white - ends[0], 1e-3)
     dark = min(max(dark, 0.01), 1.0)
-    if dark >= OPEN_TO:
+    to = min(OPEN_TO, OPEN_TIMES * dark)
+    if dark >= to:
         return 1.0
-    aim = min(dark + by * (OPEN_TO - dark), 0.9)
-    return float(min(np.log(dark) / np.log(aim), 1.0 + (OPEN_MOST - 1.0) * max(by, 1.0)))
+    aim = dark + min(by, 2.0) * (to - dark)
+    low, high = 1.0, OPEN_MOST
+    for _ in range(24):
+        gamma = (low + high) / 2
+        if float(opened_tones(np.float32(dark), gamma)) < aim:
+            low = gamma
+        else:
+            high = gamma
+    return float(low)
 
 
 @dataclass
