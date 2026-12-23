@@ -139,6 +139,13 @@ WARM_AT, WARM_WIDE = 55.0, 60.0
 #: 2026-12-22 22:49 UTC, of his Little Street: "Jest zdecydowanie zbyt
 #: pomarańczowo na cegle.").
 WARM_LIGHT = (0.45, 0.75)
+#: The light cool colours turned towards blue (``map_to_inks``'s
+#: ``blue``): the hue they are turned most at, a pale sky's and a
+#: cloud's shade, between the green ink's side and the blue ink's, how
+#: far either side of it, and how light a colour is to be turned (a
+#: foliage's green and a deep water's are as they were).
+BLUE_AT, BLUE_WIDE = 220.0, 50.0
+BLUE_LIGHT = (0.5, 0.8)
 
 #: A tint: so much of OKLab's a and b for the dark, the middle and the
 #: light tones.
@@ -159,6 +166,7 @@ def map_to_inks(
     tinged: float = 0.0,
     muted: float = 0.0,
     cool: float = 0.0,
+    blue: float = 0.0,
 ) -> FloatArray:
     """Source linear RGB -> what a panel dithered whole to ``palette``'s
     measured inks is to show of it, in linear RGB as a colour chart beside
@@ -185,7 +193,13 @@ def map_to_inks(
     panel's black is a dark grey: a dark brick lifted with it and as
     coloured as it was looked a brighter colour, Mateusz 2026-12-22
     23:07 UTC: "Powinna być bardziej stonowana"). ``strong`` and
-    ``tinged`` and ``cool`` as :func:`gamut.within` has them."""
+    ``tinged`` and ``cool`` as :func:`gamut.within` has them. ``blue``:
+    the light cool colours turned towards blue by so much of their own
+    colour (:data:`BLUE_AT`, :data:`BLUE_LIGHT`): a pale sky and a
+    cloud's shade lie between the green ink and the blue, and the green
+    ink's dots in them look green (Mateusz 2026-12-23, of a landscape's
+    clouds: "cienie na chmurach są zielonkawe"; 15:10 UTC, of a tint
+    towards magenta: "nadal zostało trochę zieleni w cieniach chmur")."""
     rgb = linear * np.float32(2.0**s.exposure) if s.exposure else linear
     lab = linear_to_oklab(np.clip(rgb, 0.0, None))
     top = min(span[1], s.white_point)
@@ -204,6 +218,10 @@ def map_to_inks(
         off = (np.degrees(np.arctan2(b, a)) - WARM_AT) / WARM_WIDE
         turned = np.cos(np.pi / 2 * np.clip(off, -1, 1)) ** 2 * _smoothstep(*WARM_LIGHT, light)
         b = b + np.float32(warm) * np.hypot(a, b) * turned
+    if blue:
+        off = (np.degrees(np.arctan2(b, a)) % 360.0 - BLUE_AT) / BLUE_WIDE
+        turned = np.cos(np.pi / 2 * np.clip(off, -1, 1)) ** 2 * _smoothstep(*BLUE_LIGHT, light)
+        a = a + np.float32(blue) * np.hypot(a, b) * turned
     if moved is not None and any(v for pair in moved for v in pair):
         dark = 1.0 - _smoothstep(*TINT_DARK, light)
         lit = _smoothstep(*HIGHLIGHT_RAMP, light)

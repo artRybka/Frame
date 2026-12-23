@@ -175,6 +175,10 @@ class Manner:
     #: The chroma a cool colour (a sky) gives all of that at, where
     #: another than ``coloured`` (``gamut.within``); 0: as every colour.
     cool: float = 0.0
+    #: How far a light cool colour (a pale sky, a cloud's shade) is
+    #: turned towards blue, by so much of its own colour: off the green
+    #: ink's dots (``tone.map_to_inks``).
+    blue: float = 0.0
     #: How much of its colour a colour drawn lighter than it is loses
     #: (the panel's black is a dark grey, and a dark colour is lifted
     #: with it): 1 keeps it as saturated as it was, its chroma for its
@@ -550,6 +554,7 @@ def _drawn(
             how.tinged,
             how.muted,
             how.cool,
+            how.blue,
         ),
         linear,
     )

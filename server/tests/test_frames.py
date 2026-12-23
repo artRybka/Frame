@@ -527,6 +527,37 @@ def test_a_manners_lights_lift_the_lightest_parts_alone() -> None:
     assert (now[0], now[3]) == (was[0], was[3])
 
 
+def test_a_pale_sky_is_turned_off_the_green_ink() -> None:
+    """Mateusz 2026-12-23, of a landscape's clouds: "cienie na chmurach
+    są zielonkawe"; of a tint towards magenta: "nadal zostało trochę
+    zieleni". A pale sky lies between the green ink and the blue; a
+    manner's ``blue`` turns it to the blue. A foliage's green, a deep
+    blue and a grey stay."""
+    pal = OPENPAPER_L.palette
+    tone = inked.manner("glow").toned(inked.PRESETS["painting"].tone)
+    from frame_server.imaging.dither import coverage
+
+    names = pal.names
+
+    def green_ink(colour: tuple[int, int, int], blue: float) -> float:
+        lin = u8_to_linear(np.full((4, 4, 3), colour, np.uint8))
+        aim = tone_map(lin, pal, tone, (0.0, 1.0), 0.5, True, coloured=0.03, cool=0.02, blue=blue)
+        shares = coverage(aim, pal.perceived_linear(), pal.black_index(), pal.white_index())
+        return float(shares[0, 0, names.index("green")])
+
+    sky = (176, 204, 222)
+    assert green_ink(sky, 0.0) > 0.1
+    assert green_ink(sky, 0.5) < 0.7 * green_ink(sky, 0.0)
+    assert green_ink(sky, 0.9) < green_ink(sky, 0.5)
+
+    def drawn(colour: tuple[int, int, int], blue: float) -> np.ndarray:
+        lin = u8_to_linear(np.full((4, 4, 3), colour, np.uint8))
+        return tone_map(lin, pal, tone, (0.0, 1.0), 0.5, True, blue=blue)[0, 0]
+
+    for other in ((70, 148, 73), (30, 50, 120), (128, 128, 128), (224, 172, 138)):
+        assert drawn(other, 0.5) == pytest.approx(drawn(other, 0.0), abs=2e-3), other
+
+
 def test_a_grey_is_of_black_and_white_while_a_colour_is_dithered_finer() -> None:
     """Mateusz 2026-12-23, of the grey steps: the dark ones "ciepła/
     brązowa", and of the finer dither "lekko wpada w zieleń. Szczególnie
