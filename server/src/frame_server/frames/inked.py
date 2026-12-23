@@ -179,6 +179,12 @@ class Manner:
     #: turned towards blue, by so much of its own colour: off the green
     #: ink's dots (``tone.map_to_inks``).
     blue: float = 0.0
+    #: How far a dark colour is drawn lighter for its colour, a dark
+    #: grey staying as dark as it was, and the chroma a colour is no
+    #: longer ``muted`` at (``tone.map_to_inks``'s ``deep`` and
+    #: ``spared``).
+    deep: float = 0.0
+    spared: float = 0.0
     #: How much of its colour a colour drawn lighter than it is loses
     #: (the panel's black is a dark grey, and a dark colour is lifted
     #: with it): 1 keeps it as saturated as it was, its chroma for its
@@ -580,6 +586,8 @@ def _drawn(
             how.muted,
             how.cool,
             how.blue,
+            how.deep,
+            how.spared,
         ),
         linear,
     )

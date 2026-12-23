@@ -540,6 +540,32 @@ def test_the_manner_he_chose_is_what_his_sheets_showed() -> None:
     assert inked.MANNER == "paper"
 
 
+def test_a_dark_colour_is_lifted_for_its_colour_and_a_strong_one_not_muted() -> None:
+    """Mateusz 2026-12-23 16:42 UTC, of whole works in what his sheets
+    had settled on: "trochę za mało zieleni w tle (za ciemne tło) i
+    kubrak za mało czerwony?", "za ciemno w cieniach". A dark green is
+    drawn lighter and keeps its green, a dark grey stays as dark; a red
+    of much chroma is not muted with the brick."""
+    pal = OPENPAPER_L.palette
+    look = inked.InkLook(lightness=-0.2, contrast=0.35, saturation=-0.15, shadows=-0.2)
+    tone = inked.manner("tuned").toned(inked.tuned(inked.PRESETS["painting"].tone, look))
+
+    def drawn(colour: tuple[int, int, int], **how: float) -> np.ndarray:
+        lin = u8_to_linear(np.full((4, 4, 3), colour, np.uint8))
+        aim = tone_map(lin, pal, tone, (0.0, 1.0), 0.5, True, muted=2.4, **how)
+        return linear_to_oklab(aim)[0, 0]
+
+    green, grey, jacket, brick = (22, 34, 20), (28, 28, 28), (140, 40, 30), (110, 80, 55)
+    assert drawn(green, deep=0.5)[0] > drawn(green)[0] + 0.015
+    assert drawn(green, deep=0.5)[1] < drawn(green)[1] - 0.003  # greener
+    assert drawn(grey, deep=0.5) == pytest.approx(drawn(grey), abs=1e-4)
+    assert drawn(brick, deep=0.5) == pytest.approx(drawn(brick), abs=1e-4)
+    red = float(np.hypot(*drawn(jacket)[1:]))
+    assert float(np.hypot(*drawn(jacket, spared=0.12)[1:])) > 1.4 * red
+    assert drawn(brick, spared=0.12) == pytest.approx(drawn(brick), abs=2e-3)
+    assert drawn(green, spared=0.12) == pytest.approx(drawn(green), abs=1e-4)
+
+
 def test_a_pale_sky_is_turned_off_the_green_ink() -> None:
     """Mateusz 2026-12-23, of a landscape's clouds: "cienie na chmurach
     są zielonkawe"; of a tint towards magenta: "nadal zostało trochę

@@ -146,6 +146,15 @@ WARM_LIGHT = (0.45, 0.75)
 #: foliage's green and a deep water's are as they were).
 BLUE_AT, BLUE_WIDE = 220.0, 50.0
 BLUE_LIGHT = (0.5, 0.8)
+#: A dark colour drawn lighter for its colour (``map_to_inks``'s
+#: ``deep``): how dark it is to be (the panel's scale as toned), how
+#: much chroma makes it a colour and not a dark grey, and the level it
+#: is lifted towards. Next to the black ink there is nothing but that
+#: ink's own violet: a dark green is a green only where green ink has
+#: room beside the black.
+DEEP_LIGHT = (0.0, 0.4)
+DEEP_COLOUR = (0.008, 0.03)
+DEEP_TO = 0.4
 
 #: A tint: so much of OKLab's a and b for the dark, the middle and the
 #: light tones.
@@ -167,6 +176,8 @@ def map_to_inks(
     muted: float = 0.0,
     cool: float = 0.0,
     blue: float = 0.0,
+    deep: float = 0.0,
+    spared: float = 0.0,
 ) -> FloatArray:
     """Source linear RGB -> what a panel dithered whole to ``palette``'s
     measured inks is to show of it, in linear RGB as a colour chart beside
@@ -199,7 +210,17 @@ def map_to_inks(
     cloud's shade lie between the green ink and the blue, and the green
     ink's dots in them look green (Mateusz 2026-12-23, of a landscape's
     clouds: "cienie na chmurach są zielonkawe"; 15:10 UTC, of a tint
-    towards magenta: "nadal zostało trochę zieleni w cieniach chmur")."""
+    towards magenta: "nadal zostało trochę zieleni w cieniach chmur").
+    ``deep``: how far a dark colour is drawn lighter for its colour and
+    kept from ``muted`` (:data:`DEEP_LIGHT`, :data:`DEEP_COLOUR`,
+    :data:`DEEP_TO`; a dark grey stays as dark as it was), and
+    ``spared``: the chroma a colour is no longer ``muted`` at, one of
+    half as much wholly (Mateusz 2026-12-23 16:42 UTC, of a portrait
+    and a landscape whole in what his sheets had settled on: "trochę za
+    mało zieleni w tle (za ciemne tło) i kubrak za mało czerwony?", "za
+    ciemno w cieniach": a dark green background was the black ink's
+    violet, a meadow's shadows black, and a red jacket had lost half
+    its red with the brick it was muted for)."""
     rgb = linear * np.float32(2.0**s.exposure) if s.exposure else linear
     lab = linear_to_oklab(np.clip(rgb, 0.0, None))
     top = min(span[1], s.white_point)
@@ -207,10 +228,23 @@ def map_to_inks(
     light = tone_curve(lightness, s)
     a, b = lab[..., 1] * s.saturation, lab[..., 2] * s.saturation
     lo, hi = palette.neutral_range()
+    chroma = np.hypot(a, b)
+    lifted: FloatArray | float = 0.0
+    if deep:
+        lifted = (
+            np.float32(deep)
+            * (1.0 - _smoothstep(*DEEP_LIGHT, light))
+            * _smoothstep(*DEEP_COLOUR, chroma)
+        )
     if muted:
         drawn = np.float32(lo) + np.float32(hi - lo) * light
         kept = np.clip(lab[..., 0] / np.maximum(drawn, 1e-3), 0.0, 1.0) ** np.float32(muted)
+        kept = 1.0 - (1.0 - kept) * (1.0 - lifted)
+        if spared:
+            kept = kept + (1.0 - kept) * _smoothstep(spared / 2, spared, chroma)
         a, b = a * kept, b * kept
+    if deep:
+        light = (light + lifted * np.maximum(np.float32(DEEP_TO) - light, 0.0)).astype(np.float32)
     if s.highlight_chroma != 1.0:
         factor = 1.0 + (s.highlight_chroma - 1.0) * _smoothstep(*HIGHLIGHT_RAMP, light)
         a, b = a * factor, b * factor
