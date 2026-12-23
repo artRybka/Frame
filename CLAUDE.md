@@ -606,7 +606,20 @@ uv run mypy src
   look one to him. So a manner can have a grey of black and white
   alone while a colour is dithered as it was (`Manner.grey`,
   `inked.shared`, `GREY_INKS`): to be chosen by his eye, as all of
-  it. The look found on the
+  it. Of the second series (15:10 UTC) the fewest inks for every
+  colour won ("opcja 2 wygrywa zdecydowanie!"), of the third (15:36)
+  the step back to three quarters of the way for its finer grain. A
+  pale sky and a cloud's shade lie between the green ink and the
+  blue and kept green dots ("nadal zostało trochę zieleni w cieniach
+  chmur"): a manner can turn the light cool colours towards blue by
+  so much of their own colour (`Manner.blue`, `tone.BLUE_AT`,
+  `BLUE_LIGHT`); of a half "robi się fioletowo" (red dots come with
+  it), a quarter he kept. More contrast he chose on one sheet and
+  took back on the next three ("chyba zbyt kontrastowo"). What the
+  four series settled on is the manner "tuned" (EXPERIMENTS P16),
+  with the light tones' tint and the look kept with the frame; a
+  series' slide of one work in one way is that work whole
+  (`frame_series.py`), looked at before it is kept. The look found on the
   sheets is kept with the frame apart from the app's sliders
   (`ExtraFrame.grade`, `PATCH` from his Mac; `inked.both`): the
   sliders start from it and "Przywróć ustawienia domyślne" goes back
