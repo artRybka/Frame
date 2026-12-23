@@ -267,6 +267,30 @@ MANNERS: dict[str, Manner] = {
     "glow": Manner(
         plain=True, given=0.5, coloured=0.05, white_point=0.93, highlight_chroma=0.85, fewest=0.5
     ),
+    # "glow" as he found it right on four series of sheets, two ways side
+    # by side (Mateusz 2026-12-23, docs/EXPERIMENTS.md P15, P16): three
+    # quarters of the way to the fewest inks (a grey and a brick without
+    # green and red dots: "wygrywa zdecydowanie!", then the step back from
+    # the whole way for its finer grain), a colour of much chroma drawn
+    # down and the lifted darks muted ("cegła nadal zbyt czerwona.
+    # Powinna być bardziej stonowana."), the paper's white further up
+    # and the lightest parts lifted ("cienie chmur zbyt ciemne"), a pale
+    # colour shown sooner, and a pale sky turned a little off the green
+    # ink (of twice as much: "robi się fioletowo").
+    "tuned": Manner(
+        plain=True,
+        given=0.5,
+        coloured=0.03,
+        cool=0.02,
+        white_point=0.97,
+        highlight_chroma=0.85,
+        fewest=0.75,
+        strong=0.6,
+        tinged=0.06,
+        muted=2.4,
+        lights=0.25,
+        blue=0.25,
+    ),
 }
 #: The one a frame's pictures are drawn in where he chose none.
 MANNER = "paper"
@@ -285,6 +309,7 @@ LETTERED = (
     "even",
     "clean",
     "glow",
+    "tuned",
 )
 #: Those a trial shows where none are named: the one he found best on
 #: the first trial (A room, B paper, C pure, D warm; 1.145.630) and the

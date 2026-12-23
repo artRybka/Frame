@@ -18,7 +18,9 @@ dobierz testy i porównania żeby dojść do perfekcji").
 A row is a work of the library (``work``) or a test pattern
 (``pattern``: ``frames/pattern.py``'s ``KINDS``); ``part``: only the
 part about that x and y of it, so many times nearer (``given.detail``).
-The ways as ``inked.spec`` reads them.
+The ways as ``inked.spec`` reads them. One row in one way is that work
+whole, as the frame would show it kept that way (``given.sheet``): what
+he chose, to be looked at before it is kept.
 Every sheet has its number in the series at its head.
 
 All are drawn first, into ``--out`` (``NN/sheet.bmp``, ``seen.jpg`` as
@@ -169,7 +171,7 @@ def _drawn(
 
 def _rows(slide: dict[str, Any]) -> list[dict[str, Any]]:
     rows = slide["rows"]
-    assert isinstance(rows, list) and 2 <= len(rows) <= inked.TRIAL_WORKS, "two or three rows"
+    assert isinstance(rows, list) and 1 <= len(rows) <= inked.TRIAL_WORKS, "one to three rows"
     return rows
 
 

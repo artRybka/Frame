@@ -527,6 +527,19 @@ def test_a_manners_lights_lift_the_lightest_parts_alone() -> None:
     assert (now[0], now[3]) == (was[0], was[3])
 
 
+def test_the_manner_he_chose_is_what_his_sheets_showed() -> None:
+    """Mateusz 2026-12-23: four series of sheets, each field a manner
+    with numbers of its own; what he chose in the end is kept under a
+    name, and is those very numbers."""
+    shown = (
+        "glow+strong=0.6+tinged=0.06+muted=2.4+white_point=0.97+lights=0.25"
+        "+coloured=0.03+cool=0.02+fewest=0.75+blue=0.25"
+    )
+    assert inked.manner("tuned") == inked.manner(shown)
+    assert inked.letter("tuned") == "L"
+    assert inked.MANNER == "paper"
+
+
 def test_a_pale_sky_is_turned_off_the_green_ink() -> None:
     """Mateusz 2026-12-23, of a landscape's clouds: "cienie na chmurach
     są zielonkawe"; of a tint towards magenta: "nadal zostało trochę
@@ -2217,6 +2230,8 @@ def test_a_sheet_drawn_away_from_the_server_is_handed_to_it(service) -> None:
                         "rows": [{"pattern": "lights"}, {"pattern": "greys"}],
                         "ways": ["mid", "glow"],
                     },
+                    # What he chose in the end, a work whole in it.
+                    {"rows": [{"work": showing}], "ways": ["tuned:0,0/0,0/0.01,0/0.4"]},
                 ]
             )
         )
@@ -2249,7 +2264,9 @@ def test_a_sheet_drawn_away_from_the_server_is_handed_to_it(service) -> None:
         corner = np.asarray(Image.open(out / "02" / "own.jpg").convert("L"))[:60, -110:]
         assert (corner < 80).mean() > 0.03 and (corner > 200).mean() > 0.5
         assert series.main([*said, "--send"]) == 0
-        assert took == [first_sheet, second_sheet]
+        whole_sheet = (out / "03" / "sheet.bmp").read_bytes()
+        assert whole_sheet not in (first_sheet, second_sheet)
+        assert took == [first_sheet, second_sheet, whole_sheet]
         assert svc.frames.state(frame_id).current.given
 
 
