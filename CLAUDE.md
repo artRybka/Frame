@@ -590,7 +590,23 @@ uv run mypy src
   hands each over once the frame took the one before: his button
   brings the next, and each has its number in its corner
   (`inked.trial`'s `titled`). The left is what he chose so far, the
-  right one change of it. The look found on the
+  right one change of it. Of the first series (2026-12-23 08:16–09:04
+  UTC) he kept the lighter clouds (`lights` 0.25), `white_point` 0.97,
+  the middle tones with no tint, `muted` 2.4 ("zdecydowanie 2"), the
+  warm turn 0.4, the shadows' lift 0.2, the dither and the saturation
+  as they were, and said what is still wrong: the clouds' shades
+  "zielonkawe", brick and street "zbyt czerwono/pomaranczowo", the
+  pale fields "zauważalne od 4 lub 5 pola", the dark grey steps
+  "ciepła/brązowa" and the light ones cool, "więcej czerni" in the
+  darkest places; of the finer dither (`fewest` 0) "płynniejsza …
+  ale lekko wpada w zieleń", and "z większej odległości 1 wygląda
+  lepiej. Wyraźniej." Measured: the usual dither mixes a grey of
+  green, red and blue dots (5–32 % green ink in the grey steps) and
+  a brick of red and green, pairs that measure a grey and do not
+  look one to him. So a manner can have a grey of black and white
+  alone while a colour is dithered as it was (`Manner.grey`,
+  `inked.shared`, `GREY_INKS`): to be chosen by his eye, as all of
+  it. The look found on the
   sheets is kept with the frame apart from the app's sliders
   (`ExtraFrame.grade`, `PATCH` from his Mac; `inked.both`): the
   sliders start from it and "Przywróć ustawienia domyślne" goes back
