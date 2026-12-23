@@ -282,7 +282,12 @@ MANNERS: dict[str, Manner] = {
     # Powinna być bardziej stonowana."), the paper's white further up
     # and the lightest parts lifted ("cienie chmur zbyt ciemne"), a pale
     # colour shown sooner, and a pale sky turned a little off the green
-    # ink (of twice as much: "robi się fioletowo").
+    # ink (of twice as much: "robi się fioletowo"). Of whole works in
+    # that (16:42 UTC): "trochę za mało zieleni w tle (za ciemne tło) i
+    # kubrak za mało czerwony?", "za ciemno w cieniach": a dark colour
+    # is drawn a little lighter for its colour (of a further step he
+    # kept the nearer) and a strong red is not muted with the brick
+    # (17:56: "wygląda świetnie").
     "tuned": Manner(
         plain=True,
         given=0.5,
@@ -296,6 +301,8 @@ MANNERS: dict[str, Manner] = {
         muted=2.4,
         lights=0.25,
         blue=0.25,
+        deep=0.3,
+        spared=0.12,
     ),
 }
 #: The one a frame's pictures are drawn in where he chose none.

@@ -528,12 +528,12 @@ def test_a_manners_lights_lift_the_lightest_parts_alone() -> None:
 
 
 def test_the_manner_he_chose_is_what_his_sheets_showed() -> None:
-    """Mateusz 2026-12-23: four series of sheets, each field a manner
+    """Mateusz 2026-12-23: six series of sheets, each field a manner
     with numbers of its own; what he chose in the end is kept under a
     name, and is those very numbers."""
     shown = (
         "glow+strong=0.6+tinged=0.06+muted=2.4+white_point=0.97+lights=0.25"
-        "+coloured=0.03+cool=0.02+fewest=0.75+blue=0.25"
+        "+coloured=0.03+cool=0.02+fewest=0.75+blue=0.25+deep=0.3+spared=0.12"
     )
     assert inked.manner("tuned") == inked.manner(shown)
     assert inked.letter("tuned") == "L"
