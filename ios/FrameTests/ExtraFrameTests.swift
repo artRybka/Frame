@@ -142,6 +142,7 @@ final class ExtraFrameTests: XCTestCase {
 
     /// An InkJoy: its pictures are sent to it, so nothing is said of an
     /// address, wakes or a button, and its battery is a share, not volts.
+    @MainActor
     func testAFrameItsPicturesAreSentTo() throws {
         var object = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(Self.json.utf8)) as? [String: Any])
         object["pushed"] = true
