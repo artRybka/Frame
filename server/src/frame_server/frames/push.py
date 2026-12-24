@@ -13,7 +13,7 @@ from datetime import datetime, timedelta
 from typing import TYPE_CHECKING
 
 from .extra import _iso, _parse, utcnow
-from .inkjoy import Busy, Cloud, Device, InkjoyError
+from .inkjoy import Busy, Cloud, Device, InkjoyError, Unreachable
 from .models import Drawn, ExtraFrame, FrameState, Seen, Sending
 
 if TYPE_CHECKING:
@@ -36,6 +36,11 @@ FAILED_AFTER = timedelta(minutes=4)
 AGAIN = (60, 300, 900, 3600)
 #: The cloud not saying for this long how a picture went: sent again.
 LOST_AFTER = timedelta(hours=1)
+#: How long a picture waits for the one sent before it to be done with, so
+#: that the older one never comes to the panel after it.
+BEFORE_WAITS = timedelta(minutes=10)
+#: How far the cloud's clock may be from ours.
+CLOCKS_APART = timedelta(minutes=2)
 
 
 class Sender:
@@ -119,7 +124,10 @@ class Sender:
     def _send(self, frame: ExtraFrame, state: FrameState, current: Drawn, now: datetime) -> None:
         sending = state.sending
         if sending is None or sending.etag != current.etag:
-            sending = Sending(etag=current.etag)
+            if sending is not None and self._still_going(frame, sending, now):
+                return
+            former = sending.number or sending.former if sending is not None else None
+            sending = Sending(etag=current.etag, former=former)
         after = _parse(sending.after)
         if after is not None and now < after:
             return
@@ -134,8 +142,12 @@ class Sender:
             if device is None:
                 self._say(frame, "Na koncie InkJoy nie ma już tej ramki.")
                 return
-            if not device.online:
+            if not device.reachable:
                 return  # it gets the picture once it is back
+            found = self._found(frame, sending)
+            if found is not None:
+                self._keep(frame, found)
+                return
             picture = self.frames.to_send(frame.id, current.etag)
             if picture is None:
                 return  # changed meanwhile
@@ -147,11 +159,42 @@ class Sender:
             asked = sending.number is not None and sent_at is not None
             if asked and sent_at is not None and now - sent_at >= LOST_AFTER:
                 asked = False
+            if sending.number is None and isinstance(err, Unreachable) and sending.lost_at is None:
+                sending = sending.model_copy(update={"lost_at": _iso(now)})
             wait = err.seconds + 30 if isinstance(err, Busy) else None
             self._later(frame, sending, now, err, wait, sent=asked)
             return
-        self._keep(frame, sending.model_copy(update={"number": number, "at": _iso(now)}))
+        self._keep(
+            frame, sending.model_copy(update={"number": number, "at": _iso(now), "lost_at": None})
+        )
         log.info("frame %s: %s sent to InkJoy", frame.name, current.item_id or current.what)
+
+    def _found(self, frame: ExtraFrame, sending: Sending) -> Sending | None:
+        """The picture whose sending got no answer, where the cloud took it
+        all the same: followed then, not sent a second time."""
+        lost_at = _parse(sending.lost_at)
+        if lost_at is None:
+            return None
+        number = self.cloud.sent_since(frame.device_id, lost_at - CLOCKS_APART)
+        if number is None or number == sending.former:
+            return None
+        log.info("frame %s: InkJoy had taken the picture it did not answer for", frame.name)
+        return sending.model_copy(
+            update={"number": number, "at": sending.lost_at, "lost_at": None, "after": None}
+        )
+
+    def _still_going(self, frame: ExtraFrame, before: Sending, now: datetime) -> bool:
+        """Whether the picture sent before this one may still come to the panel."""
+        sent_at = _parse(before.at)
+        if before.number is None or sent_at is None or now - sent_at >= BEFORE_WAITS:
+            return False
+        try:
+            played = self.cloud.played(frame.device_id, before.number)
+        except InkjoyError:
+            return True
+        if played.status == "SUCCESS":
+            return not played.shown and now - sent_at < SETTLED_AFTER
+        return played.status != "FAILED"
 
     def _follow(self, frame: ExtraFrame, sending: Sending, now: datetime) -> None:
         assert sending.number is not None
@@ -167,7 +210,24 @@ class Sender:
 
             self.frames.note(frame.id, taken)
             log.info("frame %s shows its picture", frame.name)
-        elif played.status != "SUCCESS" and age >= FAILED_AFTER:
+        elif played.status == "FAILED" and age >= FAILED_AFTER:
+            device = self._devices.get(frame.device_id)
+            if device is not None and not device.online:
+                # Asleep or away: it may take the picture yet, so it is only
+                # asked again, and sent anew once the frame is awake.
+                self._keep(frame, sending.model_copy(update={"after": _iso(now + LOOK_AWAY)}))
+                return
+            err = InkjoyError("Ramka nie potwierdziła, że pokazała obraz.")
+            # A late answer still turns it into a success: asked once more
+            # before it is sent a second time.
+            self._later(
+                frame,
+                sending.model_copy(update={"doubted": True}),
+                now,
+                err,
+                sent=not sending.doubted,
+            )
+        elif played.status not in ("SUCCESS", "FAILED") and age >= LOST_AFTER:
             self._later(
                 frame, sending, now, InkjoyError("Ramka nie potwierdziła, że pokazała obraz.")
             )
@@ -189,6 +249,8 @@ class Sender:
             sending.model_copy(
                 update={
                     "number": sending.number if sent else None,
+                    "former": sending.number or sending.former,
+                    "doubted": sending.doubted and sent,
                     "tries": sending.tries + 1,
                     "after": _iso(now + timedelta(seconds=wait)),
                 }

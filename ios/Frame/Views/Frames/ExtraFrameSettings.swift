@@ -289,21 +289,26 @@ struct ExtraLookSection: View {
 
     /// Whose dots its pictures are made of, and both on the frame itself.
     @ViewBuilder private var dots: some View {
-        Text(bound: "Kto rozkłada barwy na farby").foregroundStyle(Theme.ink)
-        Picker("Kto rozkłada barwy na farby", selection: Binding(
+        Text(bound: "Przygotowanie obrazu").foregroundStyle(Theme.ink)
+        Picker("Przygotowanie obrazu", selection: Binding(
             get: { frame.dots == true }, set: { frame.dots = $0 }
         )) {
-            Text("InkJoy").tag(false)
-            Text("Nasz serwer").tag(true)
+            Text(bound: compared ? "Lewa: InkJoy" : "InkJoy").tag(false)
+            Text(bound: compared ? "Prawa: Frame" : "Frame").tag(true)
         }
         .pickerStyle(.segmented)
         .labelsHidden()
+        Text(bound: "Każdy obraz trzeba zamienić na kropki sześciu farb. InkJoy robi to po swojemu, Frame tak jak dla innych ramek i wtedy barwy można dostroić suwakami.")
+            .font(.caption)
+            .foregroundStyle(Theme.inkSoft)
         Button(compared ? "Wróć do dzieła" : "Porównaj na ramce", systemImage: compared ? "arrow.uturn.backward" : "square.split.2x1") {
             Task { await model.compareDots(view, on: !compared) }
         }
         .buttonStyle(ActionButtonStyle(wide: false, compact: true))
         .disabled(!compared && view.current == nil)
-        Text(bound: "Porównanie pokazuje na ramce to samo dzieło w dwóch połowach: lewą rozkłada InkJoy, prawą nasz serwer.")
+        Text(bound: compared
+            ? "Popatrz na ramkę z odległości, z jakiej zwykle na nią patrzysz, wybierz wyżej lepszą połowę i zapisz."
+            : "Ramka pokaże to samo dzieło w dwóch połowach: lewą przygotuje InkJoy, prawą Frame. InkJoy przyjmuje około 50 obrazów na dobę, porównanie to jeden z nich.")
             .font(.caption)
             .foregroundStyle(Theme.inkSoft)
     }

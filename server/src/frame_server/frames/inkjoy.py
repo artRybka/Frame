@@ -19,6 +19,7 @@ import re
 import threading
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
 import httpx
@@ -82,6 +83,11 @@ class Device:
     @property
     def online(self) -> bool:
         return self.status == "ONLINE"
+
+    @property
+    def reachable(self) -> bool:
+        """Awake, or asleep by its Wi-Fi's hours: the cloud still has it."""
+        return self.status not in ("OFFLINE", "SHUTDOWN")
 
 
 @dataclass(frozen=True)
@@ -253,6 +259,19 @@ class Cloud:
         if number is None:
             raise Unreachable("InkJoy nie potwierdził przyjęcia obrazu.")
         return str(number)
+
+    def sent_since(self, device_id: str, since: datetime) -> str | None:
+        """The number of the last picture handed over for the frame by
+        hand (as ours are) since then."""
+        data = self._ask(
+            "POST",
+            f"/api/v1/devices/{device_id}/publish/history/list",
+            json={"pageNo": 1, "pageSize": 20, "fromTime": since.isoformat(timespec="seconds")},
+        )
+        for sent in (data or {}).get("list") or []:  # the newest first
+            if sent.get("sourceType") == "MANUAL" and sent.get("msgId"):
+                return str(sent["msgId"])
+        return None
 
     def played(self, device_id: str, number: str) -> Played:
         data = self._ask("GET", f"/api/v1/devices/playCheck/{device_id}/{number}") or {}

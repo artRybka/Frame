@@ -780,7 +780,8 @@ class ExtraFrames:
                 state.next_change_at = _iso(next_change(now, frame, self._tz()))
                 self._keep(frame_id)
             if changed:
-                state.sending = None
+                # What was on its way stays noted: the next waits for it
+                # (`push.Sender._still_going`).
                 self._keep(frame_id)
             return state.model_copy(deep=True), changed
 

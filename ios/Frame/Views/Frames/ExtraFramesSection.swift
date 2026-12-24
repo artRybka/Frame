@@ -9,6 +9,8 @@ struct ExtraFramesSection: View {
     @State private var kind = ExtraFrameKind.openPaper
     /// Which of the account's InkJoys is added.
     @State private var device: String?
+    /// The name put in the field for him, his to change.
+    @State private var offered: String?
     @State private var adding = false
     @FocusState private var typing: Bool
 
@@ -42,13 +44,6 @@ struct ExtraFramesSection: View {
             }
             Card {
                 Text(bound: "Dodaj ramkę").font(.headline).foregroundStyle(Theme.ink)
-                TextField("Nazwa, np. Kuchnia", text: $name)
-                    .textInputAutocapitalization(.sentences)
-                    .focused($typing)
-                    .submitLabel(.done)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 10)
-                    .background(Theme.mat.opacity(0.5), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                 HStack {
                     Text("Model").foregroundStyle(Theme.ink)
                     Spacer()
@@ -70,6 +65,13 @@ struct ExtraFramesSection: View {
                     if signedIn { deviceRow }
                     Divider()
                 }
+                TextField("Nazwa, np. Kuchnia", text: $name)
+                    .textInputAutocapitalization(.sentences)
+                    .focused($typing)
+                    .submitLabel(.done)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 10)
+                    .background(Theme.mat.opacity(0.5), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                 Picker("Orientacja", selection: $upright) {
                     Text("Pozioma").tag(false)
                     Text("Pionowa").tag(true)
@@ -92,11 +94,18 @@ struct ExtraFramesSection: View {
         }
         .onChange(of: chosen, initial: true) { _, new in
             // As it hangs by InkJoy's own app.
-            if kind == .inkJoy, let new { upright = new.upright }
+            if kind == .inkJoy, let new { take(new) }
         }
         .onChange(of: kind) { _, new in
-            if new == .inkJoy, let chosen { upright = chosen.upright }
+            if new == .inkJoy, let chosen { take(chosen) }
         }
+    }
+
+    /// The account's frame as InkJoy's own app has it: its name too, unless he has typed one.
+    private func take(_ new: InkjoyDevice) {
+        upright = new.upright
+        if trimmed.isEmpty || name == offered { name = new.name }
+        offered = new.name
     }
 
     @ViewBuilder private var deviceRow: some View {
@@ -234,7 +243,7 @@ struct InkjoyAccountRow: View {
                         if saving { ProgressView() }
                     }
                 }
-                .fontWeight(.semibold)
+                .buttonStyle(ActionButtonStyle(wide: false, compact: true))
                 .disabled(!ready)
                 Text(bound: "To samo konto co w aplikacji InkJoy. Zostaje na Twoim serwerze, aplikacja nigdy nie pokaże hasła.")
                     .font(.caption)

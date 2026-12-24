@@ -40,6 +40,7 @@ class FakeCloud:
         self.play = {"status": "PROCESSING"}
         self.refuse: dict | None = None  # the next publish's answer
         self.down = False
+        self.lose = False  # the next publish is taken, its answer lost
 
     def client(self) -> httpx.Client:
         return httpx.Client(base_url=BASE, transport=httpx.MockTransport(self._answer))
@@ -84,7 +85,16 @@ class FakeCloud:
             start = body.index(b"\x89PNG")
             self.sent.append(body[start : body.index(b"IEND", start) + 8])
             self.forms.append(body)
+            if self.lose:
+                self.lose = False
+                raise httpx.ReadTimeout("lost")
             return self._said(9_000_000_000_000 + len(self.sent))
+        if path == "/api/v1/devices/d1/publish/history/list":
+            sent = [
+                {"msgId": str(9_000_000_000_000 + n), "sourceType": "MANUAL"}
+                for n in range(len(self.sent), 0, -1)
+            ]
+            return self._said({"list": sent})
         if re.fullmatch(r"/api/v1/devices/playCheck/d1/\d+", path):
             return self._said(self.play)
         return httpx.Response(404)
@@ -339,9 +349,69 @@ def test_failures_are_said_and_tried_again_later(service, cloud, works) -> None:
     cloud.down = False
     sender.step(at + timedelta(minutes=3))
     assert len(cloud.sent) == 1
-    sender.step(at + timedelta(minutes=6))
+    # Said to have failed: asked once more before it is sent a second time.
     sender.step(at + timedelta(minutes=8))
+    assert len(cloud.sent) == 1 and service.frames.view(frame).last_error
+    sender.step(at + timedelta(minutes=30))
+    sender.step(at + timedelta(minutes=120))
     assert len(cloud.sent) == 2
+
+
+def test_a_late_yes_after_a_failure_sends_nothing_anew(service, cloud, works) -> None:
+    frame = _add(service)
+    sender = Sender(service.frames, service.inkjoy)
+    sender.step(NOON)
+    cloud.play = {"status": "FAILED"}
+    sender.step(NOON + timedelta(minutes=5))
+    cloud.play = {"status": "SUCCESS", "displayStatus": "END"}
+    sender.step(NOON + timedelta(minutes=30))
+    view = service.frames.view(frame)
+    assert view.taken_at and view.last_error is None and len(cloud.sent) == 1
+
+
+def test_a_frame_asleep_is_sent_its_work_once_and_waited_for(service, cloud, works) -> None:
+    frame = _add(service)
+    sender = Sender(service.frames, service.inkjoy)
+    cloud.status = "SLEEPING"
+    sender.step(NOON)
+    assert len(cloud.sent) == 1
+    cloud.play = {"status": "FAILED"}
+    for n in range(1, 60):  # five hours of its sleep
+        sender.step(NOON + timedelta(minutes=5 * n))
+    assert len(cloud.sent) == 1
+    # Awake, and the cloud did not keep it for the frame: sent again.
+    cloud.status = "ONLINE"
+    for n in range(60, 66):
+        sender.step(NOON + timedelta(minutes=5 * n))
+    assert len(cloud.sent) == 2
+    assert service.frames.view(frame).sending
+
+
+def test_a_new_picture_waits_for_the_one_on_its_way(service, cloud, works) -> None:
+    frame = _add(service)
+    sender = Sender(service.frames, service.inkjoy)
+    sender.step(NOON)
+    service.frames.show_trial(frame.id, ["halves"])
+    service.frames.draw(frame.id)
+    sender.step(NOON + timedelta(seconds=20))
+    sender.step(NOON + timedelta(seconds=30))
+    assert len(cloud.sent) == 1
+    cloud.play = {"status": "SUCCESS", "displayStatus": "END"}
+    sender.step(NOON + timedelta(seconds=40))
+    assert len(cloud.sent) == 2
+    assert service.frames.view(frame).current_what == "trial"
+
+
+def test_a_lost_answer_does_not_send_the_picture_twice(service, cloud, works) -> None:
+    frame = _add(service)
+    sender = Sender(service.frames, service.inkjoy)
+    cloud.lose = True
+    sender.step(NOON)
+    assert len(cloud.sent) == 1 and service.frames.view(frame).last_error
+    cloud.play = {"status": "SUCCESS", "displayStatus": "END"}
+    sender.step(NOON + timedelta(minutes=2))
+    sender.step(NOON + timedelta(minutes=2, seconds=10))
+    assert len(cloud.sent) == 1 and service.frames.view(frame).taken_at
 
 
 def test_busy_says_how_long(service, cloud) -> None:

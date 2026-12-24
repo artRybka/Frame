@@ -38,7 +38,7 @@ final class InkjoyTests: XCTestCase {
         shot("3-barwy")
         compare.tap()
         XCTAssertTrue(app.buttons["Wróć do dzieła"].waitForExistence(timeout: 10))
-        app.buttons["Nasz serwer"].tap()
+        app.buttons["Prawa: Frame"].firstMatch.tap()
         XCTAssertTrue(app.staticTexts["Kontrast"].waitForExistence(timeout: 5))
         sleep(5)  // the notice over the page goes
         reach(app.staticTexts["Nasycenie"], in: app)

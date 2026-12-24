@@ -194,6 +194,12 @@ class Sending(BaseModel):
     number: str | None = None
     at: str | None = None
     tries: int = 0
+    #: The number of the picture sent last before this one.
+    former: str | None = None
+    #: When it was sent with no answer: the cloud may have taken it.
+    lost_at: str | None = None
+    #: Said to have failed once, and to be asked again before it is sent anew.
+    doubted: bool = False
     #: Not tried again before this.
     after: str | None = None
 
