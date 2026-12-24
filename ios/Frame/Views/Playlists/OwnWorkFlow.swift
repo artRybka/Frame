@@ -18,22 +18,6 @@ struct OwnWorkFlow: View {
         case add
         /// A new photograph of a work of his ("Zrób zdjęcie ponownie").
         case retake(Item)
-        /// A further frame's chart of inks, scanned from the frame's own
-        /// "Kalibracja farb" (Mateusz 2026-12-20 12:38 UTC: "Kalibrację
-        /// barw w całości przeprowadź w karcie kalibracja farb. Pomiń
-        /// dodawanie do galerii etc."): the camera's one photograph, from
-        /// the front or a little from the side, with nothing from the
-        /// sides made one with it and no corners for him to set (22:33
-        /// UTC: "Trzeba zostawić zdjęcie na wprost lub pod lekkim kątem.
-        /// bez składania z bocznymi. Myślę że kadrowanie może zrobić
-        /// automat po znacznika w narożnych planszy."): the server finds
-        /// the chart by the markers in its corners and reads the frame's
-        /// inks from it. Nothing is described and nothing added to his
-        /// collection. The photograph is left as its colour chart
-        /// measured it (no choice of how light, the room's light not
-        /// taken out by what is about the frame: the chart's own fields
-        /// say whether the light was even).
-        case chart(ExtraFrameView)
     }
 
     enum Step: Int, CaseIterable {
@@ -54,8 +38,6 @@ struct OwnWorkFlow: View {
     /// The work as added: its card opens. (A new photograph of a work he
     /// has is kept behind its card, `AppModel.retakeOwnWork`.)
     let done: (Item) -> Void
-    /// A further frame's inks as read from the scan of its chart (`Mode.chart`).
-    var read: ((InksRead) -> Void)?
 
     @State private var step = Step.photo
     @State private var photo: UIImage?
@@ -168,13 +150,7 @@ struct OwnWorkFlow: View {
         return nil
     }
 
-    private var charting: ExtraFrameView? {
-        if case let .chart(frame) = mode { return frame }
-        return nil
-    }
-
     private var steps: [Step] {
-        if charting != nil { return [.photo] }
         return retaking == nil ? Step.allCases : [.photo, .cut]
     }
 
@@ -189,7 +165,6 @@ struct OwnWorkFlow: View {
                         OwnCamera(
                             close: back, took: take, early: early,
                             walled: OwnPair.spared && OwnAhead.spares(firstLight),
-                            inks: charting != nil,
                             finding: finding ? photo : nil, findingText: findingText
                         )
                     }
@@ -335,8 +310,7 @@ struct OwnWorkFlow: View {
         clean = nil
         compared = nil
         balance = 0
-        // (A frame's chart of inks: as the colour chart measured it.)
-        bright = charting == nil ? OwnBright.middle : 0
+        bright = OwnBright.middle
         phoneChart = nil
         lightable = false
         evenField = nil
@@ -367,12 +341,6 @@ struct OwnWorkFlow: View {
                     findingText = shots.sides.isEmpty ? "Szukam dzieła na zdjęciu…" : "Wysyłam zdjęcia…"
                 }
                 var sent = try await sending.photo()
-                if let frame = charting {
-                    // A frame's chart of inks (the demo's): read at once.
-                    incoming = sent
-                    await chartRead(frame)
-                    return
-                }
                 // A chart the phone read itself: the photograph it sent is
                 // in its colours, and so is what is shown from here on.
                 var shots = shots
@@ -519,13 +487,9 @@ struct OwnWorkFlow: View {
                 made.note["chart"] = told
                 spare["chart"] = PhoneScan.spare()
             }
-            // (A frame's chart of inks is found by the server, by the
-            // markers in its corners: nothing is looked for here.)
-            if charting == nil { findingText = "Szukam dzieła na zdjęciu…" }
+            findingText = "Szukam dzieła na zdjęciu…"
             var spotted: OwnLocalCut.Found?
-            if charting != nil {
-                spotted = nil
-            } else if let before {
+            if let before {
                 spotted = await before.cut.value
             } else {
                 spotted = await OwnLocalCut.find(file: file, picture: Self.upright(shots.first))
@@ -542,7 +506,7 @@ struct OwnWorkFlow: View {
             // (`OwnOutlineDock`; Mateusz 2026-12-08 08:00 UTC: „Teraz to
             // chyba ogólny prostokąt złapany przed pierwszym zdjęciem?”).
             var seen: [[Double]]?
-            if spotted == nil, charting == nil, let outline = shots.outline {
+            if spotted == nil, let outline = shots.outline {
                 seen = await OwnOutlineDock.start(outline, file: file, picture: Self.upright(shots.first))
                 if let seen, seen != outline {
                     made.note["outline_docked"] = seen.map { $0.map { ($0 * 100_000).rounded() / 100_000 } }
@@ -568,10 +532,6 @@ struct OwnWorkFlow: View {
             made.note["spare"] = spare
             here = made
             incoming = sent
-            if let frame = charting {
-                await chartRead(frame)
-                return
-            }
             found = Self.shown(sent.corners ?? seen, of: sent)
             foundByCamera = seen != nil
             frameFound = seen == nil ? Self.shown(sent.surround, of: sent) : nil
@@ -624,23 +584,6 @@ struct OwnWorkFlow: View {
         }
     }
 
-    /// A further frame's chart of inks (`Mode.chart`): the one photograph
-    /// goes to the server as it is, which finds the chart by its markers
-    /// and reads the frame's inks from it, keeping no work of it. Not
-    /// read: said on a card, and the camera is his for another (the
-    /// photograph waits with the server no longer).
-    private func chartRead(_ frame: ExtraFrameView) async {
-        findingText = "Czytam farby z planszy…"
-        guard await finishHere(single: true), let token = incoming?.token,
-              let inks = await model.readExtraFrameInks(frame, token: token, charted: lightable)
-        else {
-            again()
-            return
-        }
-        read?(inks)
-        dismiss()
-    }
-
     /// The side photographs were not made one with the first: why, with
     /// what goes to the server of the scan (its `unmerged`), so that the
     /// next one that stays with its reflections says what stopped it.
@@ -683,8 +626,6 @@ struct OwnWorkFlow: View {
             return false
         }
         var told: [String: Any] = ["shape": waiting.shape]
-        // A frame's chart of inks: the server makes no work's pictures of it.
-        if charting != nil { told["no_work"] = true }
         if let corners = waiting.corners { told["corners"] = corners }
         if let surround = waiting.surround { told["surround"] = surround }
         if let said = made.said { told["lens"] = said.json }

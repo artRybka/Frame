@@ -210,16 +210,6 @@ struct ExtraFrameUpdate: Codable, Sendable {
     }
 }
 
-/// A frame's inks read from a scan of its chart (`frames_api.InksRead`).
-struct InksRead: Codable, Sendable {
-    var frame: ExtraFrameView
-    var inks: [InkSwatch]
-    /// Whether the mixed fields were gone by.
-    var fitted: Bool
-    var off: Double
-    var warnings: [String]
-}
-
 /// What a further frame's state is said to be, from what the server knows:
 /// such a frame is asleep with its Wi-Fi off but for the half minute it asks.
 enum ExtraFrameState {

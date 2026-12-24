@@ -111,6 +111,12 @@ CHART_AMONG = 8
 CHART_SCAN = "chart-scan.jpg"
 #: A scan made from the frame's page that could not be read, for the looking into.
 CHART_FAILED = "chart-scan-failed.jpg"
+#: What is said of inks asked to be read anew or given up while the
+#: frame's look is kept (``ExtraFrames.settled``).
+SETTLED = (
+    "Wygląd obrazów na tej ramce jest dobrany do farb, które ma teraz. "
+    "Nowy pomiar przesunąłby wszystkie barwy, dlatego jest wyłączony."
+)
 
 
 def utcnow() -> datetime:
@@ -158,6 +164,10 @@ def _plain(tag: str | None) -> str:
     """An entity tag as it was given, without its quotes or weakness."""
     tag = (tag or "").strip()
     return tag.removeprefix("W/").strip('"').removeprefix("etag:")
+
+
+class Settled(RuntimeError):
+    """The frame's inks are not to change while its look is kept."""
 
 
 @dataclass
@@ -1256,6 +1266,8 @@ class ExtraFrames:
         frame = self.get(frame_id)
         if frame is None:
             raise chart.ChartError("Nie ma takiej ramki.")
+        if self.settled(frame):
+            raise Settled(SETTLED)
         library = self.service.library
         kind = self.kind(frame)
         photo: Image.Image | None = None
@@ -1409,12 +1421,26 @@ class ExtraFrames:
         elif state.at_once is None and state.current is not None and state.current.item_id:
             state.at_once = state.current.item_id
 
+    @staticmethod
+    def settled(frame: ExtraFrame) -> bool:
+        """The frame's look was found by his eye on its sheets, for the
+        inks it has (a manner is kept with it): other inks would move
+        every colour of that look, so they are neither read anew nor
+        given up while it is kept (Mateusz 2026-12-24 08:35 UTC, of the
+        app's "Kalibracja farb": "Może je usuń? Bo chyba mogą popsuć
+        całą kalibrację."; that page is out of the app since, and an
+        app before it is refused here). To measure them again the
+        manner is taken off first, from his Mac as it was put on."""
+        return bool(frame.manner)
+
     def forget_inks(self, frame_id: str) -> bool:
         """Back to the inks as the frame's maker measured them."""
         with self._lock:
             frame = self.get(frame_id)
             if frame is None:
                 return False
+            if self.settled(frame):
+                raise Settled(SETTLED)
             self._calibration(frame_id).path.unlink(missing_ok=True)
             state = self.state(frame_id)
             state.version += 1

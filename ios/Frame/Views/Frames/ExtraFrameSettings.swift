@@ -237,12 +237,9 @@ struct ExtraPresentationSection: View {
     }
 }
 
-/// "Barwy" of a further frame: its pictures tuned by eye, and the way to
-/// its inks' measuring.
+/// "Barwy" of a further frame: its pictures tuned by eye.
 struct ExtraLookSection: View {
     @Binding var frame: ExtraFrame
-    let view: ExtraFrameView
-    let calibrate: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -259,22 +256,6 @@ struct ExtraLookSection: View {
                 Text(bound: "Po „Zapisz” ramka pokaże obraz po nowemu przy najbliższej pobudce albo po naciśnięciu przycisku z tyłu.")
                     .font(.caption)
                     .foregroundStyle(Theme.inkSoft)
-                Divider()
-                Button(action: calibrate) {
-                    HStack(spacing: 12) {
-                        FrameInkDots(inks: view.inks)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(bound: "Kalibracja farb").foregroundStyle(Theme.ink)
-                            Text(bound: view.calibratedAt == nil ? "farby producenta" : "farby zmierzone skanem")
-                                .font(.caption)
-                                .foregroundStyle(Theme.inkSoft)
-                        }
-                        Spacer(minLength: 0)
-                        Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Theme.inkSoft)
-                    }
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
             }
             .tint(Theme.ink)
         }
