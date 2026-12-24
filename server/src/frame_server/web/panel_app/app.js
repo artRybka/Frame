@@ -439,6 +439,14 @@
     // On the charger: spare alarms, so that unplugged (it sleeps at once,
     // without the Wi-Fi) the frame wakes by itself (panel_app.py).
     if (answer.action === "stay" && ep && answer.wake_ms) spare([answer.wake_ms].concat(answer.wakes_ms || []));
+    // To sleep once the picture is drawn, minutes from now: the alarms at
+    // once. A wake drops the panel's alarms, and the panel can go down
+    // before sleep() sets them: started again 6-7 min after it had gone to
+    // sleep (tvctx-manager, 2026-12-20 21:09 and 2026-12-24 21:10), it went
+    // down without a word, and on 2026-12-21 nothing rang at 21:00.
+    // sleep() sets them again by the plan as it is then; two alarms seconds
+    // apart are one wake.
+    if (answer.action === "sleep" && ep && answer.wake_ms) spare([answer.wake_ms].concat(answer.wakes_ms || []));
     // The probe only on the charger: "stay" is also a frame kept awake
     // from the iOS app on battery.
     if (answer.action === "stay" && onCharger() && saved("probed") !== CODE) setTimeout(probe, 5000);

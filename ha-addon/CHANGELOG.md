@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.145.641
+
+- Ramka Samsung: budzik na następną zmianę ustawiany jest od razu po każdym starcie aplikacji. Ramka, która kilka minut po zmianie włączy się drugi raz i szybko zaśnie, nie powinna już zostać bez budzika na następny dzień.
+
 ## 1.145.640
 
 - Kolejne ramki: InkJoy Muse 13,3" przez chmurę InkJoy (konto i dodawanie w Konfiguracji → Kolejne ramki, strona ramki, „Porównaj na ramce”). Samsung i OpenPaper działają bez zmian; na stronie OpenPaper wybory w Harmonogramie nie łamią się już na dwa wiersze.
