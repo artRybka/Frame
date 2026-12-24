@@ -79,7 +79,7 @@ struct ExtraFramesSection: View {
                 Button(adding ? "Dodaję…" : "Dodaj ramkę") { add() }
                     .buttonStyle(PrimaryButtonStyle())
                     .disabled(trimmed.isEmpty || adding || !ready)
-                    .opacity(trimmed.isEmpty || !ready ? 0.35 : 1)
+                    .opacity(trimmed.isEmpty || !ready ? 0.45 : 1)
                 Text(bound: kind == .inkJoy ? "Nasz serwer będzie wysyłał obrazy na ramkę przez chmurę InkJoy, także Twoje zdjęcia, jeśli je na niej pokażesz. Aplikacja InkJoy działa dalej. Ramka główna też działa bez zmian." : "Ramka dostanie własny adres, kolejkę i harmonogram. Na karcie Ramka pojawi się jej blok, a na jej stronie adres do wpisania w ramce. Ramka główna działa dalej bez zmian.")
                     .font(.caption)
                     .foregroundStyle(Theme.inkSoft)
