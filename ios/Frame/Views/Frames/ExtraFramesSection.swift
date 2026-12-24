@@ -58,6 +58,8 @@ struct ExtraFramesSection: View {
                             ForEach(ExtraFrameKind.allCases, id: \.self) { Text($0.title).tag($0) }
                         }
                         .labelsHidden()
+                        // On one line: beside the Spacer it was given half the row.
+                        .fixedSize()
                     } else {
                         Text(bound: ExtraFrameKind.openPaper.title).foregroundStyle(Theme.inkSoft)
                     }
@@ -77,6 +79,7 @@ struct ExtraFramesSection: View {
                 Button(adding ? "Dodaję…" : "Dodaj ramkę") { add() }
                     .buttonStyle(PrimaryButtonStyle())
                     .disabled(trimmed.isEmpty || adding || !ready)
+                    .opacity(trimmed.isEmpty || !ready ? 0.35 : 1)
                 Text(bound: kind == .inkJoy ? "Nasz serwer będzie wysyłał obrazy na ramkę przez chmurę InkJoy, także Twoje zdjęcia, jeśli je na niej pokażesz. Aplikacja InkJoy działa dalej. Ramka główna też działa bez zmian." : "Ramka dostanie własny adres, kolejkę i harmonogram. Na karcie Ramka pojawi się jej blok, a na jej stronie adres do wpisania w ramce. Ramka główna działa dalej bez zmian.")
                     .font(.caption)
                     .foregroundStyle(Theme.inkSoft)
@@ -176,6 +179,16 @@ struct InkjoyAccountRow: View {
     @State private var confirming = false
 
     private var trimmed: String { email.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var ready: Bool { !trimmed.isEmpty && !password.isEmpty && !saving }
+
+    private func save() {
+        guard ready else { return }
+        saving = true
+        Task {
+            if await model.saveInkjoy(email: trimmed, password: password) { password = "" }
+            saving = false
+        }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -212,20 +225,17 @@ struct InkjoyAccountRow: View {
                 Divider()
                 SecureField("hasło", text: $password)
                     .textContentType(.password)
-                Button {
-                    Task {
-                        saving = true
-                        if await model.saveInkjoy(email: trimmed, password: password) { password = "" }
-                        saving = false
-                    }
-                } label: {
+                    // The keyboard lies over the button below: its own key saves too.
+                    .submitLabel(.go)
+                    .onSubmit(save)
+                Button(action: save) {
                     HStack {
                         Text(bound: "Zapisz i sprawdź")
                         if saving { ProgressView() }
                     }
                 }
                 .fontWeight(.semibold)
-                .disabled(trimmed.isEmpty || password.isEmpty || saving)
+                .disabled(!ready)
                 Text(bound: "To samo konto co w aplikacji InkJoy. Zostaje na Twoim serwerze, aplikacja nigdy nie pokaże hasła.")
                     .font(.caption)
                     .foregroundStyle(Theme.inkSoft)

@@ -143,9 +143,10 @@ struct ExtraScheduleSection: View {
 
     private func row<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
         HStack {
-            Text(bound: title).foregroundStyle(Theme.ink)
-            Spacer()
-            content()
+            Text(bound: title).foregroundStyle(Theme.ink).fixedSize()
+            Spacer(minLength: 12)
+            // The whole rest of the row, not half of it beside the Spacer.
+            content().layoutPriority(1)
         }
     }
 
