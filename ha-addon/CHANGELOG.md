@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.145.639
+
+- Kolejne ramki: kalibracja farb usunięta z aplikacji (farby i wygląd ustawiane są z Maca); serwer nie przyjmuje nowego pomiaru farb dla ramki z zapisanym wyglądem.
+
 ## 1.145.638
 
 - Kolejne ramki (OpenPaper): wygląd dobrany na oko w dwunastu seriach plansz jako sposób „tuned”. Ciemne dzieła mają czytelne cienie, jasne ściany zachowują kolor i rysunek, szarości i cegła są bez zielonych i czerwonych kropek, a bladoniebieskie niebo bez zieleni. Wygląd zapisuje się przy ramce z Maca (sposób, odcień i ustawienia osobno od suwaków aplikacji). Dotychczasowe ramki i Samsung są rysowane bez zmian.
