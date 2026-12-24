@@ -672,27 +672,27 @@ uv run mypy src
   has a block of its own on "Ramka" under the main frame's "Następne"
   and a page built as the main frame's (`Views/Frames/`), and wherever a
   work is sent to the frame a further one can be chosen
-  (`ExtraFramesMenu`). A frame's inks are measured wholly on its
-  "Kalibracja farb" (Mateusz 2026-12-20 12:38 UTC: "Kalibrację barw w
-  całości przeprowadź w karcie kalibracja farb. Pomiń dodawanie do
-  galerii etc."): the chart is photographed from there (`OwnWorkFlow`'s
-  `chart`: no description, no choice of how light, the room's light not
-  taken out), in one photograph from the front or a little from the
-  side (`OwnScanView.slight`), with none from the sides, nothing made
-  one and no corners of his: the chart is found by the markers in its
-  corners (`chart._found`; Mateusz 2026-12-20 22:33 UTC: "Trzeba
-  zostawić zdjęcie na wprost lub pod lekkim kątem. bez składania z
-  bocznymi. Myślę że kadrowanie może zrobić automat po znacznika w
-  narożnych planszy."). The photograph goes with `no_work` and is read
-  by its token (`OwnWorks.given`, `ExtraFrames.read_inks`): it is never
-  a work of his nor in his collection. A frame whose look was found by
-  his eye (a manner is kept with it: `ExtraFrames.settled`, the view's
-  `look_kept`) has that look for the inks it has, so they are neither
-  read anew nor given up while it is kept (Mateusz 2026-12-24 08:35
-  UTC, of the page's three buttons: "Może je usuń? Bo chyba mogą popsuć
-  całą kalibrację."): the server refuses both (409), and the page shows
-  the inks and one sentence (`ExtraFrameInksSheet.kept`). To measure
-  them again the manner is taken off first, from his Mac. A work has a cut of its own for a further frame's shape
+  (`ExtraFramesMenu`). A frame's inks are not measured in the app
+  (Mateusz 2026-12-24 08:35 UTC, of its "Kalibracja farb", where the
+  chart was put on the frame, photographed and the maker's inks brought
+  back: "Może je usuń? Bo chyba mogą popsuć całą kalibrację."; 08:42,
+  his choice on the card: out of the app altogether, for every frame):
+  that page, its row in the frame's "Barwy", the camera's one
+  photograph of a chart (`OwnWorkFlow`'s `chart`, built on 2026-12-20)
+  and the app's three calls are gone, and the tile "Farby" on the
+  frame's page only tells them. They are measured from his Mac, when a
+  frame is new: the chart on the frame (`POST /api/frames/{id}/chart`),
+  photographed with the colour chart beside it (a scan of his made in
+  the app, read by its `item_id` and taken out of his collection then;
+  or a finished photograph sent with `no_work` and read by its token,
+  `OwnWorks.given`), found in the photograph by the markers in its
+  corners (`chart._found`) and read (`ExtraFrames.read_inks`). A frame
+  whose look was found by his eye (a manner is kept with it:
+  `ExtraFrames.settled`) has that look for the inks it has: the server
+  neither reads them anew nor gives them up while it is kept (409,
+  which an app before this is told too), and to measure them again the
+  manner is taken off first.
+  A work has a cut of its own for a further frame's shape
   (Mateusz 2026-12-20 17:42 UTC: "Brakuje mi opcji kadrowania pod te
   proporcje ramki."): kept with the work by the canvas's shape
   (`frames.extra.shape`: "3x4", "4x3") beside the main frame's cuts in

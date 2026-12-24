@@ -295,10 +295,9 @@ struct NowView: View {
                 }
             }
             // `-screen extra-frame -demoFrames YES`: a further frame's page
-            // (`extra-inks`: its inks' measuring over it; `extra-crop`: the
-            // work on it cropped for its shape).
+            // (`extra-crop`: the work on it cropped for its shape).
             .onChange(of: model.extraFrames.first?.id, initial: true) { _, id in
-                if let id, ["extra-frame", "extra-inks", "extra-crop"].contains(LaunchRoute.screen), path.isEmpty {
+                if let id, ["extra-frame", "extra-crop"].contains(LaunchRoute.screen), path.isEmpty {
                     path.append(ExtraFrameRoute(id: id))
                 }
             }

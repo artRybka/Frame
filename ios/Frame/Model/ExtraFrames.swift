@@ -116,11 +116,6 @@ struct ExtraFrameView: Codable, Hashable, Identifiable, Sendable {
     /// are no longer his to switch to.
     var inksMixedRead: Bool?
     var inks: [InkSwatch]
-    /// Its look was found by his eye for the inks it has (the server's
-    /// `look_kept`, `ExtraFrames.settled`): "Kalibracja farb" shows the
-    /// inks and offers nothing that would change them. nil: a server
-    /// that does not say.
-    var lookKept: Bool?
     var lastError: String?
 
     var id: String { frame.id }
@@ -213,16 +208,6 @@ struct ExtraFrameUpdate: Codable, Sendable {
         if new.inksMixed != old.inksMixed { update.inksMixed = new.inksMixed }
         return update
     }
-}
-
-/// A frame's inks read from a scan of its chart (`frames_api.InksRead`).
-struct InksRead: Codable, Sendable {
-    var frame: ExtraFrameView
-    var inks: [InkSwatch]
-    /// Whether the mixed fields were gone by.
-    var fitted: Bool
-    var off: Double
-    var warnings: [String]
 }
 
 /// What a further frame's state is said to be, from what the server knows:

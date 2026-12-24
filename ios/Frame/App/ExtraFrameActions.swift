@@ -104,33 +104,6 @@ extension AppModel {
         } catch { show(error) }
     }
 
-    /// The inks' chart on the frame at its next wake, or the work back.
-    func extraFrameChart(_ frame: ExtraFrameView, on: Bool) async {
-        do {
-            let view = try await backend.extraFrameChart(id: frame.id, on: on)
-            keep(view)
-            if on {
-                notices.done("Plansza barw czeka na ramkę", Self.extraWakeNote(view))
-            } else {
-                notices.done("Plansza barw odwołana")
-            }
-        } catch { show(error) }
-    }
-
-    /// The frame's inks read from the scan of its chart just made
-    /// (`token`: the finished scan with the server); nil with the reason
-    /// on a card.
-    func readExtraFrameInks(_ frame: ExtraFrameView, token: String, charted: Bool) async -> InksRead? {
-        do {
-            let read = try await backend.readExtraFrameInks(id: frame.id, token: token, charted: charted)
-            keep(read.frame)
-            return read
-        } catch {
-            show(error)
-            return nil
-        }
-    }
-
     /// A work's cut for a further frame's shape saved (or forgotten); the
     /// cut as the server has it now. What the frame shows or has waiting
     /// of the work is drawn again there, so the frame is asked anew.
@@ -144,12 +117,5 @@ extension AppModel {
         }
         await refreshExtraFrame(frame.id)
         return saved
-    }
-
-    func forgetExtraFrameInks(_ frame: ExtraFrameView) async {
-        do {
-            keep(try await backend.forgetExtraFrameInks(id: frame.id))
-            notices.done("Przywrócono farby producenta")
-        } catch { show(error) }
     }
 }

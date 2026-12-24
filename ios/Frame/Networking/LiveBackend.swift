@@ -1158,8 +1158,6 @@ struct LiveBackend: FrameBackend {
         let now: Bool
     }
 
-    private struct ExtraChartBody: Encodable { let on: Bool }
-
     func showOnExtraFrame(id: String, itemID: String, now: Bool) async throws -> ExtraFrameView {
         try await send("/api/frames/\(escape(id))/show", method: "POST", body: ExtraShowBody(itemId: itemID, now: now))
     }
@@ -1170,25 +1168,6 @@ struct LiveBackend: FrameBackend {
 
     func nextOnExtraFrame(id: String) async throws -> ExtraFrameView {
         try await send("/api/frames/\(escape(id))/next", method: "POST")
-    }
-
-    func extraFrameChart(id: String, on: Bool) async throws -> ExtraFrameView {
-        try await send("/api/frames/\(escape(id))/chart", method: "POST", body: ExtraChartBody(on: on))
-    }
-
-    private struct ExtraInksBody: Encodable {
-        let token: String
-        let charted: Bool
-    }
-
-    func readExtraFrameInks(id: String, token: String, charted: Bool) async throws -> InksRead {
-        try await send(
-            "/api/frames/\(escape(id))/inks", method: "POST", body: ExtraInksBody(token: token, charted: charted)
-        )
-    }
-
-    func forgetExtraFrameInks(id: String) async throws -> ExtraFrameView {
-        try await send("/api/frames/\(escape(id))/inks", method: "DELETE")
     }
 
     func extraFrameFraming(id: String, itemID: String, automatic: Bool) async throws -> FramingView {

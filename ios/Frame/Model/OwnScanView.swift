@@ -166,7 +166,7 @@ enum OwnScanView {
     /// `OwnScanGuide.leaning`; nil where it has none). `metres`: how far
     /// the work is, where the LiDAR says; `least`: the least distance the
     /// lens focuses at (`OwnReach`). `askew`: how far from the front it
-    /// may be seen (`slight` for a frame's chart of inks).
+    /// may be seen.
     static func first(
         _ outline: [CGPoint]?, aspect: Double = 0.75, lean: Double? = nil, metres: Double? = nil, least: Double? = nil,
         askew: Double = OwnScanView.askew
@@ -290,12 +290,6 @@ enum OwnScanView {
     /// Opposite sides differ by more than this (their ratio's logarithm):
     /// it is not seen from the front.
     static let askew = 0.08
-    /// The same for a further frame's chart of inks, which is read by the
-    /// markers in its corners from wherever it is seen whole: a little
-    /// from the side is as good, and keeps a lamp out of its glass
-    /// (Mateusz 2026-12-20 22:33 UTC: "zdjęcie na wprost lub pod lekkim
-    /// kątem"). Some eighteen degrees with the frame most of the picture.
-    static let slight = 0.25
     /// Farther than at the front photograph by more than this: come nearer.
     static let far = 1.3
 

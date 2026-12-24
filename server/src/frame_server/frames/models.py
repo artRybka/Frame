@@ -279,8 +279,4 @@ class FrameView(BaseModel):
     #: the chart's mixed fields only where this says they were read.
     inks_mixed_read: bool = False
     inks: list[InkSwatch] = Field(default_factory=list)
-    #: Its look was found by his eye for the inks it has (a ``manner``
-    #: is kept with it): the app no longer offers to measure them anew
-    #: nor to go back to their maker's (``ExtraFrames.settled``).
-    look_kept: bool = False
     last_error: str | None = None

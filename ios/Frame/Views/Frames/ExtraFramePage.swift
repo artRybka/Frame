@@ -15,7 +15,6 @@ struct ExtraFramePage: View {
     @State private var refreshing = false
     @State private var renaming = false
     @State private var newName = ""
-    @State private var showingInks = LaunchRoute.screen == "extra-inks"
     @State private var confirmingRemove = false
     @State private var saving = false
     /// `-screen extra-crop` has opened the crop screen (CI screenshots).
@@ -37,7 +36,7 @@ struct ExtraFramePage: View {
                     if model.isOwner, draft != nil {
                         ExtraScheduleSection(frame: binding)
                         ExtraPresentationSection(frame: binding, shortMm: view.shortMm ?? 203)
-                        ExtraLookSection(frame: binding, view: view) { showingInks = true }
+                        ExtraLookSection(frame: binding)
                         ExtraAddressSection(view: view)
                         remove(view)
                     }
@@ -75,9 +74,6 @@ struct ExtraFramePage: View {
             guard LaunchRoute.screen == "extra-crop", !routed, let view, let item = view.current else { return }
             routed = true
             model.extraCrop = ExtraCropAsk(frame: view, item: item)
-        }
-        .sheet(isPresented: $showingInks) {
-            if let view { ExtraFrameInksSheet(id: view.id) }
         }
         .alert("Nazwa ramki", isPresented: $renaming) {
             TextField("Nazwa", text: $newName)
@@ -229,29 +225,27 @@ struct ExtraFramePage: View {
         return "wcześniej: przycisk z tyłu ramki"
     }
 
-    /// Farby: the frame's six inks as its pictures are made for them; for
-    /// the owner the way to their measuring.
-    @ViewBuilder private func inksTile(_ view: ExtraFrameView) -> some View {
-        let tile = StatusTile(title: "Farby", badge: model.isOwner ? TileBadge(systemImage: "chevron.right") : nil) {
+    /// Farby: the frame's six inks as its pictures are made for them,
+    /// and whether they were measured. Only told: nothing in the app
+    /// measures them or gives a measure up (Mateusz 2026-12-24 08:35
+    /// UTC, of "Kalibracja farb" that opened from here: "Może je usuń?
+    /// Bo chyba mogą popsuć całą kalibrację."; his choice of the same
+    /// day: out of the app for every frame). A frame's look is found by
+    /// eye for the inks it has, and both are set from his Mac.
+    private func inksTile(_ view: ExtraFrameView) -> some View {
+        StatusTile(title: "Farby") {
             VStack(alignment: .leading, spacing: 8) {
                 FrameInkDots(inks: view.inks)
                 Text(bound: view.calibratedAt == nil ? "Producenta" : "Zmierzone")
                     .font(.headline)
                     .foregroundStyle(Theme.ink)
                 Text(bound: view.calibratedAt == nil
-                    ? "skalibruj skanem planszy barw"
+                    ? "jak podaje producent panelu"
                     : When.past(view.calibratedAt).map { "skan z \($0)" } ?? "ze skanu planszy barw")
                     .font(.caption)
                     .foregroundStyle(Theme.inkSoft)
                     .lineLimit(2)
             }
-        }
-        if model.isOwner {
-            Button { showingInks = true } label: { tile }
-                .buttonStyle(.plain)
-                .accessibilityHint(view.lookKept == true ? "Pokazuje farby tej ramki" : "Otwiera kalibrację farb tej ramki")
-        } else {
-            tile
         }
     }
 
@@ -323,12 +317,10 @@ struct ExtraFramePage: View {
             if !model.isGuest {
                 HStack {
                     Spacer(minLength: 0)
-                    if view.currentWhat == "chart" || view.waitingWhat == "chart" {
-                        if model.isOwner {
-                            Button("Wróć do dzieł") { Task { await model.extraFrameChart(view, on: false) } }
-                                .buttonStyle(ActionButtonStyle(wide: false, compact: true))
-                        }
-                    } else if !view.upcoming.isEmpty || view.current != nil {
+                    // (Its chart of inks on it or waiting: they are being
+                    // measured, from his Mac, and nothing is sent meanwhile.)
+                    if view.currentWhat != "chart", view.waitingWhat != "chart",
+                       !view.upcoming.isEmpty || view.current != nil {
                         if let item = view.current {
                             ExtraCropButton(frame: view, item: item, title: "Kadruj")
                                 .buttonStyle(ActionButtonStyle(wide: false, compact: true))

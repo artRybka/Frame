@@ -2589,12 +2589,6 @@ actor DemoBackend: FrameBackend {
     private var extraShown: [String: String] = [:]
     private var extraWaiting: [String: String] = [:]
     private var extraAsked: [String: [String]] = [:]
-    private var extraChart: Set<String> = []
-    private var extraRead: Set<String> = []
-    /// `-demoFramesLook YES`: that frame's look was found by eye and is
-    /// kept with it (screenshots of its inks' page with nothing to
-    /// measure, `-screen extra-inks`).
-    private static let framesLook = UserDefaults.standard.bool(forKey: "demoFramesLook")
 
     private static func demoExtra(name: String, upright: Bool = false, fit: String = "fit") -> ExtraFrame {
         ExtraFrame(
@@ -2613,7 +2607,6 @@ actor DemoBackend: FrameBackend {
         let line = (extraAsked[frame.id] ?? []) + works.reversed().map(\.id).filter { $0 != currentID }
         let shown = extraShown[frame.id] ?? line.first
         let waiting = extraWaiting[frame.id]
-        let chart = extraChart.contains(frame.id)
         let upcoming = line.filter { $0 != shown && $0 != waiting }.prefix(8)
         let formatter = ISO8601DateFormatter()
         let next = frame.changeTimes.compactMap { time -> Date? in
@@ -2634,23 +2627,19 @@ actor DemoBackend: FrameBackend {
         return ExtraFrameView(
             frame: frame, kindName: "OpenPaper L", url: "http://192.168.1.20:8099/op/demo.bmp",
             width: frame.upright ? 1200 : 1600, height: frame.upright ? 1600 : 1200, shortMm: 202.8,
-            current: chart ? nil : summary(shown), currentWhat: chart ? "chart" : "work", picture: chart ? nil : shown,
+            current: summary(shown), currentWhat: "work", picture: shown,
             takenAt: formatter.string(from: .now.addingTimeInterval(-3 * 3600)),
             waiting: summary(waiting), waitingWhat: waiting == nil ? nil : "work", waitingPicture: waiting,
             upcoming: upcoming.compactMap { summary($0) }, queued: extraAsked[frame.id] ?? [],
             lastChangeAt: formatter.string(from: .now.addingTimeInterval(-3 * 3600)),
             nextChangeAt: next.map { formatter.string(from: $0) }, nextWakeAt: next.map { formatter.string(from: $0) },
             seen: seen, missed: false, batteryLow: false, batteryLevel: 74,
-            calibratedAt: extraRead.contains(frame.id)
-                ? formatter.string(from: .now)
-                : Self.framesLook ? formatter.string(from: .now.addingTimeInterval(-3 * 86400)) : nil,
-            inksMixedRead: extraRead.contains(frame.id),
+            calibratedAt: nil, inksMixedRead: false,
             inks: [
                 InkSwatch(name: "black", rgb: [33, 42, 57]), InkSwatch(name: "white", rgb: [192, 192, 197]),
                 InkSwatch(name: "yellow", rgb: [207, 191, 33]), InkSwatch(name: "red", rgb: [163, 33, 44]),
                 InkSwatch(name: "blue", rgb: [7, 87, 173]), InkSwatch(name: "green", rgb: [78, 107, 88]),
             ],
-            lookKept: Self.framesLook,
             lastError: nil
         )
     }
@@ -2717,26 +2706,6 @@ actor DemoBackend: FrameBackend {
     func nextOnExtraFrame(id: String) async throws -> ExtraFrameView {
         let frame = try extraFrameNamed(id)
         extraWaiting[id] = extraView(frame).upcoming.first?.id
-        return extraView(frame)
-    }
-
-    func extraFrameChart(id: String, on: Bool) async throws -> ExtraFrameView {
-        let frame = try extraFrameNamed(id)
-        if on { extraChart.insert(id) } else { extraChart.remove(id) }
-        return extraView(frame)
-    }
-
-    func readExtraFrameInks(id: String, token: String, charted: Bool) async throws -> InksRead {
-        let frame = try extraFrameNamed(id)
-        extraChart.remove(id)
-        extraRead.insert(id)
-        let view = extraView(frame)
-        return InksRead(frame: view, inks: view.inks, fitted: true, off: 0.012, warnings: [])
-    }
-
-    func forgetExtraFrameInks(id: String) async throws -> ExtraFrameView {
-        let frame = try extraFrameNamed(id)
-        extraRead.remove(id)
         return extraView(frame)
     }
 

@@ -1428,8 +1428,9 @@ class ExtraFrames:
         every colour of that look, so they are neither read anew nor
         given up while it is kept (Mateusz 2026-12-24 08:35 UTC, of the
         app's "Kalibracja farb": "Może je usuń? Bo chyba mogą popsuć
-        całą kalibrację."). To measure them again the manner is taken
-        off first, from his Mac as it was put on."""
+        całą kalibrację."; that page is out of the app since, and an
+        app before it is refused here). To measure them again the
+        manner is taken off first, from his Mac as it was put on."""
         return bool(frame.manner)
 
     def forget_inks(self, frame_id: str) -> bool:
@@ -1511,7 +1512,6 @@ class ExtraFrames:
             battery_level=level,
             calibrated_at=self._calibration(frame.id).at(),
             inks=[InkSwatch(name=c.name, rgb=c.perceived) for c in palette.colors],
-            look_kept=self.settled(frame),
             last_error=state.last_error,
         )
 

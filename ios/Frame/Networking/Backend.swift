@@ -457,16 +457,6 @@ protocol FrameBackend: Sendable {
     func unqueueOnExtraFrame(id: String, itemID: String) async throws -> ExtraFrameView
     /// The next work of its line at the frame's next wake.
     func nextOnExtraFrame(id: String) async throws -> ExtraFrameView
-    /// Its inks' chart at its next wake (`on` false: back to the work).
-    func extraFrameChart(id: String, on: Bool) async throws -> ExtraFrameView
-    /// Its inks read from the scan of its chart the phone just sent
-    /// (`token`: the finished scan that waits, `sendOwnFinished`; it is
-    /// read and never becomes a work of his; `charted`: a colour chart
-    /// was read beside the frame). 422 with the reason where the chart
-    /// is not in it or cannot be read.
-    func readExtraFrameInks(id: String, token: String, charted: Bool) async throws -> InksRead
-    /// Back to the inks as its maker measured them.
-    func forgetExtraFrameInks(id: String) async throws -> ExtraFrameView
     /// How a work is cut on a further frame's own canvas, as `framing`
     /// says it for the main frame's (`automatic`: as it would be with no
     /// cut of that frame's own; nothing changes).
