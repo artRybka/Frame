@@ -40,6 +40,9 @@ final class InkjoyTests: XCTestCase {
         XCTAssertTrue(app.buttons["Wróć do dzieła"].waitForExistence(timeout: 10))
         app.buttons["Nasz serwer"].tap()
         XCTAssertTrue(app.staticTexts["Kontrast"].waitForExistence(timeout: 5))
+        sleep(5)  // the notice over the page goes
+        reach(app.staticTexts["Nasycenie"], in: app)
+        app.swipeUp(velocity: .slow)
         shot("4-porownanie")
     }
 
@@ -59,8 +62,12 @@ final class InkjoyTests: XCTestCase {
         email.tap()
         email.typeText("ala@example.com")
         app.secureTextFields["hasło"].tap()
-        app.secureTextFields["hasło"].typeText("tajne")
-        app.buttons["Zapisz i sprawdź"].firstMatch.tap()
+        app.secureTextFields["hasło"].typeText("tajne\n")  // return puts the keyboard away: it lies over the button
+        // "i" is bound to the next word with a no-break space (`Typography`).
+        let save = app.buttons["Zapisz i\u{00A0}sprawdź"].firstMatch
+        XCTAssertTrue(save.waitForExistence(timeout: 5))
+        reach(save, in: app)
+        save.tap()
         XCTAssertTrue(app.staticTexts["Ramka na koncie"].waitForExistence(timeout: 10))
         shot("6-polaczone")
     }
