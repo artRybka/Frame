@@ -62,13 +62,19 @@ final class InkjoyTests: XCTestCase {
         email.tap()
         email.typeText("ala@example.com")
         app.secureTextFields["hasło"].tap()
-        app.secureTextFields["hasło"].typeText("tajne\n")  // return puts the keyboard away: it lies over the button
-        // "i" is bound to the next word with a no-break space (`Typography`).
-        let save = app.buttons["Zapisz i\u{00A0}sprawdź"].firstMatch
-        XCTAssertTrue(save.waitForExistence(timeout: 5))
-        reach(save, in: app)
-        save.tap()
+        app.secureTextFields["hasło"].typeText("tajne\n")  // the keyboard's own key saves
         XCTAssertTrue(app.staticTexts["Ramka na koncie"].waitForExistence(timeout: 10))
+        // iOS asks whether to keep the password in its own Passwords.
+        let later = NSPredicate(format: "label IN {'Not Now', 'Nie teraz'}")
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        for owner in [app, springboard] {
+            let button = owner.buttons.matching(later).firstMatch
+            if button.waitForExistence(timeout: 4) {
+                button.tap()
+                break
+            }
+        }
+        sleep(4)
         shot("6-polaczone")
     }
 }
