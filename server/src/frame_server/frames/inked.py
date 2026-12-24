@@ -48,20 +48,22 @@ from __future__ import annotations
 
 import io
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, fields, replace
 
+import cv2
 import numpy as np
 from PIL import Image
 from pydantic import BaseModel, ConfigDict, Field
 
 from ..imaging.bands import by_rows
-from ..imaging.color import linear_to_oklab, linear_to_u8, oklab_to_linear, u8_to_linear
+from ..imaging.color import FloatArray, linear_to_oklab, linear_to_u8, oklab_to_linear, u8_to_linear
 from ..imaging.dither import Kernel, coverage, covered, habit
 from ..imaging.filters import sharpen
 from ..imaging.layout import Fit, Plan, load_image
 from ..imaging.mat import is_dark, paint_mat
 from ..imaging.palette import Palette
 from ..imaging.pipeline import (
+    DitherSettings,
     LayoutSettings,
     RenderSettings,
     Source,
@@ -70,6 +72,7 @@ from ..imaging.pipeline import (
     _marks,
 )
 from ..imaging.tone import Moved, ToneSettings, map_to_inks
+from ..imaging.tone import opened as opened_tones
 from . import bmp
 from .kinds import Kind
 
@@ -83,6 +86,23 @@ class InkLook(BaseModel):
     lightness: float = Field(0.0, ge=-1, le=1, description=">0 lighter midtones")
     contrast: float = Field(0.0, ge=-1, le=1)
     saturation: float = Field(0.0, ge=-1, le=1)
+    #: What a deeper contrast takes of the darkest parts given back
+    #: (``ToneSettings.toe``; Mateusz 2026-12-22 19:02 UTC, of a sheet
+    #: with more contrast: "za ciemno w cieniach"), and the middle tones
+    #: left where they are: by the preset's ``shadows`` the sky of the
+    #: next sheet went grey with them.
+    shadows: float = Field(0.0, ge=-1, le=1, description=">0 lifts the darkest parts")
+
+
+def both(found: InkLook, look: InkLook) -> InkLook:
+    """``look`` over ``found``: the app's sliders over the look found by
+    eye on the frame's sheets (``ExtraFrame.grade``)."""
+    return InkLook(
+        **{
+            name: min(max(getattr(found, name) + getattr(look, name), -1.0), 1.0)
+            for name in InkLook.model_fields
+        }
+    )
 
 
 # Where the tuning by eye starts: the tones that came out best in the
@@ -122,6 +142,7 @@ def tuned(tone: ToneSettings, look: InkLook) -> ToneSettings:
             "gamma": min(max(tone.gamma * 1.5**look.lightness, 0.25), 3.0),
             "contrast": min(max(tone.contrast * 1.5**look.contrast, 0.25), 3.0),
             "saturation": min(tone.saturation * 1.6**look.saturation, 3.0),
+            "toe": min(max(tone.toe + look.shadows, -1.0), 1.0),
         }
     )
 
@@ -145,11 +166,48 @@ class Manner:
     #: How much of its lightness a light colour gives up for its colour
     #: (``gamut.within``).
     given: float = 0.0
+    #: The chroma (OKLab) a light colour gives all of that at, one of
+    #: half as much nothing; 0: every light colour alike.
+    coloured: float = 0.0
+    #: How much of the way to where its hue is strongest a light colour
+    #: of much chroma is drawn, and the chroma a colour no longer takes
+    #: the grey's own tone at (``gamut.within``); 0: neither.
+    strong: float = 0.0
+    tinged: float = 0.0
+    #: The chroma a cool colour (a sky) gives all of that at, where
+    #: another than ``coloured`` (``gamut.within``); 0: as every colour.
+    cool: float = 0.0
+    #: How far a light cool colour (a pale sky, a cloud's shade) is
+    #: turned towards blue, by so much of its own colour: off the green
+    #: ink's dots (``tone.map_to_inks``).
+    blue: float = 0.0
+    #: How far a dark colour is drawn lighter for its colour, a dark
+    #: grey staying as dark as it was, and the chroma a colour is no
+    #: longer ``muted`` at (``tone.map_to_inks``'s ``deep`` and
+    #: ``spared``).
+    deep: float = 0.0
+    spared: float = 0.0
+    #: How much of the lightness a colour gives up for its colour is
+    #: what the place about it gives (``gamut.within``'s ``drawn``): a
+    #: light warm wall keeps its colour and its drawing.
+    drawn: float = 0.0
+    #: How far a dark picture's dark tones are opened (:func:`opening`):
+    #: 1 brings its darkest tenth to :data:`OPEN_TO`.
+    opened: float = 0.0
+    #: How much of its colour a colour drawn lighter than it is loses
+    #: (the panel's black is a dark grey, and a dark colour is lifted
+    #: with it): 1 keeps it as saturated as it was, its chroma for its
+    #: lightness (``tone.map_to_inks``); 0 keeps its chroma.
+    muted: float = 0.0
     #: The lightness of a file that is the bare paper at the least (a
     #: picture's own lightest part where that is darker), and how much of
     #: their colour its light parts keep (``ToneSettings``).
     white_point: float = 1.0
     highlight_chroma: float = 1.0
+    #: The lightest parts under the bare paper lifted, the middle tones
+    #: left (``ToneSettings.shoulder``, over the preset's own): a
+    #: cloud's shade (Mateusz 2026-12-22 23:50 UTC: "zbyt ciemne").
+    lights: float = 0.0
     #: Over the preset's own.
     saturation: float = 1.0
     contrast: float = 1.0
@@ -160,12 +218,21 @@ class Manner:
     #: coarser). Between the two the shares of both are mixed
     #: (``dither.habit``).
     fewest: float = 0.0
+    #: The same for what is a grey or nearly one, where more than
+    #: ``fewest``: a grey of black and white alone while a colour is
+    #: dithered finer (Mateusz 2026-12-23, of the finer dither: "lekko
+    #: wpada w zieleń. Szczególnie widać to na paskach szarości", and
+    #: of the grey steps at 0.5: the dark ones "ciepła/brązowa"; the
+    #: usual dither mixes a grey of green, red and blue dots too, which
+    #: measure a grey and do not look one).
+    grey: float = 0.0
 
     def toned(self, tone: ToneSettings) -> ToneSettings:
         return tone.model_copy(
             update={
                 "white_point": self.white_point,
                 "highlight_chroma": self.highlight_chroma,
+                "shoulder": min(max(tone.shoulder + self.lights, -1.0), 1.0),
                 "saturation": min(tone.saturation * self.saturation, 3.0),
                 "contrast": min(tone.contrast * self.contrast, 3.0),
             }
@@ -206,13 +273,74 @@ MANNERS: dict[str, Manner] = {
     # The lightest: more of the picture is bare paper, its light parts
     # nearly without colour.
     "clean": Manner(plain=True, white_point=0.88, highlight_chroma=0.3, saturation=1.2),
+    # "mid" with a light colour that has colour kept: a lit face is
+    # drawn of red and yellow dots a little darker, not left the bare
+    # paper (Mateusz 2026-12-22 19:24 UTC, of a portrait in "mid":
+    # "twarz nadal jest zbyt blada, na dodatek brakuje jej rysunku
+    # twarzy. Np. Oczy są mdłe i giną."), and a cloud stays the paper.
+    # Of two steps of it he chose the further (21:41 UTC).
+    "glow": Manner(
+        plain=True, given=0.5, coloured=0.05, white_point=0.93, highlight_chroma=0.85, fewest=0.5
+    ),
+    # "glow" as he found it right on four series of sheets, two ways side
+    # by side (Mateusz 2026-12-23, docs/EXPERIMENTS.md P15, P16): three
+    # quarters of the way to the fewest inks (a grey and a brick without
+    # green and red dots: "wygrywa zdecydowanie!", then the step back from
+    # the whole way for its finer grain), a colour of much chroma drawn
+    # down and the lifted darks muted ("cegła nadal zbyt czerwona.
+    # Powinna być bardziej stonowana."), the paper's white further up
+    # and the lightest parts lifted ("cienie chmur zbyt ciemne"), a pale
+    # colour shown sooner, and a pale sky turned a little off the green
+    # ink (of twice as much: "robi się fioletowo"). Of whole works in
+    # that (16:42 UTC): "trochę za mało zieleni w tle (za ciemne tło) i
+    # kubrak za mało czerwony?", "za ciemno w cieniach": a dark colour
+    # is drawn a little lighter for its colour (of a further step he
+    # kept the nearer) and a strong red is not muted with the brick
+    # (17:56: "wygląda świetnie"). Of five dark works whole (20:55): "dół
+    # obrazu to prawie ciemna plama", "Nic nie widać": a dark picture's
+    # dark tones are opened (of a step further: "Na pewno 1"; the middle
+    # tones stay), and of a boulevard in the sun "rysunku ginie w
+    # jasnych partiach": a colour gives of its lightness what the place
+    # about it gives (23:38, of four sheets: "wyraźnie lepsza",
+    # "wygrywa").
+    "tuned": Manner(
+        plain=True,
+        given=0.5,
+        coloured=0.03,
+        cool=0.02,
+        white_point=0.97,
+        highlight_chroma=0.85,
+        fewest=0.75,
+        strong=0.6,
+        tinged=0.06,
+        muted=2.4,
+        lights=0.25,
+        blue=0.25,
+        deep=0.3,
+        spared=0.12,
+        opened=1.0,
+        drawn=1.0,
+    ),
 }
 #: The one a frame's pictures are drawn in where he chose none.
 MANNER = "paper"
 #: Each manner's own letter on a trial, by its place here: what he says
 #: of a letter is said of one manner, whichever sheet he saw it on. A new
 #: manner goes to the end.
-LETTERED = ("room", "paper", "pure", "warm", "fine", "mid", "crisp", "vivid", "even", "clean")
+LETTERED = (
+    "room",
+    "paper",
+    "pure",
+    "warm",
+    "fine",
+    "mid",
+    "crisp",
+    "vivid",
+    "even",
+    "clean",
+    "glow",
+    "tuned",
+)
 #: Those a trial shows where none are named: the one he found best on
 #: the first trial (A room, B paper, C pure, D warm; 1.145.630) and the
 #: steps from it towards "pure".
@@ -225,7 +353,55 @@ TRIAL_FIRST = 5
 
 
 def manner(name: str = "") -> Manner:
-    return MANNERS.get(name) or MANNERS[MANNER]
+    """The manner ``name`` ("": the one frames are drawn in until he
+    chose). A sheet's field can change a manner's numbers for itself
+    ("glow+strong=0.6+muted=1": a further round needs no new manner);
+    ValueError where such a name has no manner or no such number."""
+    base, *changes = name.split("+")
+    if not changes:
+        return MANNERS.get(name) or MANNERS[MANNER]
+    if base not in MANNERS:
+        raise ValueError(f"no such manner: {base!r} (there are {sorted(MANNERS)})")
+    numbers = {f.name for f in fields(Manner) if f.type == "float"}
+    made = MANNERS[base]
+    for change in changes:
+        key, _, value = change.partition("=")
+        if key not in numbers:
+            raise ValueError(f"a manner has no number {key!r} (it has {sorted(numbers)})")
+        made = replace(made, **{key: float(value)})  # type: ignore[arg-type]
+    return made
+
+
+#: How much of a place the coloured inks cover, of the fewest that mix
+#: to its colour, where it is a grey to a manner (``Manner.grey``) and
+#: where no longer.
+GREY_INKS = (0.03, 0.12)
+
+
+def shared(target: FloatArray, pal: Palette, d: DitherSettings, how: Manner) -> FloatArray:
+    """(h, w, n): how much of each ink of ``pal`` a place of ``target``
+    is covered with in the manner ``how`` (``Manner.fewest``, ``grey``):
+    the fewest inks' shares and the usual dither's own, mixed."""
+    inks = pal.perceived_linear()
+    black, white = pal.black_index(), pal.white_index()
+    shares = coverage(target, inks, black, white)
+    fewest: FloatArray | float = how.fewest
+    if how.grey > how.fewest:
+        inked = 1.0 - shares[..., black] - shares[..., white]
+        t = np.clip((inked - GREY_INKS[0]) / (GREY_INKS[1] - GREY_INKS[0]), 0.0, 1.0)
+        plain = 1.0 - t * t * (3.0 - 2.0 * t)
+        fewest = (how.fewest + (how.grey - how.fewest) * plain)[..., None].astype(np.float32)
+    if np.min(fewest) < 1:
+        usual = habit(
+            target,
+            inks,
+            Kernel(d.method),
+            serpentine=d.serpentine,
+            match_oklab=d.match == "oklab",
+            error_clamp=d.error_clamp,
+        )
+        shares = fewest * shares + (1 - fewest) * usual
+    return np.asarray(shares, dtype=np.float32)
 
 
 def letter(name: str) -> str:
@@ -257,9 +433,14 @@ class Tint(Shift):
 
     dark: Shift | None = None
     light: Shift | None = None
+    #: The reds, oranges and skin turned towards yellow by so much of
+    #: their own colour (``tone.map_to_inks``; Mateusz 2026-12-22 21:41
+    #: UTC: "Na chuście (kubraku) z przodu i twarzy brakuje trochę
+    #: pomarańczu. W pejzażu na ścieżce także.").
+    warm: float = Field(0.0, ge=0, le=1)
 
     def __bool__(self) -> bool:
-        return any(v for pair in self.three() for v in pair)
+        return bool(self.warm) or any(v for pair in self.three() for v in pair)
 
     def three(self) -> Moved:
         """The dark, the middle and the light tones' (a, b)."""
@@ -271,31 +452,44 @@ def spec(text: str) -> tuple[str, Tint | None, InkLook | None]:
     """What one field of a trial is drawn as: a manner's name, a manner
     with a tint of its own after a colon ("mid:0.012,-0.01": a, b; or
     the dark, the middle and the light tones' apart,
-    "mid:0,0/0.012,-0.01/0.006,0"), and
+    "mid:0,0/0.012,-0.01/0.006,0", and after a fourth stroke how much
+    the warm colours are turned towards yellow, ".../0.3"), and
     after a second colon a look of its own ("mid:0.012,0:-0.4,0.5,0":
-    lightness, contrast, saturation as the frame's ``look`` has them;
-    "mid::0,0.5,0" leaves the tint the frame's). ValueError where it
+    lightness, contrast, saturation as the frame's ``look`` has them,
+    and its shadows where a fourth number is; "mid::0,0.5,0" leaves the
+    tint the frame's). The manner can have numbers of its own
+    ("glow+strong=0.6", :func:`manner`). ValueError where it
     names no manner or the numbers are not as many or out of range."""
     name, _, rest = text.partition(":")
-    if name not in MANNERS:
+    if name.partition("+")[0] not in MANNERS:
         raise ValueError(f"no such manner: {name!r} (there are {sorted(MANNERS)})")
+    manner(name)
     moved, _, tuned_by = rest.partition(":")
     tint = look = None
     if moved:
         pairs = [pair.split(",") for pair in moved.split("/")]
+        warm = float(pairs.pop()[0]) if len(pairs) == 4 and len(pairs[3]) == 1 else 0.0
         if len(pairs) not in (1, 3) or any(len(pair) != 2 for pair in pairs):
-            raise ValueError(f"a tint is a and b, or three such for dark/middle/light: {moved!r}")
+            raise ValueError(
+                "a tint is a and b, or three such for dark/middle/light"
+                f" and maybe how much warmer the warm colours are: {moved!r}"
+            )
         shifts = [Shift(a=float(a), b=float(b)) for a, b in pairs]
         middle = shifts[len(shifts) // 2]
-        tint = Tint(a=middle.a, b=middle.b)
+        tint = Tint(a=middle.a, b=middle.b, warm=warm)
         if len(shifts) == 3:
-            tint = Tint(a=middle.a, b=middle.b, dark=shifts[0], light=shifts[2])
+            tint = Tint(a=middle.a, b=middle.b, dark=shifts[0], light=shifts[2], warm=warm)
     if tuned_by:
         parts = tuned_by.split(",")
-        if len(parts) != 3:
-            raise ValueError(f"a look is lightness, contrast and saturation: {tuned_by!r}")
+        if len(parts) not in (3, 4):
+            raise ValueError(
+                f"a look is lightness, contrast, saturation and maybe shadows: {tuned_by!r}"
+            )
         look = InkLook(
-            lightness=float(parts[0]), contrast=float(parts[1]), saturation=float(parts[2])
+            lightness=float(parts[0]),
+            contrast=float(parts[1]),
+            saturation=float(parts[2]),
+            shadows=float(parts[3]) if len(parts) == 4 else 0.0,
         )
     return name, tint, look
 
@@ -323,6 +517,58 @@ def span(linear: np.ndarray, picture: np.ndarray | None = None) -> tuple[float, 
         light = light[picture[::4, ::4]]
     darkest, lightest = (float(v) for v in np.percentile(light, [DARKEST, LIGHTEST]))
     return min(UNDER * darkest, BLACK_MOST), max(min(lightest + OVER, 1.0), WHITE_LEAST)
+
+
+#: A dark picture's dark tones opened (``Manner.opened``): the part of
+#: the picture taken for its dark tones (a percentile of its lightness
+#: between the ends of :func:`span`), where on the panel's scale they
+#: are brought to, how many times lighter at most, and the most they are
+#: opened (the dark tones' own gamma, ``ToneSettings.opened``). A
+#: panel's black is a dark grey and the step from it to its next tone a
+#: coarse one: a picture that is mostly dark had nine tenths of itself
+#: in the panel's lowest tenth (Mateusz 2026-12-23 20:55 UTC, of five
+#: dark works whole: "dół obrazu to prawie ciemna plama", "tło i ciemne
+#: partie … za ciemne. Nic nie widać."), while one whose dark parts are
+#: a door and a window has them as deep as the panel goes, as he chose
+#: them (15:15 UTC; with them at 0.18 his Little Street was opened a
+#: little too, 21:57 UTC: "chyba wolę opcję 1"). A figure against the
+#: dark is dark by its painter's will, so never by more than so many
+#: times (of a portrait opened all the way: "zdecydowanie 1. 2 jest
+#: zbyt jasne, a kubrak blady").
+OPEN_AT, OPEN_TO, OPEN_TIMES, OPEN_MOST = 10.0, 0.14, 2.0, 1.9
+
+#: The place about a colour (``Manner.drawn``): the picture blurred by
+#: the canvas's longer side over this.
+DRAWN_ABOUT = 200.0
+
+
+def opening(
+    linear: np.ndarray, picture: np.ndarray | None, ends: tuple[float, float], top: float, by: float
+) -> float:
+    """The dark tones' gamma for a picture: more than 1 where its
+    darkest tenth lies under :data:`OPEN_TO` of the way from ``ends``'
+    black to its white (``top``: the white never from above that), so
+    much of the way there as ``by`` says."""
+    if by <= 0:
+        return 1.0
+    light = linear_to_oklab(np.ascontiguousarray(linear[::4, ::4]))[..., 0]
+    if picture is not None and picture[::4, ::4].any():
+        light = light[picture[::4, ::4]]
+    white = min(ends[1], top)
+    dark = float(np.percentile(light, OPEN_AT) - ends[0]) / max(white - ends[0], 1e-3)
+    dark = min(max(dark, 0.01), 1.0)
+    to = min(OPEN_TO, OPEN_TIMES * dark)
+    if dark >= to:
+        return 1.0
+    aim = dark + min(by, 2.0) * (to - dark)
+    low, high = 1.0, OPEN_MOST
+    for _ in range(24):
+        gamma = (low + high) / 2
+        if float(opened_tones(np.array([dark], np.float32), gamma)[0]) < aim:
+            low = gamma
+        else:
+            high = gamma
+    return float(low)
 
 
 @dataclass
@@ -398,27 +644,43 @@ def _drawn(
             linear[top:, at] = grey
             original[top:, at] = grey
     tone = how.toned(tuned(s.tone, look) if look is not None else s.tone)
+    if how.opened > 0:
+        wide = opening(linear, ~plan.mat_mask(), ends, tone.white_point, how.opened)
+        tone = tone.model_copy(update={"opened": wide})
     moved = tint.three() if tint is not None else None
+    warm = tint.warm if tint is not None else 0.0
+    both = linear
+    if how.drawn > 0:
+        wide = max(linear.shape[:2]) / DRAWN_ABOUT
+        both = np.concatenate([linear, cv2.GaussianBlur(linear, (0, 0), wide)], axis=-1)
     target = by_rows(
-        lambda part: map_to_inks(part, pal, tone, ends, how.given, how.plain, moved), linear
+        lambda part: map_to_inks(
+            part[..., :3],
+            pal,
+            tone,
+            ends,
+            how.given,
+            how.plain,
+            moved,
+            how.coloured,
+            warm,
+            how.strong,
+            how.tinged,
+            how.muted,
+            how.cool,
+            how.blue,
+            how.deep,
+            how.spared,
+            part[..., 3:] if how.drawn > 0 else None,
+            how.drawn,
+        ),
+        both,
     )
     board = paint_mat(target, plan, pal, s.layout.mat)
     dark_board = board is not None and is_dark(board, pal)
     d = s.dither
-    if how.fewest > 0 and d.method != "none":
-        inks = pal.perceived_linear()
-        shares = coverage(target, inks, pal.black_index(), pal.white_index())
-        if how.fewest < 1:
-            usual = habit(
-                target,
-                inks,
-                Kernel(d.method),
-                serpentine=d.serpentine,
-                match_oklab=d.match == "oklab",
-                error_clamp=d.error_clamp,
-            )
-            shares = how.fewest * shares + (1 - how.fewest) * usual
-        indices = covered(shares, serpentine=d.serpentine)
+    if max(how.fewest, how.grey) > 0 and d.method != "none":
+        indices = covered(shared(target, pal, d, how), serpentine=d.serpentine)
     else:
         indices = _dither(target, pal, d)
     original_u8 = by_rows(linear_to_u8, original)
@@ -476,6 +738,7 @@ def trial(
     tint: Tint | None = None,
     look: InkLook | None = None,
     further: Sequence[tuple[Source, RenderSettings]] = (),
+    titled: str = "",
 ) -> Inked:
     """``source`` several times on one ``canvas``, each smaller and drawn
     another way (:func:`spec`), for him to say on the frame itself which
@@ -491,7 +754,8 @@ def trial(
     Na różnych dziełach."). ``tint`` and ``look``: the frame's, for a
     field that names none (the settings come without that look: each
     field is tuned here). The dither's dots are the panel's own in each,
-    only the picture is smaller."""
+    only the picture is smaller. ``titled``: a few signs in the sheet's
+    top right corner, which sheet of a series it is ("3/8")."""
     from PIL import ImageDraw, ImageFont
 
     works = [(source, settings), *further][:TRIAL_WORKS]
@@ -552,6 +816,16 @@ def trial(
         a, b = k * cell[0] - line // 2, k * cell[0] + line - line // 2
         indices[:, a:b] = white
         original[:, a:b] = 255
+    if titled:
+        box = font.getbbox(titled)
+        tag = Image.new("L", (int(box[2]) + side // 2, side), 255)
+        draw = ImageDraw.Draw(tag)
+        draw.fontmode = "1"
+        draw.text((side // 4, (side - box[3] - box[1]) / 2), titled, fill=0, font=font)
+        x = w - tag.width
+        head = indices[:side, x : x + tag.width]
+        head[...] = np.where(np.asarray(tag) < 128, black, white)
+        original[:side, x : x + tag.width] = palette.device_u8()[head]
     return Inked(indices=indices, palette=palette, original=original)
 
 

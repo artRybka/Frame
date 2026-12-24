@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.145.638
+
+- Kolejne ramki (OpenPaper): wygląd dobrany na oko w dwunastu seriach plansz jako sposób „tuned”. Ciemne dzieła mają czytelne cienie, jasne ściany zachowują kolor i rysunek, szarości i cegła są bez zielonych i czerwonych kropek, a bladoniebieskie niebo bez zieleni. Wygląd zapisuje się przy ramce z Maca (sposób, odcień i ustawienia osobno od suwaków aplikacji). Dotychczasowe ramki i Samsung są rysowane bez zmian.
+
 ## 1.145.637
 
 - Ramka Samsung: obraz zmienia się o czasie także wtedy, gdy ramka obudzi się kilka minut za wcześnie, a aplikacja nie uruchomi się na niej sama. Serwer włącza ją po półtorej minuty, zanim ramka znów zaśnie. Dokładniejsza korekta zegara ramki.

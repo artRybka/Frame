@@ -160,8 +160,116 @@ def greys(
     return light, out
 
 
+#: The chroma (OKLab) from which a light colour the inks cannot mix is
+#: itself drawn down towards where its hue is strong, and the chroma it
+#: is drawn all of ``strong`` of the way at (:func:`within`): a lit
+#: face has less than the first, the colour chart's orange more than
+#: the second.
+STRONG = (0.05, 0.125)
+#: The hue (OKLab, degrees) about which a light colour is cool, and how
+#: far either side of it anything is (:func:`within`'s ``cool``): the
+#: blue ink's, a sky's; a red, an orange and a yellow are not.
+COOL_AT, COOL_WIDE = 250.0, 90.0
+
+
+#: How far a colour may be from the place about it and still give of
+#: its lightness what that place gives (``within``'s ``about``): in its
+#: colour (OKLab's a and b) and in its lightness, wholly up to the first
+#: of each, not at all from the second. A wall's lighter and darker
+#: strokes are of one colour; an orange stroke in a shawl is not of the
+#: red about it and keeps its own orange (tried with one distance for
+#: both: the shawl's strokes paled), and a cloud beside a tree is not of
+#: the tree's place.
+ABOUT, ABOUT_LIGHT = (0.015, 0.04), (0.08, 0.16)
+
+
+def _step(lo: float, hi: float, x: FloatArray) -> FloatArray:
+    t = np.clip((x - lo) / (hi - lo), 0.0, 1.0)
+    return (t * t * (3 - 2 * t)).astype(np.float32)
+
+
+#: How much of its hue's most chroma a lightness is to have to be where
+#: that hue is strong (:func:`tips`).
+TIP = 0.85
+
+
+@lru_cache(maxsize=16)
+def reach(palette: Palette, n_light: int = 64, n_hue: int = 96) -> tuple[FloatArray, FloatArray]:
+    """(lightnesses, chroma at each and each hue): the most chroma
+    (OKLab, about the true grey) ``palette``'s inks can mix of a hue at
+    a lightness, looked for from the palette's own grey there
+    (:func:`greys`) outwards. :func:`chroma_limit_lut` looks from the
+    true grey, which a Spectra 6's inks cannot mix above the yellow
+    ink's lightness: it has none of the light yellows."""
+    light, ab = greys(palette, n_light)
+    planes = hull_planes(palette.perceived_linear())
+    hue = np.linspace(0.0, 2 * np.pi, n_hue, endpoint=False, dtype=np.float32)
+    ll, hh = np.meshgrid(light, hue, indexing="ij")
+    a0, b0 = ab[:, 0][:, None], ab[:, 1][:, None]
+    lo = np.zeros_like(ll)
+    hi = np.full_like(ll, 0.4)
+    for _ in range(20):
+        mid = (lo + hi) / 2
+        probe = np.stack([ll, a0 + mid * np.cos(hh), b0 + mid * np.sin(hh)], axis=-1)
+        ok = inside(oklab_to_linear(probe), planes)
+        lo = np.where(ok, mid, lo)
+        hi = np.where(ok, hi, mid)
+    return light, np.hypot(a0 + lo * np.cos(hh), b0 + lo * np.sin(hh)).astype(np.float32)
+
+
+@lru_cache(maxsize=16)
+def tips(palette: Palette) -> FloatArray:
+    """The lightness (OKLab) each hue is strong at among what
+    ``palette``'s inks can mix, on :func:`reach`'s hues: the lightest
+    that still has :data:`TIP` of the hue's most chroma (a yellow just
+    under the yellow ink, an orange far below the paper), evened over
+    the hues beside it (a table's own steps are not to show in a
+    picture)."""
+    light, most = reach(palette)
+    enough = most >= TIP * most.max(0, keepdims=True)
+    best = np.where(enough, light[:, None], -np.inf).max(0)
+    return ((np.roll(best, 1) + 2 * best + np.roll(best, -1)) / 4).astype(np.float32)
+
+
+def _between(table: FloatArray, hue: FloatArray) -> tuple[np.ndarray, np.ndarray, FloatArray]:
+    n = table.shape[-1]
+    at = np.mod(hue, 2 * np.pi) / (2 * np.pi) * n
+    low = np.floor(at).astype(int) % n
+    return low, (low + 1) % n, (at - np.floor(at)).astype(np.float32)
+
+
+def tip(palette: Palette, hue: FloatArray) -> FloatArray:
+    """:func:`tips` at each ``hue`` (radians), read between the table's."""
+    table = tips(palette)
+    low, high, part = _between(table, hue)
+    return (table[low] * (1 - part) + table[high] * part).astype(np.float32)
+
+
+def reached(palette: Palette, light: FloatArray, hue: FloatArray) -> FloatArray:
+    """:func:`reach` at each (lightness, hue), read between the table's."""
+    grid, most = reach(palette)
+    n = len(grid)
+    lf = np.clip((light - grid[0]) / (grid[-1] - grid[0]), 0, 1) * (n - 1)
+    l0 = np.minimum(np.floor(lf).astype(int), n - 2)
+    tl = (lf - l0).astype(np.float32)
+    low, high, part = _between(most, hue)
+    under = most[l0, low] * (1 - part) + most[l0, high] * part
+    over = most[l0 + 1, low] * (1 - part) + most[l0 + 1, high] * part
+    return (under * (1 - tl) + over * tl).astype(np.float32)
+
+
 def within(
-    lab: FloatArray, palette: Palette, knee: float, given: float = GIVEN, plain: bool = False
+    lab: FloatArray,
+    palette: Palette,
+    knee: float,
+    given: float = GIVEN,
+    plain: bool = False,
+    coloured: float = 0.0,
+    strong: float = 0.0,
+    tinged: float = 0.0,
+    cool: float = 0.0,
+    about: FloatArray | None = None,
+    drawn: float = 0.0,
 ) -> FloatArray:
     """OKLab colours brought to what ``palette``'s inks can mix, the
     colours as they are measured and not as beside the panel's paper.
@@ -173,7 +281,42 @@ def within(
     :data:`MIDDLE`), giving up some of its lightness to keep its colour:
     the paper is the lightest there is and a cool grey, and a warm light
     colour drawn at its own lightness is that paper with a few dots.
-    ``knee`` as in :func:`compress_chroma`.
+    ``coloured``: only a colour of so much chroma gives all of that, one
+    of half as much nothing (a lit face keeps its colour and its
+    drawing, a cloud stays the bare paper). ``cool``: the chroma a cool
+    colour gives all of it at (:data:`COOL_AT`), where that is another
+    than ``coloured``: the paper is itself a pale blue, a light blue of
+    little colour was the paper with a few dots long before a light red
+    was, and with one number for both the red went on as a pale mauve
+    where the blue had ended (Mateusz 2026-12-22 23:35 UTC: "Chyba
+    błękit kończy się za wcześnie"; 23:50, of both at the blue's:
+    "gradient czerwony chyba za daleko sięga?"). ``knee`` as in
+    :func:`compress_chroma`.
+
+    ``strong``: a light colour goes down towards where its own hue is
+    strongest (:func:`tips`: a yellow is strongest nearly as light as
+    the paper, an orange far below it) and not to the range's middle,
+    and one of much colour that the inks cannot mix at its lightness
+    (:data:`STRONG`) is itself drawn so
+    much of the way down there: the chart's orange is an orange of red
+    and yellow ink, not the paper with some of both. ``tinged``: a colour
+    of so much chroma no longer takes the grey's own tone at its
+    lightness, one of half as much all of it (the black ink's violet in
+    a brick made it a red, the paper's cyan in a light yellow called for
+    green ink).
+
+    ``about``: the colours of the place about each one (the picture
+    blurred), and ``drawn``: how much of what a colour gives of its
+    lightness is what the place about it would give, where the two are
+    alike (:data:`ABOUT`). A light warm wall drawn darker for its colour
+    had every tone of it at one lightness, and its drawing was gone
+    (Mateusz 2026-12-23 20:55 UTC, of a boulevard in the sun: "trochę
+    detali, rysunku ginie w jasnych partiach"); drawn as light as it is
+    it kept its drawing and was pale (23:10 UTC: "na chuście brakuje
+    pomarańczu. Podobnie na karcie. Za blado.", "mniejsza spójność i
+    niskie nasycenie?"). Lowered by what its place gives, the wall is
+    as dark and as coloured as it was and its lighter and darker
+    strokes are as far apart as in the picture.
     """
     light, ab = greys(palette, plain=plain)
     lo, hi = float(light[0]), float(light[-1])
@@ -184,13 +327,56 @@ def within(
         )
 
     at = np.clip(lab[..., 0], lo, hi)
-    own = grey(at)
-    want = np.stack([at, lab[..., 1] + own[..., 0], lab[..., 2] + own[..., 1]], axis=-1)
     planes = hull_planes(palette.perceived_linear())
     if len(planes[0]) < 4:  # no volume: black, white and what is between
-        return np.concatenate([at[..., None], own], axis=-1).astype(np.float32)
-    middle = lo + MIDDLE * (hi - lo)
-    down = np.where(at > middle, at - given * (at - middle), at).astype(np.float32)
+        return np.concatenate([at[..., None], grey(at)], axis=-1).astype(np.float32)
+    chroma = np.hypot(lab[..., 1], lab[..., 2]).astype(np.float32)
+
+    def given_up(of: FloatArray) -> tuple[FloatArray | float, FloatArray | float]:
+        """What a colour gives of its lightness: for being of much
+        colour (``strong``), and then for the way to its grey."""
+        was = np.clip(of[..., 0], lo, hi)
+        much_colour = np.hypot(of[..., 1], of[..., 2]).astype(np.float32)
+        middle: FloatArray | float = lo + MIDDLE * (hi - lo)
+        first: FloatArray | float = 0.0
+        if strong > 0:
+            hue = np.arctan2(of[..., 2], of[..., 1])
+            middle = tip(palette, hue)
+            limit = np.maximum(reached(palette, was, hue), 1e-4)
+            # Only one the inks cannot mix as light as it is.
+            past = _step(1.0, 1.5, (much_colour / limit).astype(np.float32))
+            much = np.float32(strong) * _step(*STRONG, much_colour) * past
+            first = np.where(was > middle, much * (was - middle), 0.0).astype(np.float32)
+        lower = was - first
+        gives: FloatArray | float = given
+        if coloured > 0:
+            from_: FloatArray | float = coloured
+            if cool > 0:
+                off = np.degrees(np.arctan2(of[..., 2], of[..., 1])) - COOL_AT
+                off = (off + 180.0) % 360.0 - 180.0
+                is_cool = np.cos(np.pi / 2 * np.clip(off / COOL_WIDE, -1, 1)) ** 2
+                from_ = (coloured + (cool - coloured) * is_cool).astype(np.float32)
+            t = np.clip((much_colour - from_ / 2) / (from_ / 2), 0.0, 1.0)
+            gives = (given * t * t * (3 - 2 * t)).astype(np.float32)
+        then = np.where(lower > middle, gives * (lower - middle), 0.0).astype(np.float32)
+        return first, then
+
+    first, then = given_up(lab)
+    if about is not None and drawn > 0:
+        apart = np.hypot(lab[..., 1] - about[..., 1], lab[..., 2] - about[..., 2])
+        alike = (1.0 - _step(*ABOUT, apart.astype(np.float32))) * (
+            1.0 - _step(*ABOUT_LIGHT, np.abs(lab[..., 0] - about[..., 0]).astype(np.float32))
+        )
+        by = (np.float32(drawn) * alike).astype(np.float32)
+        its_first, its_then = given_up(about)
+        first = np.asarray(first + by * (its_first - first), dtype=np.float32)
+        then = np.asarray(then + by * (its_then - then), dtype=np.float32)
+    at = np.clip(at - first, lo, hi).astype(np.float32)
+    own = grey(at)
+    if tinged > 0:
+        own = own * (1.0 - _step(tinged / 2, tinged, chroma))[..., None]
+    want = np.stack([at, lab[..., 1] + own[..., 0], lab[..., 2] + own[..., 1]], axis=-1)
+    down = np.clip(at - then, lo, hi).astype(np.float32)
     centre = np.concatenate([down[..., None], grey(down)], axis=-1)
     way = want - centre
     # How far along the way from the grey the inks reach, looked for a

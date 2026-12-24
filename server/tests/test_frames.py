@@ -36,6 +36,7 @@ from frame_server.imaging.layout import Crop, Fit, Orientation, canvas_size
 from frame_server.imaging.palette import Palette, PaletteColor
 from frame_server.imaging.pipeline import LayoutSettings, RenderSettings, plan_for
 from frame_server.imaging.tone import map_to_inks as tone_map
+from frame_server.imaging.tone import tone_curve
 from frame_server.library import Item, ItemKind, Playlist, PlaylistKind, PlaylistRules
 from frame_server.library.models import Framing
 
@@ -384,6 +385,362 @@ def test_a_trial_shows_a_picture_in_four_manners() -> None:
     assert (other.indices[:60, :60] == made.indices[:60, 600:660]).all()  # E
 
 
+def test_a_lit_face_keeps_its_colour_and_a_cloud_stays_the_paper() -> None:
+    """A light colour with colour in it gives lightness up for it, one
+    nearly without is the bare paper as before ("glow")."""
+    lo, hi = HIS.neutral_range()
+    at = lo + 0.9 * (hi - lo)
+    face = np.array([[at, 0.03, 0.08]], np.float32)
+    cloud = np.array([[at, 0.004, 0.012]], np.float32)
+    for colour, gives in ((face, True), (cloud, False)):
+        kept = gamut.within(colour, HIS, 0.75, 0.0, True)
+        all_of_it = gamut.within(colour, HIS, 0.75, 0.5, True)
+        told = gamut.within(colour, HIS, 0.75, 0.5, True, 0.05)
+        assert np.allclose(told, all_of_it if gives else kept, atol=1e-5)
+        assert not gives or all_of_it[0, 0] < kept[0, 0] - 0.01
+    assert np.hypot(*gamut.within(face, HIS, 0.75, 0.5, True, 0.05)[0, 1:]) > 1.5 * np.hypot(
+        *gamut.within(face, HIS, 0.75, 0.0, True)[0, 1:]
+    )
+    glow, mid = inked.MANNERS["glow"], inked.MANNERS["mid"]
+    assert (glow.fewest, glow.white_point, glow.plain) == (mid.fewest, mid.white_point, mid.plain)
+    assert glow.given > mid.given == 0
+
+
+def _lch(lab: np.ndarray) -> tuple[float, float, float]:
+    light, a, b = (float(v) for v in np.ravel(lab))
+    return light, float(np.hypot(a, b)), float(np.degrees(np.arctan2(b, a)) % 360)
+
+
+def _of(light: float, chroma: float, hue: float) -> np.ndarray:
+    at = np.radians(hue)
+    return np.array([[light, chroma * np.cos(at), chroma * np.sin(at)]], np.float32)
+
+
+def test_a_strong_colour_is_drawn_where_its_hue_is_strong() -> None:
+    """Mateusz 2026-12-22 23:07 UTC, of the test pattern on his frame: the
+    chart's orange "chyba ma dziwne składowe. To powinien być mocny
+    pomarańcz." It was the paper with some red and yellow: a colour of
+    much chroma is drawn further down, where its hue is strong."""
+    lo, hi = HIS.neutral_range()
+    inks = dict(zip(HIS.names, HIS.perceived_oklab(), strict=True))
+    yellow, red = _lch(inks["yellow"]), _lch(inks["red"])
+    tip_yellow = float(gamut.tip(HIS, np.radians(np.float32(yellow[2]))))
+    tip_red = float(gamut.tip(HIS, np.radians(np.float32(red[2]))))
+    assert yellow[0] - 0.05 < tip_yellow <= yellow[0] + 0.01  # nearly the ink itself
+    assert red[0] - 0.01 <= tip_red < red[0] + 0.06
+    # The true grey is not among the inks' mixes up there, a light yellow is.
+    under = np.float32(yellow[0] - 0.01), np.radians(np.float32(yellow[2]))
+    assert float(gamut.reached(HIS, *under)) > 0.06
+
+    orange = _of(lo + 0.7 * (hi - lo), 0.12, 59)
+    pale = _lch(gamut.within(orange, HIS, 0.75, 0.5, True, 0.05))
+    full = _lch(gamut.within(orange, HIS, 0.75, 0.5, True, 0.05, 0.6))
+    assert full[1] > 1.3 * pale[1] and full[0] < pale[0] - 0.03
+    assert abs(full[2] - 59) < 4
+    # A lit face has less colour than that and stays as light as it was.
+    face = _of(lo + 0.8 * (hi - lo), 0.06, 50)
+    was = _lch(gamut.within(face, HIS, 0.75, 0.5, True, 0.05))
+    now = _lch(gamut.within(face, HIS, 0.75, 0.5, True, 0.05, 0.6))
+    assert abs(now[0] - was[0]) < 0.02
+    # And a colour the inks can mix is not moved for it.
+    mixed = _of(lo + 0.5 * (hi - lo), 0.04, 40)
+    assert np.allclose(
+        gamut.within(mixed, HIS, 0.75, 0.5, True, 0.05, 0.6),
+        gamut.within(mixed, HIS, 0.75, 0.5, True, 0.05),
+        atol=2e-3,
+    )
+
+
+def test_a_colour_does_not_take_the_greys_tone() -> None:
+    """The same message: "cegła nadal zbyt czerwona", and of the yellow
+    ramp "Widać że żółty się dziwnie składa w połowie." A grey is the
+    panel's own at its lightness, violet with the black ink and cyan
+    with the paper; added to a brick it made a red of it, and to a light
+    yellow a colour past the yellow ink's hue, which only green ink
+    mixes."""
+    lo, hi = HIS.neutral_range()
+    brick = _of(lo + 0.4 * (hi - lo), 0.06, 46)
+    toned = _lch(gamut.within(brick, HIS, 0.75, 0.5, True, 0.05))
+    kept = _lch(gamut.within(brick, HIS, 0.75, 0.5, True, 0.05, 0.0, 0.06))
+    assert toned[2] < 46 - 5  # redder
+    assert abs(kept[2] - 46) < 2 and abs(kept[1] - 0.06) < 0.005
+    yellow_ink = _lch(dict(zip(HIS.names, HIS.perceived_oklab(), strict=True))["yellow"])[2]
+    light = _of(hi - 0.01, 0.07, yellow_ink - 5)
+    toned = _lch(gamut.within(light, HIS, 0.75, 0.5, True, 0.05, 0.6))
+    kept = _lch(gamut.within(light, HIS, 0.75, 0.5, True, 0.05, 0.6, 0.06))
+    assert toned[2] > yellow_ink + 20 and kept[2] < yellow_ink + 5
+    # A grey is the panel's grey either way, and nearly one nearly so.
+    grey = _of(lo + 0.4 * (hi - lo), 0.0, 0.0)
+    assert np.allclose(
+        gamut.within(grey, HIS, 0.75, 0.5, True, 0.05, 0.0, 0.06),
+        gamut.within(grey, HIS, 0.75, 0.5, True, 0.05),
+    )
+
+
+def test_a_colour_lifted_with_the_panels_black_is_muted() -> None:
+    """ "Powinna być bardziej stonowana": the panel's black is a dark grey,
+    a dark brick is drawn much lighter than it is and looked a brighter
+    colour for it. It keeps its chroma for its lightness."""
+    tone = inked.PRESETS["painting"].tone
+    brick = u8_to_linear(np.array([[[87, 49, 31]]], np.uint8))
+    light = u8_to_linear(np.array([[[224, 190, 160]]], np.uint8))
+
+    def drawn(colour: np.ndarray, muted: float) -> tuple[float, float, float]:
+        made = tone_map(colour, HIS, tone, (0.1, 0.9), 0.5, True, None, 0.05, muted=muted)
+        return _lch(linear_to_oklab(made))
+
+    source = _lch(linear_to_oklab(brick))
+    as_it_was, muted = drawn(brick, 0.0), drawn(brick, 1.0)
+    assert as_it_was[0] > source[0] + 0.08  # lifted
+    assert muted[0] == pytest.approx(as_it_was[0], abs=0.01)
+    assert muted[1] < 0.9 * as_it_was[1]
+    assert drawn(light, 1.0)[1] == pytest.approx(drawn(light, 0.0)[1], abs=0.003)
+
+
+def test_a_light_blue_gives_its_lightness_up_sooner_than_a_light_red() -> None:
+    """Mateusz 2026-12-22 23:35 UTC, of the test pattern: "Chyba błękit
+    kończy się za wcześnie."; 23:50, of both ending by the blue's
+    number: "gradient czerwony chyba za daleko sięga?" The paper is a
+    pale blue itself: a cool colour has a number of its own."""
+    lo, hi = HIS.neutral_range()
+    light = lo + 0.92 * (hi - lo)
+    sky, pink, grey = _of(light, 0.028, 252), _of(light, 0.028, 15), _of(light, 0.0, 0)
+
+    def drawn(colour: np.ndarray, cool: float) -> float:
+        return _lch(gamut.within(colour, HIS, 0.75, 0.5, True, 0.05, cool=cool))[0]
+
+    assert drawn(sky, 0.03) < drawn(sky, 0.0) - 0.01
+    assert drawn(pink, 0.03) == pytest.approx(drawn(pink, 0.0), abs=1e-4)
+    assert drawn(grey, 0.03) == pytest.approx(drawn(grey, 0.0), abs=1e-4)
+
+
+def test_a_manners_lights_lift_the_lightest_parts_alone() -> None:
+    """Mateusz 2026-12-22 23:50 UTC, of a landscape's clouds: their greys
+    "zbyt ciemne". The bare paper and the middle tones stay."""
+    tone = inked.PRESETS["painting"].tone
+    lifted = inked.manner("glow+lights=0.2").toned(tone)
+    as_it_was = inked.manner("glow").toned(tone)
+    at = np.array([0.0, 0.5, 0.85, 1.0], np.float32)
+    was, now = tone_curve(at, as_it_was), tone_curve(at, lifted)
+    assert now[2] > was[2] + 0.03
+    assert now[1] - was[1] < (now[2] - was[2]) / 3
+    assert (now[0], now[3]) == (was[0], was[3])
+
+
+def test_the_manner_he_chose_is_what_his_sheets_showed() -> None:
+    """Mateusz 2026-12-23: eleven series of sheets, each field a manner
+    with numbers of its own; what he chose in the end is kept under a
+    name, and is those very numbers."""
+    shown = (
+        "glow+strong=0.6+tinged=0.06+muted=2.4+white_point=0.97+lights=0.25"
+        "+coloured=0.03+cool=0.02+fewest=0.75+blue=0.25+deep=0.3+spared=0.12"
+        "+opened=1+drawn=1"
+    )
+    assert inked.manner("tuned") == inked.manner(shown)
+    assert inked.letter("tuned") == "L"
+    assert inked.MANNER == "paper"
+
+
+def test_a_dark_colour_is_lifted_for_its_colour_and_a_strong_one_not_muted() -> None:
+    """Mateusz 2026-12-23 16:42 UTC, of whole works in what his sheets
+    had settled on: "trochę za mało zieleni w tle (za ciemne tło) i
+    kubrak za mało czerwony?", "za ciemno w cieniach". A dark green is
+    drawn lighter and keeps its green, a dark grey stays as dark; a red
+    of much chroma is not muted with the brick."""
+    pal = OPENPAPER_L.palette
+    look = inked.InkLook(lightness=-0.2, contrast=0.35, saturation=-0.15, shadows=-0.2)
+    tone = inked.manner("tuned").toned(inked.tuned(inked.PRESETS["painting"].tone, look))
+
+    def drawn(colour: tuple[int, int, int], **how: float) -> np.ndarray:
+        lin = u8_to_linear(np.full((4, 4, 3), colour, np.uint8))
+        aim = tone_map(lin, pal, tone, (0.0, 1.0), 0.5, True, muted=2.4, **how)
+        return linear_to_oklab(aim)[0, 0]
+
+    green, grey, jacket, brick = (22, 34, 20), (28, 28, 28), (140, 40, 30), (110, 80, 55)
+    assert drawn(green, deep=0.5)[0] > drawn(green)[0] + 0.015
+    assert drawn(green, deep=0.5)[1] < drawn(green)[1] - 0.003  # greener
+    assert drawn(grey, deep=0.5) == pytest.approx(drawn(grey), abs=1e-4)
+    assert drawn(brick, deep=0.5) == pytest.approx(drawn(brick), abs=1e-4)
+    red = float(np.hypot(*drawn(jacket)[1:]))
+    assert float(np.hypot(*drawn(jacket, spared=0.12)[1:])) > 1.4 * red
+    assert drawn(brick, spared=0.12) == pytest.approx(drawn(brick), abs=2e-3)
+    assert drawn(green, spared=0.12) == pytest.approx(drawn(green), abs=1e-4)
+
+
+def test_a_dark_picture_has_its_dark_tones_opened_and_a_light_one_not() -> None:
+    """Mateusz 2026-12-23 20:55 UTC, of five dark works whole in what
+    his sheets had settled on: "dół obrazu to prawie ciemna plama",
+    "tło i ciemne partie … za ciemne. Nic nie widać." A picture that is
+    mostly dark has its dark tones spread over more of the panel's
+    scale; one whose dark parts are a door and a window keeps them as
+    deep as he chose them. The middle tones stay (21:57 UTC, of an
+    opening that lifted them: "homar stracił na czerwieni", "trochę
+    brakuje kontrastu?"), and a figure against the dark is not made a
+    light picture ("2 jest zbyt jasne")."""
+    rng = np.random.default_rng(3)
+
+    def picture(dark: float, depth: float) -> np.ndarray:
+        """So much of it dark paint of that depth, the rest a lit wall."""
+        tones = np.where(rng.random((64, 64)) < dark, depth, 0.5)
+        tones = tones * rng.uniform(0.8, 1.25, tones.shape)
+        return np.repeat(tones[..., None], 3, -1).astype(np.float32)
+
+    def opening(lin: np.ndarray, by: float = 1.0) -> float:
+        return inked.opening(lin, None, inked.span(lin), 0.97, by)
+
+    night, street, figure = picture(0.8, 0.012), picture(0.04, 0.012), picture(0.9, 0.004)
+    assert 1.2 < opening(night) < inked.OPEN_MOST
+    assert opening(street) == 1.0
+    assert opening(night, 0.0) == 1.0
+    assert 1.0 < opening(night, 0.5) < opening(night)
+    assert 1.0 < opening(figure) < opening(night)
+
+    x = np.linspace(0.0, 1.0, 501, dtype=np.float32)
+    plain = inked.PRESETS["painting"].tone
+    was = tone_curve(x, plain)
+    for gamma in (opening(night), inked.OPEN_MOST):
+        opened = tone_curve(x, plain.model_copy(update={"opened": gamma}))
+        assert np.all(np.diff(opened) >= 0)
+        assert opened[35] > was[35] + 0.03  # a tone at 0.07 of the way
+        assert opened[x >= 0.5] == pytest.approx(was[x >= 0.5], abs=1e-6)
+        assert np.abs(opened - was)[x >= 0.35].max() < 0.02
+    assert inked.manner("tuned").opened == 1.0
+    assert inked.manner("tuned+opened=0").opened == 0.0
+    assert inked.manner("glow").opened == 0.0
+
+
+def test_a_light_wall_keeps_its_colour_and_its_drawing() -> None:
+    """Mateusz 2026-12-23 20:55 UTC, of a boulevard in the sun: "trochę
+    detali, rysunku ginie w jasnych partiach"; 23:10 UTC, of the wall
+    drawn as light as it is: "Za blado", "mniejsza spójność i niskie
+    nasycenie?". A light orange wall gives of its lightness what the
+    place about it gives: its lighter and darker strokes stay apart and
+    it is as coloured as it was. An orange stroke in a red cloth is not
+    of the red's place and stays the orange it was."""
+    pal = OPENPAPER_L.palette
+    look = inked.InkLook(lightness=-0.2, contrast=0.35, saturation=-0.15, shadows=-0.2)
+    how = inked.manner("tuned")
+    tone = how.toned(inked.tuned(inked.PRESETS["painting"].tone, look))
+
+    def drawn(lin: np.ndarray, by: float, **other: float) -> np.ndarray:
+        numbers = {"given": how.given, "strong": how.strong, **other}
+        aim = tone_map(
+            lin,
+            pal,
+            tone,
+            (0.0, 1.0),
+            numbers["given"],
+            True,
+            coloured=how.coloured,
+            strong=numbers["strong"],
+            tinged=how.tinged,
+            muted=how.muted,
+            cool=how.cool,
+            about=cv2.GaussianBlur(lin, (0, 0), 6.0),
+            drawn=by,
+        )
+        return linear_to_oklab(aim)
+
+    def striped(one: tuple[int, int, int], other: tuple[int, int, int]) -> np.ndarray:
+        rows = np.where((np.arange(64) // 4 % 2 == 0)[:, None, None], one, other)
+        return u8_to_linear(np.broadcast_to(rows, (64, 64, 3)).astype(np.uint8).copy())
+
+    wall = striped((236, 178, 110), (190, 138, 80))
+    lit, shaded = np.s_[25:27, 16:48], np.s_[29:31, 16:48]
+
+    def apart(lab: np.ndarray) -> float:
+        return float(lab[lit][..., 0].mean() - lab[shaded][..., 0].mean())
+
+    def colour(lab: np.ndarray) -> float:
+        return float(np.hypot(lab[16:48, 16:48, 1], lab[16:48, 16:48, 2]).mean())
+
+    as_was, kept, pale = (
+        drawn(wall, 0.0),
+        drawn(wall, 1.0),
+        drawn(wall, 0.0, given=0.25, strong=0.0),
+    )
+    assert apart(kept) > 2 * apart(as_was)
+    assert colour(kept) > 0.85 * colour(as_was)
+    assert colour(kept) > 1.2 * colour(pale)
+
+    shawl = striped((235, 150, 40), (120, 30, 25))
+    assert drawn(shawl, 1.0)[lit] == pytest.approx(drawn(shawl, 0.0)[lit], abs=0.02)
+    assert inked.manner("tuned").drawn == 1.0
+    assert inked.manner("glow").drawn == 0.0
+
+
+def test_a_pale_sky_is_turned_off_the_green_ink() -> None:
+    """Mateusz 2026-12-23, of a landscape's clouds: "cienie na chmurach
+    są zielonkawe"; of a tint towards magenta: "nadal zostało trochę
+    zieleni". A pale sky lies between the green ink and the blue; a
+    manner's ``blue`` turns it to the blue. A foliage's green, a deep
+    blue and a grey stay."""
+    pal = OPENPAPER_L.palette
+    tone = inked.manner("glow").toned(inked.PRESETS["painting"].tone)
+    from frame_server.imaging.dither import coverage
+
+    names = pal.names
+
+    def green_ink(colour: tuple[int, int, int], blue: float) -> float:
+        lin = u8_to_linear(np.full((4, 4, 3), colour, np.uint8))
+        aim = tone_map(lin, pal, tone, (0.0, 1.0), 0.5, True, coloured=0.03, cool=0.02, blue=blue)
+        shares = coverage(aim, pal.perceived_linear(), pal.black_index(), pal.white_index())
+        return float(shares[0, 0, names.index("green")])
+
+    sky = (176, 204, 222)
+    assert green_ink(sky, 0.0) > 0.1
+    assert green_ink(sky, 0.5) < 0.7 * green_ink(sky, 0.0)
+    assert green_ink(sky, 0.9) < green_ink(sky, 0.5)
+
+    def drawn(colour: tuple[int, int, int], blue: float) -> np.ndarray:
+        lin = u8_to_linear(np.full((4, 4, 3), colour, np.uint8))
+        return tone_map(lin, pal, tone, (0.0, 1.0), 0.5, True, blue=blue)[0, 0]
+
+    for other in ((70, 148, 73), (30, 50, 120), (128, 128, 128), (224, 172, 138)):
+        assert drawn(other, 0.5) == pytest.approx(drawn(other, 0.0), abs=2e-3), other
+
+
+def test_a_grey_is_of_black_and_white_while_a_colour_is_dithered_finer() -> None:
+    """Mateusz 2026-12-23, of the grey steps: the dark ones "ciepła/
+    brązowa", and of the finer dither "lekko wpada w zieleń. Szczególnie
+    widać to na paskach szarości". A manner's ``grey`` is its dither of
+    the fewest inks for a grey alone."""
+    pal = OPENPAPER_L.palette
+    inks = pal.perceived_linear()
+    black, white = inks[pal.black_index()], inks[pal.white_index()]
+    grey = (black + (white - black) * 0.4)[None, None].repeat(8, 0).repeat(8, 1)
+    red = (0.5 * inks[pal.names.index("red")] + 0.5 * white)[None, None].repeat(8, 0).repeat(8, 1)
+    d = inked.PRESETS["painting"].dither
+    plain = [pal.black_index(), pal.white_index()]
+
+    def of(field: np.ndarray, how: str) -> np.ndarray:
+        shares = inked.shared(field.astype(np.float32), pal, d, inked.manner(how))
+        return np.asarray(shares[0, 0])
+
+    assert of(grey, "glow")[plain].sum() < 0.9  # other inks in a grey
+    assert of(grey, "glow+grey=1")[plain].sum() == pytest.approx(1.0, abs=1e-3)
+    assert of(red, "glow+grey=1") == pytest.approx(of(red, "glow"), abs=1e-4)
+    # Never less of the fewest than the manner has for every colour.
+    assert of(grey, "pure+grey=0.5") == pytest.approx(of(grey, "pure"), abs=1e-5)
+
+
+def test_a_sheets_field_can_change_a_manners_numbers() -> None:
+    """A further round of sheets needs no new manner: "glow+strong=0.6"."""
+    glow = inked.MANNERS["glow"]
+    changed = inked.manner("glow+strong=0.6+white_point=1")
+    assert (changed.strong, changed.white_point) == (0.6, 1.0)
+    assert (changed.given, changed.coloured, changed.plain) == (glow.given, glow.coloured, True)
+    assert inked.manner("glow") is glow and glow.strong == 0
+    name, tint, look = inked.spec("glow+muted=1:0.01,0:0,0.2,0")
+    assert name == "glow+muted=1" and tint is not None and look is not None
+    for wrong in ("glue+strong=1", "glow+plain=1", "glow+strength=1", "glow+strong=much"):
+        with pytest.raises(ValueError):
+            inked.spec(wrong)
+    # Only a manner by its name is kept with a frame.
+    with pytest.raises(ValueError):
+        ExtraFrame(id="a", name="A", token="t" * 16, kind="openpaper_l", manner="glow+strong=0.6")
+
+
 def test_a_frames_colours_are_moved_by_eye() -> None:
     """Mateusz 2026-12-22 13:03 UTC, of the second trial: "Najlepiej E albo
     F, ale zbyt zielono." The frame's tint moves every colour by so much
@@ -433,13 +790,50 @@ def test_a_frames_colours_are_moved_by_eye() -> None:
     deeper = inked.InkLook(lightness=-0.4, contrast=0.5)
     assert inked.spec("mid:0.012,0:-0.4,0.5,0") == ("mid", inked.Tint(a=0.012), deeper)
     assert inked.spec("mid::-0.4,0.5,0") == ("mid", None, deeper)
+    # A fourth number: the dark parts lifted over the preset's own.
+    lifted = inked.spec("mid::-0.4,0.5,0,0.5")[2]
+    assert lifted == deeper.model_copy(update={"shadows": 0.5})
+    tone = inked.PRESETS["painting"].tone
+    assert inked.tuned(tone, lifted).toe == pytest.approx(0.5)
+    assert inked.tuned(tone, deeper) == inked.tuned(tone, lifted).model_copy(update={"toe": 0.0})
+    # The darkest parts alone: a deep shadow is lifted, a sky is not.
+    from frame_server.imaging.tone import ToneSettings, tone_curve
+
+    steps = np.linspace(0, 1, 101, dtype=np.float32)
+    plain, raised = tone_curve(steps, ToneSettings()), tone_curve(steps, ToneSettings(toe=1.0))
+    assert raised[14] - plain[14] == pytest.approx(0.25, abs=0.01)
+    assert raised[55] - plain[55] < 0.025 and raised[0] == plain[0] == 0.0
+    assert (np.diff(raised) > 0).all()
+    assert inked.InkLook.model_validate({"contrast": 0.5}).shadows == 0.0
     assert inked.spec("mid:0,0/0.012,-0.008/0.006,0")[1] == inked.Tint(
         a=0.012, b=-0.008, dark=inked.Shift(), light=inked.Shift(a=0.006)
     )
+    # The warm colours turned towards yellow, after a fourth stroke.
+    warmer = inked.spec("glow:0,0/0.008,0.008/0.004,0/0.25")[1]
+    assert warmer is not None and warmer.warm == 0.25 and warmer.light == inked.Shift(a=0.004)
+    assert inked.Tint(warm=0.25) and not inked.Tint()
+    assert inked.Tint.model_validate({"a": 0.01}).warm == 0.0
+    flat = np.ones((1, 4, 3), np.float32) * np.array(
+        [[0.75, 0.55, 0.35], [0.5, 0.5, 0.5], [0.3, 0.5, 0.75], [0.35, 0.6, 0.3]], np.float32
+    )
+    plain = linear_to_oklab(
+        tone_map(u8_to_linear((flat * 255).astype(np.uint8)), HIS, ToneSettings())
+    )
+    turned = linear_to_oklab(
+        tone_map(u8_to_linear((flat * 255).astype(np.uint8)), HIS, ToneSettings(), warm=0.5)
+    )
+    assert turned[0, 0, 2] > plain[0, 0, 2] + 0.01  # a light orange is yellower
+    brick = u8_to_linear(np.full((1, 1, 3), (120, 60, 45), np.uint8))
+    assert np.allclose(  # a brick is the red it was
+        tone_map(brick, HIS, ToneSettings(), warm=0.5), tone_map(brick, HIS, ToneSettings())
+    )
+    assert np.allclose(turned[0, 1:], plain[0, 1:], atol=2e-3)  # a grey, a blue, a green stay
     for bad in (
         "nobody's",
         "nobody's:0,0",
         "mid:0.01",
+        "mid:0,0/0,0/0,0/2",
+        "mid:0,0/0,0/0,0/0.1,0",
         "mid:a,b",
         "mid:0.2,0",
         "mid:0,0,0",
@@ -1739,6 +2133,7 @@ def test_the_frame_and_the_app_over_http(service) -> None:
             "b": -0.01,
             "dark": None,
             "light": None,
+            "warm": 0.0,
         }
         assert tinted.json()["frame"]["manner"] == "warm"
         bad = client.patch(f"/api/frames/{frame_id}", json={"tint": {"a": 0.2}})
@@ -1752,8 +2147,21 @@ def test_the_frame_and_the_app_over_http(service) -> None:
             "b": -0.008,
             "dark": {"a": 0.0, "b": 0.0},
             "light": {"a": 0.006, "b": 0.0},
+            "warm": 0.0,
         }
         assert kept.json()["frame"]["look"]["contrast"] == 0.5
+        # The look found on the sheets is kept apart from the app's
+        # sliders: they go over it, and what the app sends leaves it.
+        found = {"lightness": -0.2, "contrast": 0.35, "saturation": -0.15, "shadows": 0.5}
+        graded = client.patch(f"/api/frames/{frame_id}", json={"grade": found}).json()["frame"]
+        assert graded["grade"] == found and graded["look"]["contrast"] == 0.5
+        reset = {"lightness": 0, "contrast": 0, "saturation": 0}
+        back = client.patch(f"/api/frames/{frame_id}", json={"look": reset}).json()["frame"]
+        assert back["grade"] == found and back["look"]["shadows"] == 0
+        over = inked.both(inked.InkLook(**found), inked.InkLook(contrast=0.5, lightness=-0.9))
+        assert (over.contrast, over.lightness, over.shadows) == (0.85, -1.0, 0.5)
+        kept = client.patch(f"/api/frames/{frame_id}", json={"grade": reset | {"shadows": 0}})
+        assert kept.json()["frame"]["grade"]["contrast"] == 0
 
         item_id = shown["current"]["id"]
         sent = client.post(f"/api/frames/{frame_id}/show", json={"item_id": item_id})
@@ -1802,7 +2210,12 @@ def test_a_sheet_drawn_away_from_the_server_is_handed_to_it(service) -> None:
         view = client.post("/api/frames", json={"name": "Korytarz", "upright": True}).json()
         frame_id = view["frame"]["id"]
         path = view["url"].removeprefix("http://127.0.0.1:8099")
-        tinted = {"tint": {"a": 0.006, "b": 0.0}, "look": {"contrast": 0.3}}
+        tinted = {
+            "tint": {"a": 0.006, "b": 0.0, "warm": 0.5},
+            "look": {"contrast": 0.3},
+            "grade": {"lightness": -0.2, "shadows": 0.5},
+            "manner": "glow",
+        }
         client.patch(f"/api/frames/{frame_id}", json=tinted)
         svc.frames.draw(frame_id)
         first = client.get(path, headers=SAID)
@@ -1841,6 +2254,8 @@ def test_a_sheet_drawn_away_from_the_server_is_handed_to_it(service) -> None:
                 "manner": "mid",
                 "tint": inked.Tint(a=0.012, b=0.0),
                 "look": inked.InkLook(contrast=0.5),
+                # A field's own look is the whole of it, the found one too.
+                "grade": inked.InkLook(),
             }
         )
         assert np.array_equal(
@@ -1921,6 +2336,68 @@ def test_a_sheet_drawn_away_from_the_server_is_handed_to_it(service) -> None:
         assert svc.frames.file(frame_id, "next").read_bytes() == (out / "sheet.bmp").read_bytes()
         assert script.main(["http://nas", "Nobody", "mid", "--token-file", str(token)]) == 2
 
+        # A series of sheets goes one by one, each once the frame took
+        # the one before it: his button on a sheet brings the next.
+        import json
+
+        at = Path(__file__).parent.parent / "scripts" / "frame_series.py"
+        found = importlib.util.spec_from_file_location("frame_series", at)
+        series = importlib.util.module_from_spec(found)
+        found.loader.exec_module(series)
+        series.httpx = type(
+            "Borrowed",
+            (),
+            {"Client": lambda **_: contextlib.nullcontext(client), "HTTPError": OSError},
+        )
+        slides = service.settings.data_dir / "slides.json"
+        rows = [{"work": showing}, {"work": showing, "part": [0.5, 0.4, 2]}]
+        slides.write_text(
+            json.dumps(
+                [
+                    {"rows": rows, "ways": ["mid", "fine"]},
+                    {
+                        "rows": [{"pattern": "lights"}, {"pattern": "greys"}],
+                        "ways": ["mid", "glow"],
+                    },
+                    # What he chose in the end, a work whole in it.
+                    {"rows": [{"work": showing}], "ways": ["tuned:0,0/0,0/0.01,0/0.4"]},
+                ]
+            )
+        )
+        took: list[bytes] = []
+        woke = [later]
+
+        def pressed_again(_seconds: float) -> None:
+            state = svc.frames.state(frame_id)
+            if state.ahead is None or not state.ahead.given:
+                return  # he presses only for a sheet that waits
+            woke[0] += timedelta(minutes=3)
+            has = state.current.etag
+            _asks(svc, svc.frames.get(frame_id), woke[0], etag=has, wakeup="button")
+            took.append(svc.frames.file(frame_id, "current").read_bytes())
+
+        series.time = type(
+            "Clock", (), {"sleep": staticmethod(pressed_again), "monotonic": lambda: 0.0}
+        )
+        out = service.settings.data_dir / "series"
+        said = ["http://nas", "Korytarz", str(slides), "--token-file", str(token)]
+        said += ["--out", str(out)]
+        before = svc.frames.file(frame_id, "next").read_bytes()
+        assert series.main(said) == 0
+        assert svc.frames.file(frame_id, "next").read_bytes() == before  # nothing sent unasked
+        first_sheet = (out / "01" / "sheet.bmp").read_bytes()
+        second_sheet = (out / "02" / "sheet.bmp").read_bytes()
+        assert first_sheet != second_sheet
+        assert Image.open(out / "02" / "own.jpg").size == (1200, 1600)
+        # Each has its number in the series in its top right corner.
+        corner = np.asarray(Image.open(out / "02" / "own.jpg").convert("L"))[:60, -110:]
+        assert (corner < 80).mean() > 0.03 and (corner > 200).mean() > 0.5
+        assert series.main([*said, "--send"]) == 0
+        whole_sheet = (out / "03" / "sheet.bmp").read_bytes()
+        assert whole_sheet not in (first_sheet, second_sheet)
+        assert took == [first_sheet, second_sheet, whole_sheet]
+        assert svc.frames.state(frame_id).current.given
+
 
 def test_the_main_frames_api_is_as_before_with_a_further_frame(service) -> None:
     """An older app knows nothing of further frames: what it asks is the
@@ -1938,3 +2415,40 @@ def test_the_main_frames_api_is_as_before_with_a_further_frame(service) -> None:
         for key in ("playlist", "current", "upcoming", "queued", "next_change_at", "hold"):
             assert after[key] == player[key]
         assert client.get("/panel/content.json").status_code == 200
+
+
+def test_the_test_pattern_is_the_chart_and_ramps_drawn_whole() -> None:
+    """A look is judged on the colour chart's patches and on ramps, drawn
+    as a work is: the sheet script puts the pattern first."""
+    from frame_server.frames import given, pattern
+    from frame_server.frames.models import FrameDrawing
+    from frame_server.imaging.colorchecker import REFERENCE
+
+    seen = np.asarray(pattern.picture((600, 800)))
+    assert seen.shape == (800, 600, 3)
+    top = round(800 * pattern.PATCHES)
+    for k in (0, 6, 14, 18, 23):  # each patch its colour, in the chart's own order
+        row, col = divmod(k, 6)
+        at = seen[top * row // 4 + top // 8, 100 * col + 50]
+        assert tuple(at) == tuple(REFERENCE[k].astype(np.uint8))
+    ramps = seen[top + 4 : top + round(800 * pattern.RAMPED) - 4]
+    assert (ramps[:, 0] == 0).any() and (ramps[:, -1] == 255).any()
+    assert tuple(ramps[4, 300]) == pattern.RAMPS[0]
+    assert Image.open(io.BytesIO(pattern.png((60, 80)))).size == (60, 80)
+    # The lightest tones alone, and greys alone, for a series' sheets.
+    pale = np.asarray(pattern.lights((320, 480)))
+    assert tuple(pale[30, 20]) == (255, 255, 255)  # a row begins with no colour
+    assert pale[30, 300].max() < 250 and pale[30, 20:300].min() >= pale[30, 300].min()
+    grey = np.asarray(pattern.greys((330, 400)))
+    assert tuple(grey[10, 10]) == (0, 0, 0) and tuple(grey[10, 325]) == (255, 255, 255)
+    assert (grey[..., 0] == grey[..., 1]).all() and (grey[..., 1] == grey[..., 2]).all()
+    assert Image.open(io.BytesIO(pattern.png((60, 80), "greys"))).size == (60, 80)
+    cut = _filling()
+    cut.layout.margin = 0.1
+    cut.caption = "A work's own"
+    drawing = FrameDrawing(
+        kind=KIND.id, canvas=(600, 800), flipped=False, palette=HIS.to_json(), settings=cut
+    )
+    whole = given.whole(drawing).settings
+    assert (whole.layout.margin, whole.caption, whole.layout.fit) == (0.0, None, Fit.FILL)
+    assert drawing.settings.caption == "A work's own"

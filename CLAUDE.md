@@ -519,7 +519,138 @@ uv run mypy src
   over (`POST /api/frames/{id}/given`, `ExtraFrames.give`: shown as a
   trial drawn here is, `Drawn.given`, never drawn again here). A new
   kind of sheet, a new manner to try, is a change on the branch and
-  no release: only what he chose in the end is released. Until he chose a
+  no release: only what he chose in the end is released. A look has
+  the darkest parts' lift too (`InkLook.shadows`, a field's fourth
+  number, "mid::-0.2,0.35,-0.2,0.35"; 19:02 UTC, of a sheet with more
+  contrast: "2, ale za ciemno w cieniach. Twarz zbyt różowa."), of
+  those alone (`ToneSettings.toe`: by the preset's wider `shadows`
+  the next sheet's sky went grey with them): not
+  among the app's sliders, so what the app sends of a look must leave
+  it as it was once a frame keeps one. Of that sheet (19:24 UTC):
+  "twarz nadal jest zbyt blada, na dodatek brakuje jej rysunku
+  twarzy. Np. Oczy są mdłe i giną."; 19:25: "czerwony kubrak też
+  jest zbyt wybielony." A lit face went to the bare paper ("mid"
+  gives no lightness up for a colour): "glow" is "mid" with a light
+  colour that has colour drawn a little darker in its own colour,
+  and one nearly without (a cloud) left the paper (`Manner.given`,
+  `coloured`; `gamut.within`). Of two steps of that (21:41 UTC):
+  "Moim zdaniem 2. Na chuście (kubraku) z przodu i twarzy brakuje
+  trochę pomarańczu. W pejzażu na ścieżce także." (the nearer step,
+  "hale", is gone).
+  The aim had the path's orange and the frame showed a pale pink (a
+  few yellow dots in the paper show less than the red ones among
+  them), so a tint can turn the warm colours towards yellow by so
+  much of their own colour (`Tint.warm`, a field's fourth stroke,
+  ".../0.25"; `tone.WARM_AT`): a grey, a sky and a green stay; of 0.25
+  and 0.5 he chose the second (22:38 UTC). His Little Street whole
+  in that look (22:49 UTC): "Jest zdecydowanie zbyt pomarańczowo na
+  cegle. … A może pokaż jeszcze pasy gradientów. Albo inny obraz
+  testowy, wzór który pozwoli na ocenę. Wskazanie słabych punktów."
+  So only the light warm colours are turned (`tone.WARM_LIGHT`: a
+  brick is red ink with little paper between), and a look is judged
+  on a test pattern too (`frames/pattern.py`: the colour chart's
+  patches, he has the chart to hold beside the frame, and ramps;
+  `frame_sheet.py --pattern`, drawn whole, `given.whole`). Of the pattern
+  (23:07 UTC): "cegła nadal zbyt czerwona. Powinna być bardziej
+  stonowana. Niebo - odrobinę za mało niebieskie? … [pasy] powinny się
+  równiej kończyć urwanie powinno być bardziej na 10, może nawet 6%.
+  Widać że żółty się dziwnie składa w połowie. [pomarańcz karty] chyba
+  ma dziwne składowe. To powinien być mocny pomarańcz." Measured on
+  the pattern: the orange was the paper with some red and yellow, a
+  brick took the black ink's violet with the grey's tone and was a
+  red, a light yellow took the paper's cyan and called for green ink,
+  and everything over 0.93 was the bare paper. So a manner can draw a
+  colour of much chroma down where its hue is strong
+  (`Manner.strong`, `gamut.tips`, `reach`: looked for from the
+  palette's own grey, the true one is not among the inks' mixes above
+  the yellow ink), leave the grey's tone out of a colour (`tinged`),
+  take colour from what is lifted with the panel's black (`muted`,
+  `tone.map_to_inks`), and a sheet's field can change a manner's
+  numbers for itself ("glow+strong=0.6+muted=1", `inked.manner`: a
+  round needs no new manner, and only a manner by its name is kept
+  with a frame). Of that (23:35 UTC): "2. Chyba błękit kończy się za
+  wcześnie."; of a lower number for every light colour (23:50): "2
+  wygląda lepiej. na bieli są kropki? Chyba powinno być czysto.
+  szeleści chmur zbyt ciemne. gradient czerwony chyba za daleko
+  sięga?" The paper is a pale blue itself, a light blue of little
+  chroma is the paper with a few dots long before a light red is: a
+  cool colour has its own number for giving its lightness up
+  (`Manner.cool`, `gamut.COOL_AT`). The chart's white patch is not the
+  file's white and had black dots (`white_point` 0.97 has it bare),
+  and the lightest parts under the paper can be lifted alone
+  (`Manner.lights`, `ToneSettings.shoulder`): a cloud's shade and a
+  pale sky are one colour to the inks, lighter clouds are a sky that
+  ends sooner. He then asked for a series (2026-12-23 00:02 UTC:
+  "przygotuj serię slajdów z porównaniem 2 opcji. Obrazy na ramce
+  poziomo, jeden obok drugiego. Tak dobierz testy i porównania żeby
+  dojść do perfekcji"): `scripts/frame_series.py` draws a list of
+  sheets, a question each (two ways side by side, a work whole over a
+  part of it as large as the frame shows it, `given.detail`; the
+  lightest tones and the greys alone, `pattern.lights`, `greys`), and
+  hands each over once the frame took the one before: his button
+  brings the next, and each has its number in its corner
+  (`inked.trial`'s `titled`). The left is what he chose so far, the
+  right one change of it. Of the first series (2026-12-23 08:16–09:04
+  UTC) he kept the lighter clouds (`lights` 0.25), `white_point` 0.97,
+  the middle tones with no tint, `muted` 2.4 ("zdecydowanie 2"), the
+  warm turn 0.4, the shadows' lift 0.2, the dither and the saturation
+  as they were, and said what is still wrong: the clouds' shades
+  "zielonkawe", brick and street "zbyt czerwono/pomaranczowo", the
+  pale fields "zauważalne od 4 lub 5 pola", the dark grey steps
+  "ciepła/brązowa" and the light ones cool, "więcej czerni" in the
+  darkest places; of the finer dither (`fewest` 0) "płynniejsza …
+  ale lekko wpada w zieleń", and "z większej odległości 1 wygląda
+  lepiej. Wyraźniej." Measured: the usual dither mixes a grey of
+  green, red and blue dots (5–32 % green ink in the grey steps) and
+  a brick of red and green, pairs that measure a grey and do not
+  look one to him. So a manner can have a grey of black and white
+  alone while a colour is dithered as it was (`Manner.grey`,
+  `inked.shared`, `GREY_INKS`): to be chosen by his eye, as all of
+  it. Of the second series (15:10 UTC) the fewest inks for every
+  colour won ("opcja 2 wygrywa zdecydowanie!"), of the third (15:36)
+  the step back to three quarters of the way for its finer grain. A
+  pale sky and a cloud's shade lie between the green ink and the
+  blue and kept green dots ("nadal zostało trochę zieleni w cieniach
+  chmur"): a manner can turn the light cool colours towards blue by
+  so much of their own colour (`Manner.blue`, `tone.BLUE_AT`,
+  `BLUE_LIGHT`); of a half "robi się fioletowo" (red dots come with
+  it), a quarter he kept. More contrast he chose on one sheet and
+  took back on the next three ("chyba zbyt kontrastowo"). What the
+  four series settled on is the manner "tuned" (EXPERIMENTS P16),
+  with the light tones' tint and the look kept with the frame; a
+  series' slide of one work in one way is that work whole
+  (`frame_series.py`), looked at before it is kept. Whole works
+  showed what sheets of half-size works had not (EXPERIMENTS P17;
+  a look is judged on whole works, and on others than it was tuned
+  on). 16:42 UTC, of a portrait and a landscape: "trochę za mało
+  zieleni w tle (za ciemne tło) i kubrak za mało czerwony?", "za
+  ciemno w cieniach": a dark colour is drawn a little lighter for
+  its colour and a dark grey stays (`Manner.deep`, `tone.DEEP_*`),
+  and a colour of much chroma is not muted with the brick
+  (`spared`). 20:55, of five dark works: "dół obrazu to prawie
+  ciemna plama", "Nic nie widać": a picture whose darkest tenth
+  lies in the panel's lowest tones has its dark tones opened
+  (`Manner.opened`, `inked.opening`, `ToneSettings.opened`): the
+  dark tones alone, up to half the scale (opened over most of it,
+  21:57: "homar stracił na czerwieni. Jest za blady i płaski",
+  "trochę brakuje kontrastu?"), the dark tenth to `OPEN_TO` and
+  never more than `OPEN_TIMES` lighter (of a portrait opened all
+  the way: "2 jest zbyt jasne"), and his Little Street not at all.
+  Of a boulevard in the sun "rysunku ginie w jasnych partiach":
+  `given` and `strong` bring every tone of a light warm wall to one
+  lightness. Drawn as light as it is, it was pale (23:10: "na
+  chuście brakuje pomarańczu. Podobnie na karcie. Za blado."), so a
+  colour gives of its lightness what the place about it gives, where
+  it is of that place's colour (`Manner.drawn`, `gamut.within`'s
+  `about`, `gamut.ABOUT`; the picture blurred goes through
+  `by_rows` beside it): the wall as coloured as it was, its strokes
+  as far apart as in the picture (23:38, of four sheets: "wyraźnie
+  lepsza", "wygrywa"). The middle tones' tint is a +0.006 (a sea
+  and its sky less green). The look found on the
+  sheets is kept with the frame apart from the app's sliders
+  (`ExtraFrame.grade`, `PATCH` from his Mac; `inked.both`): the
+  sliders start from it and "Przywróć ustawienia domyślne" goes back
+  to it, never past it. Until he chose a
   frame is drawn as the main frame's pictures are made for its own
   dither, found by his eye there (E14: light parts to the bare paper
   and muted; `inked.MANNER` "paper"). A new manner is a new name, never
