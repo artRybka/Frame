@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.145.640
+
+- Kolejne ramki: InkJoy Muse 13,3" przez chmurę InkJoy (konto i dodawanie w Konfiguracji → Kolejne ramki, strona ramki, „Porównaj na ramce”). Samsung i OpenPaper działają bez zmian; na stronie OpenPaper wybory w Harmonogramie nie łamią się już na dwa wiersze.
+
 ## 1.145.639
 
 - Kolejne ramki: kalibracja farb usunięta z aplikacji (farby i wygląd ustawiane są z Maca); serwer nie przyjmuje nowego pomiaru farb dla ramki z zapisanym wyglądem.
