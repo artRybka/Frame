@@ -67,12 +67,14 @@ final class InkjoyTests: XCTestCase {
         // iOS asks whether to keep the password in its own Passwords.
         let later = NSPredicate(format: "label IN {'Not Now', 'Nie teraz'}")
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
-        for owner in [app, springboard] {
-            let button = owner.buttons.matching(later).firstMatch
-            if button.waitForExistence(timeout: 4) {
+        // It can be ten seconds late on a simulator just started.
+        let asked = [app, springboard].map { $0.buttons.matching(later).firstMatch }
+        for _ in 0 ..< 20 {
+            if let button = asked.first(where: { $0.exists }) {
                 button.tap()
                 break
             }
+            sleep(1)
         }
         sleep(4)
         shot("6-polaczone")
