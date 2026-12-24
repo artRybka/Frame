@@ -704,7 +704,18 @@ uv run mypy src
   (`CropScreen` under `ExtraFrameCrop`, asked through
   `AppModel.extraCrop`); its preview is the framed picture in its own
   colours (`inked.framed`, held to `Inked.original` by a test). What a device showed goes into
-  `docs/EXPERIMENTS.md` (P1…) and `docs/DEVICE_PROTOCOL.md`.
+  `docs/EXPERIMENTS.md` (P1…, I1…) and `docs/DEVICE_PROTOCOL.md`.
+  An InkJoy (Mateusz 2026-12-24: "Mam jeszcze ramkę InkJoy", 13.3")
+  fetches nothing: it is a further frame whose kind is `pushed`, its line,
+  hours and drawing are the others', and the server hands its picture to
+  InkJoy's cloud at its hour (`frames/push.py`, `keep_sent`) and follows it
+  until the frame says it is shown (`Drawn.taken_at`). What is sent is the
+  drawn picture's `.png`: in its own colours, dithered by the cloud, or
+  (`ExtraFrame.dots`) our dots in the inks' pure colours. Never ask such
+  a frame's `answer`, wakes or button. The account is entered in the app
+  alone (`frames/inkjoy.py`); its password never leaves the server but to
+  InkJoy, nor is it logged. The community's own server for these frames
+  (fayep/Joyous) is AGPL: none of its code goes in here.
 - Museum requests go through `library/hosts.py` with the rules in
   `library/policy.py`. Search pages are kept on disk for days and survive
   releases: when you change how one museum's answers become `Item`s, raise

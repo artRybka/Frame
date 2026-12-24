@@ -1,7 +1,7 @@
 import Foundation
 
 /// The further frames: ones that fetch their picture themselves (an
-/// OpenPaper), beside the main frame. Each has its own settings, line and
+/// OpenPaper) or are sent it through their maker's cloud (an InkJoy), beside the main frame. Each has its own settings, line and
 /// hours on the server (`frames/`); nothing here touches the main frame's.
 extension AppModel {
     /// A failed or cancelled ask keeps what is shown.
@@ -27,10 +27,11 @@ extension AppModel {
     }
 
     /// "Dodaj ramkę": the frame added, or nil with the error on a card.
-    func addExtraFrame(name: String, upright: Bool) async -> ExtraFrameView? {
+    func addExtraFrame(_ new: NewExtraFrame) async -> ExtraFrameView? {
         do {
-            let view = try await backend.addExtraFrame(NewExtraFrame(name: name, upright: upright))
+            let view = try await backend.addExtraFrame(new)
             keep(view)
+            follow(view)
             return view
         } catch {
             show(error)
@@ -42,10 +43,14 @@ extension AppModel {
     @discardableResult
     func saveExtraFrame(_ old: ExtraFrame, as new: ExtraFrame) async -> Bool {
         do {
-            keep(try await backend.updateExtraFrame(id: old.id, ExtraFrameUpdate.from(old, to: new)))
+            let view = try await backend.updateExtraFrame(id: old.id, ExtraFrameUpdate.from(old, to: new))
+            keep(view)
             let redrawn = old.art != new.art || old.photo != new.photo || old.look != new.look
                 || old.upright != new.upright || old.flipped != new.flipped || old.inksMixed != new.inksMixed
-            notices.done("Zapisano", redrawn ? "Ramka pokaże obraz po nowemu, gdy się obudzi." : nil)
+                || old.dots != new.dots
+            if redrawn { follow(view) }
+            let when = view.isPushed ? "Serwer zaraz wyśle obraz po nowemu." : "Ramka pokaże obraz po nowemu, gdy się obudzi."
+            notices.done("Zapisano", redrawn ? when : nil)
             return true
         } catch {
             show(error)
@@ -66,9 +71,82 @@ extension AppModel {
         }
     }
 
+    /// A frame its pictures are sent to shows a new one within a minute or
+    /// so: it is asked about until then.
+    private func follow(_ view: ExtraFrameView) {
+        guard view.isPushed else { return }
+        let id = view.id
+        Task { [weak self] in
+            for wait in [10, 15, 20, 30, 45, 60] {
+                try? await Task.sleep(for: .seconds(wait))
+                guard let self, self.extraFrame(id) != nil else { return }
+                await self.refreshExtraFrame(id)
+                if let now = self.extraFrame(id), now.takenAt != nil, now.waitingWhat == nil { return }
+            }
+        }
+    }
+
+    /// The work on an InkJoy by halves, dithered by its maker's cloud and
+    /// by the server (`on` false: back to the work).
+    func compareDots(_ frame: ExtraFrameView, on: Bool) async {
+        do {
+            let view = try await backend.compareDotsOnExtraFrame(id: frame.id, on: on)
+            keep(view)
+            follow(view)
+            notices.done(on ? "Próba barw w drodze na ramkę" : "Dzieło wraca na ramkę", Self.extraWakeNote(view))
+        } catch { show(error) }
+    }
+
+    // MARK: His InkJoy account
+
+    func loadInkjoy() async {
+        guard let account = try? await backend.inkjoyAccount() else { return }
+        inkjoyAccount = account
+        guard account.email != nil else {
+            inkjoyDevices = []
+            return
+        }
+        if let found = try? await backend.inkjoyDevices() { inkjoyDevices = found }
+    }
+
+    /// True when InkJoy let the server in and the account is kept.
+    func saveInkjoy(email: String, password: String) async -> Bool {
+        do {
+            inkjoyAccount = try await backend.saveInkjoyAccount(InkjoyAccountUpdate(email: email, password: password))
+        } catch BackendError.http(400, _) {
+            notices.fail("InkJoy nie wpuścił serwera", "Sprawdź adres e-mail i hasło, te same co w aplikacji InkJoy.")
+            return false
+        } catch BackendError.http(429, _) {
+            notices.fail("Za dużo prób logowania", "InkJoy każe chwilę odczekać. Konto nie zostało zapisane.")
+            return false
+        } catch BackendError.http(502, _) {
+            notices.fail("InkJoy teraz nie odpowiada", "Konto nie zostało zapisane. Spróbuj za chwilę.")
+            return false
+        } catch {
+            show(error)
+            return false
+        }
+        notices.done("Połączono z InkJoy")
+        await loadInkjoy()
+        return true
+    }
+
+    func forgetInkjoy() async {
+        do {
+            inkjoyAccount = try await backend.deleteInkjoyAccount()
+            inkjoyDevices = []
+            notices.done("Usunięto konto InkJoy")
+        } catch { show(error) }
+    }
+
     /// When a further frame shows what was sent to it: such a frame cannot
     /// be woken from here.
     static func extraWakeNote(_ view: ExtraFrameView) -> String {
+        if view.isPushed {
+            return view.seen?.link == "ONLINE"
+                ? "Pojawi się na ramce za minutę lub dwie."
+                : "Pojawi się, gdy ramka znów będzie połączona."
+        }
         let button = "Naciśnij dwa razy przycisk z tyłu ramki, a pojawi się po niespełna minucie."
         guard let wake = When.at(view.nextWakeAt ?? view.nextChangeAt) else { return button }
         return "Ramka obudzi się \(wake). \(button)"
@@ -80,7 +158,10 @@ extension AppModel {
         do {
             let view = try await backend.showOnExtraFrame(id: frame.id, itemID: itemID, now: now)
             keep(view)
-            if now {
+            if now { follow(view) }
+            if now, view.isPushed {
+                notices.done("Wysyłam na ramkę „\(frame.frame.name)”", Self.extraWakeNote(view))
+            } else if now {
                 notices.done("Czeka na ramkę „\(frame.frame.name)”", Self.extraWakeNote(view))
             } else {
                 notices.done("W kolejce ramki „\(frame.frame.name)”")
@@ -100,7 +181,8 @@ extension AppModel {
         do {
             let view = try await backend.nextOnExtraFrame(id: frame.id)
             keep(view)
-            notices.done("Następne dzieło czeka na ramkę", Self.extraWakeNote(view))
+            follow(view)
+            notices.done(view.isPushed ? "Wysyłam następne dzieło" : "Następne dzieło czeka na ramkę", Self.extraWakeNote(view))
         } catch { show(error) }
     }
 

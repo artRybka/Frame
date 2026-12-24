@@ -20,6 +20,9 @@ class Kind:
     #: The inks as its maker measured them, until the frame's own are read
     #: from a scan of its chart (:mod:`frame_server.frames.chart`).
     palette: Palette
+    #: It asks for nothing: its pictures are sent to it through its maker's
+    #: cloud (:mod:`frame_server.frames.push`).
+    pushed: bool = False
 
     @property
     def short_mm(self) -> float:
@@ -62,4 +65,17 @@ OPENPAPER_L = Kind(
     palette=_DKE_13,
 )
 
-KINDS: dict[str, Kind] = {kind.id: kind for kind in (OPENPAPER_L,)}
+#: The InkJoy Muse 13.3" (Mateusz 2026-12-24: "Mam jeszcze ramkę InkJoy",
+#: "13,3”"): the same size and inks (S133E6), reached only through InkJoy's
+#: cloud. Its inks are the other 13.3" panel's until its own are measured.
+INKJOY_13 = Kind(
+    id="inkjoy-13",
+    name="InkJoy Muse 13,3″",
+    native=(1200, 1600),
+    display="S133E6",
+    pixel_pitch_mm=0.169,
+    palette=_DKE_13,
+    pushed=True,
+)
+
+KINDS: dict[str, Kind] = {kind.id: kind for kind in (OPENPAPER_L, INKJOY_13)}

@@ -54,6 +54,7 @@ from . import (
     device_api,
     discover_api,
     frames_api,
+    inkjoy_api,
     library_api,
     looks_api,
     night_api,
@@ -273,6 +274,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 asyncio.create_task(LoopWatch().run()),
                 # The further frames' next pictures, drawn before they ask.
                 asyncio.create_task(frames_api.keep_drawn(service)),
+                # And sent to those that do not ask.
+                asyncio.create_task(frames_api.keep_sent(service)),
             ]
             service.ai.start()
             memory.MemoryLog(
@@ -395,6 +398,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         crops_api.router,
         frames_api.router,
         frames_api.frame_router,
+        inkjoy_api.router,
     )
     for router in routers:
         app.include_router(router)

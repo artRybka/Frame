@@ -89,7 +89,7 @@ struct ExtraFrameBlock: View {
         } else {
             VStack(alignment: .leading, spacing: 4) {
                 Eyebrow("Na ramce")
-                Text(bound: view.currentWhat == "chart" ? "Plansza barw" : "Jeszcze nic")
+                Text(bound: ExtraFrameState.withoutWork(view))
                     .font(.serif(20, weight: .semibold))
                     .foregroundStyle(Theme.ink)
             }
@@ -99,7 +99,7 @@ struct ExtraFrameBlock: View {
     /// Only what needs saying: batteries to change, a picture that waits.
     @ViewBuilder private var notes: some View {
         if view.batteryLow, !ExtraFrameState.empty(view) {
-            NoticeRow(icon: "exclamationmark.triangle", color: Theme.warn, text: "Wymień baterie wkrótce")
+            NoticeRow(icon: "exclamationmark.triangle", color: Theme.warn, text: view.isPushed ? "Naładuj ramkę wkrótce" : "Wymień baterie wkrótce")
         }
         if let waiting = ExtraFrameState.waiting(view) {
             NoticeRow(icon: "clock", color: Theme.inkSoft, text: waiting)
@@ -195,7 +195,7 @@ struct ExtraFrameLine: View {
                             .onAppear { ItemPeeks.remember(item, thumb: .thumb(item.id)) }
                             .contextMenu {
                                 if !model.isGuest {
-                                    Button("Pokaż przy najbliższej pobudce", systemImage: ExtraFramesMenu.symbol) {
+                                    Button(view.isPushed ? "Pokaż teraz na tej ramce" : "Pokaż przy najbliższej pobudce", systemImage: ExtraFramesMenu.symbol) {
                                         Task { await model.show(itemID: item.id, on: view) }
                                     }
                                     if view.queued.contains(item.id) {

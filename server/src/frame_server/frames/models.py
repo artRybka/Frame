@@ -81,6 +81,11 @@ class ExtraFrame(BaseModel):
     #: Its colours moved by eye, every picture's the same (``inked.Tint``):
     #: his by the field he chose on a trial of nine.
     tint: Tint = Field(default_factory=Tint)
+    #: A frame its maker's cloud sends pictures to (``Kind.pushed``): which
+    #: of the account's it is, and whether its pictures are dithered here
+    #: ("": by the cloud, from the picture in its own colours).
+    device_id: str = ""
+    dots: bool = False
     #: No longer gone by (the inks are their plain fields', always:
     #: ``Calibration.palette``): what an app before 1.145.627 sends and
     #: frames kept before it have.
@@ -108,7 +113,10 @@ class NewFrame(BaseModel):
     name: str = Field(min_length=1, max_length=40)
     kind: str = "openpaper-l"
     upright: bool = False
+    flipped: bool = False
     playlist_id: int | None = None
+    #: The frame on its maker's account (``Kind.pushed``).
+    device_id: str = Field("", max_length=80)
 
 
 class FrameUpdate(BaseModel):
@@ -132,6 +140,7 @@ class FrameUpdate(BaseModel):
     grade: InkLook | None = None
     manner: str | None = None
     tint: Tint | None = None
+    dots: bool | None = None
     inks_mixed: bool | None = None
 
 
@@ -171,6 +180,28 @@ class Seen(BaseModel):
     wakeup: str | None = None  # timer | button | motion | reset
     rssi: int | None = None
     orientation: int | None = None
+    #: Of a frame its maker's cloud speaks for: its batteries, 0-100, and
+    #: ONLINE, OFFLINE, SLEEPING or SHUTDOWN (``at``: when last online).
+    battery: int | None = None
+    link: str | None = None
+
+
+class Sending(BaseModel):
+    """A picture on its way to a frame through its maker's cloud."""
+
+    etag: str
+    #: The number the cloud follows it by; None: to be sent (again).
+    number: str | None = None
+    at: str | None = None
+    tries: int = 0
+    #: The number of the picture sent last before this one.
+    former: str | None = None
+    #: When it was sent with no answer: the cloud may have taken it.
+    lost_at: str | None = None
+    #: Said to have failed once, and to be asked again before it is sent anew.
+    doubted: bool = False
+    #: Not tried again before this.
+    after: str | None = None
 
 
 class FrameState(BaseModel):
@@ -199,6 +230,7 @@ class FrameState(BaseModel):
     last_change_at: str | None = None
     next_change_at: str | None = None
     seen: Seen | None = None
+    sending: Sending | None = None
     #: The sleep last sent (seconds, as sent) and when.
     slept: int | None = None
     slept_at: str | None = None
@@ -243,6 +275,10 @@ class FrameView(BaseModel):
     kind_name: str
     #: The address to give the frame ("Download URL" on the maker's page).
     url: str
+    #: Its pictures are sent to it (``Kind.pushed``): no address, no wakes.
+    pushed: bool = False
+    #: What it shows is on its way: sent, not yet said to be shown.
+    sending: bool = False
     width: int
     height: int
     #: Its panel's short side in millimetres (a board's width is a share

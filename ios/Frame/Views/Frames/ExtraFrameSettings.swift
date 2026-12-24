@@ -6,6 +6,8 @@ import SwiftUI
 struct ExtraScheduleSection: View {
     @Environment(AppModel.self) private var model
     @Binding var frame: ExtraFrame
+    /// The server sends it its pictures: no wakes and no button to set.
+    var pushed = false
 
     private let everyDays: [(Int, String)] = [
         (1, "codziennie"), (2, "co 2 dni"), (3, "co 3 dni"), (7, "co tydzień"),
@@ -46,30 +48,39 @@ struct ExtraScheduleSection: View {
                 Divider()
                 times
                 Divider()
-                row("Dodatkowe pobudki") {
-                    Picker("Dodatkowe pobudki", selection: $frame.checkEveryHours) {
-                        ForEach(checks, id: \.0) { hours, label in Text(label).tag(hours) }
-                    }
-                    .labelsHidden()
-                }
-                caption(
-                    frame.checkEveryHours == 0
-                        ? "Ramka budzi się tylko na zmianę obrazu. To, co wyślesz z aplikacji, pokaże wtedy albo po naciśnięciu przycisku z tyłu."
-                        : "Między zmianami ramka sprawdza, czy coś jej wysłano. Każda pobudka zużywa baterie, także gdy obraz się nie zmienia."
-                )
-                Divider()
-                HStack(spacing: 10) {
+                if pushed {
                     TogglePill(title: "Losowo", systemImage: "shuffle", isOn: $frame.shuffle)
-                    TogglePill(title: "Przycisk: następne", systemImage: "forward.end", isOn: $frame.buttonNext)
+                    caption("Obrazy wysyła nasz serwer. Jeśli w aplikacji InkJoy działa na tej ramce pokaz albo harmonogram, wyłącz go, bo będzie je zastępował.")
+                } else {
+                    wakes
                 }
-                caption(
-                    frame.buttonNext
-                        ? "Przycisk z tyłu ramki pokazuje następne dzieło z kolejki."
-                        : "Przycisk z tyłu tylko budzi ramkę: pokaże to, co czeka, albo zostawi obraz."
-                )
             }
             .tint(Theme.ink)
         }
+    }
+
+    @ViewBuilder private var wakes: some View {
+        row("Dodatkowe pobudki") {
+            Picker("Dodatkowe pobudki", selection: $frame.checkEveryHours) {
+                ForEach(checks, id: \.0) { hours, label in Text(label).tag(hours) }
+            }
+            .labelsHidden()
+        }
+        caption(
+            frame.checkEveryHours == 0
+                ? "Ramka budzi się tylko na zmianę obrazu. To, co wyślesz z aplikacji, pokaże wtedy albo po naciśnięciu przycisku z tyłu."
+                : "Między zmianami ramka sprawdza, czy coś jej wysłano. Każda pobudka zużywa baterie, także gdy obraz się nie zmienia."
+        )
+        Divider()
+        HStack(spacing: 10) {
+            TogglePill(title: "Losowo", systemImage: "shuffle", isOn: $frame.shuffle)
+            TogglePill(title: "Przycisk: następne", systemImage: "forward.end", isOn: $frame.buttonNext)
+        }
+        caption(
+            frame.buttonNext
+                ? "Przycisk z tyłu ramki pokazuje następne dzieło z kolejki."
+                : "Przycisk z tyłu tylko budzi ramkę: pokaże to, co czeka, albo zostawi obraz."
+        )
     }
 
     private var times: some View {
@@ -132,9 +143,10 @@ struct ExtraScheduleSection: View {
 
     private func row<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
         HStack {
-            Text(bound: title).foregroundStyle(Theme.ink)
-            Spacer()
-            content()
+            Text(bound: title).foregroundStyle(Theme.ink).fixedSize()
+            Spacer(minLength: 12)
+            // The whole rest of the row, not half of it beside the Spacer.
+            content().layoutPriority(1)
         }
     }
 
@@ -150,6 +162,7 @@ struct ExtraPresentationSection: View {
     @Binding var frame: ExtraFrame
     /// The panel's short side in millimetres (`ExtraFrameView.shortMm`).
     let shortMm: Double
+    var pushed = false
 
     private static let fits: [(String, String)] = [("fit", "Całe"), ("fill", "Wypełnij"), ("auto", "Auto")]
 
@@ -167,7 +180,9 @@ struct ExtraPresentationSection: View {
                 Toggle(isOn: $frame.flipped) {
                     Text(bound: "Obróć obraz o 180°").foregroundStyle(Theme.ink)
                 }
-                caption("Ramka sama odwraca obraz, gdy wisi do góry nogami. Włącz tylko wtedy, gdy mimo to obraz jest odwrócony.")
+                caption(pushed
+                    ? "Włącz, gdy obraz na ramce stoi do góry nogami."
+                    : "Ramka sama odwraca obraz, gdy wisi do góry nogami. Włącz tylko wtedy, gdy mimo to obraz jest odwrócony.")
                 Divider()
                 Text("Dzieła").foregroundStyle(Theme.ink)
                 fit($frame.art.fit, name: "Dzieła")
@@ -239,26 +254,63 @@ struct ExtraPresentationSection: View {
 
 /// "Barwy" of a further frame: its pictures tuned by eye.
 struct ExtraLookSection: View {
+    @Environment(AppModel.self) private var model
     @Binding var frame: ExtraFrame
+    /// The frame as it stands: an InkJoy's dots are its maker's cloud's or ours.
+    let view: ExtraFrameView
+
+    /// The sliders are of our own dither alone.
+    private var tuned: Bool { !view.isPushed || frame.dots == true }
+    private var compared: Bool { view.currentWhat == "trial" || view.waitingWhat == "trial" }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             SectionHeader(title: "Barwy", subtitle: "Jak serwer przygotowuje obraz dla tej ramki")
             Card {
-                slider("Jasność", $frame.look.lightness)
-                slider("Kontrast", $frame.look.contrast)
-                slider("Nasycenie", $frame.look.saturation)
-                if !frame.look.isPlain {
-                    Button("Przywróć ustawienia domyślne") { frame.look = InkLook() }
-                        .font(.subheadline)
-                        .foregroundStyle(Theme.ink)
+                if view.isPushed { dots }
+                if tuned {
+                    if view.isPushed { Divider() }
+                    slider("Jasność", $frame.look.lightness)
+                    slider("Kontrast", $frame.look.contrast)
+                    slider("Nasycenie", $frame.look.saturation)
+                    if !frame.look.isPlain {
+                        Button("Przywróć ustawienia domyślne") { frame.look = InkLook() }
+                            .font(.subheadline)
+                            .foregroundStyle(Theme.ink)
+                    }
                 }
-                Text(bound: "Po „Zapisz” ramka pokaże obraz po nowemu przy najbliższej pobudce albo po naciśnięciu przycisku z tyłu.")
+                Text(bound: view.isPushed ? "Po „Zapisz” serwer od razu wyśle obraz po nowemu." : "Po „Zapisz” ramka pokaże obraz po nowemu przy najbliższej pobudce albo po naciśnięciu przycisku z tyłu.")
                     .font(.caption)
                     .foregroundStyle(Theme.inkSoft)
             }
             .tint(Theme.ink)
         }
+    }
+
+    /// Whose dots its pictures are made of, and both on the frame itself.
+    @ViewBuilder private var dots: some View {
+        Text(bound: "Przygotowanie obrazu").foregroundStyle(Theme.ink)
+        Picker("Przygotowanie obrazu", selection: Binding(
+            get: { frame.dots == true }, set: { frame.dots = $0 }
+        )) {
+            Text(bound: compared ? "Lewa: InkJoy" : "InkJoy").tag(false)
+            Text(bound: compared ? "Prawa: Frame" : "Frame").tag(true)
+        }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+        Text(bound: "Każdy obraz trzeba zamienić na kropki sześciu farb. InkJoy robi to po swojemu, Frame tak jak dla innych ramek i wtedy barwy można dostroić suwakami.")
+            .font(.caption)
+            .foregroundStyle(Theme.inkSoft)
+        Button(compared ? "Wróć do dzieła" : "Porównaj na ramce", systemImage: compared ? "arrow.uturn.backward" : "square.split.2x1") {
+            Task { await model.compareDots(view, on: !compared) }
+        }
+        .buttonStyle(ActionButtonStyle(wide: false, compact: true))
+        .disabled(!compared && view.current == nil)
+        Text(bound: compared
+            ? "Popatrz na ramkę z odległości, z jakiej zwykle na nią patrzysz, wybierz wyżej lepszą połowę i zapisz."
+            : "Ramka pokaże to samo dzieło w dwóch połowach: lewą przygotuje InkJoy, prawą Frame. InkJoy przyjmuje około 50 obrazów na dobę, porównanie to jeden z nich.")
+            .font(.caption)
+            .foregroundStyle(Theme.inkSoft)
     }
 
     private func slider(_ title: String, _ value: Binding<Double>) -> some View {

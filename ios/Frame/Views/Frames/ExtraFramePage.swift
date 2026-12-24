@@ -34,9 +34,9 @@ struct ExtraFramePage: View {
                         ExtraFrameLine(view: view, tile: ExtraFrameLine.large(view))
                     }
                     if model.isOwner, draft != nil {
-                        ExtraScheduleSection(frame: binding)
-                        ExtraPresentationSection(frame: binding, shortMm: view.shortMm ?? 203)
-                        ExtraLookSection(frame: binding)
+                        ExtraScheduleSection(frame: binding, pushed: view.isPushed)
+                        ExtraPresentationSection(frame: binding, shortMm: view.shortMm ?? 203, pushed: view.isPushed)
+                        ExtraLookSection(frame: binding, view: view)
                         ExtraAddressSection(view: view)
                         remove(view)
                     }
@@ -171,9 +171,9 @@ struct ExtraFramePage: View {
                     note: ExtraFrameState.batteryNote(view)
                 )
             }
-            StatusTile(title: "Budzenie") {
+            StatusTile(title: view.isPushed ? "Zmiana" : "Budzenie") {
                 VStack(alignment: .leading, spacing: 6) {
-                    Image(systemName: view.missed ? "exclamationmark.triangle" : "moon.zzz")
+                    Image(systemName: view.missed ? "exclamationmark.triangle" : view.isPushed ? "clock" : "moon.zzz")
                         .font(.title2)
                         .foregroundStyle(view.missed ? Theme.warn : Theme.inkSoft)
                     Text(bound: wakeTitle(view)).font(.headline).foregroundStyle(Theme.ink)
@@ -211,12 +211,16 @@ struct ExtraFramePage: View {
     }
 
     private func wakeTitle(_ view: ExtraFrameView) -> String {
+        if view.isPushed { return When.schedule(view.nextChangeAt)?.capitalizedFirst ?? "Zaraz" }
         if view.seen == nil { return "Jeszcze nie pytała" }
         if view.missed { return "Nie odezwała się" }
         return When.schedule(view.nextWakeAt)?.capitalizedFirst ?? "Przyciskiem"
     }
 
     private func wakeNote(_ view: ExtraFrameView) -> String {
+        if view.isPushed {
+            return view.missed ? "gdy ramka znów będzie połączona" : "serwer wyśle następne dzieło"
+        }
         if view.seen == nil { return "wpisz w ramce jej adres, jest niżej" }
         if view.missed {
             let was = When.past(view.nextWakeAt).map { "miała \($0)" } ?? "o swojej porze"
@@ -259,11 +263,20 @@ struct ExtraFramePage: View {
                     icon: "battery.0percent", color: Theme.bad,
                     text: "Baterie są zbyt słabe, żeby ramka zmieniła obraz. Wymień wszystkie cztery i naciśnij przycisk z tyłu."
                 )
+            } else if view.batteryLow, view.isPushed {
+                NoticeRow(icon: "exclamationmark.triangle", color: Theme.warn, text: "Bateria słabnie. Podłącz ramkę do ładowania.")
             } else if view.batteryLow {
                 NoticeRow(icon: "exclamationmark.triangle", color: Theme.warn, text: "Baterie słabną. Wymień je wkrótce, wszystkie cztery naraz.")
             }
             if let waiting = ExtraFrameState.waiting(view) {
                 NoticeRow(icon: "clock", color: Theme.inkSoft, text: "\(waiting). \(AppModel.extraWakeNote(view))")
+            } else if view.isPushed {
+                if view.missed {
+                    NoticeRow(
+                        icon: "wifi.slash", color: Theme.warn,
+                        text: "InkJoy nie ma połączenia z ramką. Sprawdź jej baterię i Wi-Fi. Gdy wróci, dostanie to, co ma teraz pokazać."
+                    )
+                }
             } else if view.seen != nil {
                 NoticeRow(
                     icon: "hand.tap", color: Theme.inkSoft,
@@ -282,7 +295,7 @@ struct ExtraFramePage: View {
             if let item = view.current {
                 NavigationLink(value: item.id) {
                     VStack(alignment: .leading, spacing: 4) {
-                        Eyebrow(When.past(view.takenAt).map { "Na ramce od \($0)" } ?? "Na ramce")
+                        Eyebrow(When.past(view.takenAt).map { "Na ramce od \($0)" } ?? (view.isPushed ? "W drodze na ramkę" : "Na ramce"))
                         Text(bound: item.shownTitle)
                             .font(.serif(22, weight: .semibold))
                             .foregroundStyle(Theme.ink)
@@ -305,11 +318,17 @@ struct ExtraFramePage: View {
                 }
             } else {
                 Eyebrow("Na ramce")
-                Text(bound: view.currentWhat == "chart" ? "Plansza barw" : "Jeszcze nic")
+                Text(bound: ExtraFrameState.withoutWork(view))
                     .font(.serif(22, weight: .semibold))
                     .foregroundStyle(Theme.ink)
-                if view.currentWhat != "chart" {
-                    Text(bound: "Pierwsze dzieło pojawi się, gdy ramka zapyta serwer o obraz.")
+                if view.currentWhat == "trial", view.isPushed {
+                    Text(bound: "Lewą połowę rozłożył InkJoy, prawą nasz serwer. Wybierz niżej, w „Barwach”, i wróć do dzieła.")
+                        .font(.subheadline)
+                        .foregroundStyle(Theme.inkSoft)
+                } else if view.currentWhat != "chart", view.currentWhat != "trial" {
+                    Text(bound: view.isPushed
+                        ? "Serwer przygotowuje pierwsze dzieło i zaraz je wyśle."
+                        : "Pierwsze dzieło pojawi się, gdy ramka zapyta serwer o obraz.")
                         .font(.subheadline)
                         .foregroundStyle(Theme.inkSoft)
                 }
@@ -348,7 +367,7 @@ struct ExtraFramePage: View {
                 }
                 Button("Anuluj", role: .cancel) {}
             } message: {
-                Text(bound: "Serwer zapomni jej ustawienia, kolejkę i zmierzone farby. Sama ramka zostanie z ostatnim obrazem, a przy kolejnych pobudkach pokaże błąd pobierania i będzie próbować coraz rzadziej, dopóki nie dostanie nowego adresu.")
+                Text(bound: view.isPushed ? "Serwer zapomni jej ustawienia i kolejkę. Na ramce zostanie ostatni obraz, a w aplikacji InkJoy nic się nie zmieni." : "Serwer zapomni jej ustawienia, kolejkę i zmierzone farby. Sama ramka zostanie z ostatnim obrazem, a przy kolejnych pobudkach pokaże błąd pobierania i będzie próbować coraz rzadziej, dopóki nie dostanie nowego adresu.")
             }
     }
 }

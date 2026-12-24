@@ -1153,6 +1153,26 @@ struct LiveBackend: FrameBackend {
         try await send("/api/frames/\(escape(id))", method: "DELETE")
     }
 
+    private struct OnBody: Encodable {
+        let on: Bool
+    }
+
+    func compareDotsOnExtraFrame(id: String, on: Bool) async throws -> ExtraFrameView {
+        try await send("/api/frames/\(escape(id))/halves", method: "POST", body: OnBody(on: on))
+    }
+
+    func inkjoyAccount() async throws -> InkjoyAccount { try await get("/api/inkjoy/account") }
+
+    func saveInkjoyAccount(_ update: InkjoyAccountUpdate) async throws -> InkjoyAccount {
+        try await send("/api/inkjoy/account", method: "PUT", body: update)
+    }
+
+    func deleteInkjoyAccount() async throws -> InkjoyAccount {
+        try await send("/api/inkjoy/account", method: "DELETE")
+    }
+
+    func inkjoyDevices() async throws -> [InkjoyDevice] { try await get("/api/inkjoy/devices") }
+
     private struct ExtraShowBody: Encodable {
         let itemId: String
         let now: Bool
