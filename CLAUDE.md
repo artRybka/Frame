@@ -685,7 +685,14 @@ uv run mypy src
   bocznymi. Myślę że kadrowanie może zrobić automat po znacznika w
   narożnych planszy."). The photograph goes with `no_work` and is read
   by its token (`OwnWorks.given`, `ExtraFrames.read_inks`): it is never
-  a work of his nor in his collection. A work has a cut of its own for a further frame's shape
+  a work of his nor in his collection. A frame whose look was found by
+  his eye (a manner is kept with it: `ExtraFrames.settled`, the view's
+  `look_kept`) has that look for the inks it has, so they are neither
+  read anew nor given up while it is kept (Mateusz 2026-12-24 08:35
+  UTC, of the page's three buttons: "Może je usuń? Bo chyba mogą popsuć
+  całą kalibrację."): the server refuses both (409), and the page shows
+  the inks and one sentence (`ExtraFrameInksSheet.kept`). To measure
+  them again the manner is taken off first, from his Mac. A work has a cut of its own for a further frame's shape
   (Mateusz 2026-12-20 17:42 UTC: "Brakuje mi opcji kadrowania pod te
   proporcje ramki."): kept with the work by the canvas's shape
   (`frames.extra.shape`: "3x4", "4x3") beside the main frame's cuts in

@@ -15,7 +15,7 @@ from starlette.concurrency import run_in_threadpool
 
 from ..frames import ExtraFrame, FrameUpdate, FrameView, NewFrame, inked
 from ..frames.chart import ChartError
-from ..frames.extra import shape
+from ..frames.extra import Settled, shape
 from ..frames.models import FrameDrawing, InkSwatch
 from ..imaging.layout import Crop, Fit, Orientation, fit_area
 from ..library import Item
@@ -311,7 +311,8 @@ async def frame_drawing(frame_id: str, item_id: str, svc: Svc) -> FrameDrawing:
 async def read_frame_inks(
     frame_id: str, body: InksRequest, svc: Svc, user: CurrentUser
 ) -> InksRead:
-    """The frame's inks read from a scan of its chart and kept."""
+    """The frame's inks read from a scan of its chart and kept (409
+    while its look is kept: ``ExtraFrames.settled``)."""
     _frame(svc, frame_id)
     try:
         reading = await run_in_threadpool(
@@ -319,6 +320,8 @@ async def read_frame_inks(
         )
     except ChartError as err:
         raise HTTPException(422, str(err)) from err
+    except Settled as err:
+        raise HTTPException(409, str(err)) from err
     _draw(svc, frame_id)
     return InksRead(
         frame=await _view(svc, frame_id, user),
@@ -333,7 +336,10 @@ async def read_frame_inks(
 async def forget_frame_inks(frame_id: str, svc: Svc, user: CurrentUser) -> FrameView:
     """Back to the inks as the frame's maker measured them."""
     _frame(svc, frame_id)
-    await run_in_threadpool(svc.frames.forget_inks, frame_id)
+    try:
+        await run_in_threadpool(svc.frames.forget_inks, frame_id)
+    except Settled as err:
+        raise HTTPException(409, str(err)) from err
     _draw(svc, frame_id)
     return await _view(svc, frame_id, user)
 

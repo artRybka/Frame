@@ -2168,6 +2168,9 @@ def test_the_frame_and_the_app_over_http(service) -> None:
         assert sent.status_code == 200
         assert client.post(f"/api/frames/{frame_id}/show", json={"item_id": "x"}).status_code == 404
         assert client.post(f"/api/frames/{frame_id}/next").status_code == 200
+        # (No manner kept: the inks can be measured.)
+        plain = client.patch(f"/api/frames/{frame_id}", json={"manner": ""}).json()
+        assert plain["frame"]["manner"] == "" and not plain["look_kept"]
         assert client.post(f"/api/frames/{frame_id}/chart", json={"on": True}).status_code == 200
         assert client.post(f"/api/frames/{frame_id}/inks", json={}).status_code == 422
         # The chart scanned from the frame's own page: a finished scan
@@ -2186,6 +2189,25 @@ def test_the_frame_and_the_app_over_http(service) -> None:
         )
         assert read.status_code == 200 and read.json()["warnings"] == []
         assert read.json()["frame"]["calibrated_at"]
+        assert not read.json()["frame"]["look_kept"]
+        # A look found by his eye is for the inks the frame has: while
+        # its manner is kept they are neither read anew nor given up,
+        # and the app is told so.
+        chosen = client.patch(f"/api/frames/{frame_id}", json={"manner": "tuned"}).json()
+        assert chosen["frame"]["manner"] == "tuned" and chosen["look_kept"]
+        again = client.post(
+            "/api/own/photos",
+            files={"file": ("p.jpg", shot.getvalue())},
+            data={"finished": json.dumps({"no_work": True, "note": {"bright": 0}})},
+        )
+        refused = client.post(
+            f"/api/frames/{frame_id}/inks", json={"token": again.json()["token"], "charted": True}
+        )
+        assert refused.status_code == 409 and "dobrany" in refused.json()["detail"]
+        assert client.delete(f"/api/frames/{frame_id}/inks").status_code == 409
+        assert client.get(f"/api/frames/{frame_id}").json()["calibrated_at"]
+        freed = client.patch(f"/api/frames/{frame_id}", json={"manner": ""}).json()
+        assert not freed["look_kept"]
         assert client.delete(f"/api/frames/{frame_id}/inks").status_code == 200
 
         assert client.get("/api/frames/nobody").status_code == 404

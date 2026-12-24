@@ -2591,6 +2591,10 @@ actor DemoBackend: FrameBackend {
     private var extraAsked: [String: [String]] = [:]
     private var extraChart: Set<String> = []
     private var extraRead: Set<String> = []
+    /// `-demoFramesLook YES`: that frame's look was found by eye and is
+    /// kept with it (screenshots of its inks' page with nothing to
+    /// measure, `-screen extra-inks`).
+    private static let framesLook = UserDefaults.standard.bool(forKey: "demoFramesLook")
 
     private static func demoExtra(name: String, upright: Bool = false, fit: String = "fit") -> ExtraFrame {
         ExtraFrame(
@@ -2637,13 +2641,16 @@ actor DemoBackend: FrameBackend {
             lastChangeAt: formatter.string(from: .now.addingTimeInterval(-3 * 3600)),
             nextChangeAt: next.map { formatter.string(from: $0) }, nextWakeAt: next.map { formatter.string(from: $0) },
             seen: seen, missed: false, batteryLow: false, batteryLevel: 74,
-            calibratedAt: extraRead.contains(frame.id) ? formatter.string(from: .now) : nil,
+            calibratedAt: extraRead.contains(frame.id)
+                ? formatter.string(from: .now)
+                : Self.framesLook ? formatter.string(from: .now.addingTimeInterval(-3 * 86400)) : nil,
             inksMixedRead: extraRead.contains(frame.id),
             inks: [
                 InkSwatch(name: "black", rgb: [33, 42, 57]), InkSwatch(name: "white", rgb: [192, 192, 197]),
                 InkSwatch(name: "yellow", rgb: [207, 191, 33]), InkSwatch(name: "red", rgb: [163, 33, 44]),
                 InkSwatch(name: "blue", rgb: [7, 87, 173]), InkSwatch(name: "green", rgb: [78, 107, 88]),
             ],
+            lookKept: Self.framesLook,
             lastError: nil
         )
     }

@@ -264,8 +264,10 @@ struct ExtraLookSection: View {
                     HStack(spacing: 12) {
                         FrameInkDots(inks: view.inks)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(bound: "Kalibracja farb").foregroundStyle(Theme.ink)
-                            Text(bound: view.calibratedAt == nil ? "farby producenta" : "farby zmierzone skanem")
+                            Text(bound: view.lookKept == true ? "Farby" : "Kalibracja farb").foregroundStyle(Theme.ink)
+                            Text(bound: view.lookKept == true
+                                ? "wygląd dobrany do nich, bez nowego pomiaru"
+                                : view.calibratedAt == nil ? "farby producenta" : "farby zmierzone skanem")
                                 .font(.caption)
                                 .foregroundStyle(Theme.inkSoft)
                         }

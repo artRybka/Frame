@@ -8,6 +8,12 @@ import SwiftUI
 /// in it by its markers), its inks read from that at once. The
 /// photograph is never a work of his. The pictures are then made for the
 /// inks as they are, not as their maker names them.
+///
+/// A frame whose look was found by his eye (the server's `look_kept`)
+/// has that look for the inks it has: the page shows them and offers
+/// neither a new measure nor the maker's inks (Mateusz 2026-12-24 08:35
+/// UTC, of the three buttons here: "Może je usuń? Bo chyba mogą popsuć
+/// całą kalibrację."). The server refuses both then, whoever asks.
 struct ExtraFrameInksSheet: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
@@ -26,9 +32,13 @@ struct ExtraFrameInksSheet: View {
                 VStack(alignment: .leading, spacing: 22) {
                     if let view {
                         now(view)
-                        step(1, "Pokaż planszę barw na ramce") { first(view) }
-                        step(2, "Zeskanuj planszę") { second(view) }
-                        if view.calibratedAt != nil { after(view) }
+                        if view.lookKept == true {
+                            kept(view)
+                        } else {
+                            step(1, "Pokaż planszę barw na ramce") { first(view) }
+                            step(2, "Zeskanuj planszę") { second(view) }
+                            if view.calibratedAt != nil { after(view) }
+                        }
                     }
                 }
                 .pageWidth()
@@ -37,7 +47,7 @@ struct ExtraFrameInksSheet: View {
                 .padding(.bottom, 40)
             }
             .paperPage()
-            .navigationTitle("Kalibracja farb")
+            .navigationTitle(view?.lookKept == true ? "Farby" : "Kalibracja farb")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
@@ -69,6 +79,22 @@ struct ExtraFrameInksSheet: View {
                         .font(.caption)
                         .foregroundStyle(Theme.inkSoft)
                 }
+            }
+        }
+    }
+
+    /// In place of the steps where the frame's look is kept: why there
+    /// is nothing to measure, and the way back to the works should its
+    /// chart still be on it.
+    private func kept(_ view: ExtraFrameView) -> some View {
+        Card {
+            NoticeRow(
+                icon: "lock", color: Theme.inkSoft,
+                text: "Wygląd obrazów na tej ramce jest dobrany na oko do tych farb. Nowy pomiar albo powrót do farb producenta przesunąłby wszystkie barwy, dlatego kalibracja jest tu wyłączona."
+            )
+            if view.currentWhat == "chart" || view.waitingWhat == "chart" {
+                Button("Wróć do dzieł") { Task { await model.extraFrameChart(view, on: false) } }
+                    .buttonStyle(SecondaryButtonStyle())
             }
         }
     }

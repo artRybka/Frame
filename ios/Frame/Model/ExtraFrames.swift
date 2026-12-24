@@ -116,6 +116,11 @@ struct ExtraFrameView: Codable, Hashable, Identifiable, Sendable {
     /// are no longer his to switch to.
     var inksMixedRead: Bool?
     var inks: [InkSwatch]
+    /// Its look was found by his eye for the inks it has (the server's
+    /// `look_kept`, `ExtraFrames.settled`): "Kalibracja farb" shows the
+    /// inks and offers nothing that would change them. nil: a server
+    /// that does not say.
+    var lookKept: Bool?
     var lastError: String?
 
     var id: String { frame.id }

@@ -249,7 +249,7 @@ struct ExtraFramePage: View {
         if model.isOwner {
             Button { showingInks = true } label: { tile }
                 .buttonStyle(.plain)
-                .accessibilityHint("Otwiera kalibrację farb tej ramki")
+                .accessibilityHint(view.lookKept == true ? "Pokazuje farby tej ramki" : "Otwiera kalibrację farb tej ramki")
         } else {
             tile
         }
