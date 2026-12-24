@@ -239,12 +239,13 @@ struct InkjoyAccountRow: View {
                     .onSubmit(save)
                 Button(action: save) {
                     HStack {
-                        Text(bound: "Zapisz i sprawdź")
+                        Text(bound: "Zapisz i sprawdź").labelButtonType()
                         if saving { ProgressView() }
                     }
                 }
                 .buttonStyle(ActionButtonStyle(wide: false, compact: true))
                 .disabled(!ready)
+                .opacity(ready || saving ? 1 : 0.45)
                 Text(bound: "To samo konto co w aplikacji InkJoy. Zostaje na Twoim serwerze, aplikacja nigdy nie pokaże hasła.")
                     .font(.caption)
                     .foregroundStyle(Theme.inkSoft)
