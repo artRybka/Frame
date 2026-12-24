@@ -169,6 +169,29 @@ Firmware offline dla 13,3″ to `firmware_offline_epd13.bin` ze strony producent
 pisany pod `0x10000` razem z `0xE000` (0x2000 × 0xFF, żeby ruszył app0), bez
 kasowania reszty; partycja certyfikatów `0x3B0000` zostaje.
 
+## Kolejne ramki: InkJoy Muse 13,3″
+
+Trzecia ramka Mateusza (2026-12-24: „Mam jeszcze ramkę InkJoy.”, „13,3””).
+Panel Spectra 6 S133E6, natywnie 1200 × 1600 (pion), bateria 5000 mAh. Sama
+o nic nie pyta: obraz **wysyła** jej chmura producenta, a chmurze nasz serwer
+przez [oficjalne API](https://openapi.inkjoyframe.com). Kod:
+`frames/inkjoy.py` (konto i API), `frames/push.py` (wysyłanie). Kolejka,
+godziny, kadr i rysowanie są wspólne z OpenPaper (`Kind.pushed`). Wszystko
+poniżej jest z dokumentacji producenta i z notatek innych właścicieli; na
+ramce Mateusza jeszcze nic nie sprawdzone (EXPERIMENTS I1–I5).
+
+| Co | Jak |
+|---|---|
+| Odpowiedzi API | Zawsze `{code, msg, data}`, `code` 0 = udało się, także przy HTTP 200. |
+| Konto | `POST /api/v1/auth/login` (e-mail, hasło) daje token do `Authorization: Bearer`. Drugie logowanie unieważnia pierwszy token, więc pytania idą po jednym, a przy odrzuconym tokenie serwer loguje się ponownie raz. Hasło wpisuje się tylko w aplikacji (Konfiguracja → Kolejne ramki), serwer sprawdza je logowaniem przed zapisaniem i nigdy nie odsyła. Hasło, które przestało działać, nie jest próbowane w kółko. |
+| Ramki | `GET /api/v1/devices`: rozmiar, `status` (`ONLINE`, `OFFLINE`, `SLEEPING`, `SHUTDOWN`), `orientation` (0, 90, 180, 270), a w `currentStatus` bateria 0–100, ładowanie, sygnał Wi-Fi i firmware. Serwer pyta co 10 min, a gdy ma obraz do wysłania, co minutę (co 3 min, gdy ramki nie ma w sieci). |
+| Obraz | `POST /api/v1/devices/{id}/publish`, formularz z plikiem PNG i `timezone`; bez `adjust` plik musi mieć rozmiar panelu. Wysyłamy zawsze natywny pion 1200 × 1600, dla ramki leżącej obrócony o ćwierć obrotu. Ustawień orientacji w chmurze nie zmieniamy. |
+| Kto rozkłada barwy | Domyślnie chmura InkJoy z obrazu w pełnych barwach. `dots` w ustawieniach ramki: nasz raster w czystych barwach farb. Czy chmura zostawia go bez zmian, producent nie pisze; pokazuje to `POST /api/frames/{id}/halves` („Porównaj na ramce”): lewa połowa dzieła w pełnych barwach, prawa w naszym rastrze. |
+| Potwierdzenie | `GET /api/v1/devices/playCheck/{id}/{numer}`: `SUCCESS` i `displayStatus` `END` znaczą, że obraz jest na ekranie. Starsze ramki nie podają `displayStatus`, wtedy wystarcza `SUCCESS` po 3 min. `FAILED` przychodzi po 40 s bez odpowiedzi i może się jeszcze odwołać, więc serwer czeka 4 min i dopiero wysyła ponownie (po 1, 5, 15 i 60 min). |
+| Limit | Kod 10011 „try again in N seconds”: inni zmierzyli około 50 obrazów na dobę na ramkę. Serwer odczekuje podany czas. |
+| Ramka poza siecią | Dzieło, którego jeszcze nie pokazała, czeka na nią, a kolejka nie biegnie dalej. |
+| Pokaz w aplikacji InkJoy | Aktywny harmonogram albo pokaz slajdów na tej ramce zastępowałby nasze obrazy: trzeba go wyłączyć. |
+
 ## Źródła
 
 - [johanneswilm/ha-emdx](https://github.com/johanneswilm/ha-emdx): integracja HA, zweryfikowana na EM32DX z firmware S-RSEDWWC-1050.1.

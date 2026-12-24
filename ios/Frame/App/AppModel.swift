@@ -68,6 +68,10 @@ final class AppModel {
     /// The further frames (`ExtraFrames.swift`): none on a server that
     /// knows none.
     var extraFrames: [ExtraFrameView] = []
+    /// His account at InkJoy and the frames on it (Konfiguracja → Kolejne
+    /// ramki); nil on a server before it.
+    var inkjoyAccount: InkjoyAccount?
+    var inkjoyDevices: [InkjoyDevice] = []
     /// A work to be cropped for a further frame's shape ("Kadruj dla tej
     /// ramki", `ExtraCropButton`): the root shows the crop screen, then
     /// clears it.
@@ -421,6 +425,8 @@ final class AppModel {
         displayProgress = nil
         settings = nil
         extraFrames = []
+        inkjoyAccount = nil
+        inkjoyDevices = []
         panelConfig = nil
         panelApp = nil
         libraryStorage = nil

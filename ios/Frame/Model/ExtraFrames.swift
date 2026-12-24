@@ -49,6 +49,10 @@ struct ExtraFrame: Codable, Hashable, Identifiable, Sendable {
     /// The button on its back shows the next work.
     var buttonNext: Bool
     var look: InkLook
+    /// Of a frame its maker's cloud sends pictures to: which of the
+    /// account's it is, and whether the server dithers them (else the cloud).
+    var deviceId: String? = nil
+    var dots: Bool? = nil
     /// No longer gone by nor offered (the inks are their plain fields',
     /// 1.145.627): what the server still keeps of a frame.
     var inksMixed: Bool?
@@ -67,6 +71,10 @@ struct ExtraSeen: Codable, Hashable, Sendable {
     var wakeup: String?
     var rssi: Int?
     var orientation: Int?
+    /// What its maker's cloud says of a frame it speaks for: its battery
+    /// (0-100) and "ONLINE", "OFFLINE", "SLEEPING" or "SHUTDOWN".
+    var battery: Int? = nil
+    var link: String? = nil
 }
 
 /// One of a frame's inks as it looks (`frames.models.InkSwatch`).
@@ -81,6 +89,11 @@ struct ExtraFrameView: Codable, Hashable, Identifiable, Sendable {
     var kindName: String
     /// The address to give the frame; "" for everyone but the owner.
     var url: String
+    /// The server sends it its pictures through its maker's cloud (an
+    /// InkJoy): it has no address, no wakes and no button of ours.
+    var pushed: Bool? = nil
+    /// What it is to show was sent and is not on it yet.
+    var sending: Bool? = nil
     var width: Int
     var height: Int
     /// Its panel's short side in millimetres; nil from a server before it.
@@ -119,6 +132,7 @@ struct ExtraFrameView: Codable, Hashable, Identifiable, Sendable {
     var lastError: String?
 
     var id: String { frame.id }
+    var isPushed: Bool { pushed == true }
     var aspect: Double { height > 0 ? Double(width) / Double(height) : 4.0 / 3.0 }
 
     /// What the frame shows, about as its inks show it, `width` px wide;
@@ -161,9 +175,56 @@ struct ExtraFrameView: Codable, Hashable, Identifiable, Sendable {
 /// "Dodaj ramkę" (`frames.models.NewFrame`).
 struct NewExtraFrame: Codable, Sendable {
     var name: String
-    var kind = "openpaper-l"
+    var kind = ExtraFrameKind.openPaper.rawValue
     var upright = false
+    var flipped: Bool? = nil
     var playlistId: Int?
+    /// The frame on its maker's account (an InkJoy).
+    var deviceId: String? = nil
+}
+
+/// The kinds of further frames the app can add (`frames/kinds.py`).
+enum ExtraFrameKind: String, CaseIterable, Sendable {
+    case openPaper = "openpaper-l"
+    case inkJoy = "inkjoy-13"
+
+    var title: String {
+        switch self {
+        case .openPaper: "OpenPaper L (13,3″)"
+        case .inkJoy: "InkJoy Muse (13,3″)"
+        }
+    }
+}
+
+/// His account at InkJoy as the server keeps it: never its password.
+struct InkjoyAccount: Codable, Hashable, Sendable {
+    var email: String?
+    /// The kept password is no longer accepted.
+    var refused: Bool
+}
+
+struct InkjoyAccountUpdate: Encodable, Sendable {
+    var email: String
+    var password: String
+}
+
+/// A frame on that account (`inkjoy_api.DeviceView`).
+struct InkjoyDevice: Codable, Hashable, Identifiable, Sendable {
+    var id: String
+    var name: String
+    /// nil: of a size the server does not know.
+    var kind: String?
+    var width: Int
+    var height: Int
+    var status: String
+    var battery: Int?
+    /// How it hangs, as InkJoy's own app has it.
+    var upright: Bool
+    var flipped: Bool
+    /// The further frame it is already.
+    var frameId: String?
+
+    var canBeAdded: Bool { kind != nil && frameId == nil }
 }
 
 /// What the app changes of a further frame: only what is given
@@ -184,6 +245,7 @@ struct ExtraFrameUpdate: Codable, Sendable {
     var photo: ExtraShow?
     var buttonNext: Bool?
     var look: InkLook?
+    var dots: Bool?
     var inksMixed: Bool?
 
     /// What turns `old` into `new`.
@@ -205,6 +267,7 @@ struct ExtraFrameUpdate: Codable, Sendable {
         if new.photo != old.photo { update.photo = new.photo }
         if new.buttonNext != old.buttonNext { update.buttonNext = new.buttonNext }
         if new.look != old.look { update.look = new.look }
+        if new.dots != old.dots { update.dots = new.dots }
         if new.inksMixed != old.inksMixed { update.inksMixed = new.inksMixed }
         return update
     }
@@ -216,6 +279,11 @@ enum ExtraFrameState {
     /// Its batteries' tile: the ring's level, and the line under it.
     static func batteryNote(_ view: ExtraFrameView) -> String {
         guard let seen = view.seen else { return "ramka jeszcze się nie odezwała" }
+        if view.isPushed {
+            if seen.charging == true { return "ładuje się" }
+            guard seen.battery != nil else { return "brak odczytu" }
+            return view.batteryLow ? "naładuj ją wkrótce" : "na baterii"
+        }
         if seen.usb == true { return seen.charging == true ? "ładuje się" : "na kablu USB" }
         guard let millivolts = seen.batteryMv else { return "brak odczytu" }
         let volts = (Double(millivolts) / 1000).formatted(.number.precision(.fractionLength(2)).locale(Locale(identifier: "pl_PL")))
@@ -269,15 +337,40 @@ enum ExtraFrameState {
     /// The one sentence on what the frame does, on its page.
     static func sentence(_ view: ExtraFrameView) -> String {
         if view.seen == nil { return "Czeka na pierwsze połączenie" }
+        if view.isPushed { return linked(view) }
         if empty(view) { return "Baterie wyczerpane · obraz się nie zmienia" }
         if view.missed { return "Nie odezwała się o swojej porze" }
         if let wake = When.at(view.nextWakeAt) { return "Śpi · pobudka \(wake)" }
         return "Śpi · obudzi ją przycisk z tyłu"
     }
 
+    /// Of a frame its pictures are sent to: what its maker's cloud says.
+    private static func linked(_ view: ExtraFrameView) -> String {
+        switch view.seen?.link {
+        case "SHUTDOWN": return "Wyłączona"
+        case "SLEEPING": return "Śpi"
+        case "ONLINE" where !view.missed: return view.sending == true ? "Obraz jest w drodze" : "Połączona"
+        default: return "Brak połączenia z ramką"
+        }
+    }
+
+    /// What stands in a work's place where the frame shows none.
+    static func withoutWork(_ view: ExtraFrameView) -> String {
+        switch view.currentWhat {
+        case "chart": "Plansza barw"
+        case "trial": view.isPushed ? "Próba barw" : "Próba wyglądu"
+        default: "Jeszcze nic"
+        }
+    }
+
     /// The same in its block on Ramka: when its picture changes.
     static func blockSentence(_ view: ExtraFrameView) -> String {
         if view.seen == nil { return "Czeka na pierwsze połączenie" }
+        if view.isPushed {
+            guard view.seen?.link == "ONLINE", !view.missed, view.sending != true,
+                  let change = When.schedule(view.nextChangeAt) else { return linked(view) }
+            return "Zmiana \(change)"
+        }
         if empty(view) { return "Baterie wyczerpane" }
         if view.missed { return "Nie odezwała się o swojej porze" }
         if let change = When.schedule(view.nextChangeAt) { return "Śpi · zmiana \(change)" }
@@ -286,6 +379,10 @@ enum ExtraFrameState {
 
     /// What waits for the frame to wake, in words; nil: nothing does.
     static func waiting(_ view: ExtraFrameView) -> String? {
+        if view.isPushed {
+            guard view.waitingWhat != nil else { return nil }
+            return view.waiting.map { "Czeka na wysłanie: \($0.shownTitle)" } ?? "Czeka na wysłanie: nowy obraz"
+        }
         switch view.waitingWhat {
         case "chart": return "Czeka na pobudkę: plansza barw"
         case .some:

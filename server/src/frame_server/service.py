@@ -53,6 +53,7 @@ from .daily import Daily
 from .device import MdcClient, MdcConnectionError, MdcError, wol
 from .drawn import DrawnSheets
 from .frames import ExtraFrames
+from .frames.inkjoy import Cloud
 from .holders import Holders
 from .imaging import Palette, RenderSettings, get_palette, render, render_multi
 from .imaging.cut import same_picture
@@ -297,6 +298,7 @@ class FrameService:
         self.player = Player(self)
         # Further frames (OpenPaper): each a line of its own, nothing of this one's.
         self.frames = ExtraFrames(self)
+        self.inkjoy = Cloud(self.library)
         # "Today" is the frame's day, not the container's clock's (local.py).
         local.follow(_zone_of(weakref.ref(self)))
         #: Originals of Favourites and manual/album playlists, always here.

@@ -2583,21 +2583,28 @@ actor DemoBackend: FrameBackend {
     private var extra: [ExtraFrame] = DemoBackend.framesDemo
         ? [DemoBackend.demoExtra(
             name: "Kuchnia", upright: UserDefaults.standard.bool(forKey: "demoFramesUpright"),
-            fit: UserDefaults.standard.string(forKey: "demoFramesFit") ?? "fit"
+            fit: UserDefaults.standard.string(forKey: "demoFramesFit") ?? "fit",
+            kind: UserDefaults.standard.bool(forKey: "demoInkjoy") ? .inkJoy : .openPaper
         )] : []
+    /// `-demoInkjoy YES`: that frame is an InkJoy, and the account is known.
+    private var inkjoyEmail: String? =
+        UserDefaults.standard.bool(forKey: "demoInkjoy") ? "ala@example.com" : nil
+    /// InkJoys that show the comparison of the two ways of dots.
+    private var extraCompared: Set<String> = []
     /// What each shows, what waits for it and its line, by its id.
     private var extraShown: [String: String] = [:]
     private var extraWaiting: [String: String] = [:]
     private var extraAsked: [String: [String]] = [:]
 
-    private static func demoExtra(name: String, upright: Bool = false, fit: String = "fit") -> ExtraFrame {
+    private static func demoExtra(name: String, upright: Bool = false, fit: String = "fit", kind: ExtraFrameKind = .openPaper
+    ) -> ExtraFrame {
         ExtraFrame(
-            id: "demo-\(UUID().uuidString.prefix(6).lowercased())", token: "demo", kind: "openpaper-l", name: name,
+            id: "demo-\(UUID().uuidString.prefix(6).lowercased())", token: "demo", kind: kind.rawValue, name: name,
             createdAt: ISO8601DateFormatter().string(from: .now), playlistId: nil, changeTimes: ["07:00"],
             changeEveryDays: 1, checkEveryHours: 0, shuffle: true, avoidRepeatDays: 14, upright: upright,
             flipped: false, art: ExtraShow(fit: fit, mat: "white", margin: 0.05, label: false),
             photo: ExtraShow(fit: "fill", mat: "white", margin: 0.05, label: false), buttonNext: true,
-            look: InkLook(), inksMixed: false
+            look: InkLook(), deviceId: kind == .inkJoy ? "demo-1" : nil, dots: false, inksMixed: false
         )
     }
 
@@ -2616,7 +2623,12 @@ actor DemoBackend: FrameBackend {
                 after: .now, matching: DateComponents(hour: parts[0], minute: parts[1]), matchingPolicy: .nextTime
             )
         }.min()
-        let seen = ExtraSeen(
+        let pushed = frame.kind == ExtraFrameKind.inkJoy.rawValue
+        let compared = extraCompared.contains(frame.id)
+        let seen = pushed ? ExtraSeen(
+            at: formatter.string(from: .now), status: 200, charging: false, firmware: "1.4.2", rssi: -58,
+            orientation: 0, battery: 74, link: "ONLINE"
+        ) : ExtraSeen(
             at: formatter.string(from: .now.addingTimeInterval(-3 * 3600)), status: 200, batteryMv: 5480, usb: false,
             charging: false, firmware: "0.1.54", display: "epd13", wakeup: "timer", rssi: -58, orientation: 1
         )
@@ -2625,14 +2637,16 @@ actor DemoBackend: FrameBackend {
         // known before the first is asked, or the bare work came for it.
         shared.extras[frame.id] = frame
         return ExtraFrameView(
-            frame: frame, kindName: "OpenPaper L", url: "http://192.168.1.20:8099/op/demo.bmp",
+            frame: frame, kindName: pushed ? "InkJoy Muse 13,3″" : "OpenPaper L",
+            url: pushed ? "" : "http://192.168.1.20:8099/op/demo.bmp", pushed: pushed, sending: false,
             width: frame.upright ? 1200 : 1600, height: frame.upright ? 1600 : 1200, shortMm: 202.8,
-            current: summary(shown), currentWhat: "work", picture: shown,
+            current: compared ? nil : summary(shown), currentWhat: compared ? "trial" : "work", picture: shown,
             takenAt: formatter.string(from: .now.addingTimeInterval(-3 * 3600)),
             waiting: summary(waiting), waitingWhat: waiting == nil ? nil : "work", waitingPicture: waiting,
             upcoming: upcoming.compactMap { summary($0) }, queued: extraAsked[frame.id] ?? [],
             lastChangeAt: formatter.string(from: .now.addingTimeInterval(-3 * 3600)),
-            nextChangeAt: next.map { formatter.string(from: $0) }, nextWakeAt: next.map { formatter.string(from: $0) },
+            nextChangeAt: next.map { formatter.string(from: $0) },
+            nextWakeAt: pushed ? nil : next.map { formatter.string(from: $0) },
             seen: seen, missed: false, batteryLow: false, batteryLevel: 74,
             calibratedAt: nil, inksMixedRead: false,
             inks: [
@@ -2654,7 +2668,10 @@ actor DemoBackend: FrameBackend {
     func extraFrame(id: String) async throws -> ExtraFrameView { extraView(try extraFrameNamed(id)) }
 
     func addExtraFrame(_ new: NewExtraFrame) async throws -> ExtraFrameView {
-        var frame = Self.demoExtra(name: new.name, upright: new.upright)
+        var frame = Self.demoExtra(
+            name: new.name, upright: new.upright, kind: ExtraFrameKind(rawValue: new.kind) ?? .openPaper
+        )
+        frame.deviceId = new.deviceId
         frame.playlistId = new.playlistId
         extra.append(frame)
         return extraView(frame)
@@ -2677,6 +2694,7 @@ actor DemoBackend: FrameBackend {
         if let photo = update.photo { frame.photo = photo }
         if let button = update.buttonNext { frame.buttonNext = button }
         if let look = update.look { frame.look = look }
+        if let dots = update.dots { frame.dots = dots }
         if let mixed = update.inksMixed { frame.inksMixed = mixed }
         extra[index] = frame
         return extraView(frame)
@@ -2684,6 +2702,35 @@ actor DemoBackend: FrameBackend {
 
     func removeExtraFrame(id: String) async throws {
         extra.removeAll { $0.id == id }
+    }
+
+    func compareDotsOnExtraFrame(id: String, on: Bool) async throws -> ExtraFrameView {
+        let frame = try extraFrameNamed(id)
+        if on { extraCompared.insert(id) } else { extraCompared.remove(id) }
+        return extraView(frame)
+    }
+
+    func inkjoyAccount() async throws -> InkjoyAccount { InkjoyAccount(email: inkjoyEmail, refused: false) }
+
+    func saveInkjoyAccount(_ update: InkjoyAccountUpdate) async throws -> InkjoyAccount {
+        inkjoyEmail = update.email
+        return try await inkjoyAccount()
+    }
+
+    func deleteInkjoyAccount() async throws -> InkjoyAccount {
+        inkjoyEmail = nil
+        return try await inkjoyAccount()
+    }
+
+    func inkjoyDevices() async throws -> [InkjoyDevice] {
+        guard inkjoyEmail != nil else { return [] }
+        return [("demo-1", "Salon", true), ("demo-2", "Gabinet", false)].map { id, name, upright in
+            InkjoyDevice(
+                id: id, name: name, kind: ExtraFrameKind.inkJoy.rawValue, width: 1200, height: 1600,
+                status: "ONLINE", battery: 74, upright: upright, flipped: false,
+                frameId: extra.first { $0.deviceId == id }?.id
+            )
+        }
     }
 
     func showOnExtraFrame(id: String, itemID: String, now: Bool) async throws -> ExtraFrameView {

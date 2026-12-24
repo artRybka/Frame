@@ -571,6 +571,25 @@ def opening(
     return float(low)
 
 
+def as_panel(canvas: np.ndarray, kind: Kind, flipped: bool = False) -> np.ndarray:
+    """A canvas (indices, or a picture) turned from the way it is looked at
+    to the way the panel's controller reads it."""
+    out = canvas
+    if (out.shape[1], out.shape[0]) != kind.native:
+        out = np.rot90(out, k=1)
+    if (out.shape[1], out.shape[0]) != kind.native:
+        raise ValueError(f"a canvas of {canvas.shape} is not this panel's")
+    if flipped:
+        out = np.rot90(out, k=2)
+    return np.ascontiguousarray(out)
+
+
+def png(picture: np.ndarray) -> bytes:
+    out = io.BytesIO()
+    Image.fromarray(picture).save(out, "PNG")
+    return out.getvalue()
+
+
 @dataclass
 class Inked:
     #: The canvas as it is looked at: indices into ``palette``.
@@ -584,17 +603,29 @@ class Inked:
         across the panel is turned a quarter to the left, the way the
         maker's own page turns a landscape picture; ``flipped``: the frame
         hangs the other way up."""
-        out = self.indices
-        if (out.shape[1], out.shape[0]) != kind.native:
-            out = np.rot90(out, k=1)
-        if (out.shape[1], out.shape[0]) != kind.native:
-            raise ValueError(f"a canvas of {self.indices.shape} is not this panel's")
-        if flipped:
-            out = np.rot90(out, k=2)
-        return np.ascontiguousarray(out)
+        return as_panel(self.indices, kind, flipped)
 
     def file(self, kind: Kind, flipped: bool = False) -> bytes:
         return bmp.encode(self.panel(kind, flipped), self.palette)
+
+    def sent(self, kind: Kind, flipped: bool = False, dots: bool = False) -> bytes:
+        """The picture for a frame whose maker's cloud dithers what it is
+        sent (``Kind.pushed``), a PNG the panel's own way round: in its own
+        colours, or (``dots``) dithered here, in the inks' pure colours."""
+        return png(as_panel(self.dotted() if dots else self.original, kind, flipped))
+
+    def dotted(self) -> np.ndarray:
+        """The canvas in the inks' pure colours."""
+        return self.palette.device_u8()[self.indices]
+
+    def halves(self, kind: Kind, flipped: bool = False) -> bytes:
+        """As :meth:`sent`, the left half in its own colours and the right
+        one dithered here: whether the cloud leaves ready dots alone, and
+        whose look better, is seen on the frame itself."""
+        both = self.original.copy()
+        middle = both.shape[1] // 2
+        both[:, middle:] = self.dotted()[:, middle:]
+        return png(as_panel(both, kind, flipped))
 
     def original_jpeg(self, quality: int = 88) -> bytes:
         out = io.BytesIO()

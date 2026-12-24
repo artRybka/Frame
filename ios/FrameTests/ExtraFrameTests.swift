@@ -140,6 +140,66 @@ final class ExtraFrameTests: XCTestCase {
         XCTAssertEqual(ExtraFrameUpdate.from(old, to: new).playlistId, 9)
     }
 
+    /// An InkJoy: its pictures are sent to it, so nothing is said of an
+    /// address, wakes or a button, and its battery is a share, not volts.
+    func testAFrameItsPicturesAreSentTo() throws {
+        var object = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(Self.json.utf8)) as? [String: Any])
+        object["pushed"] = true
+        object["sending"] = false
+        object["url"] = ""
+        object["battery_level"] = 83
+        object["seen"] = [
+            "at": "2026-12-24T11:00:00Z", "status": 200, "battery": 83, "link": "ONLINE", "charging": false,
+            "rssi": -60, "firmware": "1.4.2", "orientation": 0,
+        ] as [String: Any]
+        var frame = try XCTUnwrap(object["frame"] as? [String: Any])
+        frame["kind"] = "inkjoy-13"
+        frame["device_id"] = "d1"
+        frame["dots"] = false
+        object["frame"] = frame
+        var view = try LiveBackend.decoder().decode(
+            ExtraFrameView.self, from: JSONSerialization.data(withJSONObject: object)
+        )
+        XCTAssertTrue(view.isPushed)
+        XCTAssertEqual(view.frame.deviceId, "d1")
+        XCTAssertEqual(ExtraFrameState.batteryNote(view), "na baterii")
+        XCTAssertEqual(ExtraFrameState.sentence(view), "Połączona")
+        XCTAssertTrue(ExtraFrameState.blockSentence(view).hasPrefix("Zmiana "))
+        XCTAssertFalse(AppModel.extraWakeNote(view).contains("przycisk"))
+        view.sending = true
+        XCTAssertEqual(ExtraFrameState.blockSentence(view), "Obraz jest w drodze")
+        view.seen?.link = "OFFLINE"
+        XCTAssertEqual(ExtraFrameState.sentence(view), "Brak połączenia z ramką")
+        view.currentWhat = "trial"
+        XCTAssertEqual(ExtraFrameState.withoutWork(view), "Próba barw")
+        var ours = view.frame
+        ours.dots = true
+        let sent = try JSONSerialization.jsonObject(
+            with: LiveBackend.encoder().encode(ExtraFrameUpdate.from(view.frame, to: ours))
+        ) as? [String: Any]
+        XCTAssertEqual(Set(sent?.keys.map { $0 } ?? []), ["dots"])
+    }
+
+    /// The account, the frames on it, one of them added once.
+    func testTheDemoAddsAnInkJoyFromItsAccount() async throws {
+        let demo = DemoBackend()
+        let account = try await demo.saveInkjoyAccount(InkjoyAccountUpdate(email: "ala@example.com", password: "x"))
+        XCTAssertEqual(account.email, "ala@example.com")
+        let found = try await demo.inkjoyDevices()
+        let device = try XCTUnwrap(found.first)
+        XCTAssertTrue(device.canBeAdded)
+        let view = try await demo.addExtraFrame(
+            NewExtraFrame(name: "Salon", kind: "inkjoy-13", upright: true, deviceId: device.id)
+        )
+        XCTAssertTrue(view.isPushed)
+        XCTAssertTrue(view.url.isEmpty)
+        let after = try await demo.inkjoyDevices()
+        let again = try XCTUnwrap(after.first)
+        XCTAssertFalse(again.canBeAdded)
+        let compared = try await demo.compareDotsOnExtraFrame(id: view.id, on: true)
+        XCTAssertEqual(compared.currentWhat, "trial")
+    }
+
     func testWhatIsSaidOfAFrame() throws {
         var view = try view()
         XCTAssertEqual(ExtraFrameState.arcs(view.seen?.rssi), 3)

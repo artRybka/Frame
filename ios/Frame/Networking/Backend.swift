@@ -451,6 +451,13 @@ protocol FrameBackend: Sendable {
     func addExtraFrame(_ new: NewExtraFrame) async throws -> ExtraFrameView
     func updateExtraFrame(id: String, _ update: ExtraFrameUpdate) async throws -> ExtraFrameView
     func removeExtraFrame(id: String) async throws
+    /// The work on an InkJoy by halves, its maker's cloud's dots and ours.
+    func compareDotsOnExtraFrame(id: String, on: Bool) async throws -> ExtraFrameView
+    /// His InkJoy account (the owner's): checked by a login before it is kept.
+    func inkjoyAccount() async throws -> InkjoyAccount
+    func saveInkjoyAccount(_ update: InkjoyAccountUpdate) async throws -> InkjoyAccount
+    func deleteInkjoyAccount() async throws -> InkjoyAccount
+    func inkjoyDevices() async throws -> [InkjoyDevice]
     /// A work on a further frame: at its next wake (`now`), or next in
     /// its line at its change.
     func showOnExtraFrame(id: String, itemID: String, now: Bool) async throws -> ExtraFrameView

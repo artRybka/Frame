@@ -23,7 +23,7 @@ import random
 import secrets
 import shutil
 import threading
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, time, timedelta
 from email.utils import format_datetime
@@ -103,8 +103,16 @@ BATTERY_FULL = 6000
 #: A frame is late once its wake is this long past, and its clock's leave.
 LATE = timedelta(minutes=30)
 LATE_SHARE = 0.06
+#: Batteries, 0-100, of a frame its maker's cloud speaks for: low from here.
+PUSHED_LOW = 15
 SHOWN_KEPT = 4000
 HISTORY_KEPT = 60
+#: A drawn picture's files: the panel's, the framed picture in its own
+#: colours, and what is sent to a frame that is sent its pictures.
+SUFFIXES = ("bmp", "jpg", "png")
+#: A trial of whose dots look better, the maker's cloud's or ours: the work
+#: by halves (``Inked.halves``).
+HALVES = "halves"
 #: A scan of the chart is looked for among this many of his newest works.
 CHART_AMONG = 8
 #: The scan the frame's inks were last read from, in its folder.
@@ -325,6 +333,11 @@ class ExtraFrames:
     def add(self, new: NewFrame) -> ExtraFrame:
         if new.kind not in KINDS:
             raise ValueError(f"no such kind of frame: {new.kind}")
+        if KINDS[new.kind].pushed:
+            if not new.device_id:
+                raise ValueError("wybierz ramkę z konta InkJoy")
+            if any(frame.device_id == new.device_id for frame in self.all()):
+                raise ValueError("ta ramka jest już dodana")
         with self._lock:
             frames = self._load()
             frame = ExtraFrame(
@@ -333,6 +346,8 @@ class ExtraFrames:
                 kind=new.kind,
                 name=new.name,
                 upright=new.upright,
+                flipped=new.flipped,
+                device_id=new.device_id if KINDS[new.kind].pushed else "",
                 playlist_id=new.playlist_id,
                 created_at=_iso(utcnow()),
             )
@@ -359,6 +374,19 @@ class ExtraFrames:
         _write(self.file(frame.id, which), made.file(self.kind(frame), frame.flipped))
         _write(self.file(frame.id, which, "jpg"), made.original_jpeg())
 
+    def _sent(
+        self, frame: ExtraFrame, made: inked.Inked, what: str, manners: Sequence[str]
+    ) -> bytes | None:
+        """What is sent to the frame of a picture drawn for it; None of one
+        that fetches the panel's file itself. A chart or a trial of manners
+        is our own dots, or it says nothing."""
+        kind = self.kind(frame)
+        if not kind.pushed:
+            return None
+        if what == "trial" and tuple(manners) == (HALVES,):
+            return made.halves(kind, frame.flipped)
+        return made.sent(kind, frame.flipped, frame.dots or what != "work")
+
     def update(self, frame_id: str, update: FrameUpdate) -> ExtraFrame | None:
         """The frame with ``update``; a change of how its pictures look
         has the current one drawn again, to be shown when it next asks."""
@@ -374,7 +402,9 @@ class ExtraFrames:
             self._load()[frame_id] = new
             self._save()
             state = self.state(frame_id)
-            looks = ("upright", "flipped", "art", "photo", "look", "grade", "manner", "tint")
+            looks = ["upright", "flipped", "art", "photo", "dots"]
+            if self._dithered(new):
+                looks += ["look", "grade", "manner", "tint"]
             if any(getattr(old, k) != getattr(new, k) for k in looks):
                 self._again(new, state)
             elif (old.playlist_id, old.shuffle) != (new.playlist_id, new.shuffle):
@@ -389,6 +419,10 @@ class ExtraFrames:
                 state.next_change_at = _iso(next_change(max(base, utcnow()), new, self._tz()))
             self._keep(frame_id)
             return new
+
+    def _dithered(self, frame: ExtraFrame) -> bool:
+        """Its pictures are dithered here, to its inks and its look."""
+        return frame.dots or not self.kind(frame).pushed
 
     def _again(self, frame: ExtraFrame, state: FrameState) -> None:
         """What the frame shows is drawn again as its settings now say."""
@@ -421,7 +455,7 @@ class ExtraFrames:
         if back and ahead.item_id and ahead.what == "work" and ahead.item_id not in state.queue:
             state.queue.insert(0, ahead.item_id)
         state.ahead = None
-        for suffix in ("bmp", "jpg"):
+        for suffix in SUFFIXES:
             self.file(frame_id, "next", suffix).unlink(missing_ok=True)
 
     def remove(self, frame_id: str) -> bool:
@@ -572,6 +606,9 @@ class ExtraFrames:
         file = bmp.encode(table[codes], kind.palette)  # the head as we write it
         seen = io.BytesIO()
         self._as_seen(frame, codes).save(seen, "JPEG", quality=88)
+        nominal = np.zeros((16, 3), dtype=np.uint8)
+        nominal[[bmp.INK_CODES[name] for name in kind.palette.names]] = kind.palette.device_u8()
+        sent = inked.png(nominal[codes]) if kind.pushed else None
         with self._lock:
             if self.get(frame_id) is None:
                 return False
@@ -584,6 +621,8 @@ class ExtraFrames:
             state.version += 1  # a drawing begun before it is not put in its place
             _write(self.file(frame_id, "next"), file)
             _write(self.file(frame_id, "next", "jpg"), seen.getvalue())
+            if sent is not None:
+                _write(self.file(frame_id, "next", "png"), sent)
             state.ahead = Drawn(
                 what="trial",
                 given=True,
@@ -625,7 +664,7 @@ class ExtraFrames:
         now = now or utcnow()
         with self._lock:
             frame = self.by_token(token)
-            if frame is None:
+            if frame is None or self.kind(frame).pushed:
                 return None
             state = self.state(frame.id)
             if state.current is None or not self.file(frame.id, "current").is_file():
@@ -712,6 +751,55 @@ class ExtraFrames:
         )
         return answer
 
+    # -- the frame is sent its picture (push.py) ----------------------------------
+
+    def turn(self, frame_id: str, now: datetime) -> tuple[FrameState, bool] | None:
+        """The state of a frame that is sent its pictures, the next one put
+        in place where its hour has come, and whether it was; None: no such
+        frame."""
+        with self._lock:
+            frame = self.get(frame_id)
+            if frame is None:
+                return None
+            state = self.state(frame_id)
+            current, ahead = state.current, state.ahead
+            missed = (
+                current is not None
+                and current.what != "notice"
+                and current.taken_at is None
+                and not (ahead is not None and ahead.now)
+            )
+            changed = False
+            if not missed:
+                said = Seen(at=_iso(now))
+                changed = self._change_if_due(frame, state, said, now, timedelta(0))
+            due_at = _parse(state.next_change_at)
+            if missed and due_at is not None and now >= due_at:
+                # The frame is away and has not shown its last work yet:
+                # that one still comes, and the line does not run on.
+                state.next_change_at = _iso(next_change(now, frame, self._tz()))
+                self._keep(frame_id)
+            if changed:
+                state.sending = None
+                self._keep(frame_id)
+            return state.model_copy(deep=True), changed
+
+    def note(self, frame_id: str, change: Callable[[FrameState], None]) -> None:
+        """The frame's state changed and kept, if there still is one."""
+        with self._lock:
+            if self.get(frame_id) is not None:
+                change(self.state(frame_id))
+                self._keep(frame_id)
+
+    def to_send(self, frame_id: str, etag: str) -> bytes | None:
+        """The current picture as it is sent, if it still is ``etag``."""
+        with self._lock:
+            current = self.state(frame_id).current if self.get(frame_id) else None
+            path = self.file(frame_id, "current", "png")
+            if current is None or current.etag != etag or not path.is_file():
+                return None
+            return path.read_bytes()
+
     def _learn_clock(self, frame: ExtraFrame, state: FrameState, seen: Seen, now: datetime) -> None:
         slept_at = _parse(state.slept_at)
         if seen.wakeup != "timer" or not state.slept or slept_at is None:
@@ -736,13 +824,18 @@ class ExtraFrames:
         state.clock = learnt
 
     def _change_if_due(
-        self, frame: ExtraFrame, state: FrameState, seen: Seen, now: datetime
+        self,
+        frame: ExtraFrame,
+        state: FrameState,
+        seen: Seen,
+        now: datetime,
+        soon: timedelta = SOON,
     ) -> bool:
         ahead, current = state.ahead, state.current
         if ahead is None or not self.file(frame.id, "next").is_file():
             return False
         due_at = _parse(state.next_change_at)
-        due = due_at is None or now >= due_at - SOON
+        due = due_at is None or now >= due_at - soon
         # Its button (or a shake): the next work, of a frame that showed one.
         pressed = (
             frame.button_next
@@ -758,7 +851,7 @@ class ExtraFrames:
         if ahead.item_id is not None and not self._showable(ahead.item_id):
             self._drop_ahead(frame.id, state, back=False)
             return False
-        for suffix in ("bmp", "jpg"):
+        for suffix in SUFFIXES:
             source = self.file(frame.id, "next", suffix)
             if source.is_file():
                 source.replace(self.file(frame.id, "current", suffix))
@@ -1091,13 +1184,14 @@ class ExtraFrames:
                 # Drawn the way of an earlier release: what the frame shows
                 # and what waits for it are drawn again, as after a change
                 # of its look.
-                if state.current is not None or state.ahead is not None:
+                if self._dithered(frame) and (state.current is not None or state.ahead is not None):
                     self._again(frame, state)
                 shown = state.current
                 if (
                     state.way < inked.TRIAL_FIRST <= inked.WAY
                     and not frame.manner
                     and not state.chart
+                    and self._dithered(frame)
                 ):
                     # The update that brings manners to try: the work it
                     # shows in four of them first, the work itself at its
@@ -1162,6 +1256,9 @@ class ExtraFrames:
                 palette = self.kind(frame).palette  # the chart is read against the maker's
                 made = chart.draw(self.canvas(frame), palette)
                 title = "Plansza barw"
+            elif manners == (HALVES,):
+                made = self.render(frame, item)
+                title = "Próba barw"
             elif what == "trial":
                 made = self.render(frame, item, manners, beside)
                 title = "Próba wyglądu"
@@ -1182,6 +1279,7 @@ class ExtraFrames:
                 return False
             return None if item is not None else False  # the next of the line
         data = made.file(self.kind(frame), frame.flipped)
+        sent = self._sent(frame, made, what, manners)
         with self._lock:
             now_frame = self.get(frame_id)
             state = self.state(frame_id)
@@ -1198,7 +1296,9 @@ class ExtraFrames:
                 return None
             _write(self.file(frame_id, "next"), data)
             _write(self.file(frame_id, "next", "jpg"), made.original_jpeg())
-            digest = hashlib.sha256(data).hexdigest()[:20]
+            if sent is not None:
+                _write(self.file(frame_id, "next", "png"), sent)
+            digest = hashlib.sha256(sent or data).hexdigest()[:20]
             trying = what == "trial"
             state.ahead = Drawn(
                 item_id=item.id if item is not None and not trying else None,
@@ -1213,9 +1313,10 @@ class ExtraFrames:
                 state.chart = False
             if trying:
                 state.trial = None
-            state.last_error = None
+            if state.sending is None:  # what is said of a picture on its way stays
+                state.last_error = None
             self._keep(frame_id)
-        if what == "trial":
+        if what == "trial" and manners != (HALVES,):
             log.info(
                 "frame %s: a trial of %s drawn (%s), waits for it",
                 frame.name,
@@ -1487,10 +1588,21 @@ class ExtraFrames:
         if seen is not None and seen.battery_mv is not None and not seen.usb:
             share = (seen.battery_mv - BATTERY_EMPTY) / (BATTERY_FULL - BATTERY_EMPTY)
             level = round(100 * min(max(share, 0.0), 1.0))
+        kind = self.kind(frame)
+        missed = wake is not None and now > wake + leave
+        if kind.pushed:
+            # Its maker's cloud says how it is; nothing is known of wakes.
+            level = seen.battery if seen is not None else None
+            low = level is not None and level <= PUSHED_LOW and not (seen and seen.charging)
+            away = _parse(seen.at) if seen is not None else None
+            asleep = seen is not None and seen.link == "SLEEPING"
+            missed = away is not None and not asleep and now > away + LATE
         return FrameView(
             frame=frame,
-            kind_name=self.kind(frame).name,
-            url=self.url(frame),
+            kind_name=kind.name,
+            url="" if kind.pushed else self.url(frame),
+            pushed=kind.pushed,
+            sending=kind.pushed and state.sending is not None and state.sending.number is not None,
             width=canvas[0],
             height=canvas[1],
             short_mm=self.kind(frame).short_mm,
@@ -1507,7 +1619,7 @@ class ExtraFrames:
             next_change_at=state.next_change_at,
             next_wake_at=_iso(wake) if wake is not None else None,
             seen=seen,
-            missed=wake is not None and now > wake + leave,
+            missed=missed,
             battery_low=low,
             battery_level=level,
             calibrated_at=self._calibration(frame.id).at(),

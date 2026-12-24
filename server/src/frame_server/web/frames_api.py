@@ -15,8 +15,9 @@ from starlette.concurrency import run_in_threadpool
 
 from ..frames import ExtraFrame, FrameUpdate, FrameView, NewFrame, inked
 from ..frames.chart import ChartError
-from ..frames.extra import Settled, shape
+from ..frames.extra import HALVES, Settled, shape
 from ..frames.models import FrameDrawing, InkSwatch
+from ..frames.push import Sender
 from ..imaging.layout import Crop, Fit, Orientation, fit_area
 from ..library import Item
 from ..library.models import Framing
@@ -66,6 +67,24 @@ async def keep_drawn(svc: FrameService) -> None:
         except Exception:
             log.exception("drawing the further frames' pictures failed")
         await asyncio.sleep(DRAW_EVERY)
+
+
+#: How often the frames that are sent their pictures are gone through: a
+#: look at what is kept, unless one is due, on its way or not heard of for
+#: a while (``frames/push.py``).
+SEND_AFTER = 20.0
+SEND_EVERY = 10.0
+
+
+async def keep_sent(svc: FrameService) -> None:
+    sender = Sender(svc.frames, svc.inkjoy)
+    await asyncio.sleep(SEND_AFTER)
+    while True:
+        try:
+            await run_in_threadpool(sender.step)
+        except Exception:
+            log.exception("sending the further frames' pictures failed")
+        await asyncio.sleep(SEND_EVERY)
 
 
 router = APIRouter(prefix="/api/frames", dependencies=[Depends(require_token)], tags=["frames"])
@@ -259,6 +278,21 @@ async def frame_trial(frame_id: str, body: TrialRequest, svc: Svc, user: Current
     done = await run_in_threadpool(
         svc.frames.show_trial, frame_id, body.manners, body.on, body.items
     )
+    if not done:
+        raise HTTPException(409, "ramka nie pokazuje teraz dzieła")
+    _draw(svc, frame_id)
+    return await _view(svc, frame_id, user)
+
+
+@router.post("/{frame_id}/halves", response_model=FrameView, dependencies=owner)
+async def frame_halves(frame_id: str, body: ChartRequest, svc: Svc, user: CurrentUser) -> FrameView:
+    """The work a frame shows by halves, the left one dithered by its
+    maker's cloud and the right one here, to see whose looks better (kept
+    with ``dots``; ``on`` False: back to the work)."""
+    frame = _frame(svc, frame_id)
+    if not svc.frames.kind(frame).pushed:
+        raise HTTPException(409, "tę ramkę zawsze rysuje serwer")
+    done = await run_in_threadpool(svc.frames.show_trial, frame_id, [HALVES], body.on)
     if not done:
         raise HTTPException(409, "ramka nie pokazuje teraz dzieła")
     _draw(svc, frame_id)
