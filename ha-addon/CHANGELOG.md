@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.145.642
+
+- Ramka Samsung: gdy w ciągu dnia naciśniesz przycisk, wieczorna zmiana nie powinna już rysować tego samego obrazu drugi raz po kilku minutach. Ramka przeczekuje stary budzik (do ok. 15 min dłużej przytomna, tylko w takie dni). Dochodzi budzik zapasowy: jeśli jeden przepadnie, ramka wraca sama następnego dnia, bez przycisku.
+
 ## 1.145.641
 
 - Ramka Samsung: budzik na następną zmianę ustawiany jest od razu po każdym starcie aplikacji. Ramka, która kilka minut po zmianie włączy się drugi raz i szybko zaśnie, nie powinna już zostać bez budzika na następny dzień.

@@ -437,8 +437,9 @@
     }
     if (answer.action === "reboot") return reboot();
     // On the charger: spare alarms, so that unplugged (it sleeps at once,
-    // without the Wi-Fi) the frame wakes by itself (panel_app.py).
-    if (answer.action === "stay" && ep && answer.wake_ms) spare([answer.wake_ms].concat(answer.wakes_ms || []));
+    // without the Wi-Fi) the frame wakes by itself (panel_app.py). On
+    // battery the plan's, while it stays up past an old one still to ring.
+    if (answer.action === "stay" && ep && answer.wake_ms) spare([answer.wake_ms].concat(answer.wakes_ms || [], answer.backup_ms || []));
     // To sleep once the picture is drawn, minutes from now: the alarms at
     // once. A wake drops the panel's alarms, and the panel can go down
     // before sleep() sets them: started again 6-7 min after it had gone to
@@ -446,7 +447,7 @@
     // down without a word, and on 2026-12-21 nothing rang at 21:00.
     // sleep() sets them again by the plan as it is then; two alarms seconds
     // apart are one wake.
-    if (answer.action === "sleep" && ep && answer.wake_ms) spare([answer.wake_ms].concat(answer.wakes_ms || []));
+    if (answer.action === "sleep" && ep && answer.wake_ms) spare([answer.wake_ms].concat(answer.wakes_ms || [], answer.backup_ms || []));
     // The probe only on the charger: "stay" is also a frame kept awake
     // from the iOS app on battery.
     if (answer.action === "stay" && onCharger() && saved("probed") !== CODE) setTimeout(probe, 5000);
@@ -483,7 +484,7 @@
       }
       waits = 0;
       timer = setTimeout(function () {
-        sleep(answer.wake_ms, answer.standby, "plan", answer.wakes_ms);
+        sleep(answer.wake_ms, answer.standby, "plan", answer.wakes_ms, answer.backup_ms);
       }, 2000);
     });
   }
@@ -638,6 +639,11 @@
     });
   }
 
+  function holds(id) {
+    var read = call(function () { return ep.getScheduleWakeupTime(id); });
+    return !!(read.ok && read.value);
+  }
+
   function arm(ms) {
     var now = Date.now();
     setClock();
@@ -645,6 +651,12 @@
     if (armed.indexOf(ms) >= 0) return { ok: true, value: "already set" };
     var shift = panelShift();
     var result = setAlarm(new Date(ms + shift));
+    // Read back: set once more when the panel does not know it.
+    if (result.ok && result.value !== null && !holds(result.value)) {
+      result = setAlarm(new Date(ms + shift));
+      result.again = true;
+      result.held = result.ok && holds(result.value);
+    }
     if (shift) {
       result.shift_s = Math.round(shift / 1000);
       // Its clock read wrong: the right time, as before, is worth a try.
@@ -694,11 +706,11 @@
   }
 
   // Show, let the refresh finish, set the alarm, sleep: in this order.
-  function sleep(wakeMs, standby, why, more) {
+  function sleep(wakeMs, standby, why, more, backupMs) {
     var settle = Math.max(drawnAt + SETTLE_MS, loadedAt + START_SETTLE_MS) - Date.now();
     if (settle > 0) {
       clearTimeout(timer);
-      timer = setTimeout(function () { sleep(wakeMs, standby, why, more); }, settle);
+      timer = setTimeout(function () { sleep(wakeMs, standby, why, more, backupMs); }, settle);
       return;
     }
     if (why === "plan" && Date.now() - plannedAt > PLAN_FRESH_MS) {
@@ -732,6 +744,9 @@
         });
         r.shift_s = r.alarm && r.alarm.shift_s;
       }
+      // One more for the change after: the frame comes back by itself the
+      // next day should this sleep's alarm be lost (2026-12-21).
+      if (backupMs) r.backup = arm(backupMs);
       // An alarm the server does not start the app for (a check with
       // nothing new, one set before a rest) boots the panel cold: it goes
       // back to sleep by itself, sooner than after its usual 20 minutes.

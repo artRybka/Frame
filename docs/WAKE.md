@@ -928,6 +928,16 @@ po zaśnięciu i przy budziku (17.11: 21:10 tego samego wieczoru, budzik na
 ustawieniem zegara ani budzika; serwer tę pierwszą pobudkę zostawia bez
 aplikacji (`PanelApp._refresh_wake`), więc obraz nie jest rysowany drugi raz.
 
+**Stare budziki i budzik zapasowy (2026-12-25):** budzików nie da się
+skasować, a ten sam budzik na 21:00 ustawiony w nocy i po południu ma różne
+godziny według zegara ramki (dłuższy sen, większa poprawka). Starszy dzwonił
+więc kilka minut po zmianie. Serwer pamięta wszystkie ustawione (`set_ms`),
+a przed snem trzyma aplikację przytomną, aż miną te z najbliższych 15 min
+(`PanelApp._hold`), i do nowej minuty przeglądu Samsunga, gdy się zmienia.
+Do każdego snu w trybie oszczędnym dochodzi budzik zapasowy na zmianę po
+następnej (`backup_ms`): zwykle dzwoni razem z budzikiem tamtego dnia, a gdy
+budzik przepadnie, budzi ramkę dzień później, ok. 11 min przed zmianą.
+
 **Odpięcie w trybie oszczędnym (2026-11-04 19:31 UTC):** ostatnie pytanie
 20:31:02 czasu polskiego na zasilaczu, po odpięciu panel od razu w głębokim śnie
 bez słowa do aplikacji (jak w E8). W trybie oszczędnym na zasilaczu nie było
