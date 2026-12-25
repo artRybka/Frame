@@ -705,6 +705,16 @@ uv run mypy src
   `AppModel.extraCrop`); its preview is the framed picture in its own
   colours (`inked.framed`, held to `Inked.original` by a test). What a device showed goes into
   `docs/EXPERIMENTS.md` (P1…, I1…) and `docs/DEVICE_PROTOCOL.md`.
+  A work over the whole of such a frame ("Wypełnij") is cut about its
+  subject as Galeria's full screen cuts it (Mateusz 2026-12-25 13:04 UTC),
+  which is Apple's Vision's to say: the app looks at the works the frames
+  show soon while it is open (`AppModel.aimExtraFrames`, `GET/POST
+  /api/frames/aims`), the server keeps the points by the canvas's shape
+  and the picture they were found on (`frames/aims.py`) and draws what
+  waits again, never what a frame shows. Before a phone looked, the
+  server's own `imaging/interest.py` picks; his own cut goes first. The
+  tiles of a frame's line are the server's (`ExtraFrames.tile`,
+  `FrameView.tiles`): the app does not guess how a work lies on a frame.
   An InkJoy (Mateusz 2026-12-24: "Mam jeszcze ramkę InkJoy", 13.3")
   fetches nothing: it is a further frame whose kind is `pushed`, its line,
   hours and drawing are the others', and the server hands its picture to

@@ -68,6 +68,8 @@ final class AppModel {
     /// The further frames (`ExtraFrames.swift`): none on a server that
     /// knows none.
     var extraFrames: [ExtraFrameView] = []
+    /// Their works are being looked at (`aimExtraFrames`).
+    @ObservationIgnored var aimingExtraFrames = false
     /// His account at InkJoy and the frames on it (Konfiguracja → Kolejne
     /// ramki); nil on a server before it.
     var inkjoyAccount: InkjoyAccount?

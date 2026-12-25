@@ -23,7 +23,7 @@ import random
 import secrets
 import shutil
 import threading
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, time, timedelta
 from email.utils import format_datetime
@@ -36,12 +36,23 @@ from PIL import Image
 
 from ..imaging import brightness
 from ..imaging.color import linear_to_u8
-from ..imaging.layout import Crop, Fit, Orientation, Plan, load_image, resize_linear, resolve_fit
+from ..imaging.interest import interest_of
+from ..imaging.layout import (
+    Crop,
+    Fit,
+    Orientation,
+    Plan,
+    crop_box,
+    load_image,
+    resize_linear,
+    resolve_fit,
+)
 from ..imaging.palette import Palette
 from ..imaging.pipeline import RenderSettings, plan_for
 from ..library import Item, ItemKind, ItemSummary, PlaylistRules, day_picks
 from ..library.models import Framing
 from . import bmp, chart, inked
+from .aims import Aims, Found, Wanted, picture_of
 from .kinds import KINDS, Kind
 from .models import (
     Drawn,
@@ -113,6 +124,11 @@ SUFFIXES = ("bmp", "jpg", "png")
 #: A trial of whose dots look better, the maker's cloud's or ours: the work
 #: by halves (``Inked.halves``).
 HALVES = "halves"
+#: Works the phone is asked to look at in one go (``frames/aims.py``).
+AIMS_ASKED = 24
+#: A cut moved by less than this share of the picture is the same cut: what
+#: waits is not drawn again for it.
+AIM_MOVED = 0.02
 #: A scan of the chart is looked for among this many of his newest works.
 CHART_AMONG = 8
 #: The scan the frame's inks were last read from, in its folder.
@@ -245,6 +261,8 @@ class ExtraFrames:
         self._at_once: set[str] = set()
         self._frames: dict[str, ExtraFrame] | None = None
         self._states: dict[str, FrameState] = {}
+        #: Where the phone found the subject of works that fill a frame.
+        self.aims = Aims(self.folder / "aims.json")
 
     # -- the list -------------------------------------------------------------
 
@@ -1007,6 +1025,36 @@ class ExtraFrames:
             line.append(on_main)
         return line
 
+    def _show(self, frame: ExtraFrame, item: Item, size: tuple[int, int]) -> tuple[Show, Fit]:
+        """How the frame lays out a work like ``item``, and whether one of
+        ``size`` goes over the whole of it or in a passe-partout."""
+        photo = item.kind == ItemKind.PHOTO or item.look is not None
+        show: Show = frame.photo if photo else frame.art
+        fit = Fit(show.fit)
+        if item.look is not None:  # sent once from the camera roll, with its own look
+            look = item.look
+            fit = look.fit
+            show = Show(fit=show.fit, mat=look.mat, margin=look.margin, label=False)
+        if fit == Fit.AUTO:
+            filled = resolve_fit(size, self.canvas(frame), Fit.AUTO) == Fit.FILL
+            fit = Fit.FILL if filled else Fit.FIT
+        return show, fit
+
+    def _aimed(self, item: Item, size: tuple[int, int], canvas: tuple[int, int]) -> Crop | None:
+        """The cut of a work that fills a canvas and that he did not cut
+        himself: about its subject as Galeria cuts it, where a phone found
+        it (``frames/aims.py``), else about what the server finds in its
+        thumbnail (the same for the frame's picture and for its tile in
+        the app). None: no thumbnail here yet."""
+        aspect = canvas[0] / canvas[1]
+        point = self.aims.point(item, shape(canvas))
+        if point is not None:
+            return _within(size, aspect, Crop(x=point[0], y=point[1]))
+        thumb = self.service.images.thumb_path(item)
+        if not thumb.is_file():
+            return None
+        return interest_of(thumb).auto(aspect, [1.0])[0]
+
     def settings_for(
         self, frame: ExtraFrame, item: Item, size: tuple[int, int], own: Framing | None = None
     ) -> RenderSettings:
@@ -1016,14 +1064,9 @@ class ExtraFrames:
         from ..player import caption_for
 
         player = self.service.player
-        photo = item.kind == ItemKind.PHOTO or item.look is not None
-        show: Show = frame.photo if photo else frame.art
-        fit, mat, margin, label = Fit(show.fit), show.mat, show.margin, show.label
-        if item.look is not None:  # sent once from the camera roll, with its own look
-            fit, mat, margin, label = item.look.fit, item.look.mat, item.look.margin, False
         canvas = self.canvas(frame)
-        if fit == Fit.AUTO:
-            fit = Fit.FILL if resolve_fit(size, canvas, Fit.AUTO) == Fit.FILL else Fit.FIT
+        show, fit = self._show(frame, item, size)
+        mat, margin, label = show.mat, show.margin, show.label
         preset = player.preset_for(item, player.settings)
         base = inked.PRESETS.get(preset, inked.PRESETS["painting"]).model_copy(deep=True)
         orientation = Orientation.PORTRAIT if frame.upright else Orientation.LANDSCAPE
@@ -1039,6 +1082,8 @@ class ExtraFrames:
         own = own or Framing()
         main = item.framing.get(orientation.value) or Framing()
         base.layout.crop = own.fill or main.fill
+        if fit == Fit.FILL and base.layout.crop is None:
+            base.layout.crop = self._aimed(item, size, canvas)
         base.layout.fit_crop = own.fit or main.fit
         if label:
             base.caption = caption_for(item, self.service.pl_text.text(item), dated=False)
@@ -1088,6 +1133,155 @@ class ExtraFrames:
         )
         return plan, img.size, settings
 
+    # -- where works are cut about -------------------------------------------
+
+    def _soon(self, frame: ExtraFrame) -> Iterator[str]:
+        """The works the frame is to show, the next one first."""
+        with self._lock:
+            state = self.state(frame.id)
+            ahead = state.ahead.item_id if state.ahead is not None else None
+            first = [i for i in (state.at_once, ahead, *state.requested) if i]
+            queue = list(state.queue)
+        yield from first
+        if frame.playlist_id is None:  # new ones go before the rest of its line
+            yield from (i.id for i in self.service.player.suggestions())
+        yield from queue
+
+    def _unaimed(self, frame: ExtraFrame, item: Item) -> bool:
+        """Whether ``item`` fills the frame and nobody said where it is
+        cut: he did not, no phone looked at it as it is now."""
+        size = (item.width or 0, item.height or 0)
+        if min(size) <= 0:
+            size = (1, 1)
+        canvas = self.canvas(frame)
+        if self._show(frame, item, size)[1] != Fit.FILL:
+            return False
+        orientation = Orientation.PORTRAIT if frame.upright else Orientation.LANDSCAPE
+        kept = (item.framing.get(shape(canvas)), item.framing.get(orientation.value))
+        if any(framing is not None and framing.fill is not None for framing in kept):
+            return False
+        return self.aims.point(item, shape(canvas)) is None
+
+    def wanted(self, item_id: str | None = None) -> list[Wanted]:
+        """The works the phone is to look at (:data:`AIMS_ASKED` of them at
+        most), or ``item_id`` alone, about to be sent to a frame."""
+        library = self.service.library
+        lines = [
+            (frame, iter([item_id] if item_id is not None else self._soon(frame)))
+            for frame in self.all()
+            if "fill" in (frame.art.fit, frame.photo.fit)
+            or "auto" in (frame.art.fit, frame.photo.fit)
+        ]
+        found: dict[str, Wanted] = {}
+        # A work of each frame's line in turn: none waits for another's.
+        while lines and len(found) < AIMS_ASKED:
+            for line in list(lines):
+                frame, ids = line
+                work_id = next(ids, None)
+                if work_id is None:
+                    lines.remove(line)
+                    continue
+                item = library.get(work_id)
+                if item is None or item.excluded or not self._unaimed(frame, item):
+                    continue
+                w, h = self.canvas(frame)
+                asked = found.setdefault(
+                    item.id, Wanted(item_id=item.id, picture=picture_of(item), shapes={})
+                )
+                asked.shapes[shape((w, h))] = w / h
+        return list(found.values())[:AIMS_ASKED]
+
+    def aim(self, some: Iterable[Found]) -> list[str]:
+        """What a phone found, kept. What a frame has waiting of these works
+        is drawn again where its cut moves (the frames with something to
+        draw are the answer); what a frame shows already stays as it is."""
+        library = self.service.library
+        looked = []
+        for found in some:
+            item = library.get(found.item_id)
+            if item is not None and found.picture == picture_of(item):  # else another picture's
+                looked.append((item, found.points))
+        if not looked:
+            return []
+        before = {
+            (frame.id, item.id): self._corner(frame, item)
+            for frame in self.all()
+            for item, _ in looked
+            if self._waits(frame, item.id)
+        }
+        self.aims.keep(looked)
+        draw = []
+        for frame in self.all():
+            moved = [
+                item.id
+                for item, _ in looked
+                if (was := before.get((frame.id, item.id))) is not None
+                and (now := self._corner(frame, item)) is not None
+                and max(abs(a - b) for a, b in zip(was, now, strict=True)) > AIM_MOVED
+            ]
+            with self._lock:
+                drawing = self._drawing.get(frame.id)
+                if drawing is not None and drawing.locked():
+                    # Perhaps of one of these, cut as it was: thrown away,
+                    # and drawn again in its place.
+                    self.state(frame.id).version += 1
+                for item_id in moved:
+                    if self._waits(frame, item_id):
+                        self._redraw_ahead(frame, item_id)
+                        self._keep(frame.id)
+                        draw.append(frame.id)
+        return draw
+
+    def _waits(self, frame: ExtraFrame, item_id: str) -> bool:
+        ahead = self.state(frame.id).ahead
+        return ahead is not None and ahead.what == "work" and ahead.item_id == item_id
+
+    def _corner(self, frame: ExtraFrame, item: Item) -> tuple[float, float] | None:
+        """Where the part of ``item`` over the whole frame begins, as
+        fractions of the work; None: it is not cut by the server."""
+        if not item.width or not item.height:
+            return None
+        size, canvas = (item.width, item.height), self.canvas(frame)
+        layout = self.settings_for(frame, item, size).layout
+        if layout.fit != Fit.FILL or layout.crop is None:
+            return None
+        x, y, _, _ = crop_box(size, canvas[0] / canvas[1], layout.crop)
+        return x / size[0], y / size[1]
+
+    # -- the tiles of its line --------------------------------------------------
+
+    def tile_stamp(self, frame: ExtraFrame, item: Item) -> str:
+        """Changes with whatever changes how ``item`` looks on the frame."""
+        canvas = self.canvas(frame)
+        show = frame.photo if item.kind == ItemKind.PHOTO or item.look is not None else frame.art
+        framing = {key: value.model_dump(mode="json") for key, value in item.framing.items()}
+        said = [
+            shape(canvas),
+            show.model_dump(mode="json"),
+            item.look.model_dump(mode="json") if item.look is not None else None,
+            framing,
+            picture_of(item),
+            self.aims.point(item, shape(canvas)),
+        ]
+        return hashlib.sha256(json.dumps(said, sort_keys=True).encode()).hexdigest()[:12]
+
+    def tile(self, frame: ExtraFrame, item: Item, width: int) -> bytes:
+        """``item`` as it is to lie on the frame, small, for its line in the
+        app (Mateusz 2026-12-25: "pomimo że wybrano opcję „wypełnij” pokazuje
+        się passe-partout na miniaturach"): made of its thumbnail, in its own
+        colours, with no caption (too small to be read)."""
+        img = load_image(self.service.images.ensure_thumb(item))
+        w, h = self.canvas(frame)
+        settings = self.settings_for(frame, item, img.size)
+        settings.caption = None
+        small = (width, max(1, round(width * h / w)))
+        made = Image.fromarray(inked.framed(img, settings, small, self.palette(frame)))
+        out = io.BytesIO()
+        made.save(out, "JPEG", quality=88)
+        return out.getvalue()
+
+    # -- his own cuts ---------------------------------------------------------
+
     def cut(self, frame: ExtraFrame, item: Item, crop: Crop | None) -> Item:
         """``item``'s cut for frames of this one's shape kept (None: back
         to the cut chosen for it), in the way the frame shows it now: over
@@ -1121,15 +1315,22 @@ class ExtraFrames:
         if current is not None and current.what == "work" and current.item_id == item_id:
             self._again(frame, state)
         elif waiting is not None and waiting.what == "work" and waiting.item_id == item_id:
-            state.version += 1
-            self._drop_ahead(frame.id, state, back=False)
-            if waiting.now and state.at_once is None:
-                state.at_once = item_id
-            elif item_id not in state.queue:
-                state.queue.insert(0, item_id)
+            self._redraw_ahead(frame, item_id)
         else:
             return
         self._keep(frame.id)
+
+    def _redraw_ahead(self, frame: ExtraFrame, item_id: str) -> None:
+        """What waits, a picture of ``item_id``, to be drawn again in its
+        place."""
+        state = self.state(frame.id)
+        now = state.ahead is not None and state.ahead.now
+        state.version += 1
+        self._drop_ahead(frame.id, state, back=False)
+        if now and state.at_once is None:
+            state.at_once = item_id
+        elif item_id not in state.queue:
+            state.queue.insert(0, item_id)
 
     def framed(
         self, frame: ExtraFrame, item: Item, own: Framing | None = None, width: int | None = None
@@ -1568,7 +1769,8 @@ class ExtraFrames:
         if ahead is not None and ahead.item_id and not ahead.now:
             line.insert(0, ahead.item_id)
         asked = {i for i in (state.at_once, *state.requested) if i}
-        upcoming = [s for s in (summary(i) for i in [*line, *state.queue][:8]) if s is not None]
+        works = [i for i in map(library.get, [*line, *state.queue][:8]) if i is not None]
+        upcoming = [ItemSummary.of(item) for item in works]
         slept_at = _parse(state.slept_at)
         wake = (
             slept_at + timedelta(seconds=(state.slept or 0) * state.clock)
@@ -1615,6 +1817,7 @@ class ExtraFrames:
             waiting_what=waiting.what if waiting is not None else None,
             waiting_picture=waiting.etag if waiting is not None else None,
             upcoming=upcoming,
+            tiles={item.id: self.tile_stamp(frame, item) for item in works},
             queued=[s.id for s in upcoming if s.id in asked],
             last_change_at=state.last_change_at,
             next_change_at=state.next_change_at,
@@ -1677,6 +1880,14 @@ def shape(canvas: tuple[int, int]) -> str:
     w, h = canvas
     part = math.gcd(w, h) or 1
     return f"{w // part}x{h // part}"
+
+
+def _within(size: tuple[int, int], aspect: float, crop: Crop) -> Crop:
+    """``crop`` with the middle of the part it shows, moved in from the
+    picture's edges, as its place (the app's crop screen starts from it)."""
+    left, top, right, bottom = crop_box(size, aspect, crop)
+    w, h = size
+    return Crop(x=(left + right) / 2 / w, y=(top + bottom) / 2 / h, zoom=crop.zoom)
 
 
 def _tag(frame: ExtraFrame, what: str) -> str:

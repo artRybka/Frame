@@ -19,6 +19,7 @@ from fastapi.testclient import TestClient
 from PIL import Image
 
 from frame_server.frames import ExtraFrame, FrameUpdate, NewFrame, bmp, chart, inked
+from frame_server.frames.aims import Found
 from frame_server.frames.extra import (
     BACK_FOR_IT,
     BACK_STEPS,
@@ -2472,3 +2473,112 @@ def test_the_test_pattern_is_the_chart_and_ramps_drawn_whole() -> None:
     whole = given.whole(drawing).settings
     assert (whole.layout.margin, whole.caption, whole.layout.fit) == (0.0, None, Fit.FILL)
     assert drawing.settings.caption == "A work's own"
+
+
+# -- where a work that fills a frame is cut about ------------------------------
+
+
+def _filled(service, upright: bool = True) -> ExtraFrame:
+    frame = service.frames.add(NewFrame(name="Kuchnia", upright=upright))
+    service.frames.update(frame.id, FrameUpdate(art=Show(fit="fill")))
+    return service.frames.get(frame.id)
+
+
+def test_a_work_is_cut_about_what_the_phone_found_in_it(service) -> None:
+    work = _halves(service)
+    frames = service.frames
+    frame = _filled(service)
+    frames.add(NewFrame(name="Salon"))  # in a passe-partout: nothing to look for
+    frames.draw(frame.id)
+    (wanted,) = frames.wanted()
+    assert wanted.item_id == work.id and wanted.shapes == {"3x4": 0.75}
+
+    # Which side it is cut to is the phone's to say.
+    for x, red in ((0.05, True), (0.95, False)):
+        frames.aim([Found(item_id=work.id, picture=wanted.picture, points={"3x4": (x, 0.5)})])
+        assert _left_is_red(frames.framed(frame, work)) == red
+        assert _left_is_red(frames.tile(frame, work, 200)) == red
+    plan, _, _ = frames.framing(frame, work)
+    # The middle of the part shown, not the point beside the edge.
+    assert plan.windows[0].crop.x == pytest.approx(1 - 0.75 * 600 / 800 / 2)
+    assert frames.wanted() == [] and frames.wanted(work.id) == []
+
+    # His own cut goes before it, and is back to it when given up.
+    work = frames.cut(frame, work, Crop(x=0.1, y=0.5, zoom=1.0))
+    assert _left_is_red(frames.framed(frame, work))
+    work = frames.cut(frame, work, None)
+    assert not _left_is_red(frames.framed(frame, work))
+
+    # Another picture of the work: what was found on the old one is not gone by.
+    service.library.update(work.id, picture_stamp="another")
+    (again,) = frames.wanted()
+    assert again.picture != wanted.picture
+    frames.aim([Found(item_id=work.id, picture=wanted.picture, points={"3x4": (0.1, 0.5)})])
+    assert len(frames.wanted()) == 1
+
+
+def test_what_waits_is_drawn_again_about_its_subject_and_what_is_shown_stays(service) -> None:
+    work = _halves(service)
+    frames = service.frames
+    frame = _filled(service)
+    frames.draw(frame.id)
+    (wanted,) = frames.wanted()
+
+    def found(x: float) -> list[str]:
+        return frames.aim(
+            [Found(item_id=work.id, picture=wanted.picture, points={"3x4": (x, 0.5)})]
+        )
+
+    found(0.05)
+    frames.show(frame.id, work.id)
+    frames.draw(frame.id)
+    assert _left_is_red(frames.picture(frame.id, "next", inks=False))
+    assert found(0.06) == []  # the same cut
+    assert found(0.95) == [frame.id]
+    frames.draw(frame.id)
+    assert frames.state(frame.id).ahead.now
+    assert not _left_is_red(frames.picture(frame.id, "next", inks=False))
+    _asks(service, frame, NOON)
+    shown = frames.state(frame.id).current
+    assert shown.item_id == work.id
+    assert found(0.05) == [] and frames.state(frame.id).current == shown
+
+
+def test_the_tiles_of_a_frames_line_are_as_it_shows_them(service) -> None:
+    from frame_server.web import create_app
+
+    _halves(service)
+    app = create_app(service.settings)
+    svc = app.state.service
+    with TestClient(app) as client:
+        frame_id = client.post("/api/frames", json={"name": "Kuchnia", "upright": True}).json()[
+            "frame"
+        ]["id"]
+        svc.frames.draw(frame_id)
+        view = client.get(f"/api/frames/{frame_id}").json()
+        work_id = view["upcoming"][0]["id"]
+        stamp = view["tiles"][work_id]
+        base = f"/api/frames/{frame_id}/tile/{work_id}"
+
+        def corner() -> tuple[int, ...]:
+            tile = Image.open(io.BytesIO(client.get(base, params={"width": 240}).content))
+            assert tile.size == (240, 320)
+            return tile.getpixel((120, 5))
+
+        assert min(corner()) > 230  # the passe-partout
+        view = client.patch(f"/api/frames/{frame_id}", json={"art": {"fit": "fill"}}).json()
+        svc.frames.draw(frame_id)
+        view = client.get(f"/api/frames/{frame_id}").json()
+        filled = view["tiles"][work_id]
+        assert filled != stamp
+        assert min(corner()) < 120  # the work itself, to the edge
+
+        (wanted,) = client.get("/api/frames/aims").json()
+        body = [{"item_id": work_id, "picture": wanted["picture"], "points": {"3x4": [0.05, 0.5]}}]
+        assert client.post("/api/frames/aims", json=body).status_code == 204
+        assert client.get("/api/frames/aims").json() == []
+        assert client.get(f"/api/frames/{frame_id}").json()["tiles"][work_id] != filled
+        assert _left_is_red(client.get(base).content)
+        body[0]["points"]["3x4"] = [1.5, 0.5]
+        assert client.post("/api/frames/aims", json=body).status_code == 422
+        assert client.get("/api/frames/nobody/tile/" + work_id).status_code == 404

@@ -8,12 +8,13 @@ import logging
 from typing import Annotated, Literal
 
 import httpx
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request, Response
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field, ValidationError
 from starlette.concurrency import run_in_threadpool
 
 from ..frames import ExtraFrame, FrameUpdate, FrameView, NewFrame, inked
+from ..frames.aims import Found, Wanted
 from ..frames.chart import ChartError
 from ..frames.extra import HALVES, Settled, shape
 from ..frames.models import FrameDrawing, InkSwatch
@@ -178,6 +179,23 @@ async def add_frame(new: NewFrame, svc: Svc, user: CurrentUser) -> FrameView:
     return await _view(svc, frame.id, user)
 
 
+# Where works that fill a frame are cut about, found by the phone as Galeria
+# finds it (``frames/aims.py``). Before the addresses with a frame's id.
+
+
+@router.get("/aims", response_model=list[Wanted], dependencies=sends)
+async def wanted_aims(svc: Svc, item: str | None = None) -> list[Wanted]:
+    """The works the frames show soon that no phone looked at yet, or
+    ``item`` alone where it needs a look before it is sent to a frame."""
+    return await run_in_threadpool(svc.frames.wanted, item)
+
+
+@router.post("/aims", status_code=204, dependencies=sends)
+async def keep_aims(found: Annotated[list[Found], Body(max_length=100)], svc: Svc) -> None:
+    for frame_id in await run_in_threadpool(svc.frames.aim, found):
+        _draw(svc, frame_id)
+
+
 @router.get("/{frame_id}", response_model=FrameView)
 async def get_frame(frame_id: str, svc: Svc, user: CurrentUser) -> FrameView:
     return await _view(svc, frame_id, user)
@@ -248,6 +266,26 @@ async def frame_picture(
     if data is None:
         raise HTTPException(404, "nie ma jeszcze obrazu")
     return Response(content=data, media_type="image/jpeg", headers={"Cache-Control": "no-cache"})
+
+
+@router.get("/{frame_id}/tile/{item_id:item}")
+async def frame_tile(
+    frame_id: str,
+    item_id: str,
+    svc: Svc,
+    width: Annotated[int, Query(ge=64, le=800)] = 400,
+) -> Response:
+    """A work of the frame's line as it is to lie on it: over the whole
+    tile, cut as the frame cuts it, or in its passe-partout. The app adds
+    the work's stamp (``FrameView.tiles``) to the address."""
+    frame = _frame(svc, frame_id)
+    item = await _work(svc, item_id)
+    try:
+        data = await run_in_threadpool(svc.frames.tile, frame, item, width)
+    except (httpx.HTTPError, OSError) as err:
+        raise HTTPException(502, f"image unavailable: {err}") from err
+    headers = {"Cache-Control": "private, max-age=604800"}
+    return Response(content=data, media_type="image/jpeg", headers=headers)
 
 
 @router.post("/{frame_id}/chart", response_model=FrameView, dependencies=owner)

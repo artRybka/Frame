@@ -1,3 +1,4 @@
+import SwiftUI
 import XCTest
 @testable import Frame
 
@@ -66,6 +67,28 @@ final class ExtraFrameTests: XCTestCase {
         guard case .path(let path)? = view.pictureRef(width: 600) else { return XCTFail("no picture") }
         XCTAssertEqual(path, "/api/frames/kuchnia/picture?which=current&width=600&v=a%20b%2Fc")
         XCTAssertNil(view.waitingRef())
+    }
+
+    /// A work of its line is shown as it is to lie on the frame, asked for
+    /// again when that changes; a server before it names no tile.
+    func testATileIsTheWorkAsTheFrameShowsIt() throws {
+        XCTAssertNil(try view().tileRef("smk:a_b/1"))
+        var object = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(Self.json.utf8)) as? [String: Any])
+        object["tiles"] = ["smk:a_b/1": "12ab"]
+        let view = try LiveBackend.decoder().decode(
+            ExtraFrameView.self, from: JSONSerialization.data(withJSONObject: object)
+        )
+        guard case .path(let path)? = view.tileRef("smk:a_b/1") else { return XCTFail("no tile") }
+        XCTAssertEqual(path, "/api/frames/kuchnia/tile/smk:a_b%2F1?width=400&v=12ab")
+    }
+
+    /// Where a work's subject is goes to the server by the frame's shape,
+    /// within the picture.
+    func testAnAimIsKeptByTheFramesShape() {
+        let work = AimWanted(itemId: "aic:1", picture: "ab", shapes: ["3x4": 0.75, "4x3": 4.0 / 3])
+        let found = AimFound(work, shapes: ["3x4", "4x3"], points: [UnitPoint(x: 0.25, y: 0.5), UnitPoint(x: 1.02, y: -0.1)])
+        XCTAssertEqual(found.points, ["3x4": [0.25, 0.5], "4x3": [1, 0]])
+        XCTAssertEqual(found.picture, "ab")
     }
 
     /// A work framed for the frame, for its crop screen: the cut tried

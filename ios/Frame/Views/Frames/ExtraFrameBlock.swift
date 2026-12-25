@@ -161,7 +161,9 @@ struct SmallRing: View {
 }
 
 /// "Następne" of a further frame: its line as thumbnails in the frame's
-/// shape, on the white board its pictures lie on. Held, a work can be
+/// shape, each as it is to lie on the frame: with "Wypełnij" over the
+/// whole of it, about its subject (Mateusz 2026-12-25: "pomimo że wybrano
+/// opcję „wypełnij” pokazuje się passe-partout na miniaturach"). Held, a work can be
 /// shown at the frame's next wake, taken out of the line where it was
 /// added from the app, and has the options of every work (`WorkMenu`).
 struct ExtraFrameLine: View {
@@ -220,10 +222,20 @@ struct ExtraFrameLine: View {
         }
     }
 
-    private func cell(_ item: ItemSummary) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
+    /// The work as the frame shows it; from a server that does not say,
+    /// whole on a white board.
+    @ViewBuilder private func picture(_ item: ItemSummary) -> some View {
+        if let ref = view.tileRef(item.id) {
+            ArtImage(ref: ref, placeholder: item.placeholderColor, maxPixel: 400, crossfade: true)
+        } else {
             ArtImage(ref: .thumb(item.id), placeholder: item.placeholderColor, maxPixel: 400, contentMode: .fit)
                 .padding(min(tile.width, tile.height) * 0.05)
+        }
+    }
+
+    private func cell(_ item: ItemSummary) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            picture(item)
                 .frame(width: tile.width, height: tile.height)
                 .background(Theme.matWhite)
                 .clipShape(RoundedRectangle(cornerRadius: StripTile.radius, style: .continuous))

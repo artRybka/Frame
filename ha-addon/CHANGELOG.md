@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.145.643
+
+- Kolejne ramki (OpenPaper L, InkJoy): miniatury „Następne” robi serwer tak, jak dzieło pokaże ramka, więc przy „Wypełnij” nie mają passe-partout. Dzieło bez własnego kadru „Wypełnij” kadruje na temat, który znajduje iPhone tą samą metodą co pełny ekran Galerii. Potrzebne są nowy serwer i nowa aplikacja.
+
 ## 1.145.642
 
 - Ramka Samsung: gdy w ciągu dnia naciśniesz przycisk, wieczorna zmiana nie powinna już rysować tego samego obrazu drugi raz po kilku minutach. Ramka przeczekuje stary budzik (do ok. 15 min dłużej przytomna, tylko w takie dni). Dochodzi budzik zapasowy: jeśli jeden przepadnie, ramka wraca sama następnego dnia, bez przycisku.
