@@ -2332,6 +2332,7 @@ def test_a_day_like_any_other_does_not_hold_the_frame_up(
         if spare is not None:  # rings with that day's own alarm
             assert abs(spare - answer.wake_ms) < 60_000
         spare = answer.backup_ms
+        assert {answer.wake_ms, spare} <= set(app.state.set_ms)  # both remembered
         _slept(app, answer, now + timedelta(seconds=1))
 
 
