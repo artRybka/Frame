@@ -2643,7 +2643,7 @@ actor DemoBackend: FrameBackend {
             current: compared ? nil : summary(shown), currentWhat: compared ? "trial" : "work", picture: shown,
             takenAt: formatter.string(from: .now.addingTimeInterval(-3 * 3600)),
             waiting: summary(waiting), waitingWhat: waiting == nil ? nil : "work", waitingPicture: waiting,
-            upcoming: upcoming.compactMap { summary($0) }, tiles: extraTiles(frame, upcoming), queued: extraAsked[frame.id] ?? [],
+            upcoming: upcoming.compactMap { summary($0) }, tiles: extraTiles(frame, Array(upcoming)), queued: extraAsked[frame.id] ?? [],
             lastChangeAt: formatter.string(from: .now.addingTimeInterval(-3 * 3600)),
             nextChangeAt: next.map { formatter.string(from: $0) },
             nextWakeAt: pushed ? nil : next.map { formatter.string(from: $0) },
