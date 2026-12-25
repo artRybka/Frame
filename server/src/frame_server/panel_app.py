@@ -914,7 +914,9 @@ class PanelApp:
                 self._holding = True
                 answer.wake_ms, answer.wakes_ms = alarm_ms[0], alarm_ms[1:]
                 answer.backup_ms = backup_ms
-                self._note_set(alarm_ms, backup_ms)
+                state = self.state
+                _note_set(state, alarm_ms, backup_ms)
+                self._save(state)
                 log.info(
                     "the frame stays up until %s: an old alarm or Samsung's refresh is due",
                     hold.isoformat(timespec="seconds"),
@@ -937,7 +939,7 @@ class PanelApp:
         state.self_start = False  # until its "sleep" report says so
         state.refresh_for = None  # likewise
         state.alarm_ms = alarm_ms
-        self._note_set(alarm_ms, backup_ms)
+        _note_set(state, alarm_ms, backup_ms)
         self._save(state)
         return NextAnswer(
             action="sleep",
@@ -1029,7 +1031,7 @@ class PanelApp:
         state.self_start = False  # until its "sleep" report says so
         state.refresh_for = None  # likewise
         state.alarm_ms = self._on_panel([until], now) if until else []
-        self._note_set(state.alarm_ms, None)
+        _note_set(state, state.alarm_ms, None)
         self._save(state)
         return NextAnswer(
             action="sleep",
@@ -1071,12 +1073,6 @@ class PanelApp:
             return None
         gained = _clock_gain(self.state) * (change - last).total_seconds()
         return _ms(change - ALARM_LEAD + timedelta(seconds=gained))
-
-    def _note_set(self, alarm_ms: list[int], backup_ms: int | None) -> None:
-        state = self.state
-        more = [] if backup_ms is None else [backup_ms]
-        state.set_ms = sorted({*state.set_ms, *alarm_ms, *more})
-        self._save(state)
 
     def _forget_rung(self, state: AppState, now: datetime) -> None:
         """Drops the alarms that rang or passed. At a wake the panel's clock
@@ -2204,6 +2200,14 @@ def _next_version(previous: str | None) -> str:
 def _alarms(state: AppState) -> list[datetime]:
     wakes = state.wakes or ([state.wake_at] if state.wake_at else [])
     return [datetime.fromisoformat(w) for w in wakes]
+
+
+def _note_set(state: AppState, alarm_ms: list[int], backup_ms: int | None) -> None:
+    """Remembers the alarms just given. In the caller's own copy of the
+    state: saved apart, the caller's save took them away again (2026-12-26,
+    the spare alarm was missing from what the server knew)."""
+    more = [] if backup_ms is None else [backup_ms]
+    state.set_ms = sorted({*state.set_ms, *alarm_ms, *more})
 
 
 def _still_to_ring(state: AppState, new: list[str], now: datetime) -> list[str]:

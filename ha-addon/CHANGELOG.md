@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.145.644
+
+- Ramka Samsung: serwer pamięta także budzik zapasowy, więc ramka przeczeka i jego, gdy wypadnie tuż po zmianie obrazu.
+
 ## 1.145.643
 
 - Kolejne ramki (OpenPaper L, InkJoy): miniatury „Następne” robi serwer tak, jak dzieło pokaże ramka, więc przy „Wypełnij” nie mają passe-partout. Dzieło bez własnego kadru „Wypełnij” kadruje na temat, który znajduje iPhone tą samą metodą co pełny ekran Galerii. Potrzebne są nowy serwer i nowa aplikacja.
