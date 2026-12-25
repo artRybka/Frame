@@ -7,6 +7,65 @@ extension AppModel {
     /// A failed or cancelled ask keeps what is shown.
     func loadExtraFrames() async {
         if let found = try? await backend.extraFrames() { extraFrames = found }
+        Task(priority: .utility) { await aimExtraFrames() }
+    }
+
+    /// Works that fill a further frame are cut about their subject as
+    /// Galeria cuts them (Mateusz 2026-12-25: "podobnie jak kadruje
+    /// Galeria w podglądzie na pełen ekran"): what Vision sees in them only
+    /// a phone can say, and the frames change with none about. So the works
+    /// they show soon are looked at here while the app is open, a few times
+    /// over, and the server keeps where each is cut.
+    func aimExtraFrames() async {
+        guard !aimingExtraFrames, !isGuest, extraFrames.contains(where: \.fills) else { return }
+        aimingExtraFrames = true
+        defer { aimingExtraFrames = false }
+        var asked: Set<AimWanted> = []
+        for _ in 0 ..< 4 {
+            guard let wanted = try? await backend.wantedAims(itemID: nil) else { return }
+            // What could not be looked at (no thumbnail) is asked for again
+            // each time: the rest of the line is left for another day then.
+            let new = wanted.filter { asked.insert($0).inserted }
+            guard !new.isEmpty, await lookForSubjects(in: new) else { return }
+            if let found = try? await backend.extraFrames() { extraFrames = found }
+        }
+    }
+
+    /// The subjects of `works` found and handed to the server; false:
+    /// nothing was. `priority`: of their thumbnails, after what is on the
+    /// screen unless one is waited for.
+    private func lookForSubjects(in works: [AimWanted], priority: ImageLoader.Priority = .ahead) async -> Bool {
+        var found: [AimFound] = []
+        for work in works {
+            guard !Task.isCancelled else { return false }
+            guard let request = backend.request(for: work.thumbRef),
+                  let image = try? await ImageLoader.shared.image(
+                      for: request, maxPixel: GalleryView.gridPixel, priority: priority
+                  )
+            else { continue }
+            let shapes = work.shapes.sorted { $0.key < $1.key }
+            guard let points = await SubjectFocus.points(in: image, screens: shapes.map { CGFloat($0.value) })
+            else { continue }
+            found.append(AimFound(work, shapes: shapes.map(\.key), points: points))
+        }
+        guard !found.isEmpty else { return false }
+        return (try? await backend.saveAims(found)) != nil
+    }
+
+    /// A work about to be sent to a further frame looked at first, so it is
+    /// drawn once; it is sent all the same when that takes too long.
+    private func aim(_ itemID: String, for frame: ExtraFrameView) async {
+        guard frame.fills else { return }
+        let look = Task { [backend] in
+            guard let wanted = try? await backend.wantedAims(itemID: itemID), !wanted.isEmpty else { return }
+            _ = await lookForSubjects(in: wanted, priority: .high)
+        }
+        let limit = Task {
+            try? await Task.sleep(for: .seconds(3))
+            look.cancel()
+        }
+        await look.value
+        limit.cancel()
     }
 
     func extraFrame(_ id: String) -> ExtraFrameView? {
@@ -48,7 +107,10 @@ extension AppModel {
             let redrawn = old.art != new.art || old.photo != new.photo || old.look != new.look
                 || old.upright != new.upright || old.flipped != new.flipped || old.inksMixed != new.inksMixed
                 || old.dots != new.dots
-            if redrawn { follow(view) }
+            if redrawn {
+                follow(view)
+                Task { await aimExtraFrames() }
+            }
             let when = view.isPushed ? "Serwer zaraz wyśle obraz po nowemu." : "Ramka pokaże obraz po nowemu, gdy się obudzi."
             notices.done("Zapisano", redrawn ? when : nil)
             return true
@@ -155,6 +217,7 @@ extension AppModel {
     /// "Pokaż na …": the work on a further frame at its next wake, or
     /// (`now` false) next in its line.
     func show(itemID: String, on frame: ExtraFrameView, now: Bool = true) async {
+        await aim(itemID, for: frame)
         do {
             let view = try await backend.showOnExtraFrame(id: frame.id, itemID: itemID, now: now)
             keep(view)

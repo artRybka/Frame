@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI
 
 /// How one kind of picture is framed on a further frame (the server's
 /// `frames.models.Show`).
@@ -111,6 +112,9 @@ struct ExtraFrameView: Codable, Hashable, Identifiable, Sendable {
     var waitingWhat: String?
     var waitingPicture: String?
     var upcoming: [ItemSummary]
+    /// Of each of `upcoming`: changes with how it is to lie on the frame
+    /// (`tileRef`); nil from a server before it.
+    var tiles: [String: String]? = nil
     /// Those of `upcoming` added from the app.
     var queued: [String]
     var lastChangeAt: String?
@@ -148,6 +152,19 @@ struct ExtraFrameView: Codable, Hashable, Identifiable, Sendable {
         return .path("/api/frames/\(Self.escaped(frame.id))/picture?which=next&width=\(width)&v=\(Self.query(waitingPicture))")
     }
 
+    /// A work of its line as it is to lie on the frame, made small by the
+    /// server: over the whole tile, cut as the frame cuts it, or in its
+    /// passe-partout. nil from a server that makes none.
+    func tileRef(_ itemID: String, width: Int = 400) -> ImageRef? {
+        guard let stamp = tiles?[itemID] else { return nil }
+        return .path(
+            "/api/frames/\(Self.escaped(frame.id))/tile/\(Self.escaped(itemID))?width=\(width)&v=\(Self.query(stamp))"
+        )
+    }
+
+    /// Works may lie over the whole frame, cut about their subject.
+    var fills: Bool { [frame.art.fit, frame.photo.fit].contains { $0 != "fit" } }
+
     /// A work framed as this frame shows it, in its own colours: what the
     /// crop screen lays its windows over (`ExtraFrameCrop`). `framing`:
     /// cuts to try in place of the kept ones; `version` changes the
@@ -167,8 +184,41 @@ struct ExtraFrameView: Codable, Hashable, Identifiable, Sendable {
         value.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? value
     }
 
-    private static func escaped(_ id: String) -> String {
+    static func escaped(_ id: String) -> String {
         id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed.subtracting(CharacterSet(charactersIn: "/?"))) ?? id
+    }
+}
+
+/// A work the server asks this phone to look at for the further frames
+/// (`frames.aims.Wanted`): its thumbnail as it is now (`picture`), for
+/// frames of these shapes (width to height).
+struct AimWanted: Codable, Hashable, Sendable {
+    var itemId: String
+    var picture: String
+    var shapes: [String: Double]
+
+    /// Asked for by the picture it is: the one this phone kept may be from
+    /// before the work was cut anew.
+    var thumbRef: ImageRef {
+        .path("/api/library/items/\(ExtraFrameView.escaped(itemId))/thumb?v=\(picture)")
+    }
+}
+
+/// Where the subject is in it: fractions from its top left.
+struct AimFound: Codable, Hashable, Sendable {
+    var itemId: String
+    var picture: String
+    var points: [String: [Double]]
+}
+
+extension AimFound {
+    /// `points`: one for each of `shapes`, in their order.
+    init(_ work: AimWanted, shapes: [String], points: [UnitPoint]) {
+        self.init(itemId: work.itemId, picture: work.picture, points: [:])
+        for (shape, point) in zip(shapes, points) {
+            // The server takes fractions of the picture alone.
+            self.points[shape] = [point.x, point.y].map { min(max(Double($0), 0), 1) }
+        }
     }
 }
 

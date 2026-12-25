@@ -2643,7 +2643,7 @@ actor DemoBackend: FrameBackend {
             current: compared ? nil : summary(shown), currentWhat: compared ? "trial" : "work", picture: shown,
             takenAt: formatter.string(from: .now.addingTimeInterval(-3 * 3600)),
             waiting: summary(waiting), waitingWhat: waiting == nil ? nil : "work", waitingPicture: waiting,
-            upcoming: upcoming.compactMap { summary($0) }, queued: extraAsked[frame.id] ?? [],
+            upcoming: upcoming.compactMap { summary($0) }, tiles: extraTiles(frame, upcoming), queued: extraAsked[frame.id] ?? [],
             lastChangeAt: formatter.string(from: .now.addingTimeInterval(-3 * 3600)),
             nextChangeAt: next.map { formatter.string(from: $0) },
             nextWakeAt: pushed ? nil : next.map { formatter.string(from: $0) },
@@ -2656,6 +2656,16 @@ actor DemoBackend: FrameBackend {
             ],
             lastError: nil
         )
+    }
+
+    /// Each work's stamp: how the frame shows it (`ExtraFrameView.tileRef`).
+    private func extraTiles(_ frame: ExtraFrame, _ works: [String]) -> [String: String] {
+        let look = "\(frame.art.fit) \(frame.art.mat) \(frame.art.margin) \(frame.upright)"
+        var tiles: [String: String] = [:]
+        for id in works {
+            tiles[id] = look + " " + String(describing: shared.crops[id]?[Self.extraKey(frame)])
+        }
+        return tiles
     }
 
     private func extraFrameNamed(_ id: String) throws -> ExtraFrame {
@@ -2756,6 +2766,10 @@ actor DemoBackend: FrameBackend {
         return extraView(frame)
     }
 
+    /// The demo cuts through the middle: Vision says nothing on a simulator.
+    func wantedAims(itemID: String?) async throws -> [AimWanted] { [] }
+    func saveAims(_ found: [AimFound]) async throws {}
+
     // MARK: A work's cut for a further frame's shape
 
     private static func extraCanvas(_ frame: ExtraFrame) -> CGSize {
@@ -2820,7 +2834,8 @@ actor DemoBackend: FrameBackend {
     }
 
     /// "/api/frames/<frame>/framing/<work>/preview?framing=…": a work
-    /// framed for a further frame (`ExtraFrameView.cutPreviewRef`), drawn
+    /// framed for a further frame (`ExtraFrameView.cutPreviewRef`; its tile
+    /// in the frame's line too, "/api/frames/<frame>/tile/<work>"), drawn
     /// as the main frame's previews are, on that frame's canvas.
     private nonisolated func extraFramed(_ path: String) -> URL? {
         guard let parts = URLComponents(string: path) else { return nil }
@@ -3205,7 +3220,7 @@ actor DemoBackend: FrameBackend {
             url = Self.sheet(path)
         case let .path(path) where path.hasPrefix("/demo/drawn/"):
             url = DemoStudies.drawnPart(path)
-        case let .path(path) where path.hasPrefix("/api/frames/") && path.contains("/framing/"):
+        case let .path(path) where path.hasPrefix("/api/frames/") && (path.contains("/framing/") || path.contains("/tile/")):
             url = extraFramed(path)
         case let .path(path) where path.hasPrefix("/api/frames/"):
             // A further frame's picture: the work named in "v" (`extraView`).

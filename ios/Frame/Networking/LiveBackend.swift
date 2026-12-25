@@ -1190,6 +1190,18 @@ struct LiveBackend: FrameBackend {
         try await send("/api/frames/\(escape(id))/next", method: "POST")
     }
 
+    func wantedAims(itemID: String?) async throws -> [AimWanted] {
+        do {
+            return try await get("/api/frames/aims", query: itemID.map { [URLQueryItem(name: "item", value: $0)] } ?? [])
+        } catch let BackendError.http(status, _) where status == 404 {
+            return []  // a server that asks for none
+        }
+    }
+
+    func saveAims(_ found: [AimFound]) async throws {
+        try await send("/api/frames/aims", method: "POST", body: found)
+    }
+
     func extraFrameFraming(id: String, itemID: String, automatic: Bool) async throws -> FramingView {
         let query = automatic ? [URLQueryItem(name: "automatic", value: "true")] : []
         return try await get("/api/frames/\(escape(id))/framing/\(escape(itemID))", query: query)

@@ -464,6 +464,10 @@ protocol FrameBackend: Sendable {
     func unqueueOnExtraFrame(id: String, itemID: String) async throws -> ExtraFrameView
     /// The next work of its line at the frame's next wake.
     func nextOnExtraFrame(id: String) async throws -> ExtraFrameView
+    /// The works the further frames show soon that no phone looked at yet
+    /// (`itemID`: that one alone), and where their subjects are.
+    func wantedAims(itemID: String?) async throws -> [AimWanted]
+    func saveAims(_ found: [AimFound]) async throws
     /// How a work is cut on a further frame's own canvas, as `framing`
     /// says it for the main frame's (`automatic`: as it would be with no
     /// cut of that frame's own; nothing changes).

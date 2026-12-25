@@ -116,6 +116,22 @@ actor SubjectFocus {
         return Aim(tall: tall, wide: found.point(wideKey(key + "|subject")) ?? tall)
     }
 
+    /// Where a picture is cut on screens of these shapes (width to height),
+    /// each as `aim` finds it for the phone's: for the further frames
+    /// (`AppModel.aimExtraFrames`), nothing remembered. nil: Vision did not
+    /// look (never a guess, the server would keep it).
+    nonisolated static func points(in image: UIImage, screens: [CGFloat]) async -> [UnitPoint]? {
+        guard let cgImage = image.cgImage else { return nil }
+        return await withCheckedContinuation { continuation in
+            let operation = BlockOperation {
+                let seen = look(at: cgImage)
+                continuation.resume(returning: seen.whole ? screens.map { seen.subject(on: $0) } : nil)
+            }
+            operation.queuePriority = .low  // after what is on the screen
+            queue.addOperation(operation)
+        }
+    }
+
     private nonisolated static func wideKey(_ key: String) -> String { key + "|wide" }
 
     /// Where a point found near Claude's is remembered: apart from the
@@ -187,14 +203,37 @@ actor SubjectFocus {
         return .center
     }
 
+    /// What Vision found in a picture, of all `subject` goes by.
+    private struct Seen {
+        var faces: [CGRect]
+        var figures: [CGRect]
+        var salient: [(box: CGRect, weight: CGFloat)]
+        var heat: Heat?
+        var shape: CGFloat
+        /// Every question was answered (what draws the eye is not, now and
+        /// then on a simulator).
+        var whole: Bool
+
+        func subject(on screen: CGFloat) -> UnitPoint {
+            SubjectFocus.subject(
+                faces: faces, figures: figures, salient: salient, heat: heat, shape: shape, screen: screen
+            )
+        }
+    }
+
     private static func findSubject(in image: UIImage) -> Aim {
         guard let cgImage = image.cgImage else { return .center }
+        let seen = look(at: cgImage)
+        return Aim(tall: seen.subject(on: screen), wide: seen.subject(on: wideScreen))
+    }
+
+    private static func look(at cgImage: CGImage) -> Seen {
         let faces = VNDetectFaceRectanglesRequest()
         let people = VNDetectHumanRectanglesRequest()
         people.upperBodyOnly = false
         let attention = VNGenerateAttentionBasedSaliencyImageRequest()
         let handler = VNImageRequestHandler(cgImage: cgImage, orientation: .up)
-        try? handler.perform([faces, people, attention])
+        let whole = (try? handler.perform([faces, people, attention])) != nil
         let faceBoxes = (faces.results ?? []).filter { $0.confidence > 0.5 }.map { topLeft($0.boundingBox) }
         let figures = (people.results ?? []).filter { $0.confidence > 0.5 }.map { topLeft($0.boundingBox) }
         let salient = (attention.results?.first?.salientObjects ?? [])
@@ -202,12 +241,7 @@ actor SubjectFocus {
             .map { (box: topLeft($0.boundingBox), weight: CGFloat($0.confidence)) }
         let heat = (attention.results?.first).flatMap { Heat($0.pixelBuffer) }
         let shape = CGFloat(cgImage.width) / CGFloat(max(cgImage.height, 1))
-        return Aim(
-            tall: subject(faces: faceBoxes, figures: figures, salient: salient, heat: heat, shape: shape),
-            wide: subject(
-                faces: faceBoxes, figures: figures, salient: salient, heat: heat, shape: shape, screen: wideScreen
-            )
-        )
+        return Seen(faces: faceBoxes, figures: figures, salient: salient, heat: heat, shape: shape, whole: whole)
     }
 
     /// Vision's map of what draws the eye in a picture: the whole picture

@@ -296,6 +296,9 @@ class FrameView(BaseModel):
     #: Changes with the waiting picture, as ``picture`` does.
     waiting_picture: str | None = None
     upcoming: list[ItemSummary] = Field(default_factory=list)
+    #: Of each of ``upcoming``: changes with how it is to lie on the frame
+    #: (its tile, ``GET /api/frames/{id}/tile/{item}``, is asked for again).
+    tiles: dict[str, str] = Field(default_factory=dict)
     #: Those of ``upcoming`` added from the app.
     queued: list[str] = Field(default_factory=list)
     last_change_at: str | None = None
