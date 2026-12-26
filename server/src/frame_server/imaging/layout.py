@@ -504,9 +504,12 @@ def _plan_description(
 #: the text's own scale): the text's narrowest and widest column, the least
 #: strip under a work, and at most how much of the height the text takes
 #: where the work has to be made smaller for it.
-LABEL_LEAST, LABEL_WIDEST = 0.27, 0.5
+LABEL_LEAST, LABEL_WIDEST = 0.3, 0.5
 LABEL_LOW = 0.13
 LABEL_MOST = 0.24
+#: There the text goes under the work only where that leaves the work this
+#: many times larger: beside it there is room for all of the text.
+LABEL_UNDER = 1.4
 #: The title and its credit beside the text where the strip is this many
 #: times the narrowest column wide.
 LABEL_SPLIT = 2.9
@@ -525,8 +528,8 @@ def _plan_work_and_text(
     The work spans the canvas from edge to edge as on the main frame, the
     text beside it at its foot or under it, where that leaves the text its
     room. A work of nearly the canvas's shape is never cut for it: it is
-    made smaller, one margin round it and the text under it or beside it,
-    whichever leaves the work larger."""
+    made smaller, one margin round it and the text beside it, or under it
+    where the work is much larger that way."""
     (iw, ih), (cw, ch) = size, canvas
     short = min(cw, ch)
     ratio = iw / ih
@@ -562,11 +565,11 @@ def _plan_work_and_text(
         main = (0, 0, cw, ph)
         texts = under(u, ph + u, w, strip + u // 2)
         if len(texts) == 1 and (spare := strip - text_height(min(w, widest))) > 0:
-            # A little room to spare is shared round the text; with much of
-            # it the work and its text stand in the middle as one.
-            down = (spare // 2, 0) if spare < ch // 5 else (0, spare // 2)
-            top = ph + u + sum(down)
-            main = (0, down[1], cw, ph)
+            # The text close under the work; with much room to spare the
+            # two stand in the middle as one.
+            down = spare // 2 if spare >= ch // 5 else 0
+            main = (0, down, cw, ph)
+            top = down + ph + u
             texts = (Lettering((u, top, w, ch - top)),)
     else:
         # Beside: the text's narrowest column. Under: as tall as the text
@@ -574,7 +577,7 @@ def _plan_work_and_text(
         bw, bh = _fitted(ratio, cw - least - 3 * u, ch - 2 * u)
         th = min(round(ch * LABEL_MOST), text_height(min(cw - 2 * u, widest)))
         w, h = _fitted(ratio, cw - 2 * u, ch - 3 * u - th)
-        if w * h >= bw * bh:
+        if w * h >= LABEL_UNDER * bw * bh:
             main = ((cw - w) // 2, u, w, h)
             texts = under(main[0], u + h + u, w, th + u // 2)
         else:

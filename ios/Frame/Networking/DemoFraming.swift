@@ -385,7 +385,7 @@ enum DemoFraming {
         let (cw, ch) = (canvas.width, canvas.height)
         let short = min(cw, ch), ratio = size.width / size.height
         let u = (short * Panel.descriptionMargin).rounded()
-        let least = (short * 0.27 * smallFrameText).rounded(), widest = (short * 0.5 * smallFrameText).rounded()
+        let least = (short * 0.3 * smallFrameText).rounded(), widest = (short * 0.5 * smallFrameText).rounded()
         let low = (short * 0.13 * smallFrameText).rounded()
         func under(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat) -> [Lettering] {
             if w < 2.9 * least { return [Lettering(rect: CGRect(x: x, y: y, width: w, height: h))] }
@@ -413,16 +413,15 @@ enum DemoFraming {
             texts = under(u, ph + u, w, below + (u / 2).rounded(.down))
             let spare = below - textHeight(min(w, widest))
             if texts.count == 1, spare > 0 {
-                let half = (spare / 2).rounded(.down), apart = spare < ch / 5
-                main.origin.y = apart ? 0 : half
-                let top = ph + u + half
+                main.origin.y = spare >= ch / 5 ? (spare / 2).rounded(.down) : 0
+                let top = main.maxY + u
                 texts = [Lettering(rect: CGRect(x: u, y: top, width: w, height: ch - top))]
             }
         } else {
             let left = fitted(ratio, cw - least - 3 * u, ch - 2 * u)
             var th = min((ch * 0.24).rounded(), textHeight(min(cw - 2 * u, widest)))
             let over = fitted(ratio, cw - 2 * u, ch - 3 * u - th)
-            if over.width * over.height >= left.width * left.height {
+            if over.width * over.height >= 1.4 * left.width * left.height {
                 main = CGRect(x: ((cw - over.width) / 2).rounded(.down), y: u, width: over.width, height: over.height)
                 texts = under(main.minX, u + over.height + u, over.width, th + (u / 2).rounded(.down))
             } else {
