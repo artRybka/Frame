@@ -162,6 +162,8 @@ class Drawn(BaseModel):
     #: Shown at the frame's next call whatever the hour (sent from the app,
     #: drawn again after a change of how it is framed).
     now: bool = False
+    #: Added from the app, not the frame's own rotation ("W kolejce").
+    asked: bool = False
     #: When the frame first took it.
     taken_at: str | None = None
 
@@ -210,6 +212,12 @@ class FrameState(BaseModel):
     queue: list[str] = Field(default_factory=list)
     #: Added from the app to come next, at the frame's changes.
     requested: list[str] = Field(default_factory=list)
+    #: Taken out of the line by hand: not new to the frame, they come again
+    #: when its rotation is drawn anew.
+    passed: list[str] = Field(default_factory=list)
+    #: The works' own ways on this frame ("Tryb wyświetlania"), over its
+    #: settings'.
+    fits: dict[str, Literal["fit", "fill"]] = Field(default_factory=dict)
     #: Sent from the app to be shown at the frame's next call.
     at_once: str | None = None
     #: The next of the line is to be shown at the frame's next call.
@@ -301,6 +309,11 @@ class FrameView(BaseModel):
     tiles: dict[str, str] = Field(default_factory=dict)
     #: Those of ``upcoming`` added from the app.
     queued: list[str] = Field(default_factory=list)
+    #: What it showed before, the newest first, and when each was put on it.
+    history: list[ItemSummary] = Field(default_factory=list)
+    history_at: dict[str, str] = Field(default_factory=dict)
+    #: Of the works above: their own ways on this frame, where they have one.
+    fits: dict[str, str] = Field(default_factory=dict)
     last_change_at: str | None = None
     next_change_at: str | None = None
     #: When the frame is expected to ask next.
