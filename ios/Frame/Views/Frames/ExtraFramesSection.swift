@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Konfiguracja → Kolejne ramki: the frames beside the main one, and "Dodaj ramkę" (Mateusz 2026-12-20: "dodaj opcję
+/// Konfiguracja → Ramki: every frame, all alike, and "Dodaj ramkę" (Mateusz 2026-12-20: "dodaj opcję
 /// dodawania kolejnych takich ramek").
 struct ExtraFramesSection: View {
     @Environment(AppModel.self) private var model
@@ -25,23 +25,27 @@ struct ExtraFramesSection: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             SectionHeader(
-                title: "Kolejne ramki",
-                subtitle: "Obok ramki głównej, każda z własną kolejką i harmonogramem"
+                title: "Ramki",
+                subtitle: "Każda z własną kolejką i harmonogramem"
             )
-            if !model.extraFrames.isEmpty {
-                VStack(spacing: 0) {
-                    ForEach(Array(model.extraFrames.enumerated()), id: \.element.id) { index, view in
-                        if index > 0 { Divider().padding(.leading, 14) }
-                        NavigationLink(value: ExtraFrameRoute(id: view.id)) { row(view) }
-                            .buttonStyle(.plain)
-                    }
+            VStack(spacing: 0) {
+                NavigationLink(value: FrameSettingsRoute()) {
+                    row(model.frameName(.main), When.schedule(model.player?.nextChangeAt).map { "Zmiana \($0)" })
                 }
-                .background(Theme.card, in: RoundedRectangle(cornerRadius: Theme.corner, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: Theme.corner, style: .continuous)
-                        .strokeBorder(Theme.hairline.opacity(0.7))
-                )
+                .buttonStyle(.plain)
+                ForEach(model.extraFrames) { view in
+                    Divider().padding(.leading, 14)
+                    NavigationLink(value: ExtraFrameRoute(id: view.id)) {
+                        row(model.frameName(view), ExtraFrameState.blockSentence(view))
+                    }
+                    .buttonStyle(.plain)
+                }
             }
+            .background(Theme.card, in: RoundedRectangle(cornerRadius: Theme.corner, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: Theme.corner, style: .continuous)
+                    .strokeBorder(Theme.hairline.opacity(0.7))
+            )
             Card {
                 Text(bound: "Dodaj ramkę").font(.headline).foregroundStyle(Theme.ink)
                 HStack {
@@ -82,7 +86,7 @@ struct ExtraFramesSection: View {
                     .buttonStyle(PrimaryButtonStyle())
                     .disabled(trimmed.isEmpty || adding || !ready)
                     .opacity(trimmed.isEmpty || !ready ? 0.45 : 1)
-                Text(bound: kind == .inkJoy ? "Nasz serwer będzie wysyłał obrazy na ramkę przez chmurę InkJoy, także Twoje zdjęcia, jeśli je na niej pokażesz. Aplikacja InkJoy działa dalej. Ramka główna też działa bez zmian." : "Ramka dostanie własny adres, kolejkę i harmonogram. Na karcie Ramka pojawi się jej blok, a na jej stronie adres do wpisania w ramce. Ramka główna działa dalej bez zmian.")
+                Text(bound: kind == .inkJoy ? "Nasz serwer będzie wysyłał obrazy na ramkę przez chmurę InkJoy, także Twoje zdjęcia, jeśli je na niej pokażesz. Aplikacja InkJoy działa dalej." : "Ramka dostanie własny adres, kolejkę i harmonogram. Pojawi się na karcie Ramka, a na jej stronie adres do wpisania w ramce.")
                     .font(.caption)
                     .foregroundStyle(Theme.inkSoft)
             }
@@ -133,14 +137,16 @@ struct ExtraFramesSection: View {
         }
     }
 
-    private func row(_ view: ExtraFrameView) -> some View {
+    private func row(_ name: String, _ line: String?) -> some View {
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(bound: view.frame.name).foregroundStyle(Theme.ink)
-                Text(bound: "\(view.kindName) · \(ExtraFrameState.blockSentence(view).lowercasedFirst)")
-                    .font(.caption)
-                    .foregroundStyle(Theme.inkSoft)
-                    .lineLimit(1)
+                Text(bound: name).foregroundStyle(Theme.ink)
+                if let line {
+                    Text(bound: line)
+                        .font(.caption)
+                        .foregroundStyle(Theme.inkSoft)
+                        .lineLimit(1)
+                }
             }
             Spacer(minLength: 8)
             Image(systemName: "chevron.right")
@@ -252,12 +258,5 @@ struct InkjoyAccountRow: View {
             }
         }
         .onAppear { if email.isEmpty { email = model.inkjoyAccount?.email ?? "" } }
-    }
-}
-
-extension String {
-    var lowercasedFirst: String {
-        guard let first else { return self }
-        return first.lowercased() + dropFirst()
     }
 }

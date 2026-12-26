@@ -65,8 +65,55 @@ final class ExtraFrameTests: XCTestCase {
     func testThePictureIsAskedForByItsVersion() throws {
         let view = try view()
         guard case .path(let path)? = view.pictureRef(width: 600) else { return XCTFail("no picture") }
-        XCTAssertEqual(path, "/api/frames/kuchnia/picture?which=current&width=600&v=a%20b%2Fc")
+        XCTAssertEqual(path, "/api/frames/kuchnia/picture?which=current&look=own&width=600&v=a%20b%2Fc")
         XCTAssertNil(view.waitingRef())
+    }
+
+    /// The place's name he gave, never the product's; else its number.
+    func testAFrameIsCalledByItsPlaceNeverItsProduct() {
+        XCTAssertEqual(FrameNames.shown("Kuchnia", number: 2), "Kuchnia")
+        XCTAssertEqual(FrameNames.shown(" Salon na dole ", number: 1), "Salon na dole")
+        for name in ["OpenPaper L", "InkJoy Muse 13,3″", "Samsung EM32DX", "", nil] {
+            XCTAssertEqual(FrameNames.shown(name, number: 3), "Ramka 3", name ?? "nil")
+        }
+        XCTAssertEqual(FrameNames.shown(nil, number: 1, alone: true), "Moja ramka")
+    }
+
+    /// A server before a line could be put in order offers no moving.
+    func testAnOlderServersLineIsNotMoved() throws {
+        XCTAssertFalse(try view().arranges)
+        var object = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(Self.json.utf8)) as? [String: Any])
+        object["fits"] = ["a": "fill"]
+        let view = try LiveBackend.decoder().decode(
+            ExtraFrameView.self, from: JSONSerialization.data(withJSONObject: object)
+        )
+        XCTAssertTrue(view.arranges)
+        XCTAssertTrue(view.fills)
+    }
+
+    func testTheDemosLineIsMovedAndAWorkLeavesIt() async throws {
+        let demo = DemoBackend()
+        let frame = try await demo.addExtraFrame(NewExtraFrame(name: "Kuchnia", upright: true))
+        var line = try await demo.extraFrame(id: frame.id).upcoming.map(\.id)
+        XCTAssertGreaterThan(line.count, 2)
+        line.swapAt(0, 1)
+        let moved = try await demo.arrangeOnExtraFrame(id: frame.id, itemIDs: line)
+        XCTAssertEqual(moved.upcoming.map(\.id), line)
+        let own = try await demo.setFitOnExtraFrame(id: frame.id, itemID: line[0], fit: "fill")
+        XCTAssertEqual(own.fits?[line[0]], "fill")
+        let left = try await demo.unqueueOnExtraFrame(id: frame.id, itemID: line[0])
+        XCTAssertFalse(left.upcoming.contains { $0.id == line[0] })
+        XCTAssertEqual(left.upcoming.first?.id, line[1])
+    }
+
+    /// Browsed place by place: back through what it showed, on through its line.
+    func testATimelineGoesBackAndAhead() throws {
+        let items = try JSONDecoder().decode([ItemSummary].self, from: Data("[]".utf8))
+        let line = FrameTimeline(now: nil, history: items, upcoming: items)
+        XCTAssertFalse(line.canGo(1, from: 0))
+        XCTAssertFalse(line.canGo(-1, from: 0))
+        XCTAssertTrue(line.canGo(-1, from: 1))
+        XCTAssertNil(line.browsed(at: 0))
     }
 
     /// A work of its line is shown as it is to lie on the frame, asked for

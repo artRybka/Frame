@@ -2721,3 +2721,38 @@ def test_a_frames_line_over_http(service) -> None:
         assert client.put(f"{base}/fit", json={"item_id": "no:1", "fit": "fit"}).status_code == 404
         nobody = client.put("/api/frames/nobody/queue", json={"item_ids": turned})
         assert nobody.status_code == 404
+
+
+def test_a_line_moved_while_its_next_work_is_drawn_loses_nothing(service, monkeypatch) -> None:
+    frame, line = _in_line(service)
+    frames = service.frames
+    frames.arrange(frame.id, [line[1], line[0], *line[2:]])  # line[1] to be drawn
+    seen: list[list[str]] = []
+    render = frames.render
+
+    def moved(*given, **named):
+        if not seen:
+            seen.append([i.id for i in frames.view(frame, NOON).upcoming])
+            frames.arrange(frame.id, [line[2], line[1], line[0], *line[3:]])
+        elif len(seen) == 1:
+            seen.append([i.id for i in frames.view(frame, NOON).upcoming])
+            frames.unqueue(frame.id, line[2])
+        return render(*given, **named)
+
+    monkeypatch.setattr(frames, "render", moved)
+    assert frames.draw(frame.id)
+    # The one being drawn stands in the line all the while.
+    assert seen == [[line[1], line[0], *line[2:]], [line[2], line[1], line[0], *line[3:]]]
+    assert [i.id for i in frames.view(frame, NOON).upcoming] == [line[1], line[0], *line[3:]]
+
+
+def test_a_line_moved_leaves_what_was_sent_at_once(service) -> None:
+    frame, line = _in_line(service)
+    frames = service.frames
+    frames.show(frame.id, line[4])
+    frames.draw(frame.id)
+    left = [i.id for i in frames.view(frame, NOON).upcoming]
+    frames.arrange(frame.id, [left[1], left[0], *left[2:]])
+    view = frames.view(frame, NOON)
+    assert view.waiting.id == line[4]
+    assert [i.id for i in view.upcoming] == [left[1], left[0], *left[2:]]

@@ -72,6 +72,69 @@ extension AppModel {
         extraFrames.first { $0.id == id }
     }
 
+    // MARK: All the frames alike
+
+    /// Every frame there is, in their order on Ramka.
+    var frameTargets: [FrameTarget] { [.main] + extraFrames.map { .extra($0.id) } }
+
+    func frameName(_ target: FrameTarget) -> String {
+        switch target {
+        case .main:
+            // Before the settings came: as it was called at the last launch.
+            let name = settings == nil ? UserDefaults.standard.string(forKey: Self.mainNameKey) : settings?.name
+            return FrameNames.shown(name, number: 1, alone: extraFrames.isEmpty)
+        case let .extra(id):
+            guard let index = extraFrames.firstIndex(where: { $0.id == id }) else { return "Ramka" }
+            return FrameNames.shown(extraFrames[index].frame.name, number: index + 2)
+        }
+    }
+
+    func frameName(_ view: ExtraFrameView) -> String { frameName(.extra(view.id)) }
+
+    static let mainNameKey = "mainFrameName"
+
+    func rememberMainName() {
+        guard let settings else { return }
+        UserDefaults.standard.set(settings.name, forKey: Self.mainNameKey)
+    }
+
+    /// "Pokaż na ramce": the work there now, or as soon as that frame wakes.
+    func show(itemID: String, on target: FrameTarget) async {
+        switch target {
+        case .main: _ = await show(itemID: itemID, hold: .untilNextChange)
+        case let .extra(id): if let view = extraFrame(id) { await show(itemID: itemID, on: view) }
+        }
+    }
+
+    /// "Dodaj do kolejki": the next one there.
+    func queueNext(itemID: String, on target: FrameTarget) async {
+        switch target {
+        case .main: await queueNext(itemID: itemID)
+        case let .extra(id): if let view = extraFrame(id) { await show(itemID: itemID, on: view, now: false) }
+        }
+    }
+
+    /// "Następne" of a further frame moved with a finger.
+    func arrangeQueue(_ itemIDs: [String], on frame: ExtraFrameView) async {
+        do {
+            keep(try await backend.arrangeOnExtraFrame(id: frame.id, itemIDs: itemIDs))
+        } catch {
+            show(error)
+            await refreshExtraFrame(frame.id)
+        }
+    }
+
+    /// A work's own way on a further frame (nil: as its settings say).
+    func setFit(_ item: ItemSummary, _ fit: String?, on frame: ExtraFrameView) async {
+        do {
+            let view = try await backend.setFitOnExtraFrame(id: frame.id, itemID: item.id, fit: fit)
+            keep(view)
+            if view.waitingWhat != nil || view.current?.id == item.id { follow(view) }
+        } catch { return show(error) }
+        notices.done("„\(item.shownTitle)”: \(fit.map(FrameFit.name) ?? "jak w ustawieniach")")
+        Task { await aimExtraFrames() }
+    }
+
     /// The frame as the server just answered, in its place in the list.
     private func keep(_ view: ExtraFrameView) {
         if let index = extraFrames.firstIndex(where: { $0.id == view.id }) {
@@ -223,11 +286,11 @@ extension AppModel {
             keep(view)
             if now { follow(view) }
             if now, view.isPushed {
-                notices.done("Wysyłam na ramkę „\(frame.frame.name)”", Self.extraWakeNote(view))
+                notices.done("Wysyłam na ramkę „\(frameName(frame))”", Self.extraWakeNote(view))
             } else if now {
-                notices.done("Czeka na ramkę „\(frame.frame.name)”", Self.extraWakeNote(view))
+                notices.done("Czeka na ramkę „\(frameName(frame))”", Self.extraWakeNote(view))
             } else {
-                notices.done("W kolejce ramki „\(frame.frame.name)”")
+                notices.done("W kolejce ramki „\(frameName(frame))”")
             }
         } catch { show(error) }
     }

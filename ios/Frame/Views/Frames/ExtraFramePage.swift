@@ -17,6 +17,8 @@ struct ExtraFramePage: View {
     @State private var newName = ""
     @State private var confirmingRemove = false
     @State private var saving = false
+    /// A work of "Następne" tapped: its card.
+    @State private var opened: String?
     /// `-screen extra-crop` has opened the crop screen (CI screenshots).
     @State private var routed = false
 
@@ -31,7 +33,11 @@ struct ExtraFramePage: View {
                     notices(view)
                     onFrame(view)
                     if !view.upcoming.isEmpty {
-                        ExtraFrameLine(view: view, tile: ExtraFrameLine.large(view))
+                        // Its links by value need no path of this page's.
+                        QueueRow(
+                            target: .extra(view.id), items: view.upcoming, queued: Set(view.queued),
+                            open: { opened = $0 }
+                        )
                     }
                     if model.isOwner, draft != nil {
                         ExtraScheduleSection(frame: binding, pushed: view.isPushed)
@@ -49,6 +55,7 @@ struct ExtraFramePage: View {
             .padding(.bottom, 40)
         }
         .paperPage()
+        .navigationDestination(item: $opened) { ItemDetailView(itemID: $0) }
         .navigationTitle("")
         .serverLinkBadge()
         .toolbar {
@@ -110,6 +117,11 @@ struct ExtraFramePage: View {
         }
     }
 
+    private func startRenaming(_ view: ExtraFrameView) {
+        newName = FrameNames.place(view.frame.name)
+        renaming = true
+    }
+
     private func rename() {
         let name = newName.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty, let frame = view?.frame, name != frame.name else { return }
@@ -138,24 +150,18 @@ struct ExtraFramePage: View {
                 .accessibilityAddTraits(!model.isGuest && view.current != nil ? .isButton : [])
                 .accessibilityHint(Text(!model.isGuest && view.current != nil ? "Otwiera kadrowanie dla tej ramki" : ""))
             VStack(alignment: .leading, spacing: 4) {
-                Eyebrow(view.kindName)
-                Text(bound: view.frame.name)
+                Text(bound: model.frameName(view))
                     .font(.serif(26, weight: .semibold))
                     .foregroundStyle(Theme.ink)
                     .multilineTextAlignment(.leading)
-                    .pressHold(enabled: model.isOwner) {
-                        newName = view.frame.name
-                        renaming = true
-                    }
+                    .pressHold(enabled: model.isOwner) { startRenaming(view) }
                     .accessibilityAction(named: "Zmień nazwę") {
-                        if model.isOwner {
-                            newName = view.frame.name
-                            renaming = true
-                        }
+                        if model.isOwner { startRenaming(view) }
                     }
                 Text(bound: ExtraFrameState.sentence(view))
                     .font(.subheadline)
                     .foregroundStyle(ExtraFrameState.troubled(view) ? Theme.warn : Theme.inkSoft)
+                if model.isOwner, FrameNames.place(view.frame.name).isEmpty { NameFrameButton { startRenaming(view) } }
             }
             Spacer(minLength: 0)
         }
@@ -314,7 +320,7 @@ struct ExtraFramePage: View {
                         ExtraCropButton(frame: view, item: item)
                         Divider()
                     }
-                    WorkMenu(item: item, beside: view.id)
+                    WorkMenu(item: item)
                 }
             } else {
                 Eyebrow("Na ramce")
@@ -358,7 +364,7 @@ struct ExtraFramePage: View {
         Button("Usuń ramkę", systemImage: "trash", role: .destructive) { confirmingRemove = true }
             .buttonStyle(SecondaryButtonStyle())
             .confirmationDialog(
-                "Usunąć ramkę „\(view.frame.name)”?", isPresented: $confirmingRemove, titleVisibility: .visible
+                "Usunąć ramkę „\(model.frameName(view))”?", isPresented: $confirmingRemove, titleVisibility: .visible
             ) {
                 Button("Usuń ramkę", role: .destructive) {
                     Task {

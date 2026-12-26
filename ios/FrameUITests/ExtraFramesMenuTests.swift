@@ -28,7 +28,7 @@ final class ExtraFramesMenuTests: XCTestCase {
         sleep(2)
         shot("1-card")
         show.press(forDuration: 1.2)
-        let entry = app.buttons[Self.entry].firstMatch
+        let entry = app.buttons["Pokaż po obudzeniu"].firstMatch
         XCTAssertTrue(entry.waitForExistence(timeout: 10), "the held button does not offer the further frame")
         sleep(1)
         shot("2-card-held")
@@ -45,15 +45,17 @@ final class ExtraFramesMenuTests: XCTestCase {
         sleep(4)
         shot("4-ramka")
         // A work in the further frame's own line.
-        let next = app.staticTexts["The Poet's Garden"].firstMatch
+        let next = app.collectionViews.element(boundBy: app.collectionViews.count - 1).cells.firstMatch
         if next.waitForExistence(timeout: 10) {
             next.press(forDuration: 1.2)
             XCTAssertTrue(
-                app.buttons["Pokaż przy najbliższej pobudce"].firstMatch.waitForExistence(timeout: 10),
+                app.buttons["Pokaż teraz na ramce"].firstMatch.waitForExistence(timeout: 10),
                 "a work held in the frame's line does not offer its frame"
             )
             XCTAssertFalse(app.buttons[Self.entry].exists, "the frame's own line offers its frame twice")
-            XCTAssertTrue(app.buttons["Dodaj do kolejki ramki głównej"].exists, "the main frame's line is not named there")
+            for option in ["Kadruj dla tej ramki", "Usuń z kolejki"] {
+                XCTAssertTrue(app.buttons[option].exists, "\(option) is missing from the further frame's line")
+            }
             sleep(1)
             shot("5-line-held")
             app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.08)).tap()
@@ -63,7 +65,13 @@ final class ExtraFramesMenuTests: XCTestCase {
         }
         // A work in the main frame's "Następne".
         let window = app.windows.firstMatch
-        window.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.27)).press(forDuration: 1.2)
+        let first = app.collectionViews.firstMatch.cells.firstMatch
+        for _ in 0 ..< 8 where !first.isHittable || first.frame.minY < 120 {
+            window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4))
+                .press(forDuration: 0.05, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7)))
+            sleep(1)
+        }
+        first.press(forDuration: 1.2)
         let entry = app.buttons[Self.entry].firstMatch
         XCTAssertTrue(entry.waitForExistence(timeout: 10), "a work held in \"Następne\" does not offer the further frame")
         sleep(1)

@@ -1639,7 +1639,7 @@ final class AppModel {
         new.name = trimmed.isEmpty ? nil : trimmed
         do {
             settings = try await backend.saveSettings(new)
-            notices.done(new.name.map { "Ramka nazywa się teraz „\($0)”" } ?? "Przywrócono nazwę z ekranu")
+            notices.done(new.name.map { "Ramka nazywa się teraz „\($0)”" } ?? "Usunięto nazwę ramki")
         } catch { show(error) }
     }
 

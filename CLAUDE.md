@@ -668,11 +668,17 @@ uv run mypy src
   to go, the colour is 0.02 off) and the inks nearest each other in
   lightness by a rule (a third of the way at most). A change of how pictures are drawn there raises
   `inked.WAY`: what a frame shows and has waiting is drawn again. A frame that asks without `X-OpenPaper-*` headers is
-  somebody looking: nothing of the frame's state changes. In the app each
-  has a block of its own on "Ramka" under the main frame's "Następne"
-  and a page built as the main frame's (`Views/Frames/`), and wherever a
-  work is sent to the frame a further one can be chosen
-  (`ExtraFramesMenu`). A frame's inks are not measured in the app
+  somebody looking: nothing of the frame's state changes. In the app every
+  frame is alike (Mateusz 2026-12-26 19:59 UTC: "Chciałbym aby wszystkie
+  ramki były traktowane w ten sam sposób", his choice "A: ramki jedna pod
+  drugą"): one whole block under another on "Ramka", made of the same
+  parts (`Views/Now/FrameParts.swift`, `QueueRow`; `NowView` for the main
+  one, `ExtraFrameModule`), a page of its own behind the arrow by its
+  name, and wherever a work is sent to the frame any of them can be chosen
+  (`FramesMenu`, `FrameTarget`). A change of the one block is a change of
+  the other. A frame is called by its place, never by its product
+  (`FrameNames`: "Ramka 2" without one), and its pictures in the app are in
+  the work's own colours (`look=own`), never in its inks'. A frame's inks are not measured in the app
   (Mateusz 2026-12-24 08:35 UTC, of its "Kalibracja farb", where the
   chart was put on the frame, photographed and the maker's inks brought
   back: "Może je usuń? Bo chyba mogą popsuć całą kalibrację."; 08:42,

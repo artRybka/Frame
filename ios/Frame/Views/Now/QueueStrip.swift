@@ -18,6 +18,8 @@ struct QueueStrip: UIViewRepresentable {
     /// Changes when what the tiles show does: only then they are drawn anew.
     let revision: Int
     let menus: [String: UIMenu]
+    /// Off for a server that cannot put this frame's line in order.
+    var movable = true
     let open: (String) -> Void
     /// The pictures in their new order, once one was let go.
     let arranged: ([String]) -> Void
@@ -91,7 +93,9 @@ struct QueueStrip: UIViewRepresentable {
             // down: moved again by hand once UIKit had made room for it, the
             // neighbours went a place too far and came back (a third of a
             // second, either way).
-            source?.reorderingHandlers.canReorderItem = { [weak self] id in self?.strip?.menus[id] != nil }
+            source?.reorderingHandlers.canReorderItem = { [weak self] id in
+                self?.strip?.movable == true && self?.strip?.menus[id] != nil
+            }
             source?.reorderingHandlers.didReorder = { [weak self] transaction in
                 let ids = transaction.finalSnapshot.itemIdentifiers
                 DispatchQueue.main.async { self?.strip?.arranged(ids) }
@@ -202,7 +206,8 @@ struct QueueStrip: UIViewRepresentable {
         func collectionView(
             _ view: UICollectionView, itemsForBeginning session: UIDragSession, at index: IndexPath
         ) -> [UIDragItem] {
-            guard let id = source?.itemIdentifier(for: index), strip?.menus[id] != nil else { return [] }
+            guard strip?.movable == true, let id = source?.itemIdentifier(for: index), strip?.menus[id] != nil
+            else { return [] }
             let item = UIDragItem(itemProvider: NSItemProvider(object: id as NSString))
             item.localObject = id
             return [item]
@@ -278,36 +283,57 @@ struct QueueStrip: UIViewRepresentable {
     }
 }
 
-/// "Następne" on Teraz: its heading and the row of pictures waiting for the
-/// frame, moved with a finger (`QueueStrip`). Held, a picture offers what
+/// "Następne" of a frame, the main one or a further one alike (Mateusz
+/// 2026-12-26: "kolejka następne jak przy ramce Samsung (menu kontekstowe i
+/// przeciąganie w kolejce)"): its heading and the row of pictures waiting for
+/// the frame, moved with a finger (`QueueStrip`). Held, a picture offers what
 /// concerns the queue, the work's own options in "Dzieło" below them
 /// (Mateusz 2026-12-17, variant A of the sketch: the menu "powinno nie tyle
 /// dotyczyć dzieła, co kolejki na ramkę").
 struct QueueRow: View {
     @Environment(AppModel.self) private var model
+    let target: FrameTarget
     let items: [ItemSummary]
     var queued: Set<String> = []
     let open: (String) -> Void
+    /// "Kadruj dla tej ramki" on the main frame; a further one's opens its
+    /// own crop screen from the root (`AppModel.extraCrop`).
+    var crop: ((ItemSummary) -> Void)?
+
+    /// The further frame whose line this is; nil: the main one's.
+    private var extra: ExtraFrameView? {
+        if case let .extra(id) = target { return model.extraFrame(id) }
+        return nil
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Eyebrow("Następne")
             QueueStrip(
-                ids: items.map(\.id), tile: tile, cells: cells, revision: revision, menus: menus, open: open,
-                arranged: { ids in Task { await model.arrangeQueue(ids) } }
+                ids: items.map(\.id), tile: tile, cells: cells, revision: revision, menus: menus,
+                movable: !model.isGuest && extra?.arranges != false, open: open,
+                arranged: { ids in Task { await arrange(ids) } }
             )
             // To the screen's edges, as the strip with its clipping off.
             .padding(.horizontal, -Theme.gutter)
         }
     }
 
+    private func arrange(_ ids: [String]) async {
+        if let extra { await model.arrangeQueue(ids, on: extra) } else { await model.arrangeQueue(ids) }
+    }
+
     private var cells: [String: AnyView] {
+        let extra = extra
         var cells: [String: AnyView] = [:]
         for item in items {
             cells[item.id] = AnyView(
                 // No "Następny w kolejce": "W kolejce" alike (Mateusz
                 // 2026-12-18 22:15 UTC: "Bez dopisku »następny w kolejce«").
-                StripTile(item: item, tile: tile, queued: queued)
+                StripTile(
+                    item: item, tile: tile, queued: queued,
+                    ref: extra.map { $0.tileRef(item.id) ?? .thumb(item.id) }
+                )
                     // The card opened from here starts with this tile's
                     // (Polish) title.
                     .onAppear { ItemPeeks.remember(item, thumb: .thumb(item.id)) }
@@ -317,14 +343,22 @@ struct QueueRow: View {
         return cells
     }
 
-    private var tile: CGSize { StripTile.size(model.settings) }
+    private var tile: CGSize { extra.map(StripTile.size) ?? StripTile.size(model.settings) }
 
     private var revision: Int {
         var hasher = Hasher()
         hasher.combine(items.map(\.id))
         // A preview drawn anew: its way on the frame, the frame's settings.
         hasher.combine(items.map(\.fit))
-        hasher.combine(model.settings)
+        if let extra {
+            hasher.combine(extra.tiles)
+            hasher.combine(extra.fits)
+            hasher.combine(extra.frame)
+        } else {
+            hasher.combine(model.settings)
+        }
+        // The menus name the other frames.
+        hasher.combine(model.frameTargets.map(model.frameName))
         hasher.combine(items.map(\.shownTitle))
         hasher.combine(queued)
         return hasher.finalize()
@@ -338,31 +372,46 @@ struct QueueRow: View {
         return menus
     }
 
-    /// "Pokaż teraz na ramce", "Następny na ramce" (not on the first),
-    /// "Usuń z kolejki" (a playlist's picture too: it comes again with the
+    /// "Pokaż teraz na ramce", "Następny na ramce" (not on the first), the
+    /// other frames, "Kadruj dla tej ramki", "Tryb wyświetlania", "Usuń z
+    /// kolejki" (a playlist's picture too: it comes again with the
     /// playlist's next round), then "Dzieło": the heart, "Dodaj do
     /// playlisty" and "Szukaj podobnych" as in every grid (`WorkMenu`).
     /// A guest sends nothing to the frame: "Dzieło"'s options alone.
     private func menu(_ item: ItemSummary, first: Bool) -> UIMenu {
         var queue: [UIMenuElement] = []
         if !model.isGuest {
-            queue.append(UIAction(title: "Pokaż teraz na ramce", image: UIImage(systemName: "play.rectangle")) { _ in
-                Task { _ = await model.show(itemID: item.id, hold: .untilNextChange) }
-            })
+            let target = target, extra = extra
+            let now = UIAction(title: "Pokaż teraz na ramce", image: UIImage(systemName: "play.rectangle")) { _ in
+                Task { await model.show(itemID: item.id, on: target) }
+            }
+            // Such a frame cannot be woken from here.
+            if let extra, !extra.isPushed { now.subtitle = "\(model.frameName(extra)) śpi, pokaże po obudzeniu".bound }
+            queue.append(now)
             if !first {
                 queue.append(UIAction(title: "Następny na ramce", image: UIImage(systemName: QueueButton.symbol)) { _ in
-                    Task { await model.queueNext(itemID: item.id) }
+                    Task { await model.queueNext(itemID: item.id, on: target) }
                 })
             }
+            queue += FramesMenu.elements(itemID: item.id, except: target, model: model)
+            if let extra {
+                queue.append(UIAction(title: "Kadruj dla tej ramki", image: UIImage(systemName: "crop")) { _ in
+                    CropScreen.present { model.extraCrop = ExtraCropAsk(frame: extra, item: item) }
+                })
+            } else if let crop {
+                queue.append(UIAction(title: "Kadruj dla tej ramki", image: UIImage(systemName: "crop")) { _ in crop(item) })
+            }
+            if extra?.arranges != false { queue.append(fitMenu(item)) }
             let removal = UIAction(
                 title: "Usuń z kolejki", image: UIImage(systemName: "minus.circle"), attributes: .destructive
             ) { _ in
-                Task { await model.dequeue(itemID: item.id) }
+                Task {
+                    if let extra { await model.unqueue(itemID: item.id, on: extra) } else { await model.dequeue(itemID: item.id) }
+                }
             }
             if !queued.contains(item.id) { removal.subtitle = "Z playlisty wróci w następnej rundzie".bound }
-            queue += ExtraFramesMenu.elements(itemID: item.id, model: model)
-            queue.append(fitMenu(item))
-            queue.append(removal)
+            // (An older server took only what was added from the app.)
+            if extra?.arranges != false || queued.contains(item.id) { queue.append(removal) }
         }
         let work = workItems(item)
         if queue.isEmpty { return UIMenu(children: work) }
@@ -377,16 +426,23 @@ struct QueueRow: View {
     /// "Tryb wyświetlania": the work's own way on the frame, or as the
     /// settings say (Mateusz 2026-12-18), the way chosen now ticked.
     private func fitMenu(_ item: ItemSummary) -> UIMenu {
-        let settingsFit = (item.kind == .photo ? model.settings?.photo.fit : model.settings?.art.fit) ?? "fit"
+        let extra = extra
+        let settingsFit = extra?.settingsFit(item)
+            ?? (item.kind == .photo ? model.settings?.photo.fit : model.settings?.art.fit) ?? "fit"
+        let own = extra.map { $0.fits?[item.id] } ?? item.fit
         func choice(_ title: String, _ fit: String?) -> UIAction {
-            UIAction(title: title, state: item.fit == fit ? .on : .off) { _ in
-                Task { await model.setFit(item, fit) }
+            UIAction(title: title, state: own == fit ? .on : .off) { _ in
+                Task {
+                    if let extra { await model.setFit(item, fit, on: extra) } else { await model.setFit(item, fit) }
+                }
             }
         }
+        // "Opis" is the main frame's alone.
+        let options = extra == nil ? FrameFit.options(for: item) : ["fit", "fill"]
         let choices = [choice("Jak w ustawieniach (\(FrameFit.name(settingsFit)))", nil)]
-            + FrameFit.options(for: item).map { choice(FrameFit.name($0), $0) }
+            + options.map { choice(FrameFit.name($0), $0) }
         let menu = UIMenu(title: "Tryb wyświetlania", image: UIImage(systemName: "rectangle.3.group"), children: choices)
-        menu.subtitle = FrameFit.name(item.fit ?? settingsFit)
+        menu.subtitle = FrameFit.name(own ?? settingsFit)
         return menu
     }
 

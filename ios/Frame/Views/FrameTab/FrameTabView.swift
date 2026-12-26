@@ -121,28 +121,25 @@ struct FrameTabView: View {
             .onChange(of: model.settings) { _, new in follow(new) }
             .task { await followFrame() }
             .alert("Nazwa ramki", isPresented: $renaming) {
-                TextField(panelName, text: $newName)
+                TextField("np. Salon", text: $newName)
                     .textInputAutocapitalization(.sentences)
                 Button("Zapisz") { Task { await model.renameFrame(newName) } }
                 if model.settings?.name != nil {
-                    Button("Nazwa z ekranu") { Task { await model.renameFrame("") } }
+                    Button("Usuń nazwę") { Task { await model.renameFrame("") } }
                 }
                 Button("Anuluj", role: .cancel) {}
             } message: {
-                Text(bound: "Tak ramka będzie się nazywać w aplikacji.")
+                Text(bound: "Tak ramka będzie się nazywać w aplikacji, najlepiej od miejsca, w którym wisi.")
             }
         }
     }
 
     private func startRenaming() {
-        newName = model.settings?.name ?? ""
+        newName = FrameNames.place(model.settings?.name)
         renaming = true
     }
 
-    /// What the panel calls itself (set in Samsung's own app).
-    private var panelName: String { device?.name.flatMap { $0.isEmpty ? nil : $0 } ?? "Moja ramka" }
-
-    private var frameName: String { model.settings?.name ?? panelName }
+    private var frameName: String { model.frameName(.main) }
 
     /// The draft on the settings as they are now. Changes not saved yet
     /// stay; the rest follows (e.g. the playlist presented from Playlists).
@@ -259,7 +256,6 @@ struct FrameTabView: View {
             )
             .frame(width: model.isPortrait ? 108 : 150)
             VStack(alignment: .leading, spacing: 4) {
-                Eyebrow(model.settings?.name != nil ? panelName : "Samsung \(device?.model ?? "EM32DX")")
                 // Held (as a title is, `PressHold`): rename the frame. The
                 // name is the owner's, so for others it is plain text.
                 Text(bound: frameName)
@@ -273,6 +269,7 @@ struct FrameTabView: View {
                 Text(bound: connectionText)
                     .font(.subheadline)
                     .foregroundStyle(connectionColor)
+                if model.isOwner, FrameNames.place(model.settings?.name).isEmpty { NameFrameButton(action: startRenaming) }
             }
             Spacer(minLength: 0)
         }
@@ -2870,5 +2867,18 @@ struct Stripes: View {
             }
             context.stroke(lines, with: .color(Theme.ink.opacity(0.35)), lineWidth: 1.2)
         }
+    }
+}
+
+/// Under a frame's number, where it has no name: "Nadaj nazwę".
+struct NameFrameButton: View {
+    let action: () -> Void
+
+    var body: some View {
+        Button("Nadaj nazwę", systemImage: "pencil", action: action)
+            .font(.subheadline)
+            .foregroundStyle(Theme.vermilion)
+            .buttonStyle(.plain)
+            .padding(.top, 4)
     }
 }

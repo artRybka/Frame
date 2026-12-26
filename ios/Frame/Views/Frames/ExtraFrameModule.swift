@@ -1,0 +1,195 @@
+import SwiftUI
+
+/// A further frame's page, pushed on "Ramka".
+struct ExtraFrameRoute: Hashable {
+    let id: String
+}
+
+/// A further frame's block on "Ramka", under the main frame's and as it
+/// is (Mateusz 2026-12-26, his choice of the sketch "A: ramki jedna pod
+/// drugą"): its name and state, its picture in the work's own colours to
+/// swipe through and to crop with a tap, the work's card and "Następne"
+/// with its menu, moved with a finger.
+struct ExtraFrameModule: View {
+    @Environment(AppModel.self) private var model
+    let view: ExtraFrameView
+    /// Opens a work's card.
+    let open: (String) -> Void
+
+    @State private var browsed: Browsed?
+    @State private var details: [String: Item] = [:]
+    @State private var loadedHero: ImageRef?
+    @State private var sending = false
+
+    private var timeline: FrameTimeline {
+        FrameTimeline(now: view.current?.id, history: view.history ?? [], upcoming: view.upcoming)
+    }
+
+    private var offset: Int { timeline.offset(of: browsed) }
+    /// The work shown here: on the frame, or browsed to.
+    private var shown: ItemSummary? { offset == 0 ? view.current : browsed?.summary }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 22) {
+            FrameHead(
+                name: model.frameName(view), line: ExtraFrameState.blockSentence(view),
+                troubled: ExtraFrameState.troubled(view), marks: FrameMarks(view), route: ExtraFrameRoute(id: view.id)
+            )
+            hero
+            controls
+            card
+            if !view.upcoming.isEmpty {
+                QueueRow(target: .extra(view.id), items: view.upcoming, queued: Set(view.queued), open: open)
+            }
+        }
+        .task(id: shown?.id) { await loadDetails() }
+        .onChange(of: view.current?.id) { _, id in
+            // The picture sent has arrived: back to "on the frame now".
+            if let id, browsed?.summary.id == id { browsed = nil }
+        }
+    }
+
+    // MARK: The picture
+
+    private var heroRef: ImageRef? {
+        guard offset != 0, let browsed else { return view.pictureRef(width: 1200) }
+        let id = browsed.summary.id
+        return view.cutPreviewRef(itemID: id, framing: nil, version: view.tiles?[id] ?? "")
+    }
+
+    private var hero: some View {
+        FramedArtwork(
+            ref: heroRef, aspectRatio: view.aspect, placeholder: shown?.placeholderColor ?? Theme.matWhite,
+            shadow: false, crossfade: offset == 0
+        )
+        .environment(\.artImageLoaded) { ref in
+            guard ref == heroRef else { return }
+            withAnimation(.easeOut(duration: 0.3)) { loadedHero = ref }
+        }
+        .frameShadow()
+        .picturePress(enabled: canCrop) { _ in
+            guard let shown else { return }
+            CropScreen.present { model.extraCrop = ExtraCropAsk(frame: view, item: shown) }
+        }
+        .accessibilityAddTraits(canCrop ? .isButton : [])
+        .accessibilityHint(Text(canCrop ? "Otwiera kadrowanie dla tej ramki" : ""))
+        .id(offset == 0 ? "now" : shown?.id ?? "")
+        .overlay {
+            if heroRef != nil, loadedHero != heroRef { LoadingBadge(text: "Wczytuję podgląd…") }
+        }
+        .frame(maxWidth: view.frame.upright ? 264 : .infinity)
+        .modifier(BrowseSwipe(
+            enabled: !sending, canGo: { timeline.canGo($0, from: offset) },
+            browse: { direction in
+                guard timeline.canGo(direction, from: offset) else { return }
+                browsed = timeline.browsed(at: offset + direction)
+            }
+        ))
+    }
+
+    private var canCrop: Bool { !model.isGuest && !sending && shown != nil && loadedHero == heroRef }
+
+    // MARK: Under it
+
+    private var controls: some View {
+        VStack(spacing: 12) {
+            if offset != 0 {
+                placeLine
+                if !model.isGuest {
+                    BrowseButtons(
+                        itemID: shown?.id, target: .extra(view.id), ahead: offset > 0, sending: sending, enabled: true,
+                        back: { withAnimation(.easeInOut(duration: 0.25)) { browsed = nil } },
+                        skip: canSkip ? { Task { await skip() } } : nil, show: { Task { await send() } }
+                    )
+                    .frame(maxWidth: view.frame.upright ? 420 : .infinity)
+                }
+            } else {
+                notes
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.top, -12)  // close under the frame
+        .sensoryFeedback(.impact(weight: .medium), trigger: sending) { _, now in now }
+    }
+
+    private var placeLine: some View {
+        let place = switch offset {
+        case -1: "Poprzednio na ramce"
+        case ..<0: "Wcześniej na ramce"
+        case 1: "Następny w kolejce"
+        default: "W kolejce, za \(offset) \(Names.changes(offset))"
+        }
+        let when = offset == 1 ? When.schedule(view.nextChangeAt)
+            : offset < 0 ? When.past(shown.flatMap { view.historyAt?[$0.id] }) : nil
+        let added = offset > 0 && shown.map { view.queued.contains($0.id) } == true ? " · dodany przez Ciebie" : ""
+        let first = Text(bound: place + added).fontWeight(.semibold).foregroundStyle(Theme.vermilion)
+        let second = Text(bound: when.map { " · \($0)" } ?? "").foregroundStyle(Theme.inkSoft)
+        return Text("\(first)\(second)")
+            .font(.footnote)
+            .multilineTextAlignment(.center)
+    }
+
+    /// Only what needs saying: batteries to change, a picture that waits.
+    @ViewBuilder private var notes: some View {
+        if view.batteryLow, !ExtraFrameState.empty(view) {
+            NoticeRow(
+                icon: "exclamationmark.triangle", color: Theme.warn,
+                text: view.isPushed ? "Naładuj ramkę wkrótce" : "Wymień baterie wkrótce"
+            )
+        }
+        if let waiting = ExtraFrameState.waiting(view) {
+            NoticeRow(icon: "clock", color: Theme.inkSoft, text: waiting)
+        }
+    }
+
+    private var canSkip: Bool { offset > 0 && view.arranges && view.upcoming.count > 1 }
+
+    /// The work leaves the line for this round; the one after it takes its
+    /// place here.
+    private func skip() async {
+        guard let shown else { return }
+        let place = offset
+        await model.unqueue(itemID: shown.id, on: view)
+        guard let now = model.extraFrame(view.id), !now.upcoming.contains(where: { $0.id == shown.id }) else { return }
+        let line = FrameTimeline(now: now.current?.id, history: now.history ?? [], upcoming: now.upcoming)
+        withAnimation(.easeInOut(duration: 0.25)) { browsed = line.browsed(at: place) }
+    }
+
+    private func send() async {
+        guard let shown else { return }
+        sending = true
+        await model.show(itemID: shown.id, on: view)
+        sending = false
+        withAnimation(.easeInOut(duration: 0.25)) { browsed = nil }
+    }
+
+    // MARK: The work
+
+    @ViewBuilder private var card: some View {
+        if let shown {
+            if let item = details[shown.id] {
+                ArtworkInfo(item: item, open: { open(shown.id) }).id(shown.id)
+            } else {
+                // Its name at once; the rest of the card with the whole work.
+                Card(padding: 22) {
+                    Text(bound: shown.shownTitle.isEmpty ? "Bez tytułu" : shown.shownTitle)
+                        .font(.serif(28, weight: .semibold))
+                        .foregroundStyle(Theme.ink)
+                        .lineLimit(3)
+                    Text(bound: ArtCard.byline(shown)).foregroundStyle(Theme.inkSoft)
+                }
+            }
+        } else if offset == 0 {
+            Card(padding: 22) {
+                Text(bound: ExtraFrameState.withoutWork(view))
+                    .font(.serif(26, weight: .semibold))
+                    .foregroundStyle(Theme.ink)
+            }
+        }
+    }
+
+    private func loadDetails() async {
+        guard let id = shown?.id, details[id] == nil else { return }
+        if let loaded = try? await model.backend.item(id: id) { details[id] = loaded }
+    }
+}

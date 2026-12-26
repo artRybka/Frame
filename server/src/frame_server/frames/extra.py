@@ -261,6 +261,9 @@ class ExtraFrames:
         #: Frames a picture to be shown at once is being drawn for: taken
         #: off the line already, not waiting yet.
         self._at_once: set[str] = set()
+        #: The next work of a frame's line while it is drawn, and whether it
+        #: was added from the app: off the line already, not waiting yet.
+        self._making: dict[str, tuple[str, bool]] = {}
         self._frames: dict[str, ExtraFrame] | None = None
         self._states: dict[str, FrameState] = {}
         #: Where the phone found the subject of works that fill a frame.
@@ -472,7 +475,7 @@ class ExtraFrames:
     def _back(state: FrameState, item_id: str, asked: bool) -> None:
         """A work taken off the line goes back to its front, to the picks
         if it was one."""
-        if item_id not in state.requested and item_id not in state.queue:
+        if item_id not in (*state.requested, *state.queue, *state.passed):
             (state.requested if asked else state.queue).insert(0, item_id)
 
     def _drop_ahead(self, frame_id: str, state: FrameState, back: bool = True) -> None:
@@ -538,6 +541,8 @@ class ExtraFrames:
             if state.ahead is not None and state.ahead.item_id == item_id:
                 self._drop_ahead(frame_id, state, back=False)
                 state.version += 1
+            elif self._making.get(frame_id, ("", False))[0] == item_id:
+                state.version += 1  # being drawn: let go once it is
             self._keep(frame_id)
             return True
 
@@ -559,6 +564,11 @@ class ExtraFrames:
             asked = set(state.requested)
             if first and ahead is not None and ahead.asked:
                 asked.add(first)
+            making = self._making.get(frame_id)
+            if ahead is None and making is not None:  # being drawn just now
+                first = making[0]
+                if making[1]:
+                    asked.add(first)
             line = list(dict.fromkeys(i for i in (first, *state.requested, *state.queue) if i))
             named = list(dict.fromkeys(i for i in item_ids if i in line))
             order = [*named, *(i for i in line if i not in set(named))]
@@ -566,8 +576,9 @@ class ExtraFrames:
                 return True
             cut = max((n + 1 for n, i in enumerate(order) if i in asked), default=0)
             if order[0] != line[0]:
-                state.version += 1
-                self._drop_ahead(frame_id, state, back=False)
+                if first is not None:  # drawn, or being drawn: no longer the next
+                    state.version += 1
+                    self._drop_ahead(frame_id, state, back=False)
                 cut = max(cut, 1)
             elif first is not None:
                 order, cut = order[1:], max(cut - 1, 0)
@@ -1513,11 +1524,14 @@ class ExtraFrames:
                     return False
             if now:
                 self._at_once.add(frame_id)
+            elif item is not None:
+                self._making[frame_id] = (item.id, asked)
         try:
             return self._drawn(frame, item, now, what, version, manners, beside, asked)
         finally:
             with self._lock:
                 self._at_once.discard(frame_id)
+                self._making.pop(frame_id, None)
 
     def _drawn(
         self,
@@ -1840,23 +1854,36 @@ class ExtraFrames:
         with self._lock:
             state = self.state(frame.id).model_copy(deep=True)
 
+        def titled(item: Item) -> ItemSummary:
+            """With its Polish title once it has one, as the main frame's."""
+            made = ItemSummary.of(item)
+            if (text := self.service.pl_text.text(item)) is not None:
+                made.title_pl = text.title
+            return made
+
         def summary(item_id: str | None) -> ItemSummary | None:
             item = library.get(item_id) if item_id else None
-            return ItemSummary.of(item) if item is not None else None
+            return titled(item) if item is not None else None
 
         current, ahead = state.current, state.ahead
         waiting = ahead if ahead is not None and ahead.now else None
+        making = self._making.get(frame.id) if ahead is None else None
         line = [i for i in (state.at_once, *state.requested) if i]
         if ahead is not None and ahead.item_id and not ahead.now:
             line.insert(0, ahead.item_id)
+        if making is not None:
+            line.insert(0, making[0])
         asked = {i for i in (state.at_once, *state.requested) if i}
         if ahead is not None and ahead.asked and ahead.item_id:
             asked.add(ahead.item_id)
+        if making is not None and making[1]:
+            asked.add(making[0])
         now_on = current.item_id if current is not None else None
         before = [i for i in dict.fromkeys(reversed(state.history)) if i != now_on]
         history = [i for i in map(library.get, before[:HISTORY_SHOWN]) if i is not None]
-        works = [i for i in map(library.get, [*line, *state.queue][:8]) if i is not None]
-        upcoming = [ItemSummary.of(item) for item in works]
+        coming = list(dict.fromkeys([*line, *state.queue]))[:8]
+        works = [i for i in map(library.get, coming) if i is not None]
+        upcoming = [titled(item) for item in works]
         slept_at = _parse(state.slept_at)
         wake = (
             slept_at + timedelta(seconds=(state.slept or 0) * state.clock)
@@ -1905,7 +1932,7 @@ class ExtraFrames:
             upcoming=upcoming,
             tiles={item.id: self.tile_stamp(frame, item) for item in (*works, *history)},
             queued=[s.id for s in upcoming if s.id in asked],
-            history=[ItemSummary.of(item) for item in history],
+            history=[titled(item) for item in history],
             history_at={i.id: state.shown[i.id] for i in history if i.id in state.shown},
             fits={
                 i: state.fits[i]
