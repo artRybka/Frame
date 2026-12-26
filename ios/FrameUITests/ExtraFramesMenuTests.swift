@@ -49,12 +49,12 @@ final class ExtraFramesMenuTests: XCTestCase {
         if next.waitForExistence(timeout: 10) {
             next.press(forDuration: 1.2)
             XCTAssertTrue(
-                app.buttons["Pokaż teraz na ramce"].firstMatch.waitForExistence(timeout: 10),
+                Self.option("Pokaż teraz na ramce", in: app).waitForExistence(timeout: 10),
                 "a work held in the frame's line does not offer its frame"
             )
-            XCTAssertFalse(app.buttons[Self.entry].exists, "the frame's own line offers its frame twice")
+            XCTAssertFalse(Self.option(Self.entry, in: app).exists, "the frame's own line offers its frame twice")
             for option in ["Kadruj dla tej ramki", "Usuń z kolejki"] {
-                XCTAssertTrue(app.buttons[option].exists, "\(option) is missing from the further frame's line")
+                XCTAssertTrue(Self.option(option, in: app).exists, "\(option) is missing from the further frame's line")
             }
             sleep(1)
             shot("5-line-held")
@@ -76,6 +76,12 @@ final class ExtraFramesMenuTests: XCTestCase {
         XCTAssertTrue(entry.waitForExistence(timeout: 10), "a work held in \"Następne\" does not offer the further frame")
         sleep(1)
         shot("6-next-held")
+    }
+
+    /// An entry of a held work's menu: its label goes on with the line under it.
+    @MainActor
+    private static func option(_ title: String, in app: XCUIApplication) -> XCUIElement {
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", title)).firstMatch
     }
 
     private func launched(_ screen: String) -> XCUIApplication {
