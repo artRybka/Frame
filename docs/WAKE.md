@@ -937,6 +937,10 @@ a przed snem trzyma aplikację przytomną, aż miną te z najbliższych 15 min
 Do każdego snu w trybie oszczędnym dochodzi budzik zapasowy na zmianę po
 następnej (`backup_ms`): zwykle dzwoni razem z budzikiem tamtego dnia, a gdy
 budzik przepadnie, budzi ramkę dzień później, ok. 11 min przed zmianą.
+Samo czuwanie nie chroni przed przeglądem: 26.12 jego minuta (21:08) przyszła
+drugi raz przy działającej aplikacji i ekran najpewniej narysował się od nowa.
+Dlatego na czas czuwania przegląd jest odsunięty o 12 h (`park_ms`), a w zwykłe
+dni ostatni budzik trzyma się jego minuty (`_on_refresh`) i czuwania nie ma.
 
 **Odpięcie w trybie oszczędnym (2026-11-04 19:31 UTC):** ostatnie pytanie
 20:31:02 czasu polskiego na zasilaczu, po odpięciu panel od razu w głębokim śnie
