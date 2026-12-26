@@ -120,6 +120,12 @@ SHOWN_KEPT = 4000
 HISTORY_KEPT = 60
 #: Of those, what the app goes back through (as ``player_api``'s).
 HISTORY_SHOWN = 12
+#: "Opis": its letters over the main frame's for their canvas. The body is
+#: some 4 mm there, 2.5 without this (13.3 inches, read from near).
+TEXT_SCALE = 1.4
+#: How long a work about to be drawn with its text waits for its Polish one.
+POLISH_SECONDS = 60.0
+
 #: A drawn picture's files: the panel's, the framed picture in its own
 #: colours, and what is sent to a frame that is sent its pictures.
 SUFFIXES = ("bmp", "jpg", "png")
@@ -586,7 +592,12 @@ class ExtraFrames:
             self._keep(frame_id)
             return True
 
-    def set_fit(self, frame_id: str, item_id: str, fit: Literal["fit", "fill"] | None) -> bool:
+    def set_fit(
+        self,
+        frame_id: str,
+        item_id: str,
+        fit: Literal["fit", "fill", "description"] | None,
+    ) -> bool:
         """The work's own way on this frame (None: as its settings say);
         what the frame shows or has waiting of it is drawn again."""
         with self._lock:
@@ -1146,7 +1157,7 @@ class ExtraFrames:
         """How ``item`` (a picture of ``size``) is drawn for the frame.
         ``own``: its cuts for the frame's shape to go by, not the kept ones
         (a cut tried in the app; an empty one: as if none were kept)."""
-        from ..player import caption_for
+        from ..player import caption_for, text_block_for
 
         player = self.service.player
         canvas = self.canvas(frame)
@@ -1170,7 +1181,12 @@ class ExtraFrames:
         if fit == Fit.FILL and base.layout.crop is None:
             base.layout.crop = self._aimed(item, size, canvas)
         base.layout.fit_crop = own.fit or main.fit
-        if label:
+        if fit == Fit.DESCRIPTION:
+            base.layout.close_ups = False
+            base.layout.picture_crop = own.picture or main.picture
+            base.text = text_block_for(item, self.service.pl_text.text(item))
+            base.text.scale, base.text.meta_lines = TEXT_SCALE, 2
+        elif label:
             base.caption = caption_for(item, self.service.pl_text.text(item), dated=False)
         base.tone = inked.tuned(base.tone, inked.both(frame.grade, frame.look))
         return base
@@ -1348,8 +1364,39 @@ class ExtraFrames:
             picture_of(item),
             self.aims.point(item, shape(canvas)),
             self.state(frame.id).fits.get(item.id),
+            self._said(frame, item),
         ]
         return hashlib.sha256(json.dumps(said, sort_keys=True).encode()).hexdigest()[:12]
+
+    def _described(self, frame: ExtraFrame, item: Item) -> bool:
+        size = (item.width or 1, item.height or 1)
+        return self._show(frame, item, size)[1] == Fit.DESCRIPTION
+
+    def _said(self, frame: ExtraFrame, item: Item) -> str | None:
+        """The text beside the work ("Opis"), None where there is none."""
+        from ..player import text_block_for
+
+        if not self._described(frame, item):
+            return None
+        return text_block_for(item, self.service.pl_text.text(item)).model_dump_json()
+
+    def _wait_for_polish(self, frame: ExtraFrame, item: Item) -> None:
+        """A work shown with its text is asked its Polish one ahead of
+        everything else and waited for a while, as the main frame does
+        (``Player.wait_for_polish``); without it, it goes in the museum's
+        words."""
+        job = self.service.pl_text
+        if (
+            not self._described(frame, item)
+            or job.text(item) is not None
+            or not job.enabled()
+            or not job.applies(item)
+        ):
+            return
+        try:
+            self.service.ai.need_now(item.id, job.kind).result(timeout=POLISH_SECONDS)
+        except Exception as err:
+            log.info("frame %s: no Polish text of %s yet: %s", frame.name, item.id, err)
 
     def tile(self, frame: ExtraFrame, item: Item, width: int) -> bytes:
         """``item`` as it is to lie on the frame, small, for its line in the
@@ -1361,7 +1408,12 @@ class ExtraFrames:
         settings = self.settings_for(frame, item, img.size)
         settings.caption = None
         small = (width, max(1, round(width * h / w)))
-        made = Image.fromarray(inked.framed(img, settings, small, self.palette(frame)))
+        described = settings.layout.fit == Fit.DESCRIPTION
+        # Letters are drawn as on the frame and made small with the picture.
+        canvas = (w, h) if described else small
+        made = Image.fromarray(inked.framed(img, settings, canvas, self.palette(frame)))
+        if described:
+            made = Image.fromarray(linear_to_u8(resize_linear(made, small)))
         out = io.BytesIO()
         made.save(out, "JPEG", quality=88)
         return out.getvalue()
@@ -1375,7 +1427,7 @@ class ExtraFrames:
         shows or has waiting is drawn again (:meth:`draw` after this).
         ValueError: nothing of it can be cut as the frame shows it."""
         plan, _, _ = self.framing(frame, item)
-        field = {Fit.FILL: "fill", Fit.FIT: "fit"}.get(plan.fit)
+        field = {Fit.FILL: "fill", Fit.FIT: "fit", Fit.DESCRIPTION: "picture"}.get(plan.fit)
         if field is None:
             raise ValueError(f"{plan.fit.value}: nothing to cut")
         key = shape(self.canvas(frame))
@@ -1559,6 +1611,7 @@ class ExtraFrames:
                 made = self.render(frame, item, manners, beside)
                 title = "Próba wyglądu"
             else:
+                self._wait_for_polish(frame, item)
                 made = self.render(frame, item)
                 title = item.title
         except Exception as err:

@@ -67,7 +67,7 @@ def whole(drawing: FrameDrawing) -> FrameDrawing:
     settings.layout.crop = settings.layout.fit_crop = settings.layout.picture_crop = None
     settings.layout.fit = Fit.FILL
     settings.layout.margin = 0.0
-    settings.caption = None
+    settings.caption = settings.text = None
     return drawing.model_copy(update={"settings": settings})
 
 

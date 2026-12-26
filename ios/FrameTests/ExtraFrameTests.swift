@@ -183,6 +183,55 @@ final class ExtraFrameTests: XCTestCase {
         XCTAssertFalse(back.windows[0].custom)
     }
 
+    /// "Opis" (Mateusz 2026-12-26): offered as on the main frame, where the
+    /// server knows it; the whole work and its text, with no close-ups.
+    func testAFurtherFrameDescribesAWork() async throws {
+        XCTAssertFalse(try view().describes)  // a server before it
+        let demo = DemoBackend()
+        for upright in [true, false] {
+            let frame = try await demo.addExtraFrame(NewExtraFrame(name: "Kuchnia", upright: upright))
+            let work = try XCTUnwrap(frame.upcoming.first { $0.kind == .artwork })
+            XCTAssertEqual(frame.fitOptions(work), ["fit", "fill", "description"])
+            let described = try await demo.setFitOnExtraFrame(id: frame.id, itemID: work.id, fit: "description")
+            XCTAssertNotEqual(described.tiles?[work.id], frame.tiles?[work.id])
+            // Nothing for Vision to aim while no work fills the frame.
+            var framed = described
+            framed.frame.photo.fit = "fit"
+            XCTAssertFalse(framed.fills)
+            let cut = try await demo.extraFrameFraming(id: frame.id, itemID: work.id, automatic: false)
+            XCTAssertEqual(cut.fit, "description")
+            XCTAssertEqual(cut.windows.map(\.role), ["picture"])
+            XCTAssertFalse(cut.windows[0].custom)
+            let kept = try await demo.saveExtraFrameFraming(id: frame.id, itemID: work.id, crops: [Crop(zoom: 2)])
+            XCTAssertTrue(kept.windows[0].custom)
+            XCTAssertEqual(kept.windows[0].crop.zoom, 2)
+        }
+    }
+
+    func testTheWorkAndItsTextStandApartOnAFurtherFrame() {
+        let text = DemoFraming.TextBlock(
+            title: "Sypialnia w Arles", meta: ["Vincent van Gogh", "1889 · olej na płótnie"],
+            body: String(repeating: "Mocne barwy miały dawać spokój. ", count: 12)
+        )
+        for canvas in [CGSize(width: 1200, height: 1600), CGSize(width: 1600, height: 1200)] {
+            for ratio in [0.2, 0.46, 0.75, 1, 1.33, 1.85, 3.5] {
+                let plan = DemoFraming.plan(
+                    CGSize(width: 800 * ratio, height: 800), canvas: canvas,
+                    presentation: Presentation(preset: "painting", fit: "description", margin: 0.05, label: false),
+                    caption: false, crops: nil, text: text, closeUps: false
+                )
+                XCTAssertEqual(plan.windows.count, 1)
+                let work = plan.windows[0].rect
+                XCTAssertEqual(work.width / work.height, ratio, accuracy: ratio * 0.02)
+                XCTAssertTrue(CGRect(origin: .zero, size: canvas).contains(work))
+                XCTAssertFalse(plan.texts.isEmpty)
+                for each in plan.texts {
+                    XCTAssertFalse(each.rect.intersects(work), "\(ratio) on \(canvas)")
+                }
+            }
+        }
+    }
+
     func testAnUpdateSaysOnlyWhatChanged() throws {
         let old = try view().frame
         var new = old

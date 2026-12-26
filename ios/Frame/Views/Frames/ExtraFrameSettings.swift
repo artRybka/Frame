@@ -74,7 +74,7 @@ struct ExtraScheduleSection: View {
         Divider()
         HStack(spacing: 10) {
             TogglePill(title: "Losowo", systemImage: "shuffle", isOn: $frame.shuffle)
-            TogglePill(title: "Przycisk: następne", systemImage: "forward.end", isOn: $frame.buttonNext)
+            TogglePill(title: "Przycisk", systemImage: "forward.end", isOn: $frame.buttonNext)
         }
         caption(
             frame.buttonNext
@@ -156,15 +156,15 @@ struct ExtraScheduleSection: View {
 }
 
 /// "Prezentacja" of a further frame: how it hangs and how works and
-/// photographs lie on it. No description beside the work here: on 13
-/// inches its letters would be too small to read.
+/// photographs lie on it, chosen as on the main frame (Mateusz
+/// 2026-12-26: "opcje wyświetlania jak przy ramce Samsung").
 struct ExtraPresentationSection: View {
     @Binding var frame: ExtraFrame
     /// The panel's short side in millimetres (`ExtraFrameView.shortMm`).
     let shortMm: Double
+    /// The server knows "Opis" here (`ExtraFrameView.describes`).
+    let describes: Bool
     var pushed = false
-
-    private static let fits: [(String, String)] = [("fit", "Całe"), ("fill", "Wypełnij"), ("auto", "Auto")]
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -185,7 +185,7 @@ struct ExtraPresentationSection: View {
                     : "Ramka sama odwraca obraz, gdy wisi do góry nogami. Włącz tylko wtedy, gdy mimo to obraz jest odwrócony.")
                 Divider()
                 Text("Dzieła").foregroundStyle(Theme.ink)
-                fit($frame.art.fit, name: "Dzieła")
+                fits($frame.art, describes ? ["fit", "fill", "description"] : ["fit", "fill"])
                 caption(Self.fitNote(frame.art.fit))
                 if frame.art.fit != "fill" {
                     HStack(spacing: 0) {
@@ -194,11 +194,12 @@ struct ExtraPresentationSection: View {
                         }
                     }
                     .padding(.top, 2)
-                    margin($frame.art.margin)
+                    // "Opis" has one margin of its own, as on the main frame.
+                    if frame.art.fit != "description" { margin($frame.art.margin) }
                 }
                 Divider()
                 Text("Zdjęcia").foregroundStyle(Theme.ink)
-                fit($frame.photo.fit, name: "Zdjęcia")
+                fits($frame.photo, ["fit", "fill"])
                 if frame.photo.fit != "fill" {
                     HStack(spacing: 0) {
                         ForEach(MatSwatch.names, id: \.self) { name in
@@ -213,18 +214,27 @@ struct ExtraPresentationSection: View {
         }
     }
 
-    private func fit(_ value: Binding<String>, name: String) -> some View {
-        Picker(name, selection: value) {
-            ForEach(Self.fits, id: \.0) { fit, label in Text(label).tag(fit) }
+    /// The main frame's miniatures. "auto", which they do not have, stays
+    /// on a frame it was chosen for until another is.
+    private func fits(_ show: Binding<ExtraShow>, _ options: [String]) -> some View {
+        HStack(spacing: 8) {
+            ForEach(options, id: \.self) { fit in
+                FitOption(
+                    title: FrameFit.name(fit), fit: fit, mat: MatSwatch.color(show.wrappedValue.mat),
+                    darkMat: MatSwatch.isDark(show.wrappedValue.mat), closeUps: false,
+                    selected: show.wrappedValue.fit == fit
+                ) {
+                    show.wrappedValue.fit = fit
+                }
+            }
         }
-        .pickerStyle(.segmented)
-        .labelsHidden()
     }
 
     static func fitNote(_ fit: String) -> String {
         switch fit {
         case "fill": "Dzieło wypełnia całą ramkę; to, co się nie mieści, jest przycięte."
-        case "auto": "Na całej ramce, gdy przycięcie jest niewielkie; inaczej w passe-partout."
+        case "description": "Całe dzieło, a obok lub pod nim tytuł, autor i opis."
+        case "auto": "Dobierane samo: na całej ramce, gdy przycięcie jest niewielkie, inaczej w passe-partout."
         default: "Całe dzieło w passe-partout."
         }
     }

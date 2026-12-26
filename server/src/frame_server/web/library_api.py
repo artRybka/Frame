@@ -1924,13 +1924,14 @@ async def put_framing(item_id: str, update: FramingUpdate, svc: Svc) -> FramingV
     framing = item.framing.get(update.orientation.value, Framing()).model_copy()
     if current.fit == Fit.FILL and len(update.crops) == 1:
         framing.fill = update.crops[0]
-    elif current.fit == Fit.DESCRIPTION and len(update.crops) >= 2:
-        picture, framing.detail, *more = update.crops
-        framing.more = more
+    elif current.fit == Fit.DESCRIPTION and len(update.crops) == 1 < len(current.windows):
+        framing.detail = update.crops[0]  # an app that cannot crop the picture
+    elif current.fit == Fit.DESCRIPTION and update.crops:
+        picture, *close_ups = update.crops
+        if close_ups:  # a work of about the frame's shape has none
+            framing.detail, *framing.more = close_ups
         # The whole picture, untouched, stays automatic.
         framing.picture = None if _uncropped(picture) else picture
-    elif current.fit == Fit.DESCRIPTION and len(update.crops) == 1:
-        framing.detail = update.crops[0]
     elif current.fit == Fit.FIT and len(update.crops) == 1:
         framing.fit = update.crops[0]
     else:

@@ -30,7 +30,8 @@ class Show(BaseModel):
 
     #: ``auto``: over the whole frame when little of the work is cut off,
     #: else in a passe-partout.
-    fit: Literal["fill", "fit", "auto"] = "fit"
+    #: ``description``: the whole work and its text, with no close-ups.
+    fit: Literal["fill", "fit", "description", "auto"] = "fit"
     mat: Mat = "white"
     margin: float = Field(0.05, ge=0, le=0.3, description="share of the short side")
     label: bool = False
@@ -217,7 +218,7 @@ class FrameState(BaseModel):
     passed: list[str] = Field(default_factory=list)
     #: The works' own ways on this frame ("Tryb wyświetlania"), over its
     #: settings'.
-    fits: dict[str, Literal["fit", "fill"]] = Field(default_factory=dict)
+    fits: dict[str, Literal["fit", "fill", "description"]] = Field(default_factory=dict)
     #: Sent from the app to be shown at the frame's next call.
     at_once: str | None = None
     #: The next of the line is to be shown at the frame's next call.
@@ -314,6 +315,9 @@ class FrameView(BaseModel):
     history_at: dict[str, str] = Field(default_factory=dict)
     #: Of the works above: their own ways on this frame, where they have one.
     fits: dict[str, str] = Field(default_factory=dict)
+    #: The ways a work can lie on it: the app offers "Opis" only where the
+    #: server knows it.
+    modes: list[str] = Field(default_factory=lambda: ["fit", "fill", "description"])
     last_change_at: str | None = None
     next_change_at: str | None = None
     #: When the frame is expected to ask next.

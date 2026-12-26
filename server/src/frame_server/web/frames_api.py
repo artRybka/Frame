@@ -106,7 +106,7 @@ class QueueOrder(BaseModel):
 class FitRequest(BaseModel):
     item_id: str
     #: None: as the frame's settings say.
-    fit: Literal["fit", "fill"] | None = None
+    fit: Literal["fit", "fill", "description"] | None = None
 
 
 class ChartRequest(BaseModel):
@@ -485,6 +485,7 @@ def _cut_view(svc: FrameService, frame: ExtraFrame, item: Item, automatic: bool)
     custom = not automatic and {
         Fit.FILL: own.fill is not None,
         Fit.FIT: own.fit is not None,
+        Fit.DESCRIPTION: own.picture is not None,
     }.get(plan.fit, False)
     area = None
     if plan.fit == Fit.FIT:

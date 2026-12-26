@@ -437,8 +437,7 @@ struct QueueRow: View {
                 }
             }
         }
-        // "Opis" is the main frame's alone.
-        let options = extra == nil ? FrameFit.options(for: item) : ["fit", "fill"]
+        let options = extra?.fitOptions(item) ?? FrameFit.options(for: item)
         let choices = [choice("Jak w ustawieniach (\(FrameFit.name(settingsFit)))", nil)]
             + options.map { choice(FrameFit.name($0), $0) }
         let menu = UIMenu(title: "Tryb wyświetlania", image: UIImage(systemName: "rectangle.3.group"), children: choices)

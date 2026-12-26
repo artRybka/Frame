@@ -1759,7 +1759,7 @@ final class FrameAPITests: XCTestCase {
         XCTAssertEqual(both, FramingCrops(detail: Crop(x: 0.2, zoom: 3), picture: Crop(zoom: 2)))
         let three = FramingCrops(mode: "description", crops: [Crop(zoom: 2), Crop(x: 0.2, zoom: 3), Crop(x: 0.8, zoom: 3)])
         XCTAssertEqual(three.more, [Crop(x: 0.8, zoom: 3)])
-        XCTAssertEqual(FramingCrops(mode: "description", crops: [Crop(zoom: 3)]), FramingCrops(detail: Crop(zoom: 3)))
+        XCTAssertEqual(FramingCrops(mode: "description", crops: [Crop(zoom: 3)]), FramingCrops(picture: Crop(zoom: 3)))
     }
 
     func testChosenModesAlwaysApply() {

@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.145.647
+
+- Ramki: nagłówek każdej ramki w jednej linii (nazwa, bateria, Wi-Fi, strzałka), „Zmiana…” pod nim, widoczne nieaktywne łuki Wi-Fi.
+- Kolejne ramki mają tryb „Opis” (całe dzieło i tekst, bez zbliżeń), w ustawieniach ramki i w „Tryb wyświetlania” przy dziele. Potrzebne są nowy serwer i nowa aplikacja.
+- Kadr „Opisu” dzieła bez zbliżeń na ramce głównej zapisuje się jako kadr dzieła.
+
 ## 1.145.646
 
 - Ramki: wszystkie ramki na karcie „Ramka” mają ten sam blok, jedna pod drugą, z kolejką „Następne” (menu i przeciąganie), nazwą miejsca i podglądem w barwach dzieła. „Pokaż na ramce”, „Dodaj do kolejki” i Konfiguracja traktują każdą ramkę jednakowo. Potrzebne są nowy serwer i nowa aplikacja.

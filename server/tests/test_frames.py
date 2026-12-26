@@ -36,6 +36,7 @@ from frame_server.imaging.color import linear_to_oklab, linear_to_u8, u8_to_line
 from frame_server.imaging.layout import Crop, Fit, Orientation, canvas_size
 from frame_server.imaging.palette import Palette, PaletteColor
 from frame_server.imaging.pipeline import LayoutSettings, RenderSettings, plan_for
+from frame_server.imaging.text import TextBlock
 from frame_server.imaging.tone import map_to_inks as tone_map
 from frame_server.imaging.tone import tone_curve
 from frame_server.library import Item, ItemKind, Playlist, PlaylistKind, PlaylistRules
@@ -2756,3 +2757,99 @@ def test_a_line_moved_leaves_what_was_sent_at_once(service) -> None:
     view = frames.view(frame, NOON)
     assert view.waiting.id == line[4]
     assert [i.id for i in view.upcoming] == [left[1], left[0], *left[2:]]
+
+
+# -- "Opis": the whole work and its text (Mateusz 2026-12-26) ------------------
+
+
+SAID_OF_IT = TextBlock(
+    title="Sypialnia w Arles",
+    meta=["Vincent van Gogh", "Holender · 1889 · olej na płótnie"],
+    body="Pochyłe ściany i mocne barwy miały dawać spokój. " * 9,
+    scale=1.4,
+    meta_lines=2,
+)
+
+
+@pytest.mark.parametrize("canvas", [(1200, 1600), (1600, 1200)])
+@pytest.mark.parametrize(
+    "ratio", [0.2, 0.33, 0.46, 0.68, 0.75, 0.8, 1.0, 1.2, 1.33, 1.5, 1.85, 3.5]
+)
+@pytest.mark.parametrize("said", [SAID_OF_IT, TextBlock(title="Bez tytułu", scale=1.4)])
+def test_a_small_frames_description_is_the_whole_work_and_its_text(canvas, ratio, said) -> None:
+    img = Image.new("RGB", (round(800 * ratio), 800))
+    layout = LayoutSettings(fit=Fit.DESCRIPTION, close_ups=False)
+    plan = plan_for(img, layout, caption=False, text=said, canvas=canvas)
+    assert plan.fit == Fit.DESCRIPTION and plan.card_at is None
+    (window,) = plan.windows  # no close-ups
+    assert window.role == "picture" and window.box == (0, 0, img.width, img.height)  # all of it
+    x, y, w, h = window.rect
+    assert w / h == pytest.approx(ratio, rel=0.02)
+    # As large as it goes on one side, or a margin less.
+    assert x >= 0 and y >= 0 and x + w <= canvas[0] and y + h <= canvas[1]
+    assert w * h > 0.13 * canvas[0] * canvas[1]
+    assert plan.texts
+    for text in plan.texts:
+        tx, ty, tw, th = text.rect
+        assert tx >= 40 and ty >= 40 and tx + tw <= canvas[0] - 40 and ty + th <= canvas[1]
+        assert not text.turned
+        assert tx >= x + w or ty >= y + h  # never over the work
+
+
+def test_the_main_frames_description_keeps_its_close_ups() -> None:
+    img = Image.new("RGB", (400, 800), (120, 90, 60))
+    layout = LayoutSettings(fit=Fit.DESCRIPTION)
+    plan = plan_for(img, layout, caption=False, text=SAID_OF_IT, canvas=(2560, 1440))
+    assert [w.role for w in plan.windows].count("detail") >= 1
+
+
+def test_a_work_with_its_description_on_a_further_frame(service) -> None:
+    from frame_server.web import create_app
+
+    work = _halves(service)
+    app = create_app(service.settings)
+    library, frames = app.state.service.library, app.state.service.frames
+    with TestClient(app) as client:
+        made = client.post("/api/frames", json={"name": "Kuchnia", "upright": True}).json()
+        frame_id = made["frame"]["id"]
+        assert made["modes"] == ["fit", "fill", "description"]
+        frame = frames.get(frame_id)
+        plain = frames.tile_stamp(frame, work)
+        base = f"/api/frames/{frame_id}"
+
+        # For all works, and for one alone.
+        assert client.patch(base, json={"art": {"fit": "description"}}).status_code == 200
+        frame = frames.get(frame_id)
+        settings = frames.settings_for(frame, work, (800, 600))
+        assert settings.layout.fit == Fit.DESCRIPTION and not settings.layout.close_ups
+        assert settings.text is not None and settings.text.title == work.title
+        assert settings.caption is None
+        stamp = frames.tile_stamp(frame, work)
+        assert stamp != plain
+        client.patch(base, json={"art": {"fit": "fit"}})
+        answer = client.put(f"{base}/fit", json={"item_id": work.id, "fit": "description"})
+        assert answer.status_code == 200
+        frame = frames.get(frame_id)
+        assert frames.settings_for(frame, work, (800, 600)).text is not None
+
+        # The crop screen has one window, the work's.
+        view = client.get(f"{base}/framing/{work.id}").json()
+        assert view["fit"] == "description"
+        (window,) = view["windows"]
+        assert window["role"] == "picture" and not window["custom"]
+        cut = {"crops": [{"x": 0.2, "y": 0.5, "zoom": 1.5}]}
+        view = client.put(f"{base}/framing/{work.id}", json=cut).json()
+        assert view["windows"][0]["custom"]
+        work = library.get(work.id)
+        assert work.framing["3x4"].picture is not None and work.framing["3x4"].fill is None
+
+        # Its text is in the stamp of its tile: another text, another tile.
+        stamp = frames.tile_stamp(frame, work)
+        work = library.update(work.id, title="Another title")
+        assert frames.tile_stamp(frame, work) != stamp
+
+    # Drawn, its letters are the black ink alone on bare paper.
+    plan, _, _ = frames.framing(frame, work)
+    x, y, w, h = plan.texts[0].rect
+    inks = np.unique(frames.render(frame, work).indices[y : y + h, x : x + w])
+    assert set(inks) == {PALETTE.index("black"), PALETTE.index("white")}

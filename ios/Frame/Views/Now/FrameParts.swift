@@ -18,28 +18,52 @@ struct FrameHead<Route: Hashable>: View {
 
     var body: some View {
         NavigationLink(value: route) {
-            HStack(alignment: .center, spacing: 12) {
-                VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: 2) {
+                // One line through the middle of the name's capitals, the
+                // ring, the number, the arcs and the arrow (Mateusz
+                // 2026-12-26: "wyrównanie nazwy, ikon etc."), "Zmiana…"
+                // on a line of its own under them.
+                HStack(alignment: .capitals, spacing: 12) {
                     Text(bound: name)
                         .font(.serif(28, weight: .semibold))
                         .foregroundStyle(Theme.ink)
                         .lineLimit(1)
                         .minimumScaleFactor(0.7)
-                    if let line {
-                        Text(bound: line)
-                            .font(.subheadline)
-                            .foregroundStyle(troubled ? Theme.warn : Theme.inkSoft)
-                            .multilineTextAlignment(.leading)
-                    }
+                        .onCapitals()
+                    Spacer(minLength: 0)
+                    marks
+                    TileBadge(systemImage: "chevron.right")
                 }
-                Spacer(minLength: 0)
-                marks
-                TileBadge(systemImage: "chevron.right")
+                if let line {
+                    Text(bound: line)
+                        .font(.subheadline)
+                        .foregroundStyle(troubled ? Theme.warn : Theme.inkSoft)
+                        .multilineTextAlignment(.leading)
+                }
             }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityHint("Otwiera stan i ustawienia tej ramki")
+    }
+}
+
+extension VerticalAlignment {
+    private enum Capitals: AlignmentID {
+        static func defaultValue(in context: ViewDimensions) -> CGFloat { context[VerticalAlignment.center] }
+    }
+
+    /// Through the middle of a line's capitals and digits (`onCapitals`);
+    /// of anything but text, its middle. A line of text's own middle lies
+    /// lower than its letters', more so the larger it is.
+    static let capitals = VerticalAlignment(Capitals.self)
+}
+
+extension View {
+    /// A text on `VerticalAlignment.capitals`: in the system's faces, the
+    /// serif one too, a capital is some 0.74 of the ascent.
+    func onCapitals() -> some View {
+        alignmentGuide(.capitals) { line in line[.firstTextBaseline] * (1 - 0.74 / 2) }
     }
 }
 
@@ -53,15 +77,21 @@ struct FrameMarks: View {
     /// Wi-Fi arcs, 0-3.
     var arcs: Int?
 
+    /// The ring's empty part and the arcs not lit: seen on the wall behind
+    /// the page's top as well as on a card (a faint top arc made the icon
+    /// look as if it hung low).
+    static let unlit = Theme.ink.opacity(0.2)
+
     var body: some View {
-        HStack(spacing: 10) {
+        HStack(alignment: .capitals, spacing: 10) {
             if let level {
-                HStack(spacing: 6) {
+                HStack(alignment: .capitals, spacing: 6) {
                     SmallRing(level: level)
                     Text("\(level)%")
                         .font(.subheadline.weight(.medium))
                         .monospacedDigit()
                         .foregroundStyle(Theme.ink)
+                        .onCapitals()
                 }
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("Bateria \(level)%")
@@ -73,9 +103,9 @@ struct FrameMarks: View {
                     .accessibilityLabel(charging ? "Ładuje się" : "Na kablu")
             }
             if let arcs {
-                WifiStrengthIcon(arcs: arcs, color: arcs > 1 ? Theme.good : Theme.warn)
-                    .scaleEffect(0.72, anchor: .leading)
-                    .frame(width: 22, height: 18, alignment: .leading)
+                WifiStrengthIcon(
+                    arcs: arcs, color: arcs > 1 ? Theme.good : Theme.warn, scale: 0.76, unlit: Self.unlit
+                )
                     .accessibilityLabel("Wi-Fi: \(arcs) z 3")
             }
         }
@@ -109,7 +139,7 @@ struct SmallRing: View {
 
     var body: some View {
         ZStack {
-            Circle().stroke(Theme.mat, lineWidth: 3.6)
+            Circle().stroke(FrameMarks.unlit, lineWidth: 3.6)
             Circle()
                 .trim(from: 0, to: Double(level) / 100)
                 .stroke(Self.color(level), style: StrokeStyle(lineWidth: 3.6, lineCap: .round))

@@ -41,7 +41,7 @@ struct ExtraFramePage: View {
                     }
                     if model.isOwner, draft != nil {
                         ExtraScheduleSection(frame: binding, pushed: view.isPushed)
-                        ExtraPresentationSection(frame: binding, shortMm: view.shortMm ?? 203, pushed: view.isPushed)
+                        ExtraPresentationSection(frame: binding, shortMm: view.shortMm ?? 203, describes: view.describes, pushed: view.isPushed)
                         ExtraLookSection(frame: binding, view: view)
                         ExtraAddressSection(view: view)
                         remove(view)
