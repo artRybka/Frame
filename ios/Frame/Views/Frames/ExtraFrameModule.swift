@@ -61,7 +61,9 @@ struct ExtraFrameModule: View {
         FramedArtwork(
             ref: heroRef, aspectRatio: view.aspect, placeholder: shown?.placeholderColor ?? Theme.matWhite,
             shadow: false, crossfade: offset == 0
-        )
+        ) {
+            EmptyView()
+        }
         .environment(\.artImageLoaded) { ref in
             guard ref == heroRef else { return }
             withAnimation(.easeOut(duration: 0.3)) { loadedHero = ref }

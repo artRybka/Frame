@@ -110,7 +110,7 @@ extension AppModel {
             home: serverURL,
             remote: remoteURL,
             from: me?.name ?? "",
-            frame: settings?.name ?? status?.device.name ?? ""
+            frame: frameName(.main)
         )
     }
 }

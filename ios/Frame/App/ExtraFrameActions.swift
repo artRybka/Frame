@@ -6,7 +6,10 @@ import Foundation
 extension AppModel {
     /// A failed or cancelled ask keeps what is shown.
     func loadExtraFrames() async {
-        if let found = try? await backend.extraFrames() { extraFrames = found }
+        if let found = try? await backend.extraFrames() {
+            extraFrames = found
+            UserDefaults.standard.set(!found.isEmpty, forKey: Self.severalFramesKey)
+        }
         Task(priority: .utility) { await aimExtraFrames() }
     }
 
@@ -82,7 +85,10 @@ extension AppModel {
         case .main:
             // Before the settings came: as it was called at the last launch.
             let name = settings == nil ? UserDefaults.standard.string(forKey: Self.mainNameKey) : settings?.name
-            return FrameNames.shown(name, number: 1, alone: extraFrames.isEmpty)
+            // Until the others come: alone if it was at the last launch, or
+            // "Moja ramka" would turn into "Ramka 1" before his eyes.
+            let alone = extraFrames.isEmpty && !UserDefaults.standard.bool(forKey: Self.severalFramesKey)
+            return FrameNames.shown(name, number: 1, alone: alone)
         case let .extra(id):
             guard let index = extraFrames.firstIndex(where: { $0.id == id }) else { return "Ramka" }
             return FrameNames.shown(extraFrames[index].frame.name, number: index + 2)
@@ -92,6 +98,7 @@ extension AppModel {
     func frameName(_ view: ExtraFrameView) -> String { frameName(.extra(view.id)) }
 
     static let mainNameKey = "mainFrameName"
+    static let severalFramesKey = "severalFrames"
 
     func rememberMainName() {
         guard let settings else { return }
@@ -188,6 +195,7 @@ extension AppModel {
         do {
             try await backend.removeExtraFrame(id: id)
             extraFrames.removeAll { $0.id == id }
+            UserDefaults.standard.set(!extraFrames.isEmpty, forKey: Self.severalFramesKey)
             notices.done("Usunięto ramkę")
             return true
         } catch {
