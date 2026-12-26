@@ -698,6 +698,14 @@ uv run mypy src
   neither reads them anew nor gives them up while it is kept (409,
   which an app before this is told too), and to measure them again the
   manner is taken off first.
+  A further frame shows works as the main one does (Mateusz 2026-12-26
+  21:34 UTC: "Dla małych ramek daj opcje wyświetlania jak przy ramce
+  Samsung (passe-partout, wypełnij i opis) dla opisu samo dzieło w całości
+  + opis)"): its "Opis" is the whole work and its text and never a
+  close-up (`layout._plan_work_and_text`, `LayoutSettings.close_ups`), its
+  letters `extra.TEXT_SCALE` times the main frame's for their canvas; the
+  demo's `DemoFraming.planWorkAndText` is the same plan. The app offers it
+  where the server says so (`FrameView.modes`).
   A work has a cut of its own for a further frame's shape
   (Mateusz 2026-12-20 17:42 UTC: "Brakuje mi opcji kadrowania pod te
   proporcje ramki."): kept with the work by the canvas's shape
