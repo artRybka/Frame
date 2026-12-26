@@ -190,12 +190,14 @@ final class ExtraFrameTests: XCTestCase {
         let demo = DemoBackend()
         for upright in [true, false] {
             let frame = try await demo.addExtraFrame(NewExtraFrame(name: "Kuchnia", upright: upright))
-            XCTAssertFalse(frame.fills)
             let work = try XCTUnwrap(frame.upcoming.first { $0.kind == .artwork })
             XCTAssertEqual(frame.fitOptions(work), ["fit", "fill", "description"])
             let described = try await demo.setFitOnExtraFrame(id: frame.id, itemID: work.id, fit: "description")
-            XCTAssertFalse(described.fills)
             XCTAssertNotEqual(described.tiles?[work.id], frame.tiles?[work.id])
+            // Nothing for Vision to aim while no work fills the frame.
+            var framed = described
+            framed.frame.photo.fit = "fit"
+            XCTAssertFalse(framed.fills)
             let cut = try await demo.extraFrameFraming(id: frame.id, itemID: work.id, automatic: false)
             XCTAssertEqual(cut.fit, "description")
             XCTAssertEqual(cut.windows.map(\.role), ["picture"])

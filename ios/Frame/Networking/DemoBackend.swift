@@ -1171,6 +1171,9 @@ actor DemoBackend: FrameBackend {
             saved.picture = crops[0] == DemoFraming.wholeCrop ? nil : crops[0]
             saved.detail = crops[1]
             saved.more = crops.count > 2 ? Array(crops[2...]) : nil
+        case ("description", 1) where current.windows.count > 1:
+            // As the server: one crop from an app before the others is the close-up's.
+            saved.detail = crops[0]
         case ("description", 1):
             saved.picture = crops[0] == DemoFraming.wholeCrop ? nil : crops[0]
         case ("fit", 1): saved.fit = crops[0]
@@ -2886,16 +2889,17 @@ actor DemoBackend: FrameBackend {
 
     /// "/api/frames/<frame>/framing/<work>/preview?framing=…": a work
     /// framed for a further frame (`ExtraFrameView.cutPreviewRef`; its tile
-    /// in the frame's line too, "/api/frames/<frame>/tile/<work>"), drawn
-    /// as the main frame's previews are, on that frame's canvas.
+    /// in the frame's line too, "/api/frames/<frame>/tile/<work>", and its
+    /// picture, "/api/frames/<frame>/picture?v=<work>"), drawn as the main
+    /// frame's previews are, on that frame's canvas.
     private nonisolated func extraFramed(_ path: String) -> URL? {
         guard let parts = URLComponents(string: path) else { return nil }
         let names = parts.percentEncodedPath.split(separator: "/").map { String($0).removingPercentEncoding ?? String($0) }
-        guard names.count >= 5 else { return nil }
-        let id = names[4]
+        guard names.count >= 3 else { return nil }
+        let id = names.count > 4 ? names[4] : parts.queryItems?.first { $0.name == "v" }?.value ?? ""
         guard let frame = shared.extras[names[2]], let art = arts[id] ?? shared.uploads[id],
               let size = DemoFraming.pixelSize(id)
-        else { return Self.bundled(id) ?? imageURLs[id]?.image }
+        else { return Self.bundled(id) ?? imageURLs[id]?.image ?? imageURLs[id]?.thumb }
         let tried = parts.queryItems?.first { $0.name == "framing" }?.value
             .flatMap { try? JSONDecoder().decode(FramingCrops.self, from: Data($0.utf8)) }
         return DemoFraming.framed(
@@ -3271,12 +3275,8 @@ actor DemoBackend: FrameBackend {
             url = Self.sheet(path)
         case let .path(path) where path.hasPrefix("/demo/drawn/"):
             url = DemoStudies.drawnPart(path)
-        case let .path(path) where path.hasPrefix("/api/frames/") && (path.contains("/framing/") || path.contains("/tile/")):
-            url = extraFramed(path)
         case let .path(path) where path.hasPrefix("/api/frames/"):
-            // A further frame's picture: the work named in "v" (`extraView`).
-            let id = URLComponents(string: path)?.queryItems?.first { $0.name == "v" }?.value ?? ""
-            url = Self.bundled(id) ?? imageURLs[id]?.image ?? imageURLs[id]?.thumb
+            url = extraFramed(path)
         case let .path(path):
             // "/demo/<id>?<presentation key>"; the key only makes the path change.
             let id = String(path.dropFirst("/demo/".count).prefix { $0 != "?" })

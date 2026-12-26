@@ -74,7 +74,7 @@ struct ExtraScheduleSection: View {
         Divider()
         HStack(spacing: 10) {
             TogglePill(title: "Losowo", systemImage: "shuffle", isOn: $frame.shuffle)
-            TogglePill(title: "Przycisk: następne", systemImage: "forward.end", isOn: $frame.buttonNext)
+            TogglePill(title: "Przycisk", systemImage: "forward.end", isOn: $frame.buttonNext)
         }
         caption(
             frame.buttonNext
@@ -221,7 +221,8 @@ struct ExtraPresentationSection: View {
             ForEach(options, id: \.self) { fit in
                 FitOption(
                     title: FrameFit.name(fit), fit: fit, mat: MatSwatch.color(show.wrappedValue.mat),
-                    darkMat: MatSwatch.isDark(show.wrappedValue.mat), selected: show.wrappedValue.fit == fit
+                    darkMat: MatSwatch.isDark(show.wrappedValue.mat), closeUps: false,
+                    selected: show.wrappedValue.fit == fit
                 ) {
                     show.wrappedValue.fit = fit
                 }

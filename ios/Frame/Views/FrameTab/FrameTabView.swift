@@ -829,6 +829,8 @@ struct WifiStrengthIcon: View {
     let color: Color
     /// Its size over the Sieć tile's, drawn at that size.
     var scale: CGFloat = 1
+    /// The arcs the signal does not reach.
+    var unlit: Color = Theme.hairline
 
     private static let radii: [CGFloat] = [7, 12.5, 18]
 
@@ -843,7 +845,7 @@ struct WifiStrengthIcon: View {
                 // o'clock and runs clockwise.
                 Circle()
                     .trim(from: 0.625, to: 0.875)
-                    .stroke(index < arcs ? color : Theme.hairline, style: StrokeStyle(lineWidth: 3.4 * scale, lineCap: .round))
+                    .stroke(index < arcs ? color : unlit, style: StrokeStyle(lineWidth: 3.4 * scale, lineCap: .round))
                     .frame(width: Self.radii[index] * 2 * scale, height: Self.radii[index] * 2 * scale)
                     .position(x: 15 * scale, y: 21 * scale)
             }
@@ -1544,6 +1546,8 @@ struct FitOption: View {
     var mat: Color = Theme.matWhite
     /// A black or deep board: the picture in the miniature is drawn light.
     var darkMat = false
+    /// "Opis" with close-ups beside the work; a further frame has none.
+    var closeUps = true
     let selected: Bool
     let action: () -> Void
 
@@ -1590,9 +1594,9 @@ struct FitOption: View {
             Rectangle().fill(art)
         case "description":
             HStack(spacing: 4) {
-                Rectangle().fill(art).frame(width: 14)
+                Rectangle().fill(art).frame(width: closeUps ? 14 : 24)
                 VStack(alignment: .leading, spacing: 2) {
-                    Rectangle().fill(art.opacity(0.7))
+                    if closeUps { Rectangle().fill(art.opacity(0.7)) }
                     Spacer(minLength: 2)
                     ForEach([1.0, 0.9, 0.95, 0.6], id: \.self) { share in
                         GeometryReader { geo in

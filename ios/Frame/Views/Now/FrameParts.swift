@@ -77,6 +77,11 @@ struct FrameMarks: View {
     /// Wi-Fi arcs, 0-3.
     var arcs: Int?
 
+    /// The ring's empty part and the arcs not lit: seen on the wall behind
+    /// the page's top as well as on a card (a faint top arc made the icon
+    /// look as if it hung low).
+    static let unlit = Theme.ink.opacity(0.2)
+
     var body: some View {
         HStack(alignment: .capitals, spacing: 10) {
             if let level {
@@ -98,7 +103,9 @@ struct FrameMarks: View {
                     .accessibilityLabel(charging ? "Ładuje się" : "Na kablu")
             }
             if let arcs {
-                WifiStrengthIcon(arcs: arcs, color: arcs > 1 ? Theme.good : Theme.warn, scale: 0.76)
+                WifiStrengthIcon(
+                    arcs: arcs, color: arcs > 1 ? Theme.good : Theme.warn, scale: 0.76, unlit: Self.unlit
+                )
                     .accessibilityLabel("Wi-Fi: \(arcs) z 3")
             }
         }
@@ -132,7 +139,7 @@ struct SmallRing: View {
 
     var body: some View {
         ZStack {
-            Circle().stroke(Theme.mat, lineWidth: 3.6)
+            Circle().stroke(FrameMarks.unlit, lineWidth: 3.6)
             Circle()
                 .trim(from: 0, to: Double(level) / 100)
                 .stroke(Self.color(level), style: StrokeStyle(lineWidth: 3.6, lineCap: .round))
