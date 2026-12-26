@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.145.646
+
+- Ramki: wszystkie ramki na karcie „Ramka” mają ten sam blok, jedna pod drugą, z kolejką „Następne” (menu i przeciąganie), nazwą miejsca i podglądem w barwach dzieła. „Pokaż na ramce”, „Dodaj do kolejki” i Konfiguracja traktują każdą ramkę jednakowo. Potrzebne są nowy serwer i nowa aplikacja.
+
 ## 1.145.645
 
 - Ramka Samsung: ekran nie powinien już odświeżać się drugi raz kilka minut po wieczornej zmianie obrazu. W zwykłe dni ramka zasypia od razu po zmianie, a gdy musi przeczekać stary budzik, własne odświeżanie Samsunga jest na ten czas odsunięte.
