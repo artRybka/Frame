@@ -118,12 +118,12 @@ enum DemoFraming {
     }
 
     /// The image the demo frames: the bundled e-paper look, else the bundled
-    /// original, else a photo uploaded in this demo session.
-    static func source(_ id: String) -> URL? {
+    /// original, else a photo uploaded in this demo session. `own`: in the
+    /// work's own colours, as a further frame's pictures are in the app.
+    static func source(_ id: String, own: Bool = false) -> URL? {
         let stem = stem(id)
-        if let url = Bundle.main.url(forResource: stem + "-ink", withExtension: "jpg")
-            ?? Bundle.main.url(forResource: stem, withExtension: "jpg") {
-            return url
+        for name in own ? [stem] : [stem + "-ink", stem] {
+            if let url = Bundle.main.url(forResource: name, withExtension: "jpg") { return url }
         }
         let upload = uploadURL(id)
         return FileManager.default.fileExists(atPath: upload.path) ? upload : nil
@@ -516,12 +516,13 @@ enum DemoFraming {
         default: matColor(pres.mat)
         }
         let size = canvas ?? Self.canvas(settings.orientation)
-        let key = [settings.orientation, pres.key, art.caption, "\(art.text)", "\(board)", "\(String(describing: crops))", "\(size)"].joined(separator: "|")
+        let key = [settings.orientation, pres.key, art.caption, "\(art.text)", "\(board)", "\(String(describing: crops))", "\(size)", canvas == nil ? "" : "own"]
+            .joined(separator: "|")
         let directory = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("DemoFrames", isDirectory: true)
         let output = directory.appendingPathComponent("\(stem)-\(settings.orientation)-\(pres.fit)-\(fnv(key)).jpg")
         if FileManager.default.fileExists(atPath: output.path) { return output }
-        guard let source = source(id), let image = UIImage(contentsOfFile: source.path), let cgImage = image.cgImage
+        guard let source = source(id, own: canvas != nil), let image = UIImage(contentsOfFile: source.path), let cgImage = image.cgImage
         else { return nil }
         let white = isDark(board)
 
