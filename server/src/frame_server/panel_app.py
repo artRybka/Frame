@@ -184,6 +184,14 @@ ALARM_LEAD = timedelta(seconds=30)
 HOLD_MOST = timedelta(minutes=15)
 HOLD_PAST = timedelta(minutes=1)
 HOLD_POLL = timedelta(seconds=20)
+# Samsung's refresh rides on the last alarm by its hour and minute. Its old
+# minute came round again in such a stay, the clock set right by then, and
+# the screen was drawn once more (2026-12-26 21:08): meanwhile the refresh is
+# out of the way, this far off. And the last alarm keeps to the refresh's
+# minute when it is this near: the minute moves no more from day to day by
+# the clock's gain being learnt, and there is nothing to stay up for.
+PARK_AFTER = timedelta(hours=12)
+SAME_MINUTE = timedelta(seconds=60)
 RUNG_AHEAD = timedelta(minutes=2)
 # Samsung's daily screen refresh rides on the last alarm of a sleep (app.js
 # refreshAt), by the hour and minute of the panel's clock. Set right as it
@@ -432,6 +440,9 @@ class NextAnswer(BaseModel):
     # A spare alarm for the change after the last of them: an alarm that is
     # lost leaves the frame silent until then, not until the button.
     backup_ms: int | None = None
+    # Samsung's refresh goes here for as long as the app stays up past an old
+    # alarm (``PARK_AFTER``); the sleep puts it on its alarm.
+    park_ms: int | None = None
     standby: Literal["ON", "OFF"] = "ON"
     code: str = ""  # app.js on the server: a different one is loaded at once
     # Take a screenshot and send it to /panel/capture (asked by the owner,
@@ -904,7 +915,9 @@ class PanelApp:
             return self._awake(NextAnswer(action="wait", wait_s=wait, **common))
         standby = not self._deep(now)
         alarms = [wake] if standby else self.alarms(now, wake)
-        alarm_ms = [_ms(a) for a in alarms] if standby else self._on_panel(alarms, now)
+        alarm_ms = (
+            [_ms(a) for a in alarms] if standby else self._on_refresh(self._on_panel(alarms, now))
+        )
         backup_ms = None if standby else self._backup(alarms[-1], now)
         hold = None if standby or self.sleep_requested else self._hold(now, alarm_ms)
         if hold is not None:
@@ -914,6 +927,7 @@ class PanelApp:
                 self._holding = True
                 answer.wake_ms, answer.wakes_ms = alarm_ms[0], alarm_ms[1:]
                 answer.backup_ms = backup_ms
+                answer.park_ms = _ms(now + PARK_AFTER)
                 state = self.state
                 _note_set(state, alarm_ms, backup_ms)
                 self._save(state)
@@ -1073,6 +1087,21 @@ class PanelApp:
             return None
         gained = _clock_gain(self.state) * (change - last).total_seconds()
         return _ms(change - ALARM_LEAD + timedelta(seconds=gained))
+
+    def _on_refresh(self, alarm_ms: list[int]) -> list[int]:
+        """The last alarm within the minute Samsung's refresh is set to, when
+        it is no more than ``SAME_MINUTE`` out of it."""
+        refresh_ms = self.state.refresh_ms
+        if refresh_ms is None:
+            return alarm_ms
+        tz = self.service.player.settings.tz()
+        last = datetime.fromtimestamp(alarm_ms[-1] / 1000, tz)
+        at = datetime.fromtimestamp(refresh_ms / 1000, tz)
+        first = last.replace(hour=at.hour, minute=at.minute, second=5, microsecond=0)
+        kept = min(max(last, first), first + timedelta(seconds=50))
+        if abs(kept - last) > SAME_MINUTE or (len(alarm_ms) > 1 and _ms(kept) <= alarm_ms[-2]):
+            return alarm_ms
+        return [*alarm_ms[:-1], _ms(kept)]
 
     def _forget_rung(self, state: AppState, now: datetime) -> None:
         """Drops the alarms that rang or passed. At a wake the panel's clock
