@@ -2301,6 +2301,7 @@ def test_the_frame_stays_up_past_an_old_alarm_of_the_same_change(
     held = app.answer(button, now=_at("2026-12-24T21:00:44"))
     assert held.action == "stay"
     assert held.wake_ms is not None and held.backup_ms is not None
+    assert held.park_ms is not None  # the refresh out of the way meanwhile
     app._note_clock({"ok": True, "before_s": 0, "after_s": 0}, _at("2026-12-24T21:00:45"))
     poll = hello.model_copy(update={"reason": "poll"})
     again = app.answer(poll, now=_at("2026-12-24T21:06:00"))
@@ -2334,6 +2335,38 @@ def test_a_day_like_any_other_does_not_hold_the_frame_up(
         spare = answer.backup_ms
         assert {answer.wake_ms, spare} <= set(app.state.set_ms)  # both remembered
         _slept(app, answer, now + timedelta(seconds=1))
+
+
+def test_the_alarm_keeps_to_the_minute_of_samsungs_refresh(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """2026-12-26: the refresh stood at 21:08 and the alarm for the next day
+    came out at 21:09:55, then 21:10:11 as the gain was learnt; the frame
+    stayed up for the move and the screen was drawn again at 21:08. A move of
+    a few seconds over the minute's edge moves nothing now."""
+    app, hello = _economy_app(tmp_path, monkeypatch)
+    change = _at("2026-12-27T21:00")
+    _next_change(app.service, change + timedelta(days=1))
+    now = change + timedelta(minutes=2, seconds=30)
+    plain = app.answer(hello, now=now).wake_ms
+    assert plain is not None
+    minute = plain // 60_000 * 60_000
+    for off in (-60_000, 60_000):
+        state = app.state
+        state.asleep, state.set_ms = False, []
+        state.refresh_ms = minute + off - 86_400_000
+        app._save(state)
+        answer = app.answer(hello, now=now)
+        assert answer.action == "sleep"
+        assert answer.wake_ms is not None
+        assert answer.wake_ms // 60_000 * 60_000 == minute + off
+        assert abs(answer.wake_ms - plain) <= 60_000
+    # Ten minutes on is another minute: up past it, as before.
+    state = app.state
+    state.asleep, state.set_ms = False, []
+    state.refresh_ms = minute - 10 * 60_000
+    app._save(state)
+    assert app.answer(hello, now=now).action == "stay"
 
 
 def test_the_spare_alarm_comes_in_time_for_the_change_after_a_lost_one(

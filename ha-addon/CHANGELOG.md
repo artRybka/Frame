@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.145.645
+
+- Ramka Samsung: ekran nie powinien już odświeżać się drugi raz kilka minut po wieczornej zmianie obrazu. W zwykłe dni ramka zasypia od razu po zmianie, a gdy musi przeczekać stary budzik, własne odświeżanie Samsunga jest na ten czas odsunięte.
+
 ## 1.145.644
 
 - Ramka Samsung: serwer pamięta także budzik zapasowy, więc ramka przeczeka i jego, gdy wypadnie tuż po zmianie obrazu.
