@@ -673,7 +673,10 @@ uv run mypy src
   ramki były traktowane w ten sam sposób", his choice "A: ramki jedna pod
   drugą"): one whole block under another on "Ramka", made of the same
   parts (`Views/Now/FrameParts.swift`, `QueueRow`; `NowView` for the main
-  one, `ExtraFrameModule`), a page of its own behind the arrow by its
+  one, `ExtraFrameModule`), all of a frame on one card of its own (his
+  choice "A: jedna karta na ramkę", 23:42 UTC: `FrameCard`, the name and the
+  picture on its wall, the title and its colours, the line; nothing of a
+  frame lies on the page beside it), a page of its own behind the arrow by its
   name, and wherever a work is sent to the frame any of them can be chosen
   (`FramesMenu`, `FrameTarget`). A change of the one block is a change of
   the other. A frame is called by its place, never by its product
@@ -703,7 +706,11 @@ uv run mypy src
   Samsung (passe-partout, wypełnij i opis) dla opisu samo dzieło w całości
   + opis)"): its "Opis" is the whole work and its text and never a
   close-up (`layout._plan_work_and_text`, `LayoutSettings.close_ups`), its
-  letters `extra.TEXT_SCALE` times the main frame's for their canvas; the
+  letters `extra.TEXT_SCALE` times the main frame's for their canvas, and
+  a work of about the frame's shape is never made smaller for its text
+  (23:44 UTC: "większe dzielo, nawet gdyby zostać miał sam tytuł i autor.
+  (Ta sama zasada context ramce Samsung)"; `_nearly_its_shape`: its title
+  and author in a strip a slight cut opens, or on a card on it); the
   demo's `DemoFraming.planWorkAndText` is the same plan. The app offers it
   where the server says so (`FrameView.modes`).
   A work has a cut of its own for a further frame's shape

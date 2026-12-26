@@ -374,11 +374,7 @@ struct NowView: View {
     private func scroller(withHero: Bool) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
-                if withHero {
-                    head(line: headLine)
-                    hero
-                }
-                belowHero
+                blocks
             }
             .pageWidth()
             // On its side the frame's picture lies at the left (`body`).
@@ -446,65 +442,87 @@ struct NowView: View {
         }
     }
 
-    /// Everything under the frame's picture.
+    /// A card for each frame, one under another: the main one's, then the
+    /// further ones', made of the same parts (Mateusz 2026-12-26).
+    /// "Ostatnio na ramce" stood here until 2026-12-20 ("Pozbądźmy się
+    /// „ostatnio na ramce”"): what a frame showed before is a swipe back on
+    /// its picture.
     @ViewBuilder
-    private var belowHero: some View {
-        // On its side the picture is at the left and says when it changes.
-        if onSide { head(line: nil) }
-        if intro == .waiting, model.player == nil, !connectionFailed {
-            Greeting()
-                .transition(.opacity)
-        }
-        if let progress = model.displayProgress {
-            DisplayProgressBar(progress: progress, picture: onTheWayPicture(progress),
-                               title: onTheWayTitle(progress))
-                .frame(maxWidth: model.isPortrait ? 420 : .infinity)
-                .frame(maxWidth: .infinity)
-                .transition(.opacity.combined(with: .move(edge: .top)))
-        }
-        if !inFlight {
-            if !onSide {
-                controls
-            } else if buttonsShown {
-                sideButtons
+    private var blocks: some View {
+        FrameCard {
+            wall
+            work
+            if !upcoming.isEmpty {
+                QueueRow(
+                    target: .main, items: upcoming, queued: Set(player?.queued ?? []),
+                    open: { path.append($0) }, crop: crop
+                )
+                .frameSection(divided: true)
             }
-        }
-        if !onSide { aboutTheFrame }
-        if let shownItem {
-            ArtworkInfo(
-                item: shownItem, polish: offset == 0 ? textShowing?.polish : nil,
-                open: { path.append(shownItem.id) }
-            )
-                .id(shownItem.id)
-        } else if offset == 0, let current = textShowing {
-            Card {
-                Text(bound: current.title.isEmpty ? "Bez tytułu" : current.title)
-                    .font(.serif(26, weight: .semibold))
-                if !current.description.isEmpty {
-                    Text(bound: current.description).foregroundStyle(Theme.inkSoft)
-                }
+            // At the card's foot (Mateusz 2026-12-03: "Informacje o trybie
+            // oszczędnym dajmy niżej").
+            if !onSide, asleepNote || modePending != nil {
+                frameNotes(bare: true).frameSection(divided: true)
             }
         }
         if onSide {
             if !inFlight { sideLines }
             aboutTheFrame
         }
-        if !upcoming.isEmpty {
-            QueueRow(
-                target: .main, items: upcoming, queued: Set(player?.queued ?? []),
-                open: { path.append($0) }, crop: crop
-            )
-        }
-        // The further frames, each as the main one, one under another
-        // (Mateusz 2026-12-26). "Ostatnio na ramce" stood here until
-        // 2026-12-20 ("Pozbądźmy się „ostatnio na ramce”"): what a frame
-        // showed before is a swipe back on its picture.
         ForEach(model.extraFrames) { frame in
-            Rectangle()
-                .fill(Theme.hairline)
-                .frame(height: 1)
-                .padding(.vertical, 10)
             ExtraFrameModule(view: frame, open: { path.append($0) })
+        }
+    }
+
+    /// The frame's name and state, its picture (on its side that is at the
+    /// left, and says when it changes) and what is done with it.
+    private var wall: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            head(line: onSide ? nil : headLine)
+            if !onSide { hero }
+            if let progress = model.displayProgress {
+                DisplayProgressBar(progress: progress, picture: onTheWayPicture(progress),
+                                   title: onTheWayTitle(progress))
+                    .frame(maxWidth: model.isPortrait ? 420 : .infinity)
+                    .frame(maxWidth: .infinity)
+                    .transition(.opacity.combined(with: .move(edge: .top)))
+            }
+            if !inFlight {
+                if !onSide {
+                    controls
+                } else if buttonsShown {
+                    sideButtons
+                }
+            }
+            if !onSide { stillOnFrame }
+        }
+        .frameWall(bottom: onSide ? 16 : 26)
+    }
+
+    /// The work on the frame, or browsed to.
+    @ViewBuilder
+    private var work: some View {
+        if intro == .waiting, model.player == nil, !connectionFailed {
+            Greeting()
+                .frameSection()
+                .transition(.opacity)
+        }
+        if let shownItem {
+            ArtworkInfo(
+                item: shownItem, polish: offset == 0 ? textShowing?.polish : nil,
+                open: { path.append(shownItem.id) }
+            )
+                .id(shownItem.id)
+                .frameSection()
+        } else if offset == 0, let current = textShowing {
+            VStack(alignment: .leading, spacing: 12) {
+                Text(bound: current.title.isEmpty ? "Bez tytułu" : current.title)
+                    .font(.serif(24, weight: .semibold))
+                if !current.description.isEmpty {
+                    Text(bound: current.description).foregroundStyle(Theme.inkSoft)
+                }
+            }
+            .frameSection()
         }
     }
 
@@ -515,29 +533,42 @@ struct NowView: View {
     /// kartkę").
     @ViewBuilder
     private var aboutTheFrame: some View {
+        stillOnFrame
+        frameNotes(bare: false)
+    }
+
+    @ViewBuilder
+    private var stillOnFrame: some View {
         if !inFlight, let onFrame = undelivered?.onFrame {
             OnFrameNote(showing: onFrame)
                 .transition(.opacity)
         }
-        frameNotes
+    }
+
+    private var asleepNote: Bool {
+        offset == 0 && undelivered == nil && model.status?.device?.powerState == "deep_sleep"
+    }
+
+    private var modePending: String? {
+        offset == 0 ? model.status?.device.flatMap(modePendingText) : nil
     }
 
     /// The frame asleep (the economy mode's wait, "Głęboki sen", off) and
-    /// a mode still on its way to it.
+    /// a mode still on its way to it. `bare`: on the frame's card.
     @ViewBuilder
-    private var frameNotes: some View {
-        if offset == 0, undelivered == nil, let device = model.status?.device,
-           device.powerState == "deep_sleep" {
+    private func frameNotes(bare: Bool) -> some View {
+        if asleepNote, let device = model.status?.device {
             FrameAsleepNote(
                 off: device.switchedOff == true,
                 // Asleep for the economy mode, not "Głęboki sen" or unplugged.
                 economy: model.settings?.isEconomy == true && device.restUntil == nil
-                    && device.wifiLost != true
+                    && device.wifiLost != true,
+                bare: bare
             )
                 .transition(.opacity)
         }
-        if offset == 0, let device = model.status?.device, let pending = modePendingText(device) {
-            NoticeRow(icon: "clock.arrow.circlepath", color: Theme.inkSoft, text: pending)
+        if let modePending {
+            NoticeRow(icon: "clock.arrow.circlepath", color: Theme.inkSoft, text: modePending)
         }
     }
 
@@ -711,7 +742,7 @@ struct NowView: View {
                     LoadingBadge(text: "Wczytuję podgląd…")
                 }
             }
-            .frame(maxWidth: model.isPortrait ? 290 : .infinity)
+            .frame(maxWidth: model.isPortrait ? FrameCardLook.standing : .infinity)
             .modifier(BrowseSwipe(enabled: canBrowse, canGo: canGo, browse: browse))
             .animation(.easeInOut, value: model.working)
     }
@@ -1169,9 +1200,15 @@ struct FrameAsleepNote: View {
     var off = false
     /// Asleep between the economy mode's wakes.
     var economy = false
+    /// Lying on the frame's own card.
+    var bare = false
 
     var body: some View {
-        Card(padding: 14) {
+        if bare { note } else { Card(padding: 14) { note } }
+    }
+
+    private var note: some View {
+        Group {
             HStack(alignment: .top, spacing: 14) {
                 Image(systemName: off ? "power" : "moon.zzz")
                     .font(.title2)
@@ -1292,7 +1329,7 @@ struct ArtworkInfo: View {
     private var date: String { nonEmpty(shown?.date) ?? item.dateText }
 
     var body: some View {
-        Card(padding: 22) {
+        VStack(alignment: .leading, spacing: 12) {
             // Museum, title and artist close together, as on the work's card.
             VStack(alignment: .leading, spacing: 6) {
                 HStack(alignment: .top) {
@@ -1330,7 +1367,7 @@ struct ArtworkInfo: View {
                 TitleWithYear(
                     title: peeking ? original ?? title : title,
                     date: item.kind == .photo ? "" : date,
-                    font: .serif(28, weight: .semibold)
+                    font: .serif(24, weight: .semibold)
                 )
                     // A long title from the museum shows whole.
                     .lineLimit(peeking ? nil : 3)
@@ -1380,31 +1417,24 @@ struct ArtworkInfo: View {
                 // Not Text: it cut long notes short with "…" (ReadingText).
                 ReadingText(text: about, size: 16, lineSpacing: 4, color: Theme.ink.opacity(0.88), lines: nil)
             }
-            // The work's words behind the arrow, folded away (Mateusz
-            // 2026-12-26: a block for each frame, one under another). The
-            // museum is named above the title: "Szczegóły" alone.
-            HStack(alignment: .center, spacing: 12) {
+            // The work's words folded away (Mateusz 2026-12-26: a card for
+            // each frame, one under another), as its card's "Szczegóły"
+            // two quiet links in one line.
+            HStack(alignment: .firstTextBaseline, spacing: 12) {
                 if !about.isEmpty {
                     Button {
                         withAnimation(.easeInOut) { expanded.toggle() }
                     } label: {
-                        Image(systemName: expanded ? "chevron.up" : "chevron.down")
-                            .font(.body.weight(.semibold))
-                            .foregroundStyle(Theme.ink)
-                            .frame(width: 44, height: 36, alignment: .leading)
-                            .contentShape(Rectangle())
+                        link("Opis", symbol: expanded ? "chevron.up" : "chevron.down")
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(expanded ? "Zwiń opis" : "Pokaż opis")
                 }
                 Spacer(minLength: 0)
                 NavigationLink(value: item.id) {
-                    HStack(spacing: 6) {
-                        Text("Szczegóły").labelButtonType()
-                        Image(systemName: "arrow.right").font(.caption.weight(.semibold))
-                    }
+                    link("Szczegóły", symbol: "arrow.right")
                 }
-                .buttonStyle(ActionButtonStyle(prominent: true, wide: false, compact: true))
+                .buttonStyle(.plain)
                 .layoutPriority(1)
             }
         }
@@ -1415,6 +1445,16 @@ struct ArtworkInfo: View {
         .onChange(of: shown, initial: true) { _, text in
             if let text { ItemPeeks.keep(text, for: item.id) }
         }
+    }
+
+    private func link(_ title: String, symbol: String) -> some View {
+        HStack(spacing: 6) {
+            Text(bound: title).font(.subheadline.weight(.semibold))
+            Image(systemName: symbol).font(.caption.weight(.semibold)).contentTransition(.symbolEffect(.replace))
+        }
+        .foregroundStyle(Theme.ink)
+        .frame(minHeight: 36)
+        .contentShape(Rectangle())
     }
 
     /// The work's Polish texts, when the player did not bring them: at once

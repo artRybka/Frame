@@ -222,9 +222,13 @@ final class ExtraFrameTests: XCTestCase {
                 )
                 XCTAssertEqual(plan.windows.count, 1)
                 let work = plan.windows[0].rect
-                XCTAssertEqual(work.width / work.height, ratio, accuracy: ratio * 0.02)
                 XCTAssertTrue(CGRect(origin: .zero, size: canvas).contains(work))
-                XCTAssertFalse(plan.texts.isEmpty)
+                // As large as it goes; of the frame's own shape, cut slightly.
+                XCTAssertTrue(work.width == canvas.width || work.height == canvas.height, "\(ratio) on \(canvas)")
+                if abs(ratio / (canvas.width / canvas.height) - 1) >= 0.15 {
+                    XCTAssertEqual(work.width / work.height, ratio, accuracy: ratio * 0.02)
+                }
+                XCTAssertTrue(!plan.texts.isEmpty || plan.cardAt != nil)
                 for each in plan.texts {
                     XCTAssertFalse(each.rect.intersects(work), "\(ratio) on \(canvas)")
                 }

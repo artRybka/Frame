@@ -95,44 +95,45 @@ def caption_lines(draw: ImageDraw.ImageDraw, text: str, fnt: Font, max_width: in
     return [fit_text(draw, text, fnt, max_width)]
 
 
-def card_text_size(canvas: tuple[int, int]) -> int:
-    """The card's letter size, smaller than the caption under a picture."""
-    return round(caption_size(canvas) * CARD_TEXT)
+def card_text_size(canvas: tuple[int, int], scale: float = 1.0) -> int:
+    """The card's letter size, smaller than the caption under a picture;
+    ``scale``: larger on a small frame (``TextBlock.scale``)."""
+    return round(caption_size(canvas) * CARD_TEXT * scale)
 
 
-def _card_geometry(canvas: tuple[int, int]) -> tuple[Font, int, int, int]:
+def _card_geometry(canvas: tuple[int, int], scale: float) -> tuple[Font, int, int, int]:
     """The card's font, padding (x, y) and the step from one line to the next."""
-    size = card_text_size(canvas)
+    size = card_text_size(canvas, scale)
     fnt = font(size)
     ascent, descent = fnt.getmetrics() if isinstance(fnt, ImageFont.FreeTypeFont) else (size, 0)
     return fnt, round(size * CARD_PADDING[0]), round(size * CARD_PADDING[1]), ascent + descent
 
 
 def card_layout(
-    canvas: tuple[int, int], at: tuple[int, int, int], text: str
+    canvas: tuple[int, int], at: tuple[int, int, int], text: str, scale: float = 1.0
 ) -> tuple[Rect, list[str]]:
     """The white card for ``text`` whose bottom right corner is ``at`` =
     (right x, bottom y, max width), and the one or two lines printed on it."""
     right, bottom, width = at
-    fnt, pad_x, pad_y, line_h = _card_geometry(canvas)
+    fnt, pad_x, pad_y, line_h = _card_geometry(canvas, scale)
     draw = ImageDraw.Draw(Image.new("1", (1, 1)))
     lines = caption_lines(draw, text, fnt, width - 2 * pad_x)
-    leading = round(card_text_size(canvas) * CARD_LEADING)
+    leading = round(card_text_size(canvas, scale) * CARD_LEADING)
     w = round(max(draw.textlength(line, font=fnt) for line in lines)) + 2 * pad_x
     h = len(lines) * line_h + (len(lines) - 1) * leading + 2 * pad_y
     return (right - w, bottom - h, w, h), lines
 
 
 def card_masks(
-    canvas: tuple[int, int], at: tuple[int, int, int], text: str
+    canvas: tuple[int, int], at: tuple[int, int, int], text: str, scale: float = 1.0
 ) -> tuple[np.ndarray, np.ndarray]:
     """Boolean masks of the white card and of the black letters on it."""
     cw, ch = canvas
-    (x, y, w, h), lines = card_layout(canvas, at, text)
+    (x, y, w, h), lines = card_layout(canvas, at, text, scale)
     card = np.zeros((ch, cw), dtype=bool)
     card[y : y + h, x : x + w] = True
-    fnt, pad_x, pad_y, line_h = _card_geometry(canvas)
-    leading = round(card_text_size(canvas) * CARD_LEADING)
+    fnt, pad_x, pad_y, line_h = _card_geometry(canvas, scale)
+    leading = round(card_text_size(canvas, scale) * CARD_LEADING)
     text_img = Image.new("1", (cw, ch), 0)
     draw = ImageDraw.Draw(text_img)
     draw.fontmode = "1"
@@ -143,11 +144,15 @@ def card_masks(
 
 
 def shade_card(
-    target: FloatArray, canvas: tuple[int, int], at: tuple[int, int, int], text: str
+    target: FloatArray,
+    canvas: tuple[int, int],
+    at: tuple[int, int, int],
+    text: str,
+    scale: float = 1.0,
 ) -> None:
     """The card's soft shadow on the picture under it (``target`` in linear
     light); the card itself is printed over it in pure white."""
-    (x, y, w, h), _ = card_layout(canvas, at, text)
+    (x, y, w, h), _ = card_layout(canvas, at, text, scale)
     ch, cw = target.shape[:2]
     dx, dy = CARD_SHADOW_OFFSET
     reach = CARD_SHADOW * 2 + max(dx, dy)
