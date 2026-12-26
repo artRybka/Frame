@@ -41,7 +41,6 @@ struct SendSheet: View {
                     lookSection(look)
                     holdSection
                     actions
-                    extraActions
                 }
             }
             .padding(.horizontal, Theme.gutter)
@@ -315,48 +314,52 @@ struct SendSheet: View {
         }
     }
 
-    /// Now, or next in the queue.
+    /// Now, or next in the queue; with several frames, on which of them
+    /// (on a further one with the look chosen here: the crop above and the
+    /// time are the main frame's alone).
     private var actions: some View {
         HStack(spacing: 12) {
-            Button {
-                Task { await show() }
-            } label: {
-                Label("Pokaż na ramce", systemImage: "photo.fill")
+            if model.extraFrames.isEmpty {
+                Button { Task { await show() } } label: { showLabel }
+                    .buttonStyle(ActionButtonStyle(prominent: true))
+                Button { Task { await queue() } } label: { queueLabel }
+                    .buttonStyle(ActionButtonStyle())
+            } else {
+                Menu {
+                    FrameChoices(targets: model.frameTargets) { target in
+                        if case let .extra(id) = target, let frame = model.extraFrame(id) {
+                            await show(on: frame)
+                        } else {
+                            await show()
+                        }
+                    }
+                } label: { showLabel }
+                    .menuStyle(.button)
+                    .buttonStyle(ActionButtonStyle(prominent: true))
+                Menu {
+                    FrameChoices(targets: model.frameTargets) { target in
+                        if case let .extra(id) = target, let frame = model.extraFrame(id) {
+                            await show(on: frame, now: false)
+                        } else {
+                            await queue()
+                        }
+                    }
+                } label: { queueLabel }
+                    .menuStyle(.button)
+                    .buttonStyle(ActionButtonStyle())
             }
-            .buttonStyle(ActionButtonStyle(prominent: true))
-            Button {
-                Task { await queue() }
-            } label: {
-                Label("Dodaj do kolejki", systemImage: QueueButton.symbol)
-            }
-            .buttonStyle(ActionButtonStyle())
         }
         .disabled(uploading || sending || item?.look != look)
     }
 
-    /// The further frames: the photo there when the frame next wakes, with
-    /// the look chosen here (the crop above is the main frame's alone).
-    @ViewBuilder private var extraActions: some View {
-        if !model.extraFrames.isEmpty {
-            VStack(spacing: 8) {
-                ForEach(model.extraFrames) { frame in
-                    Button {
-                        Task { await show(on: frame) }
-                    } label: {
-                        Label("Pokaż na ramce „\(frame.frame.name)”", systemImage: ExtraFramesMenu.symbol)
-                    }
-                    .buttonStyle(ActionButtonStyle())
-                }
-            }
-            .disabled(uploading || sending || item?.look != look)
-        }
-    }
+    private var showLabel: some View { Label("Pokaż na ramce", systemImage: "photo.fill") }
+    private var queueLabel: some View { Label("Dodaj do kolejki", systemImage: QueueButton.symbol) }
 
-    private func show(on frame: ExtraFrameView) async {
+    private func show(on frame: ExtraFrameView, now: Bool = true) async {
         guard let item else { return }
         sent = true
         dismiss()
-        await model.show(itemID: item.id, on: frame)
+        await model.show(itemID: item.id, on: frame, now: now)
     }
 
     private func show() async {

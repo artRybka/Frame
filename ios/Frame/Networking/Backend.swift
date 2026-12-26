@@ -462,6 +462,10 @@ protocol FrameBackend: Sendable {
     /// its line at its change.
     func showOnExtraFrame(id: String, itemID: String, now: Bool) async throws -> ExtraFrameView
     func unqueueOnExtraFrame(id: String, itemID: String) async throws -> ExtraFrameView
+    /// The works of its line in the order they were moved to.
+    func arrangeOnExtraFrame(id: String, itemIDs: [String]) async throws -> ExtraFrameView
+    /// A work's own way on that frame ("fit", "fill"; nil: its settings').
+    func setFitOnExtraFrame(id: String, itemID: String, fit: String?) async throws -> ExtraFrameView
     /// The next work of its line at the frame's next wake.
     func nextOnExtraFrame(id: String) async throws -> ExtraFrameView
     /// The works the further frames show soon that no phone looked at yet

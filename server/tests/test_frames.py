@@ -2582,3 +2582,177 @@ def test_the_tiles_of_a_frames_line_are_as_it_shows_them(service) -> None:
         body[0]["points"]["3x4"] = [1.5, 0.5]
         assert client.post("/api/frames/aims", json=body).status_code == 422
         assert client.get("/api/frames/nobody/tile/" + work_id).status_code == 404
+
+
+def _in_line(service, count: int = 6):
+    """A frame that shows a work, its next one drawn, and the line of it."""
+    _works(service, count)
+    frames = service.frames
+    frame = frames.add(NewFrame(name="Kuchnia"))
+    frames.draw(frame.id)
+    _asks(service, frame, NOON)
+    frames.draw(frame.id)
+    return frame, [i.id for i in frames.view(frame, NOON).upcoming]
+
+
+def test_a_frames_line_is_put_in_order_with_a_finger(service) -> None:
+    frame, line = _in_line(service)
+    frames = service.frames
+    drawn = frames.state(frame.id).ahead.etag
+
+    def now() -> list[str]:
+        frames.draw(frame.id)
+        return [i.id for i in frames.view(frame, NOON).upcoming]
+
+    # The next one stays first: its picture is not drawn again, the rest is
+    # the rotation still.
+    moved = [line[0], line[2], line[1], *line[3:]]
+    assert frames.arrange(frame.id, moved)
+    assert now() == moved and frames.state(frame.id).ahead.etag == drawn
+    assert frames.view(frame, NOON).queued == []
+
+    # Another put before it: that one is drawn, as a pick, and nothing is lost.
+    first = [moved[3], *moved[:3], *moved[4:]]
+    assert frames.arrange(frame.id, first)
+    assert now() == first
+    view = frames.view(frame, NOON)
+    assert frames.state(frame.id).ahead.item_id == first[0] and view.queued == [first[0]]
+
+    # A work of the rotation put before a pick goes with the picks.
+    again = [first[2], first[0], first[1], *first[3:]]
+    assert frames.arrange(frame.id, again)
+    assert now() == again
+    assert set(frames.view(frame, NOON).queued) == set(again[:2])
+
+    # Works the app does not name follow; what is not in the line is passed over.
+    frames.arrange(frame.id, [again[1], "nobody:1"])
+    assert now() == [again[1], again[0], *again[2:]]
+    assert not frames.arrange("nobody", again)
+
+
+def test_next_on_a_frame_goes_before_earlier_picks(service) -> None:
+    frame, line = _in_line(service)
+    frames = service.frames
+    for pick in (line[3], line[2], line[0]):
+        frames.show(frame.id, pick, now=False)
+        frames.draw(frame.id)
+    view = frames.view(frame, NOON)
+    assert [i.id for i in view.upcoming] == [line[0], line[2], line[3], line[1], *line[4:]]
+    assert set(view.queued) == {line[0], line[2], line[3]}
+    assert view.waiting is None  # at the frame's change, not at its next wake
+
+
+def test_a_work_taken_out_of_a_frames_line_stays_out_for_the_round(service) -> None:
+    frame, line = _in_line(service)
+    frames = service.frames
+    for out in (line[0], line[2]):  # the one drawn, and one further on
+        assert frames.unqueue(frame.id, out)
+        frames.draw(frame.id)
+    left = [line[1], *line[3:]]
+    assert [i.id for i in frames.view(frame, NOON).upcoming] == left
+    # Once none is left the rotation is drawn anew, and they are in it again.
+    for out in left:
+        frames.unqueue(frame.id, out)
+        frames.draw(frame.id)
+    assert {i.id for i in frames.view(frame, NOON).upcoming} == set(line)
+    assert frames.state(frame.id).passed == []
+
+
+def test_a_work_has_its_own_way_on_one_frame(service) -> None:
+    work = _halves(service)
+    frames = service.frames
+    frame = frames.add(NewFrame(name="Kuchnia", upright=True))
+    other = frames.add(NewFrame(name="Salon", upright=True))
+    frames.draw(frame.id)
+    stamp, beside = frames.tile_stamp(frame, work), frames.tile_stamp(other, work)
+    was = frames.state(frame.id).ahead.etag
+
+    def corner(which: ExtraFrame) -> int:
+        tile = Image.open(io.BytesIO(frames.tile(which, work, 240)))
+        return min(tile.getpixel((120, 5)))
+
+    assert corner(frame) > 230  # the passe-partout
+    assert frames.set_fit(frame.id, work.id, "fill")
+    frames.draw(frame.id)
+    assert corner(frame) < 120 and corner(other) > 230
+    assert frames.state(frame.id).ahead.etag != was
+    assert frames.tile_stamp(frame, work) != stamp
+    assert frames.tile_stamp(other, work) == beside
+    assert frames.view(frame, NOON).fits == {work.id: "fill"}
+    assert frames.set_fit(frame.id, work.id, None)
+    assert corner(frame) > 230 and frames.view(frame, NOON).fits == {}
+
+
+def test_the_app_goes_back_through_what_a_frame_showed(service) -> None:
+    frame, _ = _in_line(service)
+    frames = service.frames
+    shown = [frames.state(frame.id).current.item_id]
+    for day in (1, 2):
+        frames.skip(frame.id)
+        frames.draw(frame.id)
+        _asks(service, frame, NOON + timedelta(days=day))
+        frames.draw(frame.id)
+        shown.append(frames.state(frame.id).current.item_id)
+    view = frames.view(frame, NOON)
+    assert [i.id for i in view.history] == [shown[1], shown[0]]
+    assert set(view.history_at) == set(shown[:2])
+    assert set(shown[:2]) <= set(view.tiles)
+
+
+def test_a_frames_line_over_http(service) -> None:
+    from frame_server.web import create_app
+
+    _works(service, 5)
+    app = create_app(service.settings)
+    frames = app.state.service.frames
+    with TestClient(app) as client:
+        made = client.post("/api/frames", json={"name": "Kuchnia"}).json()
+        base = f"/api/frames/{made['frame']['id']}"
+        frames.draw(made["frame"]["id"])
+        line = [i["id"] for i in client.get(base).json()["upcoming"]]
+        turned = [line[0], *reversed(line[1:])]
+        view = client.put(f"{base}/queue", json={"item_ids": turned}).json()
+        assert [i["id"] for i in view["upcoming"]] == turned
+        view = client.put(f"{base}/fit", json={"item_id": turned[1], "fit": "fill"}).json()
+        assert view["fits"] == {turned[1]: "fill"}
+        view = client.put(f"{base}/fit", json={"item_id": turned[1], "fit": None}).json()
+        assert view["fits"] == {}
+        assert client.put(f"{base}/fit", json={"item_id": turned[1], "fit": "x"}).status_code == 422
+        assert client.put(f"{base}/fit", json={"item_id": "no:1", "fit": "fit"}).status_code == 404
+        nobody = client.put("/api/frames/nobody/queue", json={"item_ids": turned})
+        assert nobody.status_code == 404
+
+
+def test_a_line_moved_while_its_next_work_is_drawn_loses_nothing(service, monkeypatch) -> None:
+    frame, line = _in_line(service)
+    frames = service.frames
+    frames.arrange(frame.id, [line[1], line[0], *line[2:]])  # line[1] to be drawn
+    seen: list[list[str]] = []
+    render = frames.render
+
+    def moved(*given, **named):
+        if not seen:
+            seen.append([i.id for i in frames.view(frame, NOON).upcoming])
+            frames.arrange(frame.id, [line[2], line[1], line[0], *line[3:]])
+        elif len(seen) == 1:
+            seen.append([i.id for i in frames.view(frame, NOON).upcoming])
+            frames.unqueue(frame.id, line[2])
+        return render(*given, **named)
+
+    monkeypatch.setattr(frames, "render", moved)
+    assert frames.draw(frame.id)
+    # The one being drawn stands in the line all the while.
+    assert seen == [[line[1], line[0], *line[2:]], [line[2], line[1], line[0], *line[3:]]]
+    assert [i.id for i in frames.view(frame, NOON).upcoming] == [line[1], line[0], *line[3:]]
+
+
+def test_a_line_moved_leaves_what_was_sent_at_once(service) -> None:
+    frame, line = _in_line(service)
+    frames = service.frames
+    frames.show(frame.id, line[4])
+    frames.draw(frame.id)
+    left = [i.id for i in frames.view(frame, NOON).upcoming]
+    frames.arrange(frame.id, [left[1], left[0], *left[2:]])
+    view = frames.view(frame, NOON)
+    assert view.waiting.id == line[4]
+    assert [i.id for i in view.upcoming] == [left[1], left[0], *left[2:]]

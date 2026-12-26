@@ -30,7 +30,7 @@ enum SettingsPage: String, Hashable, CaseIterable {
             // 2026-11-17: one menu of tasks instead of "Claude" and
             // "Zadania nocne"); its page opens from there.
             case .art: [.sources, .tasks, .ai, .gemini, .library]
-            case .setup: [.frame, .frames, .server, .keys]
+            case .setup: [.frames, .frame, .server, .keys]
             case .tools: [.diagnostics]
             }
         }
@@ -56,8 +56,8 @@ enum SettingsPage: String, Hashable, CaseIterable {
         case .ai: "Claude"
         case .gemini: "Gemini"
         case .library: "Miejsce na serwerze"
-        case .frame: "Ramka"
-        case .frames: "Kolejne ramki"
+        case .frame: "Ekran i aplikacja"
+        case .frames: "Ramki"
         case .server: "Serwer"
         case .keys: "Klucze i certyfikaty"
         case .diagnostics: "Diagnostyka"
@@ -131,9 +131,11 @@ struct ConnectionSettingsView: View {
         if embedded {
             list.task { await load() }.task { await model.syncTailnet() }
         } else {
-            // Embedded, "Ramka" names a further frame's page itself.
+            // Embedded, "Ramka" names the frames' pages itself.
             NavigationStack(path: $path) {
-                list.navigationDestination(for: ExtraFrameRoute.self) { ExtraFramePage(id: $0.id) }
+                list
+                    .navigationDestination(for: ExtraFrameRoute.self) { ExtraFramePage(id: $0.id) }
+                    .navigationDestination(for: FrameSettingsRoute.self) { _ in FrameTabView(embedded: true) }
             }
                 // On the stack, not the list: the list's tasks stop when a page
                 // opens over it (and never start when one opens right away).
@@ -380,7 +382,7 @@ private struct SettingsRow: View {
             }
             return app.state.build.map { ("Aplikacja \($0)", false) }
         case .frames:
-            return (model.extraFrames.isEmpty ? "Brak" : "\(model.extraFrames.count)", false)
+            return ("\(model.extraFrames.count + 1)", false)
         case .server:
             if model.demoMode { return ("Bez serwera", true) }
             switch model.connection {

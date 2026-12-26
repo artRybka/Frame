@@ -99,6 +99,16 @@ class ShowRequest(BaseModel):
     now: bool = True
 
 
+class QueueOrder(BaseModel):
+    item_ids: list[str] = Field(max_length=200)
+
+
+class FitRequest(BaseModel):
+    item_id: str
+    #: None: as the frame's settings say.
+    fit: Literal["fit", "fill"] | None = None
+
+
 class ChartRequest(BaseModel):
     on: bool = True
 
@@ -238,6 +248,29 @@ async def unqueue_on_frame(
 ) -> FrameView:
     _frame(svc, frame_id)
     await run_in_threadpool(svc.frames.unqueue, frame_id, body.item_id)
+    _draw(svc, frame_id)
+    return await _view(svc, frame_id, user)
+
+
+@router.put("/{frame_id}/queue", response_model=FrameView, dependencies=sends)
+async def arrange_on_frame(
+    frame_id: str, order: QueueOrder, svc: Svc, user: CurrentUser
+) -> FrameView:
+    """The works of its line in the order moved to with a finger."""
+    _frame(svc, frame_id)
+    await run_in_threadpool(svc.frames.arrange, frame_id, order.item_ids)
+    _draw(svc, frame_id)
+    return await _view(svc, frame_id, user)
+
+
+@router.put("/{frame_id}/fit", response_model=FrameView, dependencies=sends)
+async def fit_on_frame(frame_id: str, body: FitRequest, svc: Svc, user: CurrentUser) -> FrameView:
+    """A work's own way on this frame: over the whole of it or in a
+    passe-partout."""
+    _frame(svc, frame_id)
+    if svc.library.get(body.item_id) is None:
+        raise HTTPException(404, "nie ma takiego dzieła")
+    await run_in_threadpool(svc.frames.set_fit, frame_id, body.item_id, body.fit)
     _draw(svc, frame_id)
     return await _view(svc, frame_id, user)
 

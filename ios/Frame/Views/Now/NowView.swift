@@ -51,10 +51,9 @@ struct NowView: View {
     @State private var introChecked = false
     @State private var introPlan: SwapPlan?
     @State private var introProgress = 0.0
-    /// How far the picture follows the finger, browsing sideways.
-    @State private var swipe: CGFloat = 0
-    /// The finger moved sideways first: the swipe is a browse, not a scroll.
-    @State private var swipeAxis: Axis?
+    /// A work of "Następne" to be cropped ("Kadruj dla tej ramki"), once
+    /// it is browsed to and in.
+    @State private var cropWanted: String?
     /// Scrolled back to the top when Teraz is tapped again in the tab bar.
     @State private var scroll = ScrollPosition()
     /// The screen's width and whole height (safe area and all), for the
@@ -70,11 +69,6 @@ struct NowView: View {
 
     enum Intro {
         case waiting, revealing
-    }
-
-    struct Browsed: Equatable {
-        let summary: ItemSummary
-        let offset: Int  // where it was when browsed to: −n back, +n ahead
     }
 
     /// The server's, or until it answers, the last launch's.
@@ -95,23 +89,11 @@ struct NowView: View {
         return delivery
     }
 
-    private func summary(at offset: Int) -> ItemSummary? {
-        if offset < 0, -offset <= history.count { return history[-offset - 1] }
-        if offset > 0, offset <= upcoming.count { return upcoming[offset - 1] }
-        return nil
-    }
+    private var timeline: FrameTimeline { FrameTimeline(now: item?.id, history: history, upcoming: upcoming) }
+    private func summary(at offset: Int) -> ItemSummary? { timeline.summary(at: offset) }
 
-    /// Places from the picture on the frame to the one browsed to. The lists
-    /// move when the frame changes, so the picture is looked up again.
-    private var offset: Int {
-        guard let browsed else { return 0 }
-        let id = browsed.summary.id
-        if id == item?.id { return 0 }
-        if summary(at: browsed.offset)?.id == id { return browsed.offset }
-        if let index = upcoming.firstIndex(where: { $0.id == id }) { return index + 1 }
-        if let index = history.firstIndex(where: { $0.id == id }) { return -(index + 1) }
-        return browsed.offset  // on its way to the frame
-    }
+    /// Places from the picture on the frame to the one browsed to.
+    private var offset: Int { timeline.offset(of: browsed) }
 
     private var selectedID: String? { offset == 0 ? item?.id : browsed?.summary.id }
     private var selectedItem: Item? {
@@ -230,9 +212,9 @@ struct NowView: View {
                 sideRoom = room
             }
             .toolbar {
-                // All three on the right, sending a single photo first
-                // (Mateusz 2026-11-25: "Ustawienia i trybik - na prawą
-                // stronę. Wysyłka pojedynczych - obok nich, jako pierwsze").
+                // On the right, sending a single photo first (Mateusz
+                // 2026-11-25). A frame's state and settings open from its
+                // own head, every frame's alike (2026-12-26).
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     Button {
                         showingSend = true
@@ -244,16 +226,6 @@ struct NowView: View {
                             .frame(width: 34, height: 34)
                     }
                     .accessibilityLabel("Wyślij zdjęcie na ramkę")
-                    // The frame's state and settings, once a tab of their own
-                    // (Mateusz 2026-11-23: "przekierowanie do karty Ramka").
-                    Button {
-                        path.append(FrameSettingsRoute())
-                    } label: {
-                        Image(systemName: "slider.horizontal.3")
-                            .font(.headline)
-                            .frame(width: 34, height: 34)
-                    }
-                    .accessibilityLabel("Stan i ustawienia ramki")
                     // Konfiguracja (a household member's "Mój dostęp") right
                     // beside it, as a page (Mateusz 2026-11-23).
                     Button {
@@ -323,6 +295,10 @@ struct NowView: View {
                 }
             }
             .onChange(of: canCrop) { _, can in
+                if can, let wanted = cropWanted {
+                    cropWanted = nil
+                    if wanted == selectedID { openCrop() }
+                }
                 // CI screenshots: `-screen crop` opens the crop screen.
                 guard LaunchRoute.screen == "crop", !routed, can else { return }
                 routed = true
@@ -398,7 +374,10 @@ struct NowView: View {
     private func scroller(withHero: Bool) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
-                if withHero { hero }
+                if withHero {
+                    head(line: headLine)
+                    hero
+                }
                 belowHero
             }
             .pageWidth()
@@ -436,9 +415,42 @@ struct NowView: View {
         }
     }
 
+    /// The frame's name, when it changes, its battery and signal.
+    private func head(line: String?) -> some View {
+        FrameHead(
+            name: model.frameName(.main), line: line, marks: FrameMarks(model.status?.device), route: FrameSettingsRoute()
+        )
+        .onChange(of: model.settings?.name, initial: true) { model.rememberMainName() }
+    }
+
+    /// "Zmiana jutro, 07:00", or how long the picture is pinned.
+    private var headLine: String {
+        scheduleLine.replacingOccurrences(of: "Następna zmiana: ", with: "Zmiana ")
+    }
+
+    /// A work of "Następne" cropped for this frame: browsed to first, as
+    /// the crop screen is the picture's on top.
+    private func crop(_ summary: ItemSummary) {
+        guard canBrowse, let index = upcoming.firstIndex(where: { $0.id == summary.id }) else { return }
+        withAnimation(.easeInOut(duration: 0.25)) {
+            browsed = Browsed(summary: summary, offset: index + 1)
+            scroll.scrollTo(edge: .top)
+        }
+        if canCrop, selectedID == summary.id { openCrop() } else { cropWanted = summary.id }
+    }
+
+    private func openCrop() {
+        CropScreen.present {
+            cropAway = false
+            cropping = true
+        }
+    }
+
     /// Everything under the frame's picture.
     @ViewBuilder
     private var belowHero: some View {
+        // On its side the picture is at the left and says when it changes.
+        if onSide { head(line: nil) }
         if intro == .waiting, model.player == nil, !connectionFailed {
             Greeting()
                 .transition(.opacity)
@@ -479,16 +491,20 @@ struct NowView: View {
         }
         if !upcoming.isEmpty {
             QueueRow(
-                items: upcoming, queued: Set(player?.queued ?? []),
-                open: { path.append($0) }
+                target: .main, items: upcoming, queued: Set(player?.queued ?? []),
+                open: { path.append($0) }, crop: crop
             )
         }
-        // The further frames, each in a block of its own under the main
-        // frame's line (Mateusz 2026-12-20). "Ostatnio na ramce" stood
-        // here until then ("Pozbądźmy się „ostatnio na ramce”"): what the
-        // frame showed before is still a swipe back on its picture.
+        // The further frames, each as the main one, one under another
+        // (Mateusz 2026-12-26). "Ostatnio na ramce" stood here until
+        // 2026-12-20 ("Pozbądźmy się „ostatnio na ramce”"): what a frame
+        // showed before is a swipe back on its picture.
         ForEach(model.extraFrames) { frame in
-            ExtraFrameBlock(view: frame)
+            Rectangle()
+                .fill(Theme.hairline)
+                .frame(height: 1)
+                .padding(.vertical, 10)
+            ExtraFrameModule(view: frame, open: { path.append($0) })
         }
     }
 
@@ -669,10 +685,7 @@ struct NowView: View {
             // Tap or hold (the phone taps closer and closer), like the picture on the card.
             .picturePress(enabled: canCrop && !sending && !stale) { held in
                 cropGrow = held ? PressHold.pictureGrow : 1
-                CropScreen.present {
-                    cropAway = false
-                    cropping = true
-                }
+                openCrop()
             }
             // Cropping's frame comes out of it and goes back onto it. Out here,
             // so the place is the preview's own, not grown by the press.
@@ -699,17 +712,7 @@ struct NowView: View {
                 }
             }
             .frame(maxWidth: model.isPortrait ? 290 : .infinity)
-            .offset(x: swipe)
-            .frame(maxWidth: .infinity)
-            .contentShape(Rectangle())
-            .simultaneousGesture(browseSwipe, including: canBrowse ? .all : .subviews)
-            .accessibilityAdjustableAction { direction in
-                switch direction {
-                case .increment: browse(1)
-                case .decrement: browse(-1)
-                @unknown default: break
-                }
-            }
+            .modifier(BrowseSwipe(enabled: canBrowse, canGo: canGo, browse: browse))
             .animation(.easeInOut, value: model.working)
     }
 
@@ -720,58 +723,18 @@ struct NowView: View {
     private var canBrowse: Bool { !inFlight && !stale && intro == nil && !cropping }
 
     /// There is a picture one place back (−1) or ahead (+1).
-    private func canGo(_ direction: Int) -> Bool {
-        let target = offset + direction
-        return target == 0 || summary(at: target) != nil
-    }
+    private func canGo(_ direction: Int) -> Bool { timeline.canGo(direction, from: offset) }
 
     /// Browse one picture back (−1) or ahead (+1); nothing is sent.
     private func browse(_ direction: Int) {
         guard canBrowse, canGo(direction) else { return }
-        let target = offset + direction
-        browsed = target == 0 ? nil : summary(at: target).map { Browsed(summary: $0, offset: target) }
-    }
-
-    /// The picture follows the finger sideways; let go far enough (or
-    /// flicked), it goes off that side and the next one comes in from the
-    /// other: to the left is ahead, to the right is back, as pages turn.
-    /// Where there is nothing more, it only gives a little. A finger that
-    /// moves up or down first scrolls the page as before.
-    private var browseSwipe: some Gesture {
-        DragGesture(minimumDistance: 12)
-            .onChanged { value in
-                let dx = value.translation.width, dy = value.translation.height
-                if swipeAxis == nil { swipeAxis = abs(dx) > abs(dy) ? .horizontal : .vertical }
-                guard swipeAxis == .horizontal else { return }
-                swipe = canGo(dx < 0 ? 1 : -1) ? dx : dx / 4
-            }
-            .onEnded { value in
-                defer { swipeAxis = nil }
-                guard swipeAxis == .horizontal else { return }
-                let dx = value.translation.width
-                let flung = value.predictedEndTranslation.width
-                let direction = dx < 0 ? 1 : -1
-                let far = abs(dx) > 70 || abs(flung) > 180
-                guard far, canGo(direction) else {
-                    withAnimation(.spring(duration: 0.3)) { swipe = 0 }
-                    return
-                }
-                let away: CGFloat = 420 * (dx < 0 ? -1 : 1)
-                withAnimation(.easeIn(duration: 0.14)) { swipe = away } completion: {
-                    var instant = Transaction()
-                    instant.disablesAnimations = true
-                    withTransaction(instant) {
-                        browse(direction)
-                        swipe = -away
-                    }
-                    withAnimation(.spring(duration: 0.32, bounce: 0.12)) { swipe = 0 }
-                }
-            }
+        browsed = timeline.browsed(at: offset + direction)
     }
 
     // MARK: Controls
 
-    /// Under the picture: on the frame, only when it changes next; browsed
+    /// Under the picture: on the frame, only a pin to undo or its alarm
+    /// (when it changes is over the picture, by its name); browsed
     /// to, where it is in the queue (the next one also says when, on the
     /// same line), with "Teraz" back to it and "Pokaż na ramce". A picture that did
     /// not reach the frame says why and what can be done.
@@ -845,13 +808,11 @@ struct NowView: View {
     @ViewBuilder
     private var controlButtons: some View {
         if offset != 0 {
-            // With "Pomiń" too: titles where the row has room, else
-            // "Pomiń" and then "Teraz" lose theirs.
-            ViewThatFits(in: .horizontal) {
-                buttonRow(titles: 2)
-                buttonRow(titles: 1)
-                buttonRow(titles: 0)
-            }
+            BrowseButtons(
+                itemID: shownItem?.id, target: .main, ahead: offset > 0, sending: sending, enabled: primaryEnabled,
+                back: { withAnimation(.easeInOut(duration: 0.25)) { browsed = nil } },
+                skip: canSkip ? { Task { await skip() } } : nil, show: { Task { await primaryAction() } }
+            )
             .frame(maxWidth: model.isPortrait ? 420 : .infinity)
             .transition(.opacity)
         } else if undelivered != nil && !asleep || primaryEnabled || sending {
@@ -897,11 +858,13 @@ struct NowView: View {
         .fixedSize()
     }
 
-    /// When the frame changes next, or how long the picture is pinned.
+    /// "Odepnij" and the frame's alarm; on its side also when the frame
+    /// changes next, or how long the picture is pinned (upright the
+    /// frame's head says it).
     private var schedule: some View {
         VStack(spacing: 4) {
             HStack(spacing: 8) {
-                Text(bound: scheduleLine)
+                if onSide { Text(bound: scheduleLine) }
                 if player?.hold != nil {
                     Button("Odepnij") { Task { await model.releaseHold() } }
                         .fontWeight(.semibold)
@@ -915,49 +878,6 @@ struct NowView: View {
         .foregroundStyle(Theme.inkSoft)
     }
 
-    /// "Teraz", "Pomiń" (for a picture in the queue) and "Pokaż na ramce";
-    /// `titles` of the first two keep their title, the rest only the icon.
-    private func buttonRow(titles: Int) -> some View {
-        HStack(spacing: 12) {
-            backToNow(iconOnly: titles < 1)
-            if canSkip {
-                skipButton(iconOnly: titles < 2)
-            }
-            Button {
-                Task { await primaryAction() }
-            } label: {
-                Label {
-                    Text("Pokaż na ramce")
-                } icon: {
-                    if sending {
-                        ProgressView().tint(Theme.paper)
-                    } else {
-                        Image(systemName: "photo.fill")
-                    }
-                }
-            }
-            .buttonStyle(ActionButtonStyle(prominent: true))
-            .disabled(!primaryEnabled || sending)
-            .opacity(primaryEnabled || sending ? 1 : 0.45)
-            // Held: the picture browsed on a further frame, as on a
-            // work's card.
-            .modifier(ExtraFramesHold(itemID: shownItem?.id))
-        }
-    }
-
-    /// Back to the picture on the frame from wherever the arrows went.
-    private func backToNow(iconOnly: Bool) -> some View {
-        Button {
-            withAnimation(.easeInOut(duration: 0.25)) { browsed = nil }
-        } label: {
-            Label("Teraz", systemImage: offset > 0 ? "arrow.uturn.left" : "arrow.uturn.right")
-        }
-        .buttonStyle(ActionButtonStyle(wide: false, iconOnly: iconOnly))
-        .disabled(sending)
-        .accessibilityLabel("Wróć do obrazu na ramce")
-        .transition(.opacity)
-    }
-
     /// A picture waiting in the queue can be skipped, unless it is the
     /// only one (it would come straight back).
     private var canSkip: Bool {
@@ -967,24 +887,12 @@ struct NowView: View {
 
     /// "Pomiń": the picture browsed to leaves the queue for this round; the
     /// one after it takes its place here.
-    private func skipButton(iconOnly: Bool) -> some View {
-        Button {
-            Task { await skip() }
-        } label: {
-            Label("Pomiń", systemImage: "forward.end")
-        }
-        .buttonStyle(ActionButtonStyle(wide: false, iconOnly: iconOnly))
-        .disabled(sending)
-        .accessibilityLabel("Pomiń ten obraz w kolejce")
-        .transition(.opacity)
-    }
-
     private func skip() async {
         guard let browsed else { return }
         let place = offset
         guard await model.skip(browsed.summary) else { return }
         withAnimation(.easeInOut(duration: 0.25)) {
-            self.browsed = summary(at: place).map { Browsed(summary: $0, offset: place) }
+            self.browsed = timeline.browsed(at: place)
         }
     }
 
@@ -1468,31 +1376,27 @@ struct ArtworkInfo: View {
                     PaletteStrip(swatches: item.colors).padding(.vertical, 4)
                 }
             }
-            if !about.isEmpty {
-                // The arrow sits right under the text: it opens and closes it.
-                VStack(alignment: .leading, spacing: 2) {
-                    // Not Text: it cut long notes short with "…" (ReadingText).
-                    // Folded, it ends on the last full sentence that fits.
-                    ReadingText(
-                        text: about, size: 16, lineSpacing: 4, color: Theme.ink.opacity(0.88),
-                        lines: expanded ? nil : 5
-                    )
-                    .id(expanded)
+            if !about.isEmpty, expanded {
+                // Not Text: it cut long notes short with "…" (ReadingText).
+                ReadingText(text: about, size: 16, lineSpacing: 4, color: Theme.ink.opacity(0.88), lines: nil)
+            }
+            // The work's words behind the arrow, folded away (Mateusz
+            // 2026-12-26: a block for each frame, one under another). The
+            // museum is named above the title: "Szczegóły" alone.
+            HStack(alignment: .center, spacing: 12) {
+                if !about.isEmpty {
                     Button {
                         withAnimation(.easeInOut) { expanded.toggle() }
                     } label: {
                         Image(systemName: expanded ? "chevron.up" : "chevron.down")
                             .font(.body.weight(.semibold))
                             .foregroundStyle(Theme.ink)
-                            .frame(width: 32, height: 28, alignment: .leading)
+                            .frame(width: 44, height: 36, alignment: .leading)
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel(expanded ? "Zwiń" : "Czytaj więcej")
+                    .accessibilityLabel(expanded ? "Zwiń opis" : "Pokaż opis")
                 }
-            }
-            // The museum is named above the title now: "Szczegóły" alone.
-            HStack(alignment: .center, spacing: 12) {
                 Spacer(minLength: 0)
                 NavigationLink(value: item.id) {
                     HStack(spacing: 6) {
@@ -1623,6 +1527,8 @@ struct StripTile: View {
     let tile: CGSize
     var queued: Set<String> = []
     var marks: [String: ShownMark] = [:]
+    /// As a further frame shows it; nil: as the main one does.
+    var ref: ImageRef?
 
     /// The frame's shape, upright or on its side: about as much room as the
     /// tiles before (120 × 92).
@@ -1630,14 +1536,19 @@ struct StripTile: View {
         settings?.orientation == "portrait" ? CGSize(width: 96, height: 170) : CGSize(width: 168, height: 94.5)
     }
 
+    /// A further frame's.
+    static func size(_ view: ExtraFrameView) -> CGSize {
+        view.frame.upright ? CGSize(width: 96, height: 128) : CGSize(width: 126, height: 94.5)
+    }
+
     static let radius: CGFloat = 3
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             ArtImage(
-                ref: .framePreview(item.id, settings: model.settings),
+                ref: ref ?? .framePreview(item.id, settings: model.settings),
                 placeholder: item.placeholderColor,
-                maxPixel: 500
+                maxPixel: 500, crossfade: ref != nil
             )
                 // Its own way on the frame changed (the hold's "Tryb
                 // wyświetlania"): the same address, so the preview is had

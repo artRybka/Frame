@@ -87,7 +87,7 @@ struct ExtraFrameCrop: View {
     private var hint: String {
         onFrame
             ? "Po zapisaniu ramka pokaże nowy kadr, gdy się obudzi."
-            : "Zapisany kadr ramka „\(ask.frame.frame.name)” pokaże, gdy dzieło na nią trafi."
+            : "Zapisany kadr ramka „\(model.frameName(ask.frame))” pokaże, gdy dzieło na nią trafi."
     }
 
     private func load() async {

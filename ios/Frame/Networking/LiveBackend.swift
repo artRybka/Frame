@@ -1186,6 +1186,14 @@ struct LiveBackend: FrameBackend {
         try await send("/api/frames/\(escape(id))/unqueue", method: "POST", body: ExtraShowBody(itemId: itemID, now: false))
     }
 
+    func arrangeOnExtraFrame(id: String, itemIDs: [String]) async throws -> ExtraFrameView {
+        try await send("/api/frames/\(escape(id))/queue", method: "PUT", body: ["item_ids": itemIDs])
+    }
+
+    func setFitOnExtraFrame(id: String, itemID: String, fit: String?) async throws -> ExtraFrameView {
+        try await send("/api/frames/\(escape(id))/fit", method: "PUT", body: ["item_id": itemID, "fit": fit])
+    }
+
     func nextOnExtraFrame(id: String) async throws -> ExtraFrameView {
         try await send("/api/frames/\(escape(id))/next", method: "POST")
     }

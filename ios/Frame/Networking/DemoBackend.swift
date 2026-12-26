@@ -2580,12 +2580,14 @@ actor DemoBackend: FrameBackend {
     /// `-demoFramesUpright YES`: that frame hangs upright; `-demoFramesFit
     /// fill`: it shows works over the whole frame (screenshots of a work
     /// cropped for it, `-screen extra-crop`).
-    private var extra: [ExtraFrame] = DemoBackend.framesDemo
+    /// `-demoFramesTwo YES`: an InkJoy with no name of its own after it.
+    private var extra: [ExtraFrame] = (DemoBackend.framesDemo
         ? [DemoBackend.demoExtra(
             name: "Kuchnia", upright: UserDefaults.standard.bool(forKey: "demoFramesUpright"),
             fit: UserDefaults.standard.string(forKey: "demoFramesFit") ?? "fit",
             kind: UserDefaults.standard.bool(forKey: "demoInkjoy") ? .inkJoy : .openPaper
-        )] : []
+        )] : []) + (UserDefaults.standard.bool(forKey: "demoFramesTwo")
+            ? [DemoBackend.demoExtra(name: "InkJoy Muse", upright: true, fit: "fill", kind: .inkJoy)] : [])
     /// `-demoInkjoy YES`: that frame is an InkJoy, and the account is known.
     private var inkjoyEmail: String? =
         UserDefaults.standard.bool(forKey: "demoInkjoy") ? "ala@example.com" : nil
@@ -2595,6 +2597,10 @@ actor DemoBackend: FrameBackend {
     private var extraShown: [String: String] = [:]
     private var extraWaiting: [String: String] = [:]
     private var extraAsked: [String: [String]] = [:]
+    /// Its line as it was put in order, what was taken out of it, and what
+    /// it showed before, the newest first.
+    private var extraOrder: [String: [String]] = [:]
+    private var extraOut: [String: Set<String>] = [:]
 
     private static func demoExtra(name: String, upright: Bool = false, fit: String = "fit", kind: ExtraFrameKind = .openPaper
     ) -> ExtraFrame {
@@ -2611,10 +2617,17 @@ actor DemoBackend: FrameBackend {
     private func extraView(_ frame: ExtraFrame) -> ExtraFrameView {
         let works = items.filter { $0.kind == .artwork }
         // Its own line: the main frame's works from the other end.
-        let line = (extraAsked[frame.id] ?? []) + works.reversed().map(\.id).filter { $0 != currentID }
-        let shown = extraShown[frame.id] ?? line.first
+        let turn = (extra.firstIndex { $0.id == frame.id } ?? 0) * 3
+        let all = works.reversed().map(\.id).filter { $0 != currentID }
+        let rotation = Array(all.dropFirst(turn) + all.prefix(turn))
+        let shown = extraShown[frame.id] ?? rotation.first
         let waiting = extraWaiting[frame.id]
-        let upcoming = line.filter { $0 != shown && $0 != waiting }.prefix(8)
+        let out = extraOut[frame.id] ?? []
+        let asked = extraAsked[frame.id] ?? []
+        let order = extraOrder[frame.id] ?? []
+        let line = asked + order.filter { !asked.contains($0) } + rotation.filter { !asked.contains($0) && !order.contains($0) }
+        let before = Array(rotation.suffix(3))
+        let upcoming = line.filter { $0 != shown && $0 != waiting && !out.contains($0) && !before.contains($0) }.prefix(8)
         let formatter = ISO8601DateFormatter()
         let next = frame.changeTimes.compactMap { time -> Date? in
             let parts = time.split(separator: ":").compactMap { Int($0) }
@@ -2643,7 +2656,12 @@ actor DemoBackend: FrameBackend {
             current: compared ? nil : summary(shown), currentWhat: compared ? "trial" : "work", picture: shown,
             takenAt: formatter.string(from: .now.addingTimeInterval(-3 * 3600)),
             waiting: summary(waiting), waitingWhat: waiting == nil ? nil : "work", waitingPicture: waiting,
-            upcoming: upcoming.compactMap { summary($0) }, tiles: extraTiles(frame, Array(upcoming)), queued: extraAsked[frame.id] ?? [],
+            upcoming: upcoming.compactMap { summary($0) }, tiles: extraTiles(frame, Array(upcoming) + before), queued: asked,
+            history: before.compactMap { summary($0) },
+            historyAt: Dictionary(uniqueKeysWithValues: before.enumerated().map { index, id in
+                (id, formatter.string(from: .now.addingTimeInterval(-Double(index + 1) * 86400)))
+            }),
+            fits: shared.extraFits[frame.id] ?? [:],
             lastChangeAt: formatter.string(from: .now.addingTimeInterval(-3 * 3600)),
             nextChangeAt: next.map { formatter.string(from: $0) },
             nextWakeAt: pushed ? nil : next.map { formatter.string(from: $0) },
@@ -2664,6 +2682,7 @@ actor DemoBackend: FrameBackend {
         var tiles: [String: String] = [:]
         for id in works {
             tiles[id] = look + " " + String(describing: shared.crops[id]?[Self.extraKey(frame)])
+                + (shared.extraFits[frame.id]?[id] ?? "")
         }
         return tiles
     }
@@ -2750,13 +2769,32 @@ actor DemoBackend: FrameBackend {
         } else {
             extraAsked[id] = [itemID] + (extraAsked[id] ?? []).filter { $0 != itemID }
         }
+        extraOut[id]?.remove(itemID)
         return extraView(frame)
     }
 
     func unqueueOnExtraFrame(id: String, itemID: String) async throws -> ExtraFrameView {
         let frame = try extraFrameNamed(id)
         extraAsked[id]?.removeAll { $0 == itemID }
+        extraOut[id, default: []].insert(itemID)
         if extraWaiting[id] == itemID { extraWaiting[id] = nil }
+        return extraView(frame)
+    }
+
+    /// By the server's rule: what is put before a pick becomes one.
+    func arrangeOnExtraFrame(id: String, itemIDs: [String]) async throws -> ExtraFrameView {
+        let frame = try extraFrameNamed(id)
+        let asked = Set(extraAsked[id] ?? [])
+        let moved = extraView(frame).upcoming.first?.id != itemIDs.first
+        let cut = max(itemIDs.lastIndex { asked.contains($0) }.map { $0 + 1 } ?? 0, moved ? 1 : 0)
+        extraAsked[id] = Array(itemIDs.prefix(cut))
+        extraOrder[id] = Array(itemIDs.dropFirst(cut))
+        return extraView(frame)
+    }
+
+    func setFitOnExtraFrame(id: String, itemID: String, fit: String?) async throws -> ExtraFrameView {
+        let frame = try extraFrameNamed(id)
+        shared.extraFits[id, default: [:]][itemID] = fit
         return extraView(frame)
     }
 
@@ -2782,8 +2820,8 @@ actor DemoBackend: FrameBackend {
 
     /// How the frame shows a work of `size`, in the main frame's terms:
     /// over the whole frame or in a passe-partout, never with a text.
-    private static func extraPresentation(_ frame: ExtraFrame, size: CGSize) -> Presentation {
-        var fit = frame.art.fit
+    private static func extraPresentation(_ frame: ExtraFrame, size: CGSize, own: String?) -> Presentation {
+        var fit = own ?? frame.art.fit
         if fit == "auto" {
             fit = DemoFraming.resolveFit(size, canvas: extraCanvas(frame), fit: "auto") == "fill" ? "fill" : "fit"
         }
@@ -2794,7 +2832,7 @@ actor DemoBackend: FrameBackend {
         let frame = try extraFrameNamed(id)
         guard let size = DemoFraming.pixelSize(itemID) else { throw BackendError.notFound }
         let canvas = Self.extraCanvas(frame)
-        let pres = Self.extraPresentation(frame, size: size)
+        let pres = Self.extraPresentation(frame, size: size, own: shared.extraFits[id]?[itemID])
         let own = automatic ? nil : shared.crops[itemID]?[Self.extraKey(frame)]
         let plan = DemoFraming.plan(size, canvas: canvas, presentation: pres, caption: pres.label, crops: own)
         let area = plan.fit == "fit"
@@ -2849,7 +2887,7 @@ actor DemoBackend: FrameBackend {
             .flatMap { try? JSONDecoder().decode(FramingCrops.self, from: Data($0.utf8)) }
         return DemoFraming.framed(
             id, art: art, settings: shared.current, crops: tried ?? shared.crops[id]?[Self.extraKey(frame)],
-            canvas: Self.extraCanvas(frame), presentation: Self.extraPresentation(frame, size: size)
+            canvas: Self.extraCanvas(frame), presentation: Self.extraPresentation(frame, size: size, own: shared.extraFits[frame.id]?[id])
         )
     }
 
@@ -3337,6 +3375,14 @@ private final class FramingState: @unchecked Sendable {
     var extras: [String: ExtraFrame] {
         get { lock.withLock { extraValue } }
         set { lock.withLock { extraValue = newValue } }
+    }
+
+    private var extraFitsValue: [String: [String: String]] = [:]
+
+    /// A further frame's id -> item id -> its own way on that frame.
+    var extraFits: [String: [String: String]] {
+        get { lock.withLock { extraFitsValue } }
+        set { lock.withLock { extraFitsValue = newValue } }
     }
 
     private var uploaded: [String: DemoFraming.Art] = [:]

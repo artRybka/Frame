@@ -4299,6 +4299,7 @@ enum FrameFit {
         case "fill": "Wypełnij"
         case "description": "Opis"
         case "multi": "Multi"
+        case "auto": "Automatycznie"  // a further frame's
         default: "Passe-partout"
         }
     }

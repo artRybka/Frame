@@ -117,6 +117,12 @@ struct ExtraFrameView: Codable, Hashable, Identifiable, Sendable {
     var tiles: [String: String]? = nil
     /// Those of `upcoming` added from the app.
     var queued: [String]
+    /// What it showed before, the newest first, and when each was put on it.
+    var history: [ItemSummary]? = nil
+    var historyAt: [String: String]? = nil
+    /// The works' own ways on this frame ("fit", "fill") by their ids; nil
+    /// from a server before its line could be put in order.
+    var fits: [String: String]? = nil
     var lastChangeAt: String?
     var nextChangeAt: String?
     /// When the frame is expected to ask next.
@@ -139,17 +145,25 @@ struct ExtraFrameView: Codable, Hashable, Identifiable, Sendable {
     var isPushed: Bool { pushed == true }
     var aspect: Double { height > 0 ? Double(width) / Double(height) : 4.0 / 3.0 }
 
-    /// What the frame shows, about as its inks show it, `width` px wide;
-    /// asked again when the picture changes.
+    /// The server puts its line in order, keeps a work's own way on it and
+    /// lets a work of its rotation go for the round.
+    var arranges: Bool { fits != nil }
+
+    /// "Tryb wyświetlania" by its settings, for a work like this one.
+    func settingsFit(_ item: ItemSummary) -> String { item.kind == .photo ? frame.photo.fit : frame.art.fit }
+
+    /// What the frame shows, in the work's own colours (Mateusz 2026-12-26:
+    /// "Podglądu ramek muszą mieć dobre kolory (normalne dzieł, a nie
+    /// symulacje)"), `width` px wide; asked again when the picture changes.
     func pictureRef(width: Int = 800) -> ImageRef? {
         guard let picture else { return nil }
-        return .path("/api/frames/\(Self.escaped(frame.id))/picture?which=current&width=\(width)&v=\(Self.query(picture))")
+        return .path("/api/frames/\(Self.escaped(frame.id))/picture?which=current&look=own&width=\(width)&v=\(Self.query(picture))")
     }
 
     /// The picture waiting for the frame to wake.
     func waitingRef(width: Int = 800) -> ImageRef? {
         guard let waitingPicture else { return nil }
-        return .path("/api/frames/\(Self.escaped(frame.id))/picture?which=next&width=\(width)&v=\(Self.query(waitingPicture))")
+        return .path("/api/frames/\(Self.escaped(frame.id))/picture?which=next&look=own&width=\(width)&v=\(Self.query(waitingPicture))")
     }
 
     /// A work of its line as it is to lie on the frame, made small by the
@@ -163,7 +177,9 @@ struct ExtraFrameView: Codable, Hashable, Identifiable, Sendable {
     }
 
     /// Works may lie over the whole frame, cut about their subject.
-    var fills: Bool { [frame.art.fit, frame.photo.fit].contains { $0 != "fit" } }
+    var fills: Bool {
+        [frame.art.fit, frame.photo.fit].contains { $0 != "fit" } || fits?.values.contains("fill") == true
+    }
 
     /// A work framed as this frame shows it, in its own colours: what the
     /// crop screen lays its windows over (`ExtraFrameCrop`). `framing`:
@@ -423,7 +439,7 @@ enum ExtraFrameState {
         }
         if empty(view) { return "Baterie wyczerpane" }
         if view.missed { return "Nie odezwała się o swojej porze" }
-        if let change = When.schedule(view.nextChangeAt) { return "Śpi · zmiana \(change)" }
+        if let change = When.schedule(view.nextChangeAt) { return "Zmiana \(change)" }
         return "Śpi"
     }
 

@@ -1562,13 +1562,14 @@ struct DailyView: View {
                         .buttonStyle(.plain)
                         .contextMenu {
                             if !model.isGuest {
-                                Button("Pokaż na ramce", systemImage: "photo") {
-                                    Task { _ = await model.show(itemID: part.id, hold: .untilNextChange) }
+                                if model.extraFrames.isEmpty {
+                                    Button("Pokaż na ramce", systemImage: "photo") {
+                                        Task { _ = await model.show(itemID: part.id, hold: .untilNextChange) }
+                                    }
+                                } else {
+                                    FramesMenu(itemID: part.id)
                                 }
-                                Button("Dodaj do kolejki", systemImage: QueueButton.symbol) {
-                                    Task { await model.queueNext(itemID: part.id) }
-                                }
-                                ExtraFramesMenu(itemID: part.id)
+                                QueueMenu(itemID: part.id)
                             }
                         }
                     }
