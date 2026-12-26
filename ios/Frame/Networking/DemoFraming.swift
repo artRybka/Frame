@@ -51,6 +51,30 @@ enum DemoFraming {
         let rect: CGRect
         var turned = false  // a quarter turn, read from the bottom up
         var brief = false  // the title and one credit line, no text below
+        /// What of the text goes here: the title with the credit and the
+        /// text itself side by side in a shallow strip.
+        var part = Part.all
+
+        enum Part { case all, head, body }
+
+        func said(_ block: TextBlock) -> TextBlock {
+            switch part {
+            case .all: brief ? DemoFraming.brief(block) : block
+            case .head: TextBlock(title: block.title, meta: block.meta)
+            case .body: TextBlock(title: "", meta: [], body: block.body)
+            }
+        }
+    }
+
+    /// A further frame's letters over the main frame's for its canvas
+    /// (`frames.extra.TEXT_SCALE`).
+    static let smallFrameText: CGFloat = 1.4
+
+    /// The canvas letters are sized by, `smallFrameText` times larger for a
+    /// further frame.
+    private static func lettered(_ canvas: CGSize, closeUps: Bool) -> CGSize {
+        let scale = closeUps ? 1 : smallFrameText
+        return CGSize(width: canvas.width * scale, height: canvas.height * scale)
     }
 
     /// The panel canvas at half resolution (the frame is 2560×1440).
@@ -182,7 +206,7 @@ enum DemoFraming {
 
     static func plan(
         _ size: CGSize, canvas: CGSize, presentation: Presentation, caption: Bool, crops: Crops?,
-        text: TextBlock? = nil
+        text: TextBlock? = nil, closeUps: Bool = true
     ) -> Plan {
         switch resolveFit(size, canvas: canvas, fit: presentation.fit) {
         case "fill":
@@ -190,8 +214,10 @@ enum DemoFraming {
         case "description":
             // Without the text at hand: about a short wall text's height.
             let height: (CGFloat) -> CGFloat = { width in
-                text.map { textHeight($0, width: width, canvas: canvas) } ?? (min(canvas.width, canvas.height) * 0.28).rounded()
+                text.map { textHeight($0, width: width, canvas: lettered(canvas, closeUps: closeUps)) }
+                    ?? (min(canvas.width, canvas.height) * 0.28).rounded()
             }
+            guard closeUps else { return planWorkAndText(size, canvas, crops?.picture, height) }
             return planDescription(size, canvas, crops, height)
         default:
             return planFit(size, canvas, presentation.margin, caption, crops?.fit)
@@ -351,6 +377,67 @@ enum DemoFraming {
         return Plan(fit: "description", canvas: canvas, windows: windows, captionAt: nil, texts: texts)
     }
 
+    /// "Opis" of a further frame: the whole work and its text, no close-ups
+    /// (layout._plan_work_and_text).
+    private static func planWorkAndText(
+        _ size: CGSize, _ canvas: CGSize, _ picture: Crop?, _ textHeight: (CGFloat) -> CGFloat
+    ) -> Plan {
+        let (cw, ch) = (canvas.width, canvas.height)
+        let short = min(cw, ch), ratio = size.width / size.height
+        let u = (short * Panel.descriptionMargin).rounded()
+        let least = (short * 0.27 * smallFrameText).rounded(), widest = (short * 0.5 * smallFrameText).rounded()
+        let low = (short * 0.13 * smallFrameText).rounded()
+        func under(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat) -> [Lettering] {
+            if w < 2.9 * least { return [Lettering(rect: CGRect(x: x, y: y, width: w, height: h))] }
+            let head = ((w - u) * 2 / 5).rounded(.down)
+            return [
+                Lettering(rect: CGRect(x: x, y: y, width: head, height: h), part: .head),
+                Lettering(rect: CGRect(x: x + head + u, y: y, width: w - u - head, height: h), part: .body),
+            ]
+        }
+        var main: CGRect
+        var texts: [Lettering] = []
+        let beside = cw - (ch * ratio).rounded() - 2 * u, below = ch - (cw / ratio).rounded() - 2 * u
+        if textHeight(least) == 0 {
+            let whole = fitted(ratio, cw, ch)
+            main = CGRect(x: ((cw - whole.width) / 2).rounded(.down), y: ((ch - whole.height) / 2).rounded(.down), width: whole.width, height: whole.height)
+        } else if beside >= least {
+            let pw = (ch * ratio).rounded(), tw = min(beside, widest)
+            let th = min(textHeight(tw), ch - 2 * u)
+            let x = beside > tw * 1.25 ? max(0, ((cw - pw - 2 * u - tw) / 2).rounded(.down)) : 0
+            main = CGRect(x: x, y: 0, width: pw, height: ch)
+            texts = [Lettering(rect: CGRect(x: x + pw + u, y: ch - u - th, width: tw, height: th + u))]
+        } else if below >= low {
+            let ph = (cw / ratio).rounded(), w = cw - 2 * u
+            main = CGRect(x: 0, y: 0, width: cw, height: ph)
+            texts = under(u, ph + u, w, below + (u / 2).rounded(.down))
+            let spare = below - textHeight(min(w, widest))
+            if texts.count == 1, spare > 0 {
+                let half = (spare / 2).rounded(.down), apart = spare < ch / 5
+                main.origin.y = apart ? 0 : half
+                let top = ph + u + half
+                texts = [Lettering(rect: CGRect(x: u, y: top, width: w, height: ch - top))]
+            }
+        } else {
+            let left = fitted(ratio, cw - least - 3 * u, ch - 2 * u)
+            var th = min((ch * 0.24).rounded(), textHeight(min(cw - 2 * u, widest)))
+            let over = fitted(ratio, cw - 2 * u, ch - 3 * u - th)
+            if over.width * over.height >= left.width * left.height {
+                main = CGRect(x: ((cw - over.width) / 2).rounded(.down), y: u, width: over.width, height: over.height)
+                texts = under(main.minX, u + over.height + u, over.width, th + (u / 2).rounded(.down))
+            } else {
+                let x = ((cw - left.width - u - least) / 2).rounded(.down)
+                main = CGRect(x: x, y: ((ch - left.height) / 2).rounded(.down), width: left.width, height: left.height)
+                th = min(textHeight(least), ch - 2 * u)
+                let top = th <= left.height ? main.maxY - th : ((ch - th) / 2).rounded(.down)
+                texts = [Lettering(rect: CGRect(x: x + left.width + u, y: top, width: least, height: th + (u / 2).rounded(.down)))]
+            }
+        }
+        let box = picture.map { cropBox(size, aspect: main.width / main.height, crop: $0) } ?? whole(size)
+        let window = Window(rect: main, box: box, role: "picture", crop: picture ?? wholeCrop)
+        return Plan(fit: "description", canvas: canvas, windows: [window], captionAt: nil, texts: texts)
+    }
+
     /// How many close-ups (up to three) share a column (`row`: a row), the
     /// length of each and how good their shape is (layout._shared).
     private static func shared(
@@ -441,8 +528,10 @@ enum DemoFraming {
 
         let pixels = CGSize(width: cgImage.width, height: cgImage.height)
         let layout = plan(
-            pixels, canvas: size, presentation: pres, caption: pres.label && !art.caption.isEmpty, crops: crops, text: art.text
+            pixels, canvas: size, presentation: pres, caption: pres.label && !art.caption.isEmpty, crops: crops, text: art.text,
+            closeUps: canvas == nil
         )
+        let letters = lettered(size, closeUps: canvas == nil)
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
         format.opaque = true
@@ -463,10 +552,10 @@ enum DemoFraming {
                 drawCard(said, corner: card.corner, width: card.width, canvas: size, in: context.cgContext)
             }
             for lettering in layout.texts {
-                let block = lettering.brief ? brief(art.text) : art.text
+                let block = lettering.said(art.text)
                 let rect = lettering.rect
                 guard lettering.turned else {
-                    drawText(block, in: rect, canvas: size, white: white, caption: lettering.brief)
+                    drawText(block, in: rect, canvas: letters, white: white, caption: lettering.brief)
                     continue
                 }
                 // A quarter turn: the lines run up the strip, read from the bottom.

@@ -827,6 +827,8 @@ struct BatteryRing: View {
 struct WifiStrengthIcon: View {
     let arcs: Int
     let color: Color
+    /// Its size over the Sieć tile's, drawn at that size.
+    var scale: CGFloat = 1
 
     private static let radii: [CGFloat] = [7, 12.5, 18]
 
@@ -834,19 +836,19 @@ struct WifiStrengthIcon: View {
         ZStack {
             Circle()
                 .fill(color)
-                .frame(width: 5.4, height: 5.4)
-                .position(x: 15, y: 21)
+                .frame(width: 5.4 * scale, height: 5.4 * scale)
+                .position(x: 15 * scale, y: 21 * scale)
             ForEach(Self.radii.indices, id: \.self) { index in
                 // From up-left to up-right: a Circle's trim starts at three
                 // o'clock and runs clockwise.
                 Circle()
                     .trim(from: 0.625, to: 0.875)
-                    .stroke(index < arcs ? color : Theme.hairline, style: StrokeStyle(lineWidth: 3.4, lineCap: .round))
-                    .frame(width: Self.radii[index] * 2, height: Self.radii[index] * 2)
-                    .position(x: 15, y: 21)
+                    .stroke(index < arcs ? color : Theme.hairline, style: StrokeStyle(lineWidth: 3.4 * scale, lineCap: .round))
+                    .frame(width: Self.radii[index] * 2 * scale, height: Self.radii[index] * 2 * scale)
+                    .position(x: 15 * scale, y: 21 * scale)
             }
         }
-        .frame(width: 30, height: 24)
+        .frame(width: 30 * scale, height: 24 * scale)
     }
 }
 

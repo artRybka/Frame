@@ -32,6 +32,11 @@ class TextBlock(BaseModel):
     title: str = ""
     meta: list[str] = Field(default_factory=list)  # e.g. artist; date · medium
     body: str = ""
+    #: Its letters over the main frame's, for their canvas: larger on a
+    #: small frame, read from as near.
+    scale: float = 1.0
+    #: At most so many lines for each credit line: two in a narrow column.
+    meta_lines: int = 1
 
 
 def wrap(draw: ImageDraw.ImageDraw, text: str, fnt: Font, width: int) -> list[str]:
@@ -103,13 +108,17 @@ def whole_sentences(draw: ImageDraw.ImageDraw, text: str, fnt: Font, width: int,
 def brief(block: TextBlock) -> TextBlock:
     """The title and the credit on one line, no text below: a caption."""
     meta = " · ".join(m for m in block.meta if m)
-    return TextBlock(title=block.title, meta=[meta] if meta else [])
+    return TextBlock(title=block.title, meta=[meta] if meta else [], scale=block.scale)
 
 
 def lettering_mask(canvas: tuple[int, int], lettering: Lettering, block: TextBlock) -> np.ndarray:
     """``block`` where ``lettering`` puts it: upright, or turned a quarter to
     read from the bottom up, in full or as a caption."""
     shown = brief(block) if lettering.brief else block
+    if lettering.part == "head":
+        shown = shown.model_copy(update={"body": ""})
+    elif lettering.part == "body":
+        shown = shown.model_copy(update={"title": "", "meta": []})
     # A caption: the title on one line across the strip and the credit under
     # it, never a title wrapped at the wall text's measure with the credit
     # pushed out (Mateusz 2026-12-21, "Odpłynięcie dygnitarza z Middelburga").
@@ -151,6 +160,7 @@ def _block(
     on one line."""
     cw, ch = size
     x, y, w, h = rect
+    short = round(short * block.scale)
     if not caption:
         w = min(w, round(short * MEASURE))
     title_font = font(round(short * TITLE_SIZE), "serif-bold")
@@ -182,12 +192,13 @@ def _block(
         cursor += round(short * 0.007)
     for line in block.meta:
         if line:
-            cursor = lines_of(line, meta_font, 1, 1.4, cursor)
+            cursor = lines_of(line, meta_font, block.meta_lines, 1.4, cursor)
     rule = max(2, round(short * 0.001))
     if block.body and cursor + rule + round(short * 0.03) < bottom:
-        cursor += round(short * 0.008)
-        draw.rectangle([x, cursor, x + round(w * 0.12), cursor + rule - 1], fill=1)
-        cursor += rule + round(short * 0.01)
+        if block.title or block.meta:  # else it stands beside them
+            cursor += round(short * 0.008)
+            draw.rectangle([x, cursor, x + round(w * 0.12), cursor + rule - 1], fill=1)
+            cursor += rule + round(short * 0.01)
         room = max(0, (bottom - cursor) // step_of(body_font, 1.42))
         body = whole_sentences(draw, block.body, body_font, w, room)
         lines_of(body, body_font, room, 1.42, cursor)

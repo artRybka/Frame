@@ -8,6 +8,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
+from typing import Literal
 
 import numpy as np
 from PIL import Image, ImageCms, ImageOps
@@ -195,6 +196,9 @@ class Lettering:
     rect: Rect
     turned: bool = False  # a quarter turn, read from the bottom up
     brief: bool = False  # the title and one credit line, no text below
+    #: What of the text goes here: the title with the credit ("head") and
+    #: the text itself ("body") side by side in a shallow strip.
+    part: Literal["all", "head", "body"] = "all"
 
 
 @dataclass(frozen=True)
@@ -266,6 +270,8 @@ def plan_layout(
     auto: AutoCrop | None = None,
     more: Sequence[Crop] = (),
     text_height: TextHeight | None = None,
+    close_ups: bool = True,
+    text_scale: float = 1.0,
 ) -> Plan:
     """Where the picture, its close-up and its text go on the canvas.
 
@@ -274,15 +280,19 @@ def plan_layout(
     without them ``auto`` (the interest analysis) picks the crops, or they
     are centred, and FIT and DESCRIPTION show the whole picture.
     DESCRIPTION has no margin of its own choosing and places its text by
-    ``text_height``.
+    ``text_height``. ``close_ups`` off: the whole work and its text alone,
+    a small frame's (:func:`_plan_work_and_text`, its letters ``text_scale``
+    times larger for their canvas).
     """
     picture_crop, fit_crop = _untrimmed(picture_crop), _untrimmed(fit_crop)
     resolved = resolve_fit(size, canvas, fit)  # MULTI with one picture: as FIT
     if resolved == Fit.FILL:
         return _plan_fill(size, canvas, caption, crop, auto)
     if resolved == Fit.DESCRIPTION:
-        details = [detail, *more] if detail is not None else list(more)
         measure = text_height or (lambda _: 0)
+        if not close_ups:
+            return _plan_work_and_text(size, canvas, picture_crop, measure, text_scale)
+        details = [detail, *more] if detail is not None else list(more)
         return _plan_description(size, canvas, details, picture_crop, auto, measure)
     return _plan_fit(size, canvas, margin, caption, fit_crop)
 
@@ -488,6 +498,97 @@ def _plan_description(
     windows = [Window(main, box, "picture", shown)]
     windows += _close_ups(size, rects, main[2] / (box[2] - box[0]), details, auto)
     return Plan(Fit.DESCRIPTION, canvas, windows, texts=tuple(texts))
+
+
+#: DESCRIPTION without close-ups, as shares of the canvas's short side (of
+#: the text's own scale): the text's narrowest and widest column, the least
+#: strip under a work, and at most how much of the height the text takes
+#: where the work has to be made smaller for it.
+LABEL_LEAST, LABEL_WIDEST = 0.27, 0.5
+LABEL_LOW = 0.13
+LABEL_MOST = 0.24
+#: The title and its credit beside the text where the strip is this many
+#: times the narrowest column wide.
+LABEL_SPLIT = 2.9
+
+
+def _plan_work_and_text(
+    size: tuple[int, int],
+    canvas: tuple[int, int],
+    picture_crop: Crop | None,
+    text_height: TextHeight,
+    scale: float,
+) -> Plan:
+    """The whole work and its text, no close-ups: "Opis" of a small frame
+    (Mateusz 2026-12-26: "dla opisu samo dzieło w całości + opis").
+
+    The work spans the canvas from edge to edge as on the main frame, the
+    text beside it at its foot or under it, where that leaves the text its
+    room. A work of nearly the canvas's shape is never cut for it: it is
+    made smaller, one margin round it and the text under it or beside it,
+    whichever leaves the work larger."""
+    (iw, ih), (cw, ch) = size, canvas
+    short = min(cw, ch)
+    ratio = iw / ih
+    u = round(short * DESCRIPTION_MARGIN)
+    least = round(short * LABEL_LEAST * scale)
+    widest = round(short * LABEL_WIDEST * scale)
+    low = round(short * LABEL_LOW * scale)
+
+    def under(x: int, y: int, w: int, h: int) -> tuple[Lettering, ...]:
+        """The text in a strip under the work: in one column, or in two."""
+        if w < LABEL_SPLIT * least:
+            return (Lettering((x, y, w, h)),)
+        head = (w - u) * 2 // 5
+        return (
+            Lettering((x, y, head, h), part="head"),
+            Lettering((x + head + u, y, w - u - head, h), part="body"),
+        )
+
+    texts: tuple[Lettering, ...] = ()
+    if not text_height(least):  # nothing to say of it: as large as it goes
+        w, h = _fitted(ratio, cw, ch)
+        main = ((cw - w) // 2, (ch - h) // 2, w, h)
+    elif (strip := cw - round(ch * ratio) - 2 * u) >= least:
+        pw, tw = round(ch * ratio), min(strip, widest)
+        th = min(text_height(tw), ch - 2 * u)
+        # A narrow work and its text stand in the middle as one.
+        x = max(0, (cw - pw - 2 * u - tw) // 2) if strip > tw * 1.25 else 0
+        main = (x, 0, pw, ch)
+        # Down to the canvas's edge: the last line is not lost to a pixel.
+        texts = (Lettering((x + pw + u, ch - u - th, tw, th + u)),)
+    elif (strip := ch - round(cw / ratio) - 2 * u) >= low:
+        ph, w = round(cw / ratio), cw - 2 * u
+        main = (0, 0, cw, ph)
+        texts = under(u, ph + u, w, strip + u // 2)
+        if len(texts) == 1 and (spare := strip - text_height(min(w, widest))) > 0:
+            # A little room to spare is shared round the text; with much of
+            # it the work and its text stand in the middle as one.
+            down = (spare // 2, 0) if spare < ch // 5 else (0, spare // 2)
+            top = ph + u + sum(down)
+            main = (0, down[1], cw, ph)
+            texts = (Lettering((u, top, w, ch - top)),)
+    else:
+        # Beside: the text's narrowest column. Under: as tall as the text
+        # needs at the work's width, within its most.
+        bw, bh = _fitted(ratio, cw - least - 3 * u, ch - 2 * u)
+        th = min(round(ch * LABEL_MOST), text_height(min(cw - 2 * u, widest)))
+        w, h = _fitted(ratio, cw - 2 * u, ch - 3 * u - th)
+        if w * h >= bw * bh:
+            main = ((cw - w) // 2, u, w, h)
+            texts = under(main[0], u + h + u, w, th + u // 2)
+        else:
+            x = (cw - bw - u - least) // 2
+            main = (x, (ch - bh) // 2, bw, bh)
+            # At the work's foot, or as tall as it is: over its height.
+            th = min(text_height(least), ch - 2 * u)
+            top = main[1] + bh - th if th <= bh else (ch - th) // 2
+            texts = (Lettering((x + bw + u, top, least, th + u // 2)),)
+    if picture_crop is None:
+        shown, box = WHOLE, whole(size)
+    else:
+        shown, box = picture_crop, crop_box(size, main[2] / main[3], picture_crop)
+    return Plan(Fit.DESCRIPTION, canvas, [Window(main, box, "picture", shown)], texts=texts)
 
 
 def _shared(

@@ -120,9 +120,12 @@ struct ExtraFrameView: Codable, Hashable, Identifiable, Sendable {
     /// What it showed before, the newest first, and when each was put on it.
     var history: [ItemSummary]? = nil
     var historyAt: [String: String]? = nil
-    /// The works' own ways on this frame ("fit", "fill") by their ids; nil
+    /// The works' own ways on this frame ("fit", "fill", "description") by their ids; nil
     /// from a server before its line could be put in order.
     var fits: [String: String]? = nil
+    /// The ways a work can lie on it; nil from a server that knows no
+    /// "Opis" here.
+    var modes: [String]? = nil
     var lastChangeAt: String?
     var nextChangeAt: String?
     /// When the frame is expected to ask next.
@@ -148,6 +151,15 @@ struct ExtraFrameView: Codable, Hashable, Identifiable, Sendable {
     /// The server puts its line in order, keeps a work's own way on it and
     /// lets a work of its rotation go for the round.
     var arranges: Bool { fits != nil }
+
+    /// "Opis" on this frame: the whole work and its text (Mateusz
+    /// 2026-12-26), with none of the main frame's close-ups.
+    var describes: Bool { modes?.contains("description") == true }
+
+    /// "Tryb wyświetlania" of a work on it, as the main frame's.
+    func fitOptions(_ item: ItemSummary) -> [String] {
+        FrameFit.options(for: item).filter { $0 != "description" || describes }
+    }
 
     /// "Tryb wyświetlania" by its settings, for a work like this one.
     func settingsFit(_ item: ItemSummary) -> String { item.kind == .photo ? frame.photo.fit : frame.art.fit }
@@ -178,7 +190,7 @@ struct ExtraFrameView: Codable, Hashable, Identifiable, Sendable {
 
     /// Works may lie over the whole frame, cut about their subject.
     var fills: Bool {
-        [frame.art.fit, frame.photo.fit].contains { $0 != "fit" } || fits?.values.contains("fill") == true
+        [frame.art.fit, frame.photo.fit].contains { ["fill", "auto"].contains($0) } || fits?.values.contains("fill") == true
     }
 
     /// A work framed as this frame shows it, in its own colours: what the

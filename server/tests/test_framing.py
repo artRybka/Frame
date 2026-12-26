@@ -650,3 +650,23 @@ def test_crease_outlines_the_cut() -> None:
     assert dots["white"].sum() + dots["blue"].sum() == marks.sum()
     for name, where in dots.items():
         assert np.all(dark.panel[where] == SPECTRA6.device_u8()[SPECTRA6.index(name)])
+
+
+def test_a_work_of_the_frames_shape_with_its_description_is_cropped(service) -> None:
+    """Its only window is the picture's: the crop was kept as a close-up's."""
+    from frame_server.web import create_app
+
+    app = create_app(service.settings)
+    svc = app.state.service
+    item = svc.importer.add_upload(jpeg_bytes((90, 60, 40), (1600, 900)), kind=ItemKind.ARTWORK)
+    settings = svc.player.settings.model_copy(deep=True)
+    settings.art.fit = Fit.DESCRIPTION
+    svc.player.save_settings(settings)
+    with TestClient(app) as client:
+        url = f"/api/library/items/{item.id}/framing"
+        view = client.get(url, params={"orientation": "landscape"}).json()
+        assert [w["role"] for w in view["windows"]] == ["picture"]
+        moved = {"x": 0.4, "y": 0.5, "zoom": 1.6}
+        view = client.put(url, json={"orientation": "landscape", "crops": [moved]}).json()
+        assert view["windows"][0]["custom"] and view["windows"][0]["crop"]["zoom"] == 1.6
+        assert svc.library.get(item.id).framing["landscape"].detail is None

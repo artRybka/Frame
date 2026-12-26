@@ -73,6 +73,7 @@ class LayoutSettings(BaseModel):
     fit_crop: Crop | None = Field(
         None, description="FIT: the part shown and the window's shape (else the whole picture)"
     )
+    close_ups: bool = Field(True, description="DESCRIPTION: close-ups beside the work")
     grid: str = Field("auto", description="MULTI: the grid's letter, or auto (by the shapes)")
 
 
@@ -236,6 +237,8 @@ def plan_for(
         auto=_interest_picker(img),
         more=layout.more,
         text_height=(lambda width: text_height(canvas, width, text)) if text else None,
+        close_ups=layout.close_ups,
+        text_scale=text.scale if text else 1.0,
     )
 
 

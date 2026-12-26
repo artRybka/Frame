@@ -4184,11 +4184,10 @@ struct FramingCrops: Codable, Hashable, Sendable {
     init(mode: String, crops: [Crop]) {
         switch mode {
         case "fill": fill = crops.first
-        case "description" where crops.count >= 2:  // the picture, then its close-ups
-            picture = crops[0]
-            detail = crops[1]
+        case "description":  // the picture, then its close-ups, if any
+            picture = crops.first
+            if crops.count > 1 { detail = crops[1] }
             if crops.count > 2 { more = Array(crops[2...]) }
-        case "description": detail = crops.first
         case "fit": fit = crops.first
         default: break
         }

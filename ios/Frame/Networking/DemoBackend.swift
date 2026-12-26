@@ -1171,7 +1171,8 @@ actor DemoBackend: FrameBackend {
             saved.picture = crops[0] == DemoFraming.wholeCrop ? nil : crops[0]
             saved.detail = crops[1]
             saved.more = crops.count > 2 ? Array(crops[2...]) : nil
-        case ("description", 1): saved.detail = crops[0]
+        case ("description", 1):
+            saved.picture = crops[0] == DemoFraming.wholeCrop ? nil : crops[0]
         case ("fit", 1): saved.fit = crops[0]
         default: throw BackendError.http(status: 422, body: "")
         }
@@ -2661,7 +2662,7 @@ actor DemoBackend: FrameBackend {
             historyAt: Dictionary(uniqueKeysWithValues: before.enumerated().map { index, id in
                 (id, formatter.string(from: .now.addingTimeInterval(-Double(index + 1) * 86400)))
             }),
-            fits: shared.extraFits[frame.id] ?? [:],
+            fits: shared.extraFits[frame.id] ?? [:], modes: ["fit", "fill", "description"],
             lastChangeAt: formatter.string(from: .now.addingTimeInterval(-3 * 3600)),
             nextChangeAt: next.map { formatter.string(from: $0) },
             nextWakeAt: pushed ? nil : next.map { formatter.string(from: $0) },
@@ -2819,7 +2820,7 @@ actor DemoBackend: FrameBackend {
     private static func extraKey(_ frame: ExtraFrame) -> String { frame.upright ? "3x4" : "4x3" }
 
     /// How the frame shows a work of `size`, in the main frame's terms:
-    /// over the whole frame or in a passe-partout, never with a text.
+    /// over the whole frame, in a passe-partout or with its text beside it.
     private static func extraPresentation(_ frame: ExtraFrame, size: CGSize, own: String?) -> Presentation {
         var fit = own ?? frame.art.fit
         if fit == "auto" {
@@ -2834,10 +2835,14 @@ actor DemoBackend: FrameBackend {
         let canvas = Self.extraCanvas(frame)
         let pres = Self.extraPresentation(frame, size: size, own: shared.extraFits[id]?[itemID])
         let own = automatic ? nil : shared.crops[itemID]?[Self.extraKey(frame)]
-        let plan = DemoFraming.plan(size, canvas: canvas, presentation: pres, caption: pres.label, crops: own)
+        let plan = DemoFraming.plan(size, canvas: canvas, presentation: pres, caption: pres.label, crops: own, closeUps: false)
         let area = plan.fit == "fit"
             ? Self.unit(DemoFraming.fitArea(canvas, margin: pres.margin, caption: pres.label), canvas) : nil
-        let custom = plan.fit == "fill" ? own?.fill != nil : own?.fit != nil
+        let custom = switch plan.fit {
+        case "fill": own?.fill != nil
+        case "description": own?.picture != nil
+        default: own?.fit != nil
+        }
         let windows = plan.windows.compactMap { window -> FramingWindow? in
             guard let crop = window.crop else { return nil }
             return FramingWindow(
@@ -2851,12 +2856,20 @@ actor DemoBackend: FrameBackend {
         )
     }
 
+    private static func keep(_ crop: Crop?, as fit: String, in saved: inout DemoFraming.Crops) {
+        switch fit {
+        case "fill": saved.fill = crop
+        case "description": saved.picture = crop
+        default: saved.fit = crop
+        }
+    }
+
     func saveExtraFrameFraming(id: String, itemID: String, crops: [Crop]) async throws -> FramingView {
         let frame = try extraFrameNamed(id)
         let current = try await extraFrameFraming(id: id, itemID: itemID, automatic: false)
         guard crops.count == 1 else { throw BackendError.http(status: 422, body: "") }
         var saved = shared.crops[itemID]?[Self.extraKey(frame)] ?? DemoFraming.Crops()
-        if current.fit == "fill" { saved.fill = crops[0] } else { saved.fit = crops[0] }
+        Self.keep(crops[0], as: current.fit, in: &saved)
         shared.crops[itemID, default: [:]][Self.extraKey(frame)] = saved
         if extraShown[id] ?? extraView(frame).current?.id == itemID { extraWaiting[id] = itemID }
         return try await extraFrameFraming(id: id, itemID: itemID, automatic: false)
@@ -2866,7 +2879,7 @@ actor DemoBackend: FrameBackend {
         let frame = try extraFrameNamed(id)
         let current = try await extraFrameFraming(id: id, itemID: itemID, automatic: false)
         var saved = shared.crops[itemID]?[Self.extraKey(frame)] ?? DemoFraming.Crops()
-        if current.fit == "fill" { saved.fill = nil } else { saved.fit = nil }
+        Self.keep(nil, as: current.fit, in: &saved)
         shared.crops[itemID, default: [:]][Self.extraKey(frame)] = saved
         return try await extraFrameFraming(id: id, itemID: itemID, automatic: false)
     }
