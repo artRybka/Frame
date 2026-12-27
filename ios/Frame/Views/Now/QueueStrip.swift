@@ -314,7 +314,7 @@ struct QueueRow: View {
                 movable: !model.isGuest && extra?.arranges != false, open: open,
                 arranged: { ids in Task { await arrange(ids) } }
             )
-            // To the screen's edges, as the strip with its clipping off.
+            // To the edges of the page, or of the frame's card (`frameSection`).
             .padding(.horizontal, -Theme.gutter)
         }
     }

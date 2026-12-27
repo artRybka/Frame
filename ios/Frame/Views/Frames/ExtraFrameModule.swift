@@ -7,9 +7,9 @@ struct ExtraFrameRoute: Hashable {
 
 /// A further frame's block on "Ramka", under the main frame's and as it
 /// is (Mateusz 2026-12-26, his choice of the sketch "A: ramki jedna pod
-/// drugą"): its name and state, its picture in the work's own colours to
-/// swipe through and to crop with a tap, the work's card and "Następne"
-/// with its menu, moved with a finger.
+/// drugą"), one card (`FrameCard`): its name and state, its picture in the
+/// work's own colours to swipe through and to crop with a tap, the work and
+/// "Następne" with its menu, moved with a finger.
 struct ExtraFrameModule: View {
     @Environment(AppModel.self) private var model
     let view: ExtraFrameView
@@ -30,16 +30,20 @@ struct ExtraFrameModule: View {
     private var shown: ItemSummary? { offset == 0 ? view.current : browsed?.summary }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 22) {
-            FrameHead(
-                name: model.frameName(view), line: ExtraFrameState.blockSentence(view),
-                troubled: ExtraFrameState.troubled(view), marks: FrameMarks(view), route: ExtraFrameRoute(id: view.id)
-            )
-            hero
-            controls
-            card
+        FrameCard {
+            VStack(alignment: .leading, spacing: 18) {
+                FrameHead(
+                    name: model.frameName(view), line: ExtraFrameState.blockSentence(view),
+                    troubled: ExtraFrameState.troubled(view), marks: FrameMarks(view), route: ExtraFrameRoute(id: view.id)
+                )
+                hero
+                controls
+            }
+            .frameWall()
+            work
             if !view.upcoming.isEmpty {
                 QueueRow(target: .extra(view.id), items: view.upcoming, queued: Set(view.queued), open: open)
+                    .frameSection(divided: true)
             }
         }
         .task(id: shown?.id) { await loadDetails() }
@@ -79,7 +83,7 @@ struct ExtraFrameModule: View {
         .overlay {
             if heroRef != nil, loadedHero != heroRef { LoadingBadge(text: "Wczytuję podgląd…") }
         }
-        .frame(maxWidth: view.frame.upright ? 264 : .infinity)
+        .frame(maxWidth: view.frame.upright ? FrameCardLook.standing : .infinity)
         .modifier(BrowseSwipe(
             enabled: !sending, canGo: { timeline.canGo($0, from: offset) },
             browse: { direction in
@@ -167,26 +171,26 @@ struct ExtraFrameModule: View {
 
     // MARK: The work
 
-    @ViewBuilder private var card: some View {
+    @ViewBuilder private var work: some View {
         if let shown {
             if let item = details[shown.id] {
-                ArtworkInfo(item: item, open: { open(shown.id) }).id(shown.id)
+                ArtworkInfo(item: item, open: { open(shown.id) }).id(shown.id).frameSection()
             } else {
-                // Its name at once; the rest of the card with the whole work.
-                Card(padding: 22) {
+                // Its name at once; the rest with the whole work.
+                VStack(alignment: .leading, spacing: 12) {
                     Text(bound: shown.shownTitle.isEmpty ? "Bez tytułu" : shown.shownTitle)
-                        .font(.serif(28, weight: .semibold))
+                        .font(.serif(24, weight: .semibold))
                         .foregroundStyle(Theme.ink)
                         .lineLimit(3)
                     Text(bound: ArtCard.byline(shown)).foregroundStyle(Theme.inkSoft)
                 }
+                .frameSection()
             }
         } else if offset == 0 {
-            Card(padding: 22) {
-                Text(bound: ExtraFrameState.withoutWork(view))
-                    .font(.serif(26, weight: .semibold))
-                    .foregroundStyle(Theme.ink)
-            }
+            Text(bound: ExtraFrameState.withoutWork(view))
+                .font(.serif(24, weight: .semibold))
+                .foregroundStyle(Theme.ink)
+                .frameSection()
         }
     }
 

@@ -32,6 +32,7 @@ from frame_server.frames.extra import (
 from frame_server.frames.kinds import INK_CODES, OPENPAPER_L
 from frame_server.frames.models import Show
 from frame_server.imaging import brightness, gamut
+from frame_server.imaging.caption import card_masks
 from frame_server.imaging.color import linear_to_oklab, linear_to_u8, u8_to_linear
 from frame_server.imaging.layout import Crop, Fit, Orientation, canvas_size
 from frame_server.imaging.palette import Palette, PaletteColor
@@ -2780,20 +2781,39 @@ def test_a_small_frames_description_is_the_whole_work_and_its_text(canvas, ratio
     img = Image.new("RGB", (round(800 * ratio), 800))
     layout = LayoutSettings(fit=Fit.DESCRIPTION, close_ups=False)
     plan = plan_for(img, layout, caption=False, text=said, canvas=canvas)
-    assert plan.fit == Fit.DESCRIPTION and plan.card_at is None
+    assert plan.fit == Fit.DESCRIPTION
     (window,) = plan.windows  # no close-ups
-    assert window.role == "picture" and window.box == (0, 0, img.width, img.height)  # all of it
+    assert window.role == "picture"
     x, y, w, h = window.rect
-    assert w / h == pytest.approx(ratio, rel=0.02)
-    # As large as it goes on one side, or a margin less.
     assert x >= 0 and y >= 0 and x + w <= canvas[0] and y + h <= canvas[1]
-    assert w * h > 0.13 * canvas[0] * canvas[1]
-    assert plan.texts
+    # As large as it goes, never made smaller for its text (Mateusz
+    # 2026-12-26: "większe dzieło, nawet gdyby zostać miał sam tytuł i autor").
+    assert w == canvas[0] or h == canvas[1]
+    x0, y0, x1, y1 = window.box
+    seen = (x1 - x0) * (y1 - y0) / (img.width * img.height)
+    if abs(ratio / (canvas[0] / canvas[1]) - 1) < 0.15:
+        assert seen > 0.9  # of the frame's own shape: cut slightly at most
+    else:
+        assert seen == pytest.approx(1)  # all of it
+        assert w / h == pytest.approx(ratio, rel=0.02)
+    assert plan.texts or plan.card_at
+    if plan.card_at:
+        assert (w, h) == canvas
     for text in plan.texts:
         tx, ty, tw, th = text.rect
         assert tx >= 40 and ty >= 40 and tx + tw <= canvas[0] - 40 and ty + th <= canvas[1]
-        assert not text.turned
+        assert not text.turned or tw < 0.42 * min(canvas)
         assert tx >= x + w or ty >= y + h  # never over the work
+
+
+def test_a_self_portrait_fills_a_small_frame_with_its_title_and_author() -> None:
+    img = Image.new("RGB", (706, 900))
+    layout = LayoutSettings(fit=Fit.DESCRIPTION, close_ups=False)
+    plan = plan_for(img, layout, caption=False, text=SAID_OF_IT, canvas=(1200, 1600))
+    assert plan.windows[0].rect == (0, 0, 1200, 1600)
+    # On its card in the small frame's larger letters.
+    small, large = (card_masks(plan.canvas, plan.card_at, "A · B", k)[0].sum() for k in (1, 1.4))
+    assert large > 1.7 * small
 
 
 def test_the_main_frames_description_keeps_its_close_ups() -> None:

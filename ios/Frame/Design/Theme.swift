@@ -12,6 +12,9 @@ enum Theme {
     static let raised = Color(light: 0xFFFFFF, dark: 0x000000)
     static let mat = Color(light: 0xEEE8DE, dark: 0x2A2724)
     static let matWhite = Color(light: 0xFBF9F4, dark: 0xE9E4DA)
+    /// The wall behind a frame on its card on Ramka, at its top and foot.
+    static let wall = Color(light: 0xE4D8C6, dark: 0x3A342D)
+    static let wallLow = Color(light: 0xEFE7DB, dark: 0x2A2622)
     static let ink = Color(light: 0x1D1B18, dark: 0xF1ECE4)
     static let inkSoft = Color(light: 0x6E675E, dark: 0xA79F94)
     static let hairline = Color(light: 0xDDD5C8, dark: 0x34302B)

@@ -313,7 +313,7 @@ def _compose_one(
     linear = compose_plan(img, plan, mat_color=_mat_rgb(img, s.layout.mat), fast=fast)
     card = _card_text(plan, s)
     if card and plan.card_at is not None:
-        shade_card(linear, plan.canvas, plan.card_at, card)
+        shade_card(linear, plan.canvas, plan.card_at, card, _card_scale(plan, s))
     return linear, plan
 
 
@@ -446,7 +446,7 @@ def _marks(
     marks += [(ink, mask) for mask in _letters(plan, s)]
     caption = _card_text(plan, s)
     if caption and plan.card_at is not None:  # a white card on the picture
-        card, letters = card_masks(plan.canvas, plan.card_at, caption)
+        card, letters = card_masks(plan.canvas, plan.card_at, caption, _card_scale(plan, s))
         marks += [(pal.white_index(), card), (pal.black_index(), letters)]
     return marks
 
@@ -459,6 +459,11 @@ def _letters(plan: Plan, s: RenderSettings) -> list[np.ndarray]:
     if s.text:
         letters += [lettering_mask(plan.canvas, each, s.text) for each in plan.texts]
     return letters
+
+
+def _card_scale(plan: Plan, s: RenderSettings) -> float:
+    """DESCRIPTION's card is written in its text's letters."""
+    return s.text.scale if s.text and plan.fit == Fit.DESCRIPTION else 1.0
 
 
 def _card_text(plan: Plan, s: RenderSettings) -> str | None:

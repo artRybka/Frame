@@ -418,18 +418,20 @@ enum DemoFraming {
                 texts = [Lettering(rect: CGRect(x: u, y: top, width: w, height: ch - top))]
             }
         } else {
-            let left = fitted(ratio, cw - least - 3 * u, ch - 2 * u)
-            var th = min((ch * 0.24).rounded(), textHeight(min(cw - 2 * u, widest)))
-            let over = fitted(ratio, cw - 2 * u, ch - 3 * u - th)
-            if over.width * over.height >= 1.4 * left.width * left.height {
-                main = CGRect(x: ((cw - over.width) / 2).rounded(.down), y: u, width: over.width, height: over.height)
-                texts = under(main.minX, u + over.height + u, over.width, th + (u / 2).rounded(.down))
+            // Little room left: the work stays as large, the text gives way.
+            let strip = (short * 120 / 1440 * smallFrameText).rounded()
+            if ratio <= cw / ch, beside >= strip {
+                let pw = (ch * ratio).rounded()
+                main = CGRect(x: 0, y: 0, width: pw, height: ch)
+                texts = [Lettering(
+                    rect: CGRect(x: pw + u, y: u, width: beside, height: ch - 2 * u), turned: true, brief: beside < 2 * strip
+                )]
+            } else if ratio > cw / ch, below >= strip {
+                let ph = (cw / ratio).rounded()
+                main = CGRect(x: 0, y: 0, width: cw, height: ph)
+                texts = [Lettering(rect: CGRect(x: u, y: ph + u, width: cw - 2 * u, height: below), brief: true)]
             } else {
-                let x = ((cw - left.width - u - least) / 2).rounded(.down)
-                main = CGRect(x: x, y: ((ch - left.height) / 2).rounded(.down), width: left.width, height: left.height)
-                th = min(textHeight(least), ch - 2 * u)
-                let top = th <= left.height ? main.maxY - th : ((ch - th) / 2).rounded(.down)
-                texts = [Lettering(rect: CGRect(x: x + left.width + u, y: top, width: least, height: th + (u / 2).rounded(.down)))]
+                return nearlyItsShape(size, canvas, picture, u, strip, scale: smallFrameText)
             }
         }
         let box = picture.map { cropBox(size, aspect: main.width / main.height, crop: $0) } ?? whole(size)
@@ -461,7 +463,7 @@ enum DemoFraming {
 
     /// About the frame's shape: cut a little to open a strip for a caption,
     /// or filling the screen with it on a card (layout._nearly_its_shape).
-    private static func nearlyItsShape(_ size: CGSize, _ canvas: CGSize, _ picture: Crop?, _ u: CGFloat, _ least: CGFloat) -> Plan {
+    private static func nearlyItsShape(_ size: CGSize, _ canvas: CGSize, _ picture: Crop?, _ u: CGFloat, _ least: CGFloat, scale: CGFloat = 1) -> Plan {
         let (cw, ch) = (canvas.width, canvas.height)
         let ratio = size.width / size.height, beside = ratio <= cw / ch
         let need = least + 2 * u
@@ -484,7 +486,7 @@ enum DemoFraming {
         let window = Window(rect: CGRect(origin: .zero, size: canvas), box: cropBox(size, aspect: cw / ch, crop: chosen), role: "picture", crop: shown)
         var plan = Plan(fit: "description", canvas: canvas, windows: [window], captionAt: nil)
         let pad = (min(cw, ch) * 0.018).rounded()
-        plan.cardAt = (CGPoint(x: cw - pad, y: ch - pad), cw * 0.6)
+        plan.cardAt = (CGPoint(x: cw - pad, y: ch - pad), cw * min(0.6 * scale, 0.9))
         return plan
     }
 
@@ -516,7 +518,8 @@ enum DemoFraming {
         default: matColor(pres.mat)
         }
         let size = canvas ?? Self.canvas(settings.orientation)
-        let key = [settings.orientation, pres.key, art.caption, "\(art.text)", "\(board)", "\(String(describing: crops))", "\(size)", canvas == nil ? "" : "own"]
+        // "2": a small frame's "Opis" laid out anew on 2026-12-26.
+        let key = ["2", settings.orientation, pres.key, art.caption, "\(art.text)", "\(board)", "\(String(describing: crops))", "\(size)", canvas == nil ? "" : "own"]
             .joined(separator: "|")
         let directory = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("DemoFrames", isDirectory: true)
@@ -549,7 +552,7 @@ enum DemoFraming {
             }
             if let card = layout.cardAt {
                 let said = layout.fit == "description" ? brief(art.text).line : art.caption
-                drawCard(said, corner: card.corner, width: card.width, canvas: size, in: context.cgContext)
+                drawCard(said, corner: card.corner, width: card.width, canvas: layout.fit == "description" ? letters : size, in: context.cgContext)
             }
             for lettering in layout.texts {
                 let block = lettering.said(art.text)
@@ -563,7 +566,7 @@ enum DemoFraming {
                 cg.saveGState()
                 cg.translateBy(x: rect.minX, y: rect.maxY)
                 cg.rotate(by: -.pi / 2)
-                drawText(block, in: CGRect(x: 0, y: 0, width: rect.height, height: rect.width), canvas: size, white: white, caption: lettering.brief)
+                drawText(block, in: CGRect(x: 0, y: 0, width: rect.height, height: rect.width), canvas: letters, white: white, caption: lettering.brief)
                 cg.restoreGState()
             }
         }

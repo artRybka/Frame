@@ -5,6 +5,72 @@ import SwiftUI
 // 2026-12-26: "Chciałbym aby wszystkie ramki były traktowane w ten sam
 // sposób. Czyli ramka Samsung tak samo jak ramki dodatkowe".
 
+/// All there is about one frame, on one card (Mateusz 2026-12-26, of the
+/// name on the page, the picture, a card with the title and the line on the
+/// page again: "Teraz jest dość chaotycznie"; his choice of the sketch "A:
+/// jedna karta na ramkę"): its name and picture on the wall (`frameWall`),
+/// under them the work, then "Następne" (`frameSection`).
+struct FrameCard<Content: View>: View {
+    @Environment(\.colorScheme) private var scheme
+    @ViewBuilder let content: Content
+
+    /// Lit from above: at the top of the page the picture's glow can be the
+    /// wall's own colour, and the card had no edge there.
+    private var rim: LinearGradient {
+        LinearGradient(
+            stops: [
+                .init(color: .white.opacity(scheme == .dark ? 0.16 : 0.75), location: 0),
+                .init(color: Theme.hairline.opacity(0.7), location: 0.6),
+            ],
+            startPoint: .top, endPoint: .bottom
+        )
+    }
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: FrameCardLook.corner, style: .continuous)
+        VStack(alignment: .leading, spacing: 0) { content }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Theme.card)
+            // The line of pictures and one swiped away end at its edge.
+            .clipShape(shape)
+            .overlay { shape.strokeBorder(rim).allowsHitTesting(false) }
+            // Cast by a shape behind: the card's own content scrolls inside.
+            .background { shape.fill(Theme.card).shadow(color: .black.opacity(0.1), radius: 14, y: 5) }
+    }
+}
+
+enum FrameCardLook {
+    static let corner: CGFloat = 24
+    /// How wide the picture of a frame standing up is: lower than it was
+    /// alone on the page, so its card's title is seen with it.
+    static let standing: CGFloat = 232
+}
+
+extension View {
+    /// The upper part of a frame's card: the wall the frame hangs on.
+    /// `bottom`: the shadow the frame casts has its room in the spacing
+    /// over the buttons, there whether they are shown or not.
+    func frameWall(bottom: CGFloat = 14) -> some View {
+        frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, Theme.gutter)
+            .padding(.top, 16)
+            .padding(.bottom, bottom)
+            .background(LinearGradient(colors: [Theme.wall, Theme.wallLow], startPoint: .top, endPoint: .bottom))
+    }
+
+    /// A part of a frame's card under the wall; `divided`: a line over it.
+    func frameSection(divided: Bool = false) -> some View {
+        frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, Theme.gutter)
+            .padding(.top, divided ? 16 : 20)
+            .padding(.bottom, 16)
+            .background(Theme.card)  // over the frame's shadow
+            .overlay(alignment: .top) {
+                if divided { Rectangle().fill(Theme.hairline.opacity(0.8)).frame(height: 1) }
+            }
+    }
+}
+
 /// Over a frame's picture: its name (never its product's), when it
 /// changes, its battery and signal, and the arrow to its own page, where
 /// its state and settings are.
@@ -32,7 +98,7 @@ struct FrameHead<Route: Hashable>: View {
                         .onCapitals()
                     Spacer(minLength: 0)
                     marks
-                    TileBadge(systemImage: "chevron.right")
+                    TileBadge(systemImage: "chevron.right", fill: Theme.card.opacity(0.8))
                 }
                 if let line {
                     Text(bound: line)

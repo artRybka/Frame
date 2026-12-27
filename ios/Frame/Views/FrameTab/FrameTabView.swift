@@ -719,10 +719,11 @@ struct TileBadge: View {
     let systemImage: String
     var prominent = false
     var working = false
+    var fill: Color = Theme.mat
 
     var body: some View {
         ZStack {
-            Circle().fill(prominent ? Theme.ink : Theme.mat)
+            Circle().fill(prominent ? Theme.ink : fill)
             if working {
                 ProgressView().controlSize(.small)
             } else {

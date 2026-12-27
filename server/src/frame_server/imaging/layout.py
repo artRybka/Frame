@@ -501,15 +501,10 @@ def _plan_description(
 
 
 #: DESCRIPTION without close-ups, as shares of the canvas's short side (of
-#: the text's own scale): the text's narrowest and widest column, the least
-#: strip under a work, and at most how much of the height the text takes
-#: where the work has to be made smaller for it.
+#: the text's own scale): the text's narrowest and widest column, and the
+#: least strip under a work for more than its title and author.
 LABEL_LEAST, LABEL_WIDEST = 0.3, 0.5
 LABEL_LOW = 0.13
-LABEL_MOST = 0.24
-#: There the text goes under the work only where that leaves the work this
-#: many times larger: beside it there is room for all of the text.
-LABEL_UNDER = 1.4
 #: The title and its credit beside the text where the strip is this many
 #: times the narrowest column wide.
 LABEL_SPLIT = 2.9
@@ -527,9 +522,13 @@ def _plan_work_and_text(
 
     The work spans the canvas from edge to edge as on the main frame, the
     text beside it at its foot or under it, where that leaves the text its
-    room. A work of nearly the canvas's shape is never cut for it: it is
-    made smaller, one margin round it and the text beside it, or under it
-    where the work is much larger that way."""
+    room. Where little is left the work stays as large and the text gives
+    way, by the main frame's rule (Mateusz 2026-12-26, of a self-portrait
+    made smaller for its text: "większe dzieło, nawet gdyby zostać miał sam
+    tytuł i autor. (Ta sama zasada co na ramce Samsung)"): turned beside the
+    work, in a narrower strip only the title and the author, and a work of
+    the canvas's own shape has those in a strip a slight cut opens, or on a
+    card on the work filling the canvas (:func:`_nearly_its_shape`)."""
     (iw, ih), (cw, ch) = size, canvas
     short = min(cw, ch)
     ratio = iw / ih
@@ -572,21 +571,18 @@ def _plan_work_and_text(
             top = down + ph + u
             texts = (Lettering((u, top, w, ch - top)),)
     else:
-        # Beside: the text's narrowest column. Under: as tall as the text
-        # needs at the work's width, within its most.
-        bw, bh = _fitted(ratio, cw - least - 3 * u, ch - 2 * u)
-        th = min(round(ch * LABEL_MOST), text_height(min(cw - 2 * u, widest)))
-        w, h = _fitted(ratio, cw - 2 * u, ch - 3 * u - th)
-        if w * h >= LABEL_UNDER * bw * bh:
-            main = ((cw - w) // 2, u, w, h)
-            texts = under(main[0], u + h + u, w, th + u // 2)
+        strip_least = round(short * STRIP_LEAST / 1440 * scale)
+        if ratio <= cw / ch and (strip := cw - round(ch * ratio) - 2 * u) >= strip_least:
+            pw = round(ch * ratio)
+            main = (0, 0, pw, ch)
+            column = (pw + u, u, strip, ch - 2 * u)
+            texts = (Lettering(column, turned=True, brief=strip < 2 * strip_least),)
+        elif ratio > cw / ch and (strip := ch - round(cw / ratio) - 2 * u) >= strip_least:
+            ph = round(cw / ratio)
+            main = (0, 0, cw, ph)
+            texts = (Lettering((u, ph + u, cw - 2 * u, strip), brief=True),)
         else:
-            x = (cw - bw - u - least) // 2
-            main = (x, (ch - bh) // 2, bw, bh)
-            # At the work's foot, or as tall as it is: over its height.
-            th = min(text_height(least), ch - 2 * u)
-            top = main[1] + bh - th if th <= bh else (ch - th) // 2
-            texts = (Lettering((x + bw + u, top, least, th + u // 2)),)
+            return _nearly_its_shape(size, canvas, picture_crop, u, strip_least, scale)
     if picture_crop is None:
         shown, box = WHOLE, whole(size)
     else:
@@ -651,10 +647,12 @@ def _nearly_its_shape(
     picture_crop: Crop | None,
     u: int,
     least: int,
+    scale: float = 1.0,
 ) -> Plan:
     """A work of about the frame's shape: cut a little to open a strip for
     a turned caption (beside it) or a short one (below), or, where that
-    would cut more, filling the screen with the caption on a card."""
+    would cut more, filling the screen with the caption on a card, wider
+    where its letters are larger (``scale``)."""
     (iw, ih), (cw, ch) = size, canvas
     ratio = iw / ih
     beside = ratio <= cw / ch
@@ -675,7 +673,7 @@ def _nearly_its_shape(
         return Plan(Fit.DESCRIPTION, canvas, [window], texts=(text,))
     window = Window((0, 0, cw, ch), crop_box(size, cw / ch, chosen), "picture", shown)
     pad = round(min(cw, ch) * CARD_INSET)
-    card = (cw - pad, ch - pad, round(cw * CARD_MAX_WIDTH))
+    card = (cw - pad, ch - pad, round(cw * min(CARD_MAX_WIDTH * scale, 0.9)))
     return Plan(Fit.DESCRIPTION, canvas, [window], card_at=card)
 
 
