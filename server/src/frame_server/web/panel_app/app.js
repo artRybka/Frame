@@ -439,11 +439,16 @@
     // On the charger: spare alarms, so that unplugged (it sleeps at once,
     // without the Wi-Fi) the frame wakes by itself (panel_app.py). On
     // battery the plan's, while it stays up past an old one still to ring.
-    // Up past an old alarm: Samsung's refresh out of the way first. Its old
-    // minute comes round again once spare() sets the clock right, and drew
-    // the screen once more (2026-12-26 21:08). sleep() puts it back.
+    // Up past the minutes that come twice once spare() sets the clock right:
+    // Samsung's refresh out of the way first, its minute drew the screen once
+    // more (2026-12-26 21:08), and Tizen's alarm that was to start this very
+    // app, still on its list (2026-12-27 21:10:41). sleep() sets both again.
     if (answer.action === "stay" && ep && answer.park_ms) {
-      report("parked", { until: new Date(answer.park_ms).toString(), refresh: refreshAt(answer.park_ms) });
+      report("parked", {
+        until: new Date(answer.park_ms).toString(),
+        refresh: refreshAt(answer.park_ms),
+        tizen: launchAlarms([])
+      });
     }
     if (answer.action === "stay" && ep && answer.wake_ms) spare([answer.wake_ms].concat(answer.wakes_ms || []));
     // To sleep once the picture is drawn, minutes from now: the alarms at

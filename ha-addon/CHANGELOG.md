@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.145.653
+
+- Ramka Samsung: gdy coś ją obudzi poza planem, serwer zawsze uruchamia aplikację, więc obraz rysuje się do końca. Wcześniej ramka zostawiona sama zasypiała w połowie rysowania ekranu ładowania i obraz znikał.
+- Po wieczornej zmianie ramka czuwa ok. 10 minut dłużej, żeby nic nie obudziło jej drugi raz (ok. 0,6 % baterii na dobę). Wystarczy aktualizacja serwera.
+
 ## 1.145.652
 
 - Ramka Samsung: na każdą zmianę obrazu jest znów jeden budzik; dodatkowe najpewniej budziły ją drugi raz ok. 10 minut po zmianie. Przez dwa pierwsze wieczory ramka czuwa jeszcze ok. 10 minut, aż miną budziki już ustawione. Wystarczy aktualizacja serwera.
