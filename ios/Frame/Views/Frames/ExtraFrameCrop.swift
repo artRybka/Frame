@@ -54,6 +54,10 @@ struct ExtraFrameCrop: View {
     /// Its key never changes while the screen is up: the crop comes in
     /// under it (`CropScreen` closes when another picture's does).
     @State private var draft: FramingDraft
+    /// The crop asked for, kept back while the frame is in flight: its
+    /// windows and its preview coming in on the way slid in the frame.
+    @State private var fetched: FramingView?
+    @State private var flying: Bool
     /// The cut saved here: the preview under the windows is its.
     @State private var applied: FramingCrops?
     /// The preview it came from shows what is on the frame, which takes the
@@ -66,6 +70,7 @@ struct ExtraFrameCrop: View {
     init(ask: ExtraCropAsk) {
         self.ask = ask
         _draft = State(initialValue: FramingDraft(key: "\(ask.frame.id)|\(ask.item.id)"))
+        _flying = State(initialValue: ask.home != nil)
     }
 
     /// The frame as the server has it now (asked again after a cut is saved).
@@ -82,7 +87,12 @@ struct ExtraFrameCrop: View {
             automatic: {
                 try await model.backend.extraFrameFraming(id: ask.frame.id, itemID: ask.item.id, automatic: true)
             },
-            savedHint: hint
+            savedHint: hint,
+            toolsToCome: (ask.frame.fits?[ask.item.id] ?? ask.frame.settingsFit(ask.item)) == "fit",
+            onFlight: { sets in
+                flying = sets
+                settle()
+            }
         )
         .standsUpright()
         .task { await load() }
@@ -110,10 +120,18 @@ struct ExtraFrameCrop: View {
         guard draft.view == nil else { return }
         do {
             let view = try await model.backend.extraFrameFraming(id: ask.frame.id, itemID: ask.item.id, automatic: false)
-            draft = FramingDraft(saved: view, key: draft.key)
+            fetched = view
+            settle()
         } catch {
             model.show(error)
             CropScreen.present { model.extraCrop = nil }
+        }
+    }
+
+    private func settle() {
+        guard !flying, draft.view == nil, let fetched else { return }
+        withAnimation(.easeOut(duration: 0.2)) {
+            draft = FramingDraft(saved: fetched, key: draft.key)
         }
     }
 

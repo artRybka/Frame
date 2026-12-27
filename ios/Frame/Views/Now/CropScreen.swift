@@ -42,12 +42,20 @@ struct CropScreen: View {
     /// What is said under the picture once the crop is changed, where the
     /// frame it is cropped for is not the main one.
     var savedHint: String?
+    /// The crop is still to come under the open screen, and will bring the
+    /// window's shapes (`CropTools`): their row is kept free for them, or the
+    /// frame would be laid out anew in the middle of its flight.
+    var toolsToCome = false
+    /// The frame sets off, out of its preview or back onto it (true), and is
+    /// there (false): nothing may come in under it on the way.
+    var onFlight: ((Bool) -> Void)?
 
     init(
         itemID: String, preview: ImageRef?, aspectRatio: CGFloat, moulding: FrameMoulding, placeholder: Color = Theme.mat,
         onFrame: Bool = false, draft: Binding<FramingDraft>, save: @escaping () async -> Bool, home: CGRect? = nil,
         previewLoaded: ImageRef? = nil, onOpen: (() -> Void)? = nil, onClose: (() -> Void)? = nil,
-        homeGrow: CGFloat = 1, automatic: (() async throws -> FramingView)? = nil, savedHint: String? = nil
+        homeGrow: CGFloat = 1, automatic: (() async throws -> FramingView)? = nil, savedHint: String? = nil,
+        toolsToCome: Bool = false, onFlight: ((Bool) -> Void)? = nil
     ) {
         self.itemID = itemID
         self.preview = preview
@@ -63,6 +71,8 @@ struct CropScreen: View {
         self.onClose = onClose
         self.automatic = automatic
         self.savedHint = savedHint
+        self.toolsToCome = toolsToCome
+        self.onFlight = onFlight
         // The preview the parent shows already: the windows are up from
         // the first frame, not dropped in halfway through the flight with
         // "Wczytuję podgląd…" over it for a moment.
@@ -83,6 +93,9 @@ struct CropScreen: View {
     /// The draft as it was when the screen opened, for "Anuluj".
     @State private var original: FramingDraft?
     @State private var loaded: ImageRef?
+    /// The preview waited for long enough to say so: a word that comes and
+    /// goes at once over a picture already there is only a blink.
+    @State private var awaited: ImageRef?
     /// The frame has left its preview (`onOpen`) and casts its own shadow.
     @State private var away: Bool
     /// `preview` as the parent has it now: closing waits for the saved
@@ -149,7 +162,7 @@ struct CropScreen: View {
                 .opacity(gone || fades && !shown ? 0 : 1)
                 .frame(width: geo.size.width, height: geo.size.height)
                 .overlay {
-                    if loaded != preview, !closing {
+                    if loaded != preview, !closing, loaded == nil || awaited == preview {
                         LoadingBadge(text: "Wczytuję podgląd…")
                     }
                 }
@@ -167,6 +180,8 @@ struct CropScreen: View {
                     .contentTransition(.opacity)
                 if ready {
                     CropTools(draft: $draft)
+                } else if toolsToCome {
+                    CropTools.place
                 }
                 HStack(spacing: 10) {
                     Button {
@@ -215,6 +230,10 @@ struct CropScreen: View {
         }
         .onChange(of: preview, initial: true) { latest = preview }
         .onChange(of: home) { landing = home }
+        .task(id: preview) {
+            try? await Task.sleep(for: .seconds(0.6))
+            if !Task.isCancelled { awaited = preview }
+        }
         .task {
             // One frame on the preview first, so it is seen to come out of it.
             try? await Task.sleep(for: .seconds(0.03))
@@ -223,12 +242,13 @@ struct CropScreen: View {
                 away = true
                 onOpen?()
             }
-            withAnimation(Self.out) {
+            withAnimation(Self.turnIn) { turned = true }
+            await animate(Self.out, until: .removed) {
                 atHome = false
                 shown = true
                 grow = 1
             }
-            withAnimation(Self.turnIn) { turned = true }
+            if !closing { onFlight?(false) }
         }
         .onChange(of: draft.key) { _, _ in
             // Another picture or presentation came in under it: nothing to crop.
@@ -298,6 +318,7 @@ struct CropScreen: View {
     private func close() async {
         guard !closing else { return }
         closing = true
+        onFlight?(true)
         // A saved crop's preview first, so it lands as the card will show it.
         // At least a moment: the parent hands over the saved crop's preview
         // in the next update after saving.
