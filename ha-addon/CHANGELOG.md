@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.145.651
+
+- Ramki: na stronie każdej ramki jest „Wygląd ramki” (Biała, Jasne drewno z passe-partout, Czarna); zmienia tylko rysunek ramki w aplikacji, nie obraz na ramce. Domyślnie główna ramka jest biała, InkJoy czarna, pozostałe w jasnym drewnie.
+- „Następne” w jasnym motywie jest spokojniejsze; kadrowanie małych ramek wylatuje z podglądu i na niego wraca, jak na głównej. Potrzebne są nowy serwer (dla wyboru wyglądu) i nowa aplikacja.
+
 ## 1.145.650
 
 - Ramki: „Następne” na karcie każdej ramki leży na ciemniejszym tle z łunami w barwach dzieł z kolejki i wyraźnie odcina się od tytułu, opisu i paska barw, w jasnym i ciemnym motywie. Potrzebna jest nowa aplikacja.
