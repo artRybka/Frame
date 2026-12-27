@@ -2300,7 +2300,7 @@ def test_the_frame_stays_up_past_an_old_alarm_of_the_same_change(
     _next_change(app.service, change + timedelta(days=1))
     held = app.answer(button, now=_at("2026-12-24T21:00:44"))
     assert held.action == "stay"
-    assert held.wake_ms is not None and held.backup_ms is not None
+    assert held.wake_ms is not None
     assert held.park_ms is not None  # the refresh out of the way meanwhile
     app._note_clock({"ok": True, "before_s": 0, "after_s": 0}, _at("2026-12-24T21:00:45"))
     poll = hello.model_copy(update={"reason": "poll"})
@@ -2313,28 +2313,65 @@ def test_the_frame_stays_up_past_an_old_alarm_of_the_same_change(
     assert done.wake_at == (change + timedelta(days=1)).isoformat()
 
 
-def test_a_day_like_any_other_does_not_hold_the_frame_up(
+def test_a_day_like_any_other_sets_one_alarm_and_does_not_hold_the_frame_up(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """One change a day and no button: the alarm that rang and the spare one
-    set the day before are no old alarms, and the refresh stays where it was."""
+    """One change a day and no button: the alarm that rang is no old alarm,
+    the refresh stays where it was, and nothing is left to ring but the one
+    alarm for the next change (as 2026-11-17 to 12-13)."""
     app, hello = _economy_app(tmp_path, monkeypatch)
     start = hello.model_copy(update={"reason": "start"})
     change = _at("2026-11-20T21:00")
     # The refresh rode on the same minute the day before.
-    app.state.refresh_ms = int((change + timedelta(seconds=625)).timestamp() * 1000)
-    spare: int | None = None
+    state = app.state
+    state.refresh_ms = int((change + timedelta(seconds=625)).timestamp() * 1000)
+    app._save(state)
     for day in range(4):
         _next_change(app.service, change + timedelta(days=day + 1))
         now = change + timedelta(days=day, seconds=20)
         answer = app.answer(start, now=now)
         assert answer.action == "sleep", day
-        assert answer.wake_ms is not None and answer.backup_ms is not None
-        if spare is not None:  # rings with that day's own alarm
-            assert abs(spare - answer.wake_ms) < 60_000
-        spare = answer.backup_ms
-        assert {answer.wake_ms, spare} <= set(app.state.set_ms)  # both remembered
-        _slept(app, answer, now + timedelta(seconds=1))
+        assert answer.wakes_ms == []
+        assert app.state.set_ms == [answer.wake_ms]
+        # The app sets its clock right and asks again before it sleeps.
+        app._note_clock({"ok": True, "before_s": 655, "after_s": 0}, now + timedelta(seconds=26))
+        again = app.answer(
+            hello.model_copy(update={"reason": "poll"}), now=now + timedelta(seconds=150)
+        )
+        assert again.wake_ms == answer.wake_ms
+        assert app.state.set_ms == [answer.wake_ms]
+        _slept(app, again, now + timedelta(seconds=151))
+
+
+def test_the_second_of_two_alarms_together_is_still_to_ring(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """2026-12-27: the change's own alarm and a spare one stood at 21:10 by a
+    clock 11 min fast. The first woke the frame at 21:00, the clock was set
+    right, and at 21:10 the frame woke again. The app stays up past it."""
+    app, hello = _economy_app(tmp_path, monkeypatch)
+    start = hello.model_copy(update={"reason": "start"})
+    change = _at("2026-12-28T21:00")
+    _next_change(app.service, change)
+    slept = _at("2026-12-27T21:03:43")
+    evening = app.answer(hello, now=slept)
+    assert evening.action == "sleep" and evening.wake_ms is not None
+    _slept(app, evening, slept)
+    spare = evening.wake_ms + 15_000
+    state = app.state
+    state.set_ms = [evening.wake_ms, spare]
+    app._save(state)
+
+    _next_change(app.service, change + timedelta(days=1))
+    held = app.answer(start, now=change + timedelta(seconds=61))
+    assert held.action == "stay" and held.park_ms is not None
+    assert evening.wake_ms not in app.state.set_ms and spare in app.state.set_ms
+    app._note_clock({"ok": True, "before_s": 0, "after_s": 0}, change + timedelta(seconds=87))
+    poll = hello.model_copy(update={"reason": "poll"})
+    assert app.answer(poll, now=change + timedelta(minutes=9)).action == "stay"
+    done = app.answer(poll, now=change + timedelta(minutes=13))
+    assert done.action == "sleep"
+    assert app.state.set_ms == [done.wake_ms]
 
 
 def test_the_alarm_keeps_to_the_minute_of_samsungs_refresh(
@@ -2367,28 +2404,3 @@ def test_the_alarm_keeps_to_the_minute_of_samsungs_refresh(
     state.refresh_ms = minute - 10 * 60_000
     app._save(state)
     assert app.answer(hello, now=now).action == "stay"
-
-
-def test_the_spare_alarm_comes_in_time_for_the_change_after_a_lost_one(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """2026-12-21 nothing rang at 21:00 and the frame was silent until the
-    button. The spare alarm rings the day after, by a clock two days fast:
-    early, but within the time the change is made at once."""
-    app, hello = _economy_app(tmp_path, monkeypatch)
-    now = _at("2026-12-20T21:03")
-    _next_change(app.service, _at("2026-12-21T21:00"))
-    answer = app.answer(hello, now=now)
-    assert answer.backup_ms is not None
-    ticks = answer.backup_ms / 1000 - now.timestamp()
-    rings = now + timedelta(seconds=ticks / 1.0076)
-    early = _at("2026-12-22T21:00") - rings
-    assert timedelta(0) < early < panel_app_module.CHANGE_EARLY_DEEP
-    # The lost one is long past: the server starts the app at this wake.
-    assert app._rung(rings) is not None
-
-
-def test_no_spare_alarm_outside_the_economy_mode(tmp_path: Path) -> None:
-    service = _service(tmp_path)
-    _next_change(service, _at("2026-10-28T19:00"))
-    assert service.app.answer(BATTERY, now=_at("2026-10-28T12:00")).backup_ms is None
