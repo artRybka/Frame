@@ -122,7 +122,7 @@ struct ExtraFrameModule: View {
             }
         }
         .frame(maxWidth: .infinity)
-        .padding(.top, -12)  // close under the frame
+        .padding(.top, -8)  // close under the frame
         .sensoryFeedback(.impact(weight: .medium), trigger: sending) { _, now in now }
     }
 
