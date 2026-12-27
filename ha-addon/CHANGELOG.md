@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.145.650
+
+- Ramki: „Następne” na karcie każdej ramki leży na ciemniejszym tle z łunami w barwach dzieł z kolejki i wyraźnie odcina się od tytułu, opisu i paska barw, w jasnym i ciemnym motywie. Potrzebna jest nowa aplikacja.
+
 ## 1.145.649
 
 - Ramki: łuna u góry karty „Ramki” ma barwy dzieła z ramki widocznej na ekranie i zmienia się łagodnie przy przewijaniu; ściana za każdą ramką jest w barwach jej dzieła, a napisy na niej są wyraźniejsze.

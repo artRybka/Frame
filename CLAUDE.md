@@ -678,7 +678,8 @@ uv run mypy src
   picture on its wall, the title and its colours, the line; nothing of a
   frame lies on the page beside it; the wall and, for the frame on the
   screen, the page's glow are in its work's colours, 2026-12-27 09:48 UTC:
-  `FrameLight.swift`; a tap alone crops a work there, and a finger moving
+  `FrameLight.swift`, and "Następne" lies on a darker ground lit by the works
+  that wait, `QueueShelf`; a tap alone crops a work there, and a finger moving
   up or down is the page's: no hold and no SwiftUI drag on these pictures),
   a page of its own behind the arrow by its
   name, and wherever a work is sent to the frame any of them can be chosen

@@ -9,7 +9,7 @@ import SwiftUI
 /// name on the page, the picture, a card with the title and the line on the
 /// page again: "Teraz jest dość chaotycznie"; his choice of the sketch "A:
 /// jedna karta na ramkę"): its name and picture on the wall (`frameWall`),
-/// under them the work, then "Następne" (`frameSection`).
+/// under them the work (`frameSection`), then "Następne" (`frameShelf`).
 struct FrameCard<Content: View>: View {
     @Environment(\.colorScheme) private var scheme
     @ViewBuilder let content: Content
@@ -30,12 +30,12 @@ struct FrameCard<Content: View>: View {
         let shape = RoundedRectangle(cornerRadius: FrameCardLook.corner, style: .continuous)
         VStack(alignment: .leading, spacing: 0) { content }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Theme.card)
+            .background(Theme.frameCard)
             // The line of pictures and one swiped away end at its edge.
             .clipShape(shape)
             .overlay { shape.strokeBorder(rim).allowsHitTesting(false) }
             // Cast by a shape behind: the card's own content scrolls inside.
-            .background { shape.fill(Theme.card).shadow(color: .black.opacity(0.1), radius: 14, y: 5) }
+            .background { shape.fill(Theme.frameCard).shadow(color: .black.opacity(0.1), radius: 14, y: 5) }
     }
 }
 
@@ -65,10 +65,24 @@ extension View {
             .padding(.horizontal, Theme.gutter)
             .padding(.top, divided ? 16 : 20)
             .padding(.bottom, 16)
-            .background(Theme.card)  // over the frame's shadow
+            .background(Theme.frameCard)  // over the frame's shadow
             .overlay(alignment: .top) {
                 if divided { Rectangle().fill(Theme.hairline.opacity(0.8)).frame(height: 1) }
             }
+    }
+}
+
+extension QueueRow {
+    /// As a part of a frame's card: on its own darker ground (`QueueShelf`).
+    func frameShelf() -> some View {
+        var row = self
+        row.onShelf = true
+        return row
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, Theme.gutter)
+            .padding(.top, 20)
+            .padding(.bottom, 18)
+            .background(QueueShelf(colours: QueueShelf.colours(of: items)))
     }
 }
 

@@ -299,6 +299,8 @@ struct QueueRow: View {
     /// "Kadruj dla tej ramki" on the main frame; a further one's opens its
     /// own crop screen from the root (`AppModel.extraCrop`).
     var crop: ((ItemSummary) -> Void)?
+    /// On a frame's card, on its darker ground (`frameShelf`).
+    var onShelf = false
 
     /// The further frame whose line this is; nil: the main one's.
     private var extra: ExtraFrameView? {
@@ -308,13 +310,13 @@ struct QueueRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Eyebrow("Następne")
+            Eyebrow("Następne", color: onShelf ? Theme.shelfInk : Theme.inkSoft)
             QueueStrip(
                 ids: items.map(\.id), tile: tile, cells: cells, revision: revision, menus: menus,
                 movable: !model.isGuest && extra?.arranges != false, open: open,
                 arranged: { ids in Task { await arrange(ids) } }
             )
-            // To the edges of the page, or of the frame's card (`frameSection`).
+            // To the edges of the page, or of the frame's card (`frameShelf`).
             .padding(.horizontal, -Theme.gutter)
         }
     }
@@ -332,7 +334,7 @@ struct QueueRow: View {
                 // 2026-12-18 22:15 UTC: "Bez dopisku »następny w kolejce«").
                 StripTile(
                     item: item, tile: tile, queued: queued,
-                    ref: extra.map { $0.tileRef(item.id) ?? .thumb(item.id) }
+                    ref: extra.map { $0.tileRef(item.id) ?? .thumb(item.id) }, onShelf: onShelf
                 )
                     // The card opened from here starts with this tile's
                     // (Polish) title.
