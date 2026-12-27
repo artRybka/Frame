@@ -471,7 +471,7 @@ struct NowView: View {
                     target: .main, items: upcoming, queued: Set(player?.queued ?? []),
                     open: { path.append($0) }, crop: crop
                 )
-                .frameSection(divided: true)
+                .frameShelf()
             }
             // At the card's foot (Mateusz 2026-12-03: "Informacje o trybie
             // oszczędnym dajmy niżej").
@@ -1581,6 +1581,8 @@ struct StripTile: View {
     var marks: [String: ShownMark] = [:]
     /// As a further frame shows it; nil: as the main one does.
     var ref: ImageRef?
+    /// On "Następne"'s darker ground (`QueueShelf`).
+    var onShelf = false
 
     /// The frame's shape, upright or on its side: about as much room as the
     /// tiles before (120 × 92).
@@ -1624,8 +1626,8 @@ struct StripTile: View {
             // preview, not on the picture.
             if queued.contains(item.id) {
                 Text(bound: "W kolejce")
-                    .font(.caption2)
-                    .foregroundStyle(Theme.vermilion)
+                    .font(.caption2.weight(onShelf ? .medium : .regular))
+                    .foregroundStyle(onShelf ? Theme.shelfVermilion : Theme.vermilion)
                     .frame(width: tile.width, alignment: .leading)
             } else if let mark = marks[item.id], let when = When.past(mark.at) {
                 ShownMarkLabel(mark: mark, when: when)

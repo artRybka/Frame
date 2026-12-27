@@ -21,6 +21,9 @@ enum Theme {
     /// Deeper still: it lies in the frame's shadow.
     static let wallVermilion = Color(light: 0x8A2C1C, dark: 0xF09A80)
     static let wallWarn = Color(light: 0x70490C, dark: 0xE2B45E)
+    /// The same on the deeper ground of "Następne" (`QueueShelf`).
+    static let shelfInk = Color(light: 0x443E37, dark: 0xB8B0A5)
+    static let shelfVermilion = Color(light: 0x6E1F12, dark: 0xF09A80)
     static let ink = Color(light: 0x1D1B18, dark: 0xF1ECE4)
     static let inkSoft = Color(light: 0x6E675E, dark: 0xA79F94)
     static let hairline = Color(light: 0xDDD5C8, dark: 0x34302B)

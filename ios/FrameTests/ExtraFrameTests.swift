@@ -355,10 +355,7 @@ final class ExtraFrameTests: XCTestCase {
             (Theme.wallInk, false), (Theme.wallVermilion, false), (Theme.wallWarn, false),
             (Theme.wallInk, true), (Theme.wallVermilion, true), (Theme.wallWarn, true),
         ] {
-            var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0, alpha: CGFloat = 0
-            UIColor(ink).resolvedColor(with: UITraitCollection(userInterfaceStyle: dark ? .dark : .light))
-                .getRed(&red, green: &green, blue: &blue, alpha: &alpha)
-            let light = WallTone.luminance([red, green, blue].map { Double($0) })
+            let light = Self.light(ink, dark: dark)
             let wall = dark ? WallTone.darkest : WallTone.lightest
             XCTAssertGreaterThanOrEqual((max(light, wall) + 0.05) / (min(light, wall) + 0.05), 4.5)
         }
@@ -372,6 +369,31 @@ final class ExtraFrameTests: XCTestCase {
         XCTAssertLessThan((brown.max() ?? 1) - (brown.min() ?? 0), 0.08)
         XCTAssertEqual(WallTone.of([], dark: false).count, 3)
         XCTAssertEqual(WallTone.of([ColorSwatch(hex: "#1F4E9C", weight: 1)], dark: true).count, 3)
+    }
+
+    /// "Następne" lies on a ground darker than the wall and the card, in its
+    /// works' colours, and its lines are read there.
+    func testTheQueuesGroundIsDarkerThanTheCard() throws {
+        for hex in ["#0A1A33", "#F2C230", "#101010", "#FFFFFF", "#8B1E1E", "#5F7F4A", "#D9C7A8"] {
+            let work = try XCTUnwrap(WallTone.rgb(hex))
+            for day in [WallTone.shelf(work, dark: false), WallTone.shelfGround([work], dark: false)] {
+                XCTAssertGreaterThanOrEqual(WallTone.luminance(day), WallTone.shelfDeepest - 0.001, hex)
+                XCTAssertLessThanOrEqual(WallTone.luminance(day), WallTone.shelfPalest + 0.001, hex)
+            }
+            XCTAssertLessThanOrEqual(WallTone.luminance(WallTone.shelf(work, dark: true)), WallTone.shelfNight + 0.001, hex)
+        }
+        XCTAssertLessThan(WallTone.shelfPalest, WallTone.lightest - 0.1)
+        for ink in [Theme.shelfInk, Theme.shelfVermilion] {
+            XCTAssertGreaterThanOrEqual((WallTone.shelfDeepest + 0.05) / (Self.light(ink, dark: false) + 0.05), 4.5)
+            XCTAssertGreaterThanOrEqual((Self.light(ink, dark: true) + 0.05) / (WallTone.shelfNight + 0.05), 4.5)
+        }
+    }
+
+    private static func light(_ color: Color, dark: Bool) -> Double {
+        var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0, alpha: CGFloat = 0
+        UIColor(color).resolvedColor(with: UITraitCollection(userInterfaceStyle: dark ? .dark : .light))
+            .getRed(&red, green: &green, blue: &blue, alpha: &alpha)
+        return WallTone.luminance([red, green, blue].map { Double($0) })
     }
 
     func testTheTabSaysHowManyFrames() {

@@ -9,7 +9,7 @@ import SwiftUI
 /// name on the page, the picture, a card with the title and the line on the
 /// page again: "Teraz jest dość chaotycznie"; his choice of the sketch "A:
 /// jedna karta na ramkę"): its name and picture on the wall (`frameWall`),
-/// under them the work, then "Następne" (`frameSection`).
+/// under them the work (`frameSection`), then "Następne" (`frameShelf`).
 struct FrameCard<Content: View>: View {
     @Environment(\.colorScheme) private var scheme
     @ViewBuilder let content: Content
@@ -69,6 +69,20 @@ extension View {
             .overlay(alignment: .top) {
                 if divided { Rectangle().fill(Theme.hairline.opacity(0.8)).frame(height: 1) }
             }
+    }
+}
+
+extension QueueRow {
+    /// As a part of a frame's card: on its own darker ground (`QueueShelf`).
+    func frameShelf() -> some View {
+        var row = self
+        row.onShelf = true
+        return row
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, Theme.gutter)
+            .padding(.top, 20)
+            .padding(.bottom, 18)
+            .background(QueueShelf(colours: QueueShelf.colours(of: items)))
     }
 }
 

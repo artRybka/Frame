@@ -50,7 +50,7 @@ struct ExtraFrameModule: View {
             work
             if !view.upcoming.isEmpty {
                 QueueRow(target: .extra(view.id), items: view.upcoming, queued: Set(view.queued), open: open)
-                    .frameSection(divided: true)
+                    .frameShelf()
             }
         }
         .onChange(of: colours, initial: true) { _, now in lights(now) }

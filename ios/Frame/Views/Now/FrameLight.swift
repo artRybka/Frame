@@ -29,6 +29,69 @@ struct FrameWall: View {
     }
 }
 
+/// Behind "Następne" on a frame's card: glows of the works that wait, on a
+/// ground darker than the wall and than the card (Mateusz 2026-12-27:
+/// "Sekcja „następne” - z lunami dzieł w tle, musi być ciemniejsza,
+/// wyraźniej się odcinać od sekcja z tytułem, opisem i paskiem barw"). It
+/// lies a little lower than the card: the edge over it casts a shadow.
+struct QueueShelf: View {
+    @Environment(\.colorScheme) private var scheme
+    /// Of the first works in the line (`colours(of:)`).
+    let colours: [String]
+
+    /// Where the glows lie: along the row as its works do, by turns above
+    /// and under the pictures, where they are seen.
+    private static let places = [
+        UnitPoint(x: 0.08, y: 0.2), UnitPoint(x: 0.36, y: 0.9), UnitPoint(x: 0.62, y: 0.15), UnitPoint(x: 0.92, y: 0.85),
+    ]
+
+    var body: some View {
+        let dark = scheme == .dark
+        let glows = colours.compactMap { WallTone.rgb($0) }
+        let ground = WallTone.colour(WallTone.shelfGround(glows, dark: dark))
+        ZStack {
+            Rectangle().fill(ground)
+            // The same makeup whatever waits, so one line's glows go over
+            // into the next one's.
+            ForEach(Array(Self.places.enumerated()), id: \.offset) { index, place in
+                let glow = index < glows.count
+                    ? WallTone.colour(WallTone.shelf(glows[index], dark: dark)) : ground
+                EllipticalGradient(
+                    stops: [
+                        .init(color: glow, location: 0), .init(color: glow.opacity(0.84), location: 0.25),
+                        .init(color: glow.opacity(0.5), location: 0.5), .init(color: glow.opacity(0.16), location: 0.75),
+                        .init(color: glow.opacity(0), location: 1),
+                    ],
+                    center: place, startRadiusFraction: 0, endRadiusFraction: 0.55
+                )
+            }
+        }
+        .overlay(alignment: .top) {
+            LinearGradient(
+                colors: [.black.opacity(dark ? 0.45 : 0.16), .black.opacity(dark ? 0.11 : 0.04), .clear],
+                startPoint: .top, endPoint: .bottom
+            )
+            .frame(height: 14)
+        }
+        .animation(.easeInOut(duration: 0.8), value: colours)
+        .allowsHitTesting(false)
+    }
+
+    /// A colour for each of the first works: its liveliest one that is not
+    /// a mere speck.
+    static func colours(of items: [ItemSummary]) -> [String] {
+        items.prefix(places.count).compactMap { item in
+            item.colors.max { telling($0) < telling($1) }?.hex
+        }
+    }
+
+    private static func telling(_ swatch: ColorSwatch) -> Double {
+        guard let rgb = WallTone.rgb(swatch.hex) else { return -1 }
+        let chroma = (rgb.max() ?? 0) - (rgb.min() ?? 0)
+        return max(swatch.weight, 0).squareRoot() * (0.1 + chroma)
+    }
+}
+
 /// A work's colour as a wall's.
 enum WallTone {
     /// The least of the light a wall gives back by day and the most in the
@@ -47,8 +110,10 @@ enum WallTone {
         let found = swatches.prefix(3).compactMap { rgb($0.hex) }.map { tone($0, dark: dark) }
         guard let first = found.first, let last = found.last else { return [Theme.wall, Theme.wallLow, Theme.wallLow] }
         let three = [first, found.count > 1 ? found[1] : first, last]
-        return three.map { Color(.sRGB, red: $0[0], green: $0[1], blue: $0[2]) }
+        return three.map(colour)
     }
+
+    static func colour(_ rgb: [Double]) -> Color { Color(.sRGB, red: rgb[0], green: rgb[1], blue: rgb[2]) }
 
     static func rgb(_ hex: String) -> [Double]? {
         let digits = hex.trimmingCharacters(in: CharacterSet(charactersIn: "#"))
@@ -72,15 +137,47 @@ enum WallTone {
 
     /// In the dark the colour's hue, deep. A near black has hardly a hue of
     /// its own, so little of it stays.
-    private static func night(_ rgb: [Double]) -> [Double] {
+    private static func night(
+        _ rgb: [Double], bright: Double = 0.27, liveliest: Double = 0.6, most: Double = darkest
+    ) -> [Double] {
         let top = rgb.max() ?? 0, low = rgb.min() ?? 0
         let saturation = top > 0 ? (top - low) / top * min(1, top / 0.3) : 0
-        let kept = min(saturation * 0.85, 0.6)
+        let kept = min(saturation * 0.85, liveliest)
         var tone = rgb.map { channel -> Double in
             let along = top > low ? (channel - low) / (top - low) : 1
-            return 0.27 * (1 - kept * (1 - along))
+            return bright * (1 - kept * (1 - along))
         }
-        for _ in 0 ..< 40 where luminance(tone) > darkest { tone = tone.map { $0 * 0.95 } }
+        for _ in 0 ..< 40 where luminance(tone) > most { tone = tone.map { $0 * 0.95 } }
+        return tone
+    }
+
+    // MARK: "Następne"
+
+    /// Between these the ground of "Następne" and its glows lie by day, and
+    /// under the last one in the dark (`Theme.shelfInk` is read on them).
+    static let shelfDeepest = 0.4
+    static let shelfPalest = 0.48
+    static let shelfNight = 0.032
+
+    /// A waiting work's glow: more of its colour than on the wall, deeper.
+    static func shelf(_ rgb: [Double], dark: Bool) -> [Double] {
+        dark ? night(rgb, bright: 0.3, liveliest: 0.75, most: shelfNight) : shelfDay(rgb)
+    }
+
+    /// Under the glows: in the dark darker than the card, by day the
+    /// waiting works' colours together.
+    static func shelfGround(_ glows: [[Double]], dark: Bool) -> [Double] {
+        if dark { return [0.043, 0.039, 0.035] }
+        guard !glows.isEmpty else { return shelfDay([0.65, 0.58, 0.48]) }
+        return shelfDay((0 ..< 3).map { at in glows.reduce(0) { $0 + $1[at] } / Double(glows.count) })
+    }
+
+    private static func shelfDay(_ rgb: [Double]) -> [Double] {
+        let laid = zip(rgb, paper).map { $0 * 0.6 + $1 * 0.4 }
+        let grey = laid.reduce(0, +) / 3
+        var tone = laid.map { min(1, max(0, grey + ($0 - grey) * 1.15)) }
+        for _ in 0 ..< 60 where luminance(tone) < shelfDeepest { tone = tone.map { min(1, $0 + 0.01) } }
+        for _ in 0 ..< 60 where luminance(tone) > shelfPalest { tone = tone.map { $0 * 0.985 } }
         return tone
     }
 
