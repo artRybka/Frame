@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.145.648
+
+- Ramki: na karcie „Ramka” każda ramka jest jedną kartą (nazwa i obraz na tle ściany, tytuł z paskiem barw, kolejka).
+- „Opis” na kolejnych ramkach: dzieło o kształcie zbliżonym do ramki jest dużo większe, a z tekstu zostają tytuł, autor, data i technika. Potrzebne są nowy serwer i nowa aplikacja.
+
 ## 1.145.647
 
 - Ramki: nagłówek każdej ramki w jednej linii (nazwa, bateria, Wi-Fi, strzałka), „Zmiana…” pod nim, widoczne nieaktywne łuki Wi-Fi.
