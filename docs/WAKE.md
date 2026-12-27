@@ -928,15 +928,22 @@ po zaśnięciu i przy budziku (17.11: 21:10 tego samego wieczoru, budzik na
 ustawieniem zegara ani budzika; serwer tę pierwszą pobudkę zostawia bez
 aplikacji (`PanelApp._refresh_wake`), więc obraz nie jest rysowany drugi raz.
 
-**Stare budziki i budzik zapasowy (2026-12-25):** budzików nie da się
+**Stare budziki (2026-12-25, zmienione 27.12):** budzików nie da się
 skasować, a ten sam budzik na 21:00 ustawiony w nocy i po południu ma różne
 godziny według zegara ramki (dłuższy sen, większa poprawka). Starszy dzwonił
 więc kilka minut po zmianie. Serwer pamięta wszystkie ustawione (`set_ms`),
 a przed snem trzyma aplikację przytomną, aż miną te z najbliższych 15 min
 (`PanelApp._hold`), i do nowej minuty przeglądu Samsunga, gdy się zmienia.
-Do każdego snu w trybie oszczędnym dochodzi budzik zapasowy na zmianę po
-następnej (`backup_ms`): zwykle dzwoni razem z budzikiem tamtego dnia, a gdy
-budzik przepadnie, budzi ramkę dzień później, ok. 11 min przed zmianą.
+Na jedną zmianę ma być jeden budzik. Od 24 do 27.12 było ich po kilka obok
+siebie: aplikacja ustawiała budzik od razu i drugi raz przed snem, według
+planu policzonego od nowa (inny o ułamek sekundy lub kilka sekund), a od
+25.12 dochodził zapasowy na zmianę po następnej. Kolejne mijały podczas startu
+ramki, a po cofnięciu zegara o ok. 11 min najpewniej przychodziły drugi raz
+(pobudka 27.12 o 21:10, E27). Teraz serwer podaje moment budzika, który już
+stoi (`_as_set`), a zapasowego nie ma. Dlatego z budzików, które
+minęły tylko według spieszącego zegara, serwer skreśla sam pierwszy, a resztę
+przeczekuje (`_forget_rung`). Cena: gdy budzik przepadnie, ramka milczy do
+naciśnięcia przycisku.
 Samo czuwanie nie chroni przed przeglądem: 26.12 jego minuta (21:08) przyszła
 drugi raz przy działającej aplikacji i ekran najpewniej narysował się od nowa.
 Dlatego na czas czuwania przegląd jest odsunięty o 12 h (`park_ms`), a w zwykłe
