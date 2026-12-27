@@ -80,15 +80,16 @@ extension AppModel {
     /// Every frame there is, in their order on Ramka.
     var frameTargets: [FrameTarget] { [.main] + extraFrames.map { .extra($0.id) } }
 
+    /// Until the others come: as it was at the last launch, or "Moja ramka"
+    /// would turn into "Ramka 1" before his eyes.
+    var severalFrames: Bool { !extraFrames.isEmpty || UserDefaults.standard.bool(forKey: Self.severalFramesKey) }
+
     func frameName(_ target: FrameTarget) -> String {
         switch target {
         case .main:
             // Before the settings came: as it was called at the last launch.
             let name = settings == nil ? UserDefaults.standard.string(forKey: Self.mainNameKey) : settings?.name
-            // Until the others come: alone if it was at the last launch, or
-            // "Moja ramka" would turn into "Ramka 1" before his eyes.
-            let alone = extraFrames.isEmpty && !UserDefaults.standard.bool(forKey: Self.severalFramesKey)
-            return FrameNames.shown(name, number: 1, alone: alone)
+            return FrameNames.shown(name, number: 1, alone: !severalFrames)
         case let .extra(id):
             guard let index = extraFrames.firstIndex(where: { $0.id == id }) else { return "Ramka" }
             return FrameNames.shown(extraFrames[index].frame.name, number: index + 2)

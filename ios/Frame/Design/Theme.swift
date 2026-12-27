@@ -15,6 +15,12 @@ enum Theme {
     /// The wall behind a frame on its card on Ramka, at its top and foot.
     static let wall = Color(light: 0xE4D8C6, dark: 0x3A342D)
     static let wallLow = Color(light: 0xEFE7DB, dark: 0x2A2622)
+    /// The small lines on a wall in a work's colours (`FrameWall`): read at
+    /// 4.5 : 1 on the deepest wall by day and the lightest in the dark.
+    static let wallInk = Color(light: 0x5A534B, dark: 0xB8B0A5)
+    /// Deeper still: it lies in the frame's shadow.
+    static let wallVermilion = Color(light: 0x8A2C1C, dark: 0xF09A80)
+    static let wallWarn = Color(light: 0x70490C, dark: 0xE2B45E)
     static let ink = Color(light: 0x1D1B18, dark: 0xF1ECE4)
     static let inkSoft = Color(light: 0x6E675E, dark: 0xA79F94)
     static let hairline = Color(light: 0xDDD5C8, dark: 0x34302B)

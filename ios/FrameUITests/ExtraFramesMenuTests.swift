@@ -78,6 +78,45 @@ final class ExtraFramesMenuTests: XCTestCase {
         shot("6-next-held")
     }
 
+    /// A finger put on a frame's picture scrolls the page, resting there
+    /// first or not, slow or quick, and crops nothing (Mateusz 2026-12-27:
+    /// "gdy palec jest nad ramka „łapie” stukanie w celu kadrowania dzieła
+    /// na ramce zamiast przewijać"); a tap still crops, a swipe browses.
+    @MainActor
+    func testThePageScrollsFromAPicture() throws {
+        let app = launched("now")
+        let window = app.windows.firstMatch
+        let name = app.staticTexts["Ramka 1"].firstMatch
+        XCTAssertTrue(name.waitForExistence(timeout: 60), "no main frame on Ramka")
+        sleep(5)
+        let cancel = app.buttons["Anuluj"].firstMatch
+        func at(_ y: CGFloat, _ x: CGFloat = 0.5) -> XCUICoordinate {
+            window.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y))
+        }
+        for (rest, speed) in [
+            (0.05, XCUIGestureVelocity.slow), (0.05, .fast), (0.3, .slow), (0.7, .slow), (0.7, .fast), (1.2, .slow),
+        ] {
+            let before = name.frame.minY
+            at(0.36).press(forDuration: rest, thenDragTo: at(0.2), withVelocity: speed, thenHoldForDuration: 0.1)
+            sleep(1)
+            XCTAssertFalse(cancel.exists, "the crop screen opened after \(rest) s, \(speed.rawValue)")
+            if cancel.exists { cancel.tap(); sleep(1) }
+            XCTAssertLessThan(name.frame.minY, before - 60, "the page stood still after \(rest) s, \(speed.rawValue)")
+            for _ in 0 ..< 3 where name.frame.minY < before - 4 {
+                at(0.7).press(forDuration: 0.05, thenDragTo: at(0.95))
+                sleep(1)
+            }
+        }
+        at(0.36, 0.7).press(forDuration: 0.05, thenDragTo: at(0.36, 0.25))
+        sleep(2)
+        shot("7-browsed")
+        XCTAssertTrue(app.buttons["Pokaż na ramce"].firstMatch.waitForExistence(timeout: 5), "a swipe does not browse")
+        sleep(3)
+        at(0.36).tap()
+        XCTAssertTrue(cancel.waitForExistence(timeout: 10), "a tap does not open the crop screen")
+        shot("8-crop")
+    }
+
     /// An entry of a held work's menu: its label goes on with the line under it.
     @MainActor
     private static func option(_ title: String, in app: XCUIApplication) -> XCUIElement {

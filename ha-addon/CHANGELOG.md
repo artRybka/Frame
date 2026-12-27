@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.145.649
+
+- Ramki: łuna u góry karty „Ramki” ma barwy dzieła z ramki widocznej na ekranie i zmienia się łagodnie przy przewijaniu; ściana za każdą ramką jest w barwach jej dzieła, a napisy na niej są wyraźniejsze.
+- Strona przewija się także wtedy, gdy palec leży na obrazie ramki; kadrowanie otwiera samo stuknięcie.
+- Karta w pasku nazywa się „Ramki”, gdy ramek jest więcej niż jedna. Potrzebna jest nowa aplikacja.
+
 ## 1.145.648
 
 - Ramki: na karcie „Ramka” każda ramka jest jedną kartą (nazwa i obraz na tle ściany, tytuł z paskiem barw, kolejka).

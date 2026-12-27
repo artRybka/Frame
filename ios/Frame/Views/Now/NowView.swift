@@ -32,8 +32,6 @@ struct NowView: View {
     /// ("pop"). Kept aside, not in the page's state: it changed with every
     /// layout and laid the page (and its bar's buttons) out again each time.
     @State private var cropHome = CropHome()
-    /// Held open, the preview had grown a touch: the frame starts that size.
-    @State private var cropGrow: CGFloat = 1
     @State private var sending = false
     @State private var routed = false
     /// The hero picture last loaded: cropping waits for it, so a half-loaded
@@ -63,6 +61,10 @@ struct NowView: View {
     /// title, seems to give the page little or none there (runs 19–21 on
     /// the Mac: the cards began behind the buttons).
     @State private var sideTop: CGFloat = 0
+    /// The frame whose card is on the screen (`lightsRamka`), and the
+    /// colours the further ones show.
+    @State private var seenFrame = FrameTarget.main
+    @State private var extraColours: [String: [ColorSwatch]] = [:]
     /// The two measures above, held when they keep changing (`Settle`).
     @State private var sideRoomSettle = Settle("Ramka: wymiary")
     @State private var sideTopSettle = Settle("Ramka: wcięcie")
@@ -145,6 +147,18 @@ struct NowView: View {
         offset == 0 ? textShowing?.item : selectedItem
     }
 
+    /// The colours of the work the main frame shows (or browsed to).
+    private var colours: [ColorSwatch] { shownItem?.colors ?? browsed?.summary.colors ?? [] }
+
+    /// The glow at the top: of the frame whose card is on the screen. On
+    /// its side the main frame's picture stands at the left all the while.
+    private var glow: [ColorSwatch] {
+        guard !onSide, case let .extra(id) = seenFrame, let lit = extraColours[id], !lit.isEmpty,
+              model.extraFrame(id) != nil
+        else { return colours }
+        return lit
+    }
+
     private var draftKey: String {
         guard let selectedID else { return "" }
         return [selectedID, model.settings?.presentationKey ?? ""].joined(separator: "|")
@@ -154,7 +168,7 @@ struct NowView: View {
         NavigationStack(path: $path) {
             ZStack {
                 // Stays put while the texts below scroll: it belongs to the hero.
-                PaperGlowBackground(swatches: Array((shownItem?.colors ?? browsed?.summary.colors ?? []).prefix(3)))
+                PaperGlowBackground(swatches: Array(glow.prefix(3)))
                 // On its side (the phone turned, `Turning.everywhere`): the
                 // frame's picture stands still in the middle of the screen's
                 // height at the left, the rest scrolls at the right (Mateusz
@@ -289,7 +303,7 @@ struct NowView: View {
                         placeholder: selectedItem?.placeholderColor ?? browsed?.summary.placeholderColor ?? Theme.mat,
                         onFrame: offset == 0,
                         draft: $draft, save: saveCrop, home: cropHome.frame, previewLoaded: loadedHero,
-                        onOpen: { cropAway = true }, onClose: { cropping = false }, homeGrow: cropGrow
+                        onOpen: { cropAway = true }, onClose: { cropping = false }
                     )
                     .standsUpright()
                 }
@@ -465,12 +479,14 @@ struct NowView: View {
                 frameNotes(bare: true).frameSection(divided: true)
             }
         }
+        .lightsRamka(.main, seen: $seenFrame)
         if onSide {
             if !inFlight { sideLines }
             aboutTheFrame
         }
         ForEach(model.extraFrames) { frame in
-            ExtraFrameModule(view: frame, open: { path.append($0) })
+            ExtraFrameModule(view: frame, open: { path.append($0) }, lights: { extraColours[frame.id] = $0 })
+                .lightsRamka(.extra(frame.id), seen: $seenFrame)
         }
     }
 
@@ -496,7 +512,7 @@ struct NowView: View {
             }
             if !onSide { stillOnFrame }
         }
-        .frameWall(bottom: onSide ? 16 : 14)
+        .frameWall(colours, bottom: onSide ? 16 : 14)
     }
 
     /// The work on the frame, or browsed to.
@@ -713,11 +729,7 @@ struct NowView: View {
             .frameShadow()
             // Under the crop screen's frame while it is open: that one flies.
             .opacity(cropping && cropAway ? 0 : 1)
-            // Tap or hold (the phone taps closer and closer), like the picture on the card.
-            .picturePress(enabled: canCrop && !sending && !stale) { held in
-                cropGrow = held ? PressHold.pictureGrow : 1
-                openCrop()
-            }
+            .pictureTap(enabled: canCrop && !sending && !stale) { openCrop() }
             // Cropping's frame comes out of it and goes back onto it. Out here,
             // so the place is the preview's own, not grown by the press.
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { cropHome.frame = $0 }
@@ -776,7 +788,7 @@ struct NowView: View {
             waitingSchedule
         }
         .frame(maxWidth: .infinity)
-        .padding(.top, -12)  // the caption close under the frame
+        .padding(.top, -8)  // the caption close under the frame
         .sensoryFeedback(.impact(weight: .medium), trigger: sending) { _, now in now }
     }
 
@@ -809,9 +821,9 @@ struct NowView: View {
         TimelineView(.everyMinute) { _ in
             VStack(spacing: 3) {
                 if let placeLine {
-                    let place = Text(bound: placeLine).fontWeight(.semibold).foregroundStyle(Theme.vermilion)
-                    let when = Text(bound: nextChange.map { " · \($0)" } ?? "").foregroundStyle(Theme.inkSoft)
-                    let shown = browsedMark.map { Text(" · ").foregroundStyle(Theme.inkSoft) + $0 } ?? Text("")
+                    let place = Text(bound: placeLine).fontWeight(.semibold).foregroundStyle(Theme.wallVermilion)
+                    let when = Text(bound: nextChange.map { " · \($0)" } ?? "").foregroundStyle(Theme.wallInk)
+                    let shown = browsedMark.map { Text(" · ").foregroundStyle(Theme.wallInk) + $0 } ?? Text("")
                     Text("\(place)\(when)\(shown)")
                         .font(.footnote)
                         .multilineTextAlignment(.center)
@@ -819,7 +831,7 @@ struct NowView: View {
                 if let undelivered {
                     Text(bound: undelivered.explanation)
                         .font(.caption)
-                        .foregroundStyle(Theme.inkSoft)
+                        .foregroundStyle(Theme.wallInk)
                         .multilineTextAlignment(.center)
                 } else if offset == 0, !onSide || model.isPortrait {
                     // On its side, the frame lying, on the buttons' line.
@@ -828,7 +840,7 @@ struct NowView: View {
                     // The frame's alarm stays here, under the picture's caption.
                     Text(bound: wakeLine)
                         .font(.footnote)
-                        .foregroundStyle(Theme.inkSoft)
+                        .foregroundStyle(Theme.wallInk)
                         .multilineTextAlignment(.center)
                 }
             }
@@ -884,7 +896,7 @@ struct NowView: View {
             }
         }
         .font(.footnote)
-        .foregroundStyle(Theme.inkSoft)
+        .foregroundStyle(Theme.wallInk)
         .lineLimit(1)
         .fixedSize()
     }
@@ -906,7 +918,7 @@ struct NowView: View {
             }
         }
         .font(.footnote)
-        .foregroundStyle(Theme.inkSoft)
+        .foregroundStyle(Theme.wallInk)
     }
 
     /// A picture waiting in the queue can be skipped, unless it is the
@@ -994,7 +1006,7 @@ struct NowView: View {
         guard offset < 0, let id = browsed?.summary.id, let mark = player?.historyMarks?[id],
               let when = When.past(mark.at)
         else { return nil }
-        return ShownMarkLabel.text(mark: mark, when: when)
+        return ShownMarkLabel.text(mark: mark, when: when, soft: Theme.wallInk, sent: Theme.wallVermilion)
     }
 
     private var addedLine: String {
@@ -1636,10 +1648,12 @@ struct ShownMarkLabel: View {
             .accessibilityLabel("\(mark.fromSchedule ? "Z harmonogramu" : "Z aplikacji"), \(when)")
     }
 
-    static func text(mark: ShownMark, when: String) -> Text {
+    static func text(
+        mark: ShownMark, when: String, soft: Color = Theme.inkSoft, sent: Color = Theme.vermilion
+    ) -> Text {
         let icon = Text(Image(systemName: mark.fromSchedule ? "clock" : "iphone"))
-            .foregroundStyle(mark.fromSchedule ? Theme.ink : Theme.vermilion)
-        return Text("\(icon) \(Text(bound: when).foregroundStyle(Theme.inkSoft))")
+            .foregroundStyle(mark.fromSchedule ? Theme.ink : sent)
+        return Text("\(icon) \(Text(bound: when).foregroundStyle(soft))")
     }
 }
 

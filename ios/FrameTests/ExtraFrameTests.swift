@@ -340,4 +340,43 @@ final class ExtraFrameTests: XCTestCase {
         view.seen = nil
         XCTAssertEqual(ExtraFrameState.sentence(view), "Czeka na pierwsze połączenie")
     }
+
+    /// The wall behind a frame has its work's hue at a wall's lightness:
+    /// the name and "Zmiana…" are read on it whatever the work.
+    func testAFramesWallIsInItsWorksColours() throws {
+        for hex in ["#0A1A33", "#F2C230", "#101010", "#FFFFFF", "#8B1E1E", "#5F7F4A", "#D9C7A8"] {
+            let work = try XCTUnwrap(WallTone.rgb(hex))
+            let day = WallTone.tone(work, dark: false), night = WallTone.tone(work, dark: true)
+            XCTAssertGreaterThanOrEqual(WallTone.luminance(day), WallTone.lightest - 0.001, hex)
+            XCTAssertLessThanOrEqual(WallTone.luminance(night), WallTone.darkest + 0.001, hex)
+        }
+        // The lines on the wall at the least contrast there can be.
+        for (ink, dark) in [
+            (Theme.wallInk, false), (Theme.wallVermilion, false), (Theme.wallWarn, false),
+            (Theme.wallInk, true), (Theme.wallVermilion, true), (Theme.wallWarn, true),
+        ] {
+            var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0, alpha: CGFloat = 0
+            UIColor(ink).resolvedColor(with: UITraitCollection(userInterfaceStyle: dark ? .dark : .light))
+                .getRed(&red, green: &green, blue: &blue, alpha: &alpha)
+            let light = WallTone.luminance([red, green, blue].map { Double($0) })
+            let wall = dark ? WallTone.darkest : WallTone.lightest
+            XCTAssertGreaterThanOrEqual((max(light, wall) + 0.05) / (min(light, wall) + 0.05), 4.5)
+        }
+        let blue = WallTone.tone(try XCTUnwrap(WallTone.rgb("#1F4E9C")), dark: false)
+        XCTAssertGreaterThan(blue[2], blue[0] + 0.05)
+        let grey = WallTone.tone([0.4, 0.4, 0.4], dark: false)
+        XCTAssertEqual(grey[0], grey[2], accuracy: 0.06)
+        // A dark brown's wall is a greyish one, never a pink (Mateusz's
+        // self-portrait of van Gogh).
+        let brown = WallTone.tone(try XCTUnwrap(WallTone.rgb("#463F3A")), dark: false)
+        XCTAssertLessThan((brown.max() ?? 1) - (brown.min() ?? 0), 0.08)
+        XCTAssertEqual(WallTone.of([], dark: false).count, 3)
+        XCTAssertEqual(WallTone.of([ColorSwatch(hex: "#1F4E9C", weight: 1)], dark: true).count, 3)
+    }
+
+    func testTheTabSaysHowManyFrames() {
+        XCTAssertEqual(RootView.Screen.now.name(severalFrames: false), "Ramka")
+        XCTAssertEqual(RootView.Screen.now.name(severalFrames: true), "Ramki")
+        XCTAssertEqual(RootView.Screen.gallery.name(severalFrames: true), "Galeria")
+    }
 }

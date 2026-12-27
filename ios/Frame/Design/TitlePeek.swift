@@ -103,6 +103,13 @@ extension View {
         )
     }
 
+    /// A frame's picture on Ramka, opened by a tap alone: held it opens
+    /// nothing, as the finger that lies on it is mostly about to scroll the
+    /// page, one frame under another (Mateusz 2026-12-27).
+    func pictureTap(enabled: Bool, open: @escaping () -> Void) -> some View {
+        contentShape(Rectangle()).onTapGesture { if enabled { open() } }
+    }
+
     /// "Tytuł w oryginale": a Polish title, held, turns into the source's
     /// own and stays so once the finger lifts (held, the finger covered the
     /// very title it showed); held again, it is Polish again. The titles
