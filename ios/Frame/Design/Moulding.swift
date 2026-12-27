@@ -15,8 +15,9 @@ struct FrameMoulding: Hashable, Identifiable, Sendable {
     enum Look: String, Sendable { case white, wood, black }
 
     let look: Look
-    /// With its mount; the crop screen goes without (`forCropping`).
-    var mounted = true
+    /// How much of its mount is there: the crop screen goes without (0),
+    /// and it folds away as the frame flies there (`FramedArtwork`).
+    var mounted: CGFloat = 1
 
     static let white = FrameMoulding(look: .white)
     static let wood = FrameMoulding(look: .wood)
@@ -53,11 +54,10 @@ struct FrameMoulding: Hashable, Identifiable, Sendable {
     /// The mount between the moulding and the screen, a real one: at the
     /// ends of the longer side a little broader on the wooden frame.
     var mount: (side: CGFloat, end: CGFloat) {
-        guard mounted else { return (0, 0) }
-        return switch look {
+        switch look {
         case .white: (0, 0)
-        case .wood: (0.21, 0.25)
-        case .black: (0.073, 0.073)
+        case .wood: (0.21 * mounted, 0.25 * mounted)
+        case .black: (0.073 * mounted, 0.073 * mounted)
         }
     }
 
@@ -117,9 +117,9 @@ struct FrameMoulding: Hashable, Identifiable, Sendable {
         return max(width, min(most, width * (1 + 2 * (share + mount.side)) / (1 + 2 * white.share)))
     }
 
-    /// On the crop screen, where there is no preview to fly out of: without
-    /// the mount, so the work being cropped is as large as it can be.
-    var forCropping: FrameMoulding { FrameMoulding(look: look, mounted: false) }
+    /// On the crop screen: without the mount, so the work being cropped is
+    /// as large as it can be.
+    var forCropping: FrameMoulding { FrameMoulding(look: look, mounted: 0) }
 }
 
 /// The frame itself, behind the screen.
@@ -150,7 +150,9 @@ struct MouldingView: View {
         // from the light above and at the left.
         var shaded = context
         shaded.clip(to: Path(inside))
-        let deep = max(1.5, unit * 0.02)
+        // On a miniature no broader than a part of the board.
+        let deep = min(max(1.5, unit * 0.02), moulding.mount.side * unit * 0.22)
+        guard deep > 0 else { return }
         shaded.addFilter(.blur(radius: deep * 0.6))
         shaded.stroke(
             Path(inside.offsetBy(dx: deep * 0.35, dy: deep * 0.5)), with: .color(.black.opacity(0.28)), lineWidth: deep

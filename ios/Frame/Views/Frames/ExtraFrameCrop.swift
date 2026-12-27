@@ -4,6 +4,10 @@ import SwiftUI
 struct ExtraCropAsk: Identifiable {
     let frame: ExtraFrameView
     let item: ItemSummary
+    /// The preview tapped, which the screen's frame flies out of: where it
+    /// lies (global) and its picture. nil from a menu: the screen fades in.
+    var home: CGRect?
+    var shown: ImageRef?
     /// Each asking is a screen of its own.
     let id = UUID()
 }
@@ -52,6 +56,9 @@ struct ExtraFrameCrop: View {
     @State private var draft: FramingDraft
     /// The cut saved here: the preview under the windows is its.
     @State private var applied: FramingCrops?
+    /// The preview it came from shows what is on the frame, which takes the
+    /// new cut only when it wakes: nothing to fly back onto then.
+    @State private var saved = false
     /// One address for this opening's previews: a picture kept from
     /// before another cut is not shown.
     @State private var opened = String(Int(Date.now.timeIntervalSince1970))
@@ -67,9 +74,11 @@ struct ExtraFrameCrop: View {
     var body: some View {
         CropScreen(
             itemID: ask.item.id,
-            preview: ask.frame.cutPreviewRef(itemID: ask.item.id, framing: draft.trial ?? applied, version: opened),
+            preview: preview,
             aspectRatio: ask.frame.aspect, moulding: frame.moulding, placeholder: Theme.matWhite,
-            draft: $draft, save: save, onClose: { model.extraCrop = nil },
+            draft: $draft, save: save, home: saved ? nil : ask.home, previewLoaded: ask.shown,
+            onOpen: ask.home == nil ? nil : { model.extraCropAway = ask.frame.id },
+            onClose: { model.extraCrop = nil },
             automatic: {
                 try await model.backend.extraFrameFraming(id: ask.frame.id, itemID: ask.item.id, automatic: true)
             },
@@ -77,6 +86,13 @@ struct ExtraFrameCrop: View {
         )
         .standsUpright()
         .task { await load() }
+    }
+
+    /// The preview tapped until its crop came in, so the frame flies with
+    /// its picture in it.
+    private var preview: ImageRef {
+        if draft.view == nil, let shown = ask.shown { return shown }
+        return ask.frame.cutPreviewRef(itemID: ask.item.id, framing: draft.trial ?? applied, version: opened)
     }
 
     /// The frame shows the work or has it waiting: it is drawn again.
@@ -108,6 +124,8 @@ struct ExtraFrameCrop: View {
             let saved = try await model.applyExtraFraming(ask.frame, itemID: ask.item.id, change)
             draft = FramingDraft(saved: saved, key: draft.key)
             applied = draft.savedCrops
+            self.saved = true
+            model.extraCropAway = nil
         } catch {
             model.show(error)
             return false

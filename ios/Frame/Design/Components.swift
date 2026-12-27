@@ -51,18 +51,24 @@ struct SectionHeader: View {
 /// A picture in a real-looking frame, as the frame on the wall is
 /// (`FrameMoulding`), in proportion to its size.
 /// `inner` is laid over the picture (e.g. the crop windows on "Teraz").
-struct FramedArtwork<Inner: View>: View {
+struct FramedArtwork<Inner: View>: View, Animatable {
     let ref: ImageRef?
     var aspectRatio: CGFloat = 16.0 / 9.0
     /// What the frame shown looks like: never left out, for every frame has
     /// its own (`AppModel.moulding`, `ExtraFrameView.moulding`).
-    let moulding: FrameMoulding
+    var moulding: FrameMoulding
     var placeholder: Color = Theme.mat
     /// Off when the frame is turned: the caller casts it, so it keeps falling down.
     var shadow = true
     /// A new picture fades in over the one before (`ArtImage.crossfade`).
     var crossfade = false
     @ViewBuilder var inner: Inner
+
+    /// The mount folds away with the frame round it at every step.
+    var animatableData: CGFloat {
+        get { moulding.mounted }
+        set { moulding.mounted = newValue }
+    }
 
     var body: some View {
         // The screen's shape is the frame's own, whatever the picture's: one

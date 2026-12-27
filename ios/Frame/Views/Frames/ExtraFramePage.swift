@@ -143,6 +143,8 @@ struct ExtraFramePage: View {
 
     // MARK: The frame
 
+    @State private var cropHome = CropHome()
+
     /// As he is choosing it below, before it is saved.
     private func drawnMoulding(_ view: ExtraFrameView) -> FrameMoulding { (draft ?? view.frame).drawnMoulding }
 
@@ -157,8 +159,15 @@ struct ExtraFramePage: View {
                 // as the main frame's preview on Ramka is.
                 .onTapGesture {
                     guard !model.isGuest, let item = view.current else { return }
-                    CropScreen.present { model.extraCrop = ExtraCropAsk(frame: view, item: item) }
+                    CropScreen.present {
+                        model.extraCrop = ExtraCropAsk(
+                            frame: view, item: item, home: cropHome.frame, shown: view.pictureRef(width: 800)
+                        )
+                    }
                 }
+                // Under the crop screen's frame while it is open.
+                .opacity(model.extraCropAway == view.id ? 0 : 1)
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { cropHome.frame = $0 }
                 .accessibilityAddTraits(!model.isGuest && view.current != nil ? .isButton : [])
                 .accessibilityHint(Text(!model.isGuest && view.current != nil ? "Otwiera kadrowanie dla tej ramki" : ""))
             VStack(alignment: .leading, spacing: 4) {
