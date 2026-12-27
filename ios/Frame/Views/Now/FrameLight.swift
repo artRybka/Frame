@@ -155,19 +155,20 @@ enum WallTone {
 
     /// Between these the ground of "Następne" and its glows lie by day, and
     /// under the last one in the dark (`Theme.shelfInk` is read on them).
-    static let shelfDeepest = 0.4
-    static let shelfPalest = 0.48
-    static let shelfNight = 0.032
+    static let shelfDeepest = 0.36
+    static let shelfPalest = 0.45
+    /// (in the dark no lighter than the card over it, `Theme.frameCard`).
+    static let shelfNight = 0.016
 
     /// A waiting work's glow: more of its colour than on the wall, deeper.
     static func shelf(_ rgb: [Double], dark: Bool) -> [Double] {
-        dark ? night(rgb, bright: 0.3, liveliest: 0.75, most: shelfNight) : shelfDay(rgb)
+        dark ? night(rgb, bright: 0.27, liveliest: 0.85, most: shelfNight) : shelfDay(rgb)
     }
 
     /// Under the glows: in the dark darker than the card, by day the
     /// waiting works' colours together.
     static func shelfGround(_ glows: [[Double]], dark: Bool) -> [Double] {
-        if dark { return [0.043, 0.039, 0.035] }
+        if dark { return [0.027, 0.024, 0.022] }
         guard !glows.isEmpty else { return shelfDay([0.65, 0.58, 0.48]) }
         return shelfDay((0 ..< 3).map { at in glows.reduce(0) { $0 + $1[at] } / Double(glows.count) })
     }
@@ -175,7 +176,10 @@ enum WallTone {
     private static func shelfDay(_ rgb: [Double]) -> [Double] {
         let laid = zip(rgb, paper).map { $0 * 0.6 + $1 * 0.4 }
         let grey = laid.reduce(0, +) / 3
-        var tone = laid.map { min(1, max(0, grey + ($0 - grey) * 1.15)) }
+        // Livelier, for most works' colours are browns, but never garish.
+        let chroma = (laid.max() ?? 0) - (laid.min() ?? 0)
+        let lively = min(1.4, 0.36 / max(chroma, 0.001))
+        var tone = laid.map { min(1, max(0, grey + ($0 - grey) * lively)) }
         for _ in 0 ..< 60 where luminance(tone) < shelfDeepest { tone = tone.map { min(1, $0 + 0.01) } }
         for _ in 0 ..< 60 where luminance(tone) > shelfPalest { tone = tone.map { $0 * 0.985 } }
         return tone

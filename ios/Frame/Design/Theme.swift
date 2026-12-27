@@ -7,6 +7,9 @@ import UIKit
 enum Theme {
     static let paper = Color(light: 0xF5F1EA, dark: 0x121110)
     static let card = Color(light: 0xFFFDF9, dark: 0x1D1B19)
+    /// A frame's card on Ramka: in the dark a little lighter than the other
+    /// cards, so "Następne" under the work's title lies clearly deeper.
+    static let frameCard = Color(light: 0xFFFDF9, dark: 0x262320)
     /// Under an outlined button that stands out from the page (the study's
     /// buttons on a work's card, Mateusz 2026-11-04): pure white, pure black.
     static let raised = Color(light: 0xFFFFFF, dark: 0x000000)
@@ -22,8 +25,8 @@ enum Theme {
     static let wallVermilion = Color(light: 0x8A2C1C, dark: 0xF09A80)
     static let wallWarn = Color(light: 0x70490C, dark: 0xE2B45E)
     /// The same on the deeper ground of "Następne" (`QueueShelf`).
-    static let shelfInk = Color(light: 0x443E37, dark: 0xB8B0A5)
-    static let shelfVermilion = Color(light: 0x6E1F12, dark: 0xF09A80)
+    static let shelfInk = Color(light: 0x3A342E, dark: 0xB8B0A5)
+    static let shelfVermilion = Color(light: 0x651B10, dark: 0xF09A80)
     static let ink = Color(light: 0x1D1B18, dark: 0xF1ECE4)
     static let inkSoft = Color(light: 0x6E675E, dark: 0xA79F94)
     static let hairline = Color(light: 0xDDD5C8, dark: 0x34302B)

@@ -383,6 +383,7 @@ final class ExtraFrameTests: XCTestCase {
             XCTAssertLessThanOrEqual(WallTone.luminance(WallTone.shelf(work, dark: true)), WallTone.shelfNight + 0.001, hex)
         }
         XCTAssertLessThan(WallTone.shelfPalest, WallTone.lightest - 0.1)
+        XCTAssertLessThan(WallTone.shelfNight, Self.light(Theme.frameCard, dark: true))
         for ink in [Theme.shelfInk, Theme.shelfVermilion] {
             XCTAssertGreaterThanOrEqual((WallTone.shelfDeepest + 0.05) / (Self.light(ink, dark: false) + 0.05), 4.5)
             XCTAssertGreaterThanOrEqual((Self.light(ink, dark: true) + 0.05) / (WallTone.shelfNight + 0.05), 4.5)
