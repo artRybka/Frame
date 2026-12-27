@@ -496,7 +496,7 @@ struct NowView: View {
             }
             if !onSide { stillOnFrame }
         }
-        .frameWall(bottom: onSide ? 16 : 26)
+        .frameWall(bottom: onSide ? 16 : 14)
     }
 
     /// The work on the frame, or browsed to.
@@ -546,11 +546,11 @@ struct NowView: View {
     }
 
     private var asleepNote: Bool {
-        offset == 0 && undelivered == nil && model.status?.device?.powerState == "deep_sleep"
+        offset == 0 && undelivered == nil && model.status?.device.powerState == "deep_sleep"
     }
 
     private var modePending: String? {
-        offset == 0 ? model.status?.device.flatMap(modePendingText) : nil
+        offset == 0 ? model.status.flatMap { modePendingText($0.device) } : nil
     }
 
     /// The frame asleep (the economy mode's wait, "Głęboki sen", off) and

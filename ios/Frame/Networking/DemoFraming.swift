@@ -518,7 +518,8 @@ enum DemoFraming {
         default: matColor(pres.mat)
         }
         let size = canvas ?? Self.canvas(settings.orientation)
-        let key = [settings.orientation, pres.key, art.caption, "\(art.text)", "\(board)", "\(String(describing: crops))", "\(size)", canvas == nil ? "" : "own"]
+        // "2": a small frame's "Opis" laid out anew on 2026-12-26.
+        let key = ["2", settings.orientation, pres.key, art.caption, "\(art.text)", "\(board)", "\(String(describing: crops))", "\(size)", canvas == nil ? "" : "own"]
             .joined(separator: "|")
         let directory = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("DemoFrames", isDirectory: true)

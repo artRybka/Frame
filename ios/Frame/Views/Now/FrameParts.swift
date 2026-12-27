@@ -11,7 +11,20 @@ import SwiftUI
 /// jedna karta na ramkę"): its name and picture on the wall (`frameWall`),
 /// under them the work, then "Następne" (`frameSection`).
 struct FrameCard<Content: View>: View {
+    @Environment(\.colorScheme) private var scheme
     @ViewBuilder let content: Content
+
+    /// Lit from above: at the top of the page the picture's glow can be the
+    /// wall's own colour, and the card had no edge there.
+    private var rim: LinearGradient {
+        LinearGradient(
+            stops: [
+                .init(color: .white.opacity(scheme == .dark ? 0.16 : 0.75), location: 0),
+                .init(color: Theme.hairline.opacity(0.7), location: 0.6),
+            ],
+            startPoint: .top, endPoint: .bottom
+        )
+    }
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: FrameCardLook.corner, style: .continuous)
@@ -20,9 +33,9 @@ struct FrameCard<Content: View>: View {
             .background(Theme.card)
             // The line of pictures and one swiped away end at its edge.
             .clipShape(shape)
-            .overlay { shape.strokeBorder(Theme.hairline.opacity(0.7)).allowsHitTesting(false) }
+            .overlay { shape.strokeBorder(rim).allowsHitTesting(false) }
             // Cast by a shape behind: the card's own content scrolls inside.
-            .background { shape.fill(Theme.card).shadow(color: .black.opacity(0.07), radius: 12, y: 6) }
+            .background { shape.fill(Theme.card).shadow(color: .black.opacity(0.1), radius: 14, y: 5) }
     }
 }
 
@@ -35,8 +48,9 @@ enum FrameCardLook {
 
 extension View {
     /// The upper part of a frame's card: the wall the frame hangs on.
-    /// `bottom`: room for the shadow the frame casts.
-    func frameWall(bottom: CGFloat = 26) -> some View {
+    /// `bottom`: the shadow the frame casts has its room in the spacing
+    /// over the buttons, there whether they are shown or not.
+    func frameWall(bottom: CGFloat = 14) -> some View {
         frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, Theme.gutter)
             .padding(.top, 16)
