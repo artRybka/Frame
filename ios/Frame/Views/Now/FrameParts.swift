@@ -104,7 +104,7 @@ struct FrameHead<Route: Hashable>: View {
                 if let line {
                     Text(bound: line)
                         .font(.subheadline)
-                        .foregroundStyle(troubled ? Theme.warn : Theme.inkSoft)
+                        .foregroundStyle(troubled ? Theme.wallWarn : Theme.wallInk)
                         .multilineTextAlignment(.leading)
                 }
             }
@@ -166,7 +166,7 @@ struct FrameMarks: View {
             if charging || plugged {
                 Image(systemName: charging ? "bolt.fill" : "powerplug")
                     .font(.footnote)
-                    .foregroundStyle(Theme.inkSoft)
+                    .foregroundStyle(Theme.wallInk)
                     .accessibilityLabel(charging ? "Ładuje się" : "Na kablu")
             }
             if let arcs {

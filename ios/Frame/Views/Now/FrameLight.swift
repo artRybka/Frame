@@ -6,8 +6,8 @@ import UIKit
 // górnej części ekranu musi się zmieniać na zgodną z ramką która jest na
 // ekranie. Podobnie „ściana” za ramką").
 
-/// The wall behind a frame: the work's first colours, as a room is lit by
-/// them, brought to a wall's lightness, so the name and the line under it
+/// The wall behind a frame: the work's first colours, the ones the page's
+/// glow has, brought to a wall's lightness, so the name and the line under it
 /// are read on any of them. Without colours, the plain wall.
 struct FrameWall: View {
     @Environment(\.colorScheme) private var scheme
@@ -32,9 +32,15 @@ struct FrameWall: View {
 /// A work's colour as a wall's.
 enum WallTone {
     /// The least of the light a wall gives back by day and the most in the
-    /// dark: the soft ink reads on it as on the plain wall.
-    static let lightest = 0.66
+    /// dark: the lines on it (`Theme.wallInk`) are read on any work's.
+    static let lightest = 0.62
     static let darkest = 0.045
+    /// How much of the colour goes into the day's wall and how much livelier
+    /// it is made there than in the page's glow.
+    static let share = PageGlow.strength
+    static let lively = 1.25
+    /// The page's paper by day (`Theme.paper`), which the glow lies on too.
+    static let paper = [0.961, 0.945, 0.918]
 
     /// Three tones, whatever is known of the work.
     static func of(_ swatches: [ColorSwatch], dark: Bool) -> [Color] {
@@ -50,22 +56,31 @@ enum WallTone {
         return [16, 8, 0].map { Double((value >> $0) & 0xFF) / 255 }
     }
 
-    /// The colour's hue at a wall's lightness: pale by day, deep in the
-    /// dark. A near black has hardly a hue of its own, so little of it stays.
-    static func tone(_ rgb: [Double], dark: Bool) -> [Double] {
+    static func tone(_ rgb: [Double], dark: Bool) -> [Double] { dark ? night(rgb) : day(rgb) }
+
+    /// By day as the page's glow is: the colour itself thinly over the
+    /// paper. A hue brought out of a dark brown made a self-portrait's wall
+    /// pink going to mint, and the wall and the glow about it did not match.
+    private static func day(_ rgb: [Double]) -> [Double] {
+        let laid = zip(rgb, paper).map { $0 * share + $1 * (1 - share) }
+        let grey = laid.reduce(0, +) / 3
+        var tone = laid.map { min(1, max(0, grey + ($0 - grey) * lively)) }
+        // Lifted whole, not towards the paper: a deep blue stays a blue.
+        for _ in 0 ..< 40 where luminance(tone) < lightest { tone = tone.map { min(1, $0 + 0.02) } }
+        return tone
+    }
+
+    /// In the dark the colour's hue, deep. A near black has hardly a hue of
+    /// its own, so little of it stays.
+    private static func night(_ rgb: [Double]) -> [Double] {
         let top = rgb.max() ?? 0, low = rgb.min() ?? 0
         let saturation = top > 0 ? (top - low) / top * min(1, top / 0.3) : 0
-        let kept = dark ? min(saturation * 0.85, 0.6) : min(saturation * 0.6, 0.38)
-        let bright = dark ? 0.27 : 0.94
+        let kept = min(saturation * 0.85, 0.6)
         var tone = rgb.map { channel -> Double in
             let along = top > low ? (channel - low) / (top - low) : 1
-            return bright * (1 - kept * (1 - along))
+            return 0.27 * (1 - kept * (1 - along))
         }
-        for _ in 0 ..< 40 {
-            let light = luminance(tone)
-            if dark ? light <= darkest : light >= lightest { break }
-            tone = tone.map { dark ? $0 * 0.95 : $0 + (1 - $0) * 0.05 }
-        }
+        for _ in 0 ..< 40 where luminance(tone) > darkest { tone = tone.map { $0 * 0.95 } }
         return tone
     }
 

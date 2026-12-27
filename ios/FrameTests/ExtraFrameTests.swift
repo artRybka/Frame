@@ -350,10 +350,26 @@ final class ExtraFrameTests: XCTestCase {
             XCTAssertGreaterThanOrEqual(WallTone.luminance(day), WallTone.lightest - 0.001, hex)
             XCTAssertLessThanOrEqual(WallTone.luminance(night), WallTone.darkest + 0.001, hex)
         }
+        // The lines on the wall at the least contrast there can be.
+        for (ink, dark) in [
+            (Theme.wallInk, false), (Theme.wallVermilion, false), (Theme.wallWarn, false),
+            (Theme.wallInk, true), (Theme.wallVermilion, true), (Theme.wallWarn, true),
+        ] {
+            var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0, alpha: CGFloat = 0
+            UIColor(ink).resolvedColor(with: UITraitCollection(userInterfaceStyle: dark ? .dark : .light))
+                .getRed(&red, green: &green, blue: &blue, alpha: &alpha)
+            let light = WallTone.luminance([red, green, blue].map { Double($0) })
+            let wall = dark ? WallTone.darkest : WallTone.lightest
+            XCTAssertGreaterThanOrEqual((max(light, wall) + 0.05) / (min(light, wall) + 0.05), 4.5)
+        }
         let blue = WallTone.tone(try XCTUnwrap(WallTone.rgb("#1F4E9C")), dark: false)
         XCTAssertGreaterThan(blue[2], blue[0] + 0.05)
         let grey = WallTone.tone([0.4, 0.4, 0.4], dark: false)
-        XCTAssertEqual(grey[0], grey[2], accuracy: 0.001)
+        XCTAssertEqual(grey[0], grey[2], accuracy: 0.06)
+        // A dark brown's wall is a greyish one, never a pink (Mateusz's
+        // self-portrait of van Gogh).
+        let brown = WallTone.tone(try XCTUnwrap(WallTone.rgb("#463F3A")), dark: false)
+        XCTAssertLessThan((brown.max() ?? 1) - (brown.min() ?? 0), 0.08)
         XCTAssertEqual(WallTone.of([], dark: false).count, 3)
         XCTAssertEqual(WallTone.of([ColorSwatch(hex: "#1F4E9C", weight: 1)], dark: true).count, 3)
     }

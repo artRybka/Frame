@@ -136,8 +136,8 @@ struct ExtraFrameModule: View {
         let when = offset == 1 ? When.schedule(view.nextChangeAt)
             : offset < 0 ? When.past(shown.flatMap { view.historyAt?[$0.id] }) : nil
         let added = offset > 0 && shown.map { view.queued.contains($0.id) } == true ? " · dodany przez Ciebie" : ""
-        let first = Text(bound: place + added).fontWeight(.semibold).foregroundStyle(Theme.vermilion)
-        let second = Text(bound: when.map { " · \($0)" } ?? "").foregroundStyle(Theme.inkSoft)
+        let first = Text(bound: place + added).fontWeight(.semibold).foregroundStyle(Theme.wallVermilion)
+        let second = Text(bound: when.map { " · \($0)" } ?? "").foregroundStyle(Theme.wallInk)
         return Text("\(first)\(second)")
             .font(.footnote)
             .multilineTextAlignment(.center)
@@ -152,7 +152,7 @@ struct ExtraFrameModule: View {
             )
         }
         if let waiting = ExtraFrameState.waiting(view) {
-            NoticeRow(icon: "clock", color: Theme.inkSoft, text: waiting)
+            NoticeRow(icon: "clock", color: Theme.wallInk, text: waiting)
         }
     }
 

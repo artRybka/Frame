@@ -821,9 +821,9 @@ struct NowView: View {
         TimelineView(.everyMinute) { _ in
             VStack(spacing: 3) {
                 if let placeLine {
-                    let place = Text(bound: placeLine).fontWeight(.semibold).foregroundStyle(Theme.vermilion)
-                    let when = Text(bound: nextChange.map { " · \($0)" } ?? "").foregroundStyle(Theme.inkSoft)
-                    let shown = browsedMark.map { Text(" · ").foregroundStyle(Theme.inkSoft) + $0 } ?? Text("")
+                    let place = Text(bound: placeLine).fontWeight(.semibold).foregroundStyle(Theme.wallVermilion)
+                    let when = Text(bound: nextChange.map { " · \($0)" } ?? "").foregroundStyle(Theme.wallInk)
+                    let shown = browsedMark.map { Text(" · ").foregroundStyle(Theme.wallInk) + $0 } ?? Text("")
                     Text("\(place)\(when)\(shown)")
                         .font(.footnote)
                         .multilineTextAlignment(.center)
@@ -831,7 +831,7 @@ struct NowView: View {
                 if let undelivered {
                     Text(bound: undelivered.explanation)
                         .font(.caption)
-                        .foregroundStyle(Theme.inkSoft)
+                        .foregroundStyle(Theme.wallInk)
                         .multilineTextAlignment(.center)
                 } else if offset == 0, !onSide || model.isPortrait {
                     // On its side, the frame lying, on the buttons' line.
@@ -840,7 +840,7 @@ struct NowView: View {
                     // The frame's alarm stays here, under the picture's caption.
                     Text(bound: wakeLine)
                         .font(.footnote)
-                        .foregroundStyle(Theme.inkSoft)
+                        .foregroundStyle(Theme.wallInk)
                         .multilineTextAlignment(.center)
                 }
             }
@@ -896,7 +896,7 @@ struct NowView: View {
             }
         }
         .font(.footnote)
-        .foregroundStyle(Theme.inkSoft)
+        .foregroundStyle(Theme.wallInk)
         .lineLimit(1)
         .fixedSize()
     }
@@ -918,7 +918,7 @@ struct NowView: View {
             }
         }
         .font(.footnote)
-        .foregroundStyle(Theme.inkSoft)
+        .foregroundStyle(Theme.wallInk)
     }
 
     /// A picture waiting in the queue can be skipped, unless it is the
@@ -1006,7 +1006,7 @@ struct NowView: View {
         guard offset < 0, let id = browsed?.summary.id, let mark = player?.historyMarks?[id],
               let when = When.past(mark.at)
         else { return nil }
-        return ShownMarkLabel.text(mark: mark, when: when)
+        return ShownMarkLabel.text(mark: mark, when: when, soft: Theme.wallInk, sent: Theme.wallVermilion)
     }
 
     private var addedLine: String {
@@ -1648,10 +1648,12 @@ struct ShownMarkLabel: View {
             .accessibilityLabel("\(mark.fromSchedule ? "Z harmonogramu" : "Z aplikacji"), \(when)")
     }
 
-    static func text(mark: ShownMark, when: String) -> Text {
+    static func text(
+        mark: ShownMark, when: String, soft: Color = Theme.inkSoft, sent: Color = Theme.vermilion
+    ) -> Text {
         let icon = Text(Image(systemName: mark.fromSchedule ? "clock" : "iphone"))
-            .foregroundStyle(mark.fromSchedule ? Theme.ink : Theme.vermilion)
-        return Text("\(icon) \(Text(bound: when).foregroundStyle(Theme.inkSoft))")
+            .foregroundStyle(mark.fromSchedule ? Theme.ink : sent)
+        return Text("\(icon) \(Text(bound: when).foregroundStyle(soft))")
     }
 }
 
