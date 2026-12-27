@@ -16,6 +16,8 @@ struct TabFold {
     let current: RootView.Screen
     /// The tabs in the bar's order, Szukaj not among them (its own circle).
     let tabs: [RootView.Screen]
+    /// "Ramki", not "Ramka".
+    let severalFrames: Bool
     /// A tab chosen: as from the system's bar (the way into Galeria, Ramka
     /// tapped again).
     let choose: @MainActor (RootView.Screen) -> Void
@@ -133,7 +135,7 @@ private struct FoldedTabs: View {
                         .glassEffectID("bar", in: glass)
                         .accessibilityIdentifier("folded-tabs")
                         .accessibilityLabel(Text("Karty"))
-                        .accessibilityValue(Text(fold.current.name))
+                        .accessibilityValue(Text(fold.current.name(severalFrames: fold.severalFrames)))
                         .accessibilityHint(Text("Rozwija pasek kart"))
                     }
                 }
@@ -178,7 +180,7 @@ private struct FoldedTabs: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(Text(screen.name))
+        .accessibilityLabel(Text(screen.name(severalFrames: fold.severalFrames)))
         .accessibilityAddTraits(screen == fold.current ? .isSelected : [])
         .accessibilityFocused($focused, equals: screen)
     }

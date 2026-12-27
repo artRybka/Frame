@@ -340,4 +340,27 @@ final class ExtraFrameTests: XCTestCase {
         view.seen = nil
         XCTAssertEqual(ExtraFrameState.sentence(view), "Czeka na pierwsze połączenie")
     }
+
+    /// The wall behind a frame has its work's hue at a wall's lightness:
+    /// the name and "Zmiana…" are read on it whatever the work.
+    func testAFramesWallIsInItsWorksColours() throws {
+        for hex in ["#0A1A33", "#F2C230", "#101010", "#FFFFFF", "#8B1E1E", "#5F7F4A", "#D9C7A8"] {
+            let work = try XCTUnwrap(WallTone.rgb(hex))
+            let day = WallTone.tone(work, dark: false), night = WallTone.tone(work, dark: true)
+            XCTAssertGreaterThanOrEqual(WallTone.luminance(day), WallTone.lightest - 0.001, hex)
+            XCTAssertLessThanOrEqual(WallTone.luminance(night), WallTone.darkest + 0.001, hex)
+        }
+        let blue = WallTone.tone(try XCTUnwrap(WallTone.rgb("#1F4E9C")), dark: false)
+        XCTAssertGreaterThan(blue[2], blue[0] + 0.05)
+        let grey = WallTone.tone([0.4, 0.4, 0.4], dark: false)
+        XCTAssertEqual(grey[0], grey[2], accuracy: 0.001)
+        XCTAssertEqual(WallTone.of([], dark: false).count, 3)
+        XCTAssertEqual(WallTone.of([ColorSwatch(hex: "#1F4E9C", weight: 1)], dark: true).count, 3)
+    }
+
+    func testTheTabSaysHowManyFrames() {
+        XCTAssertEqual(RootView.Screen.now.name(severalFrames: false), "Ramka")
+        XCTAssertEqual(RootView.Screen.now.name(severalFrames: true), "Ramki")
+        XCTAssertEqual(RootView.Screen.gallery.name(severalFrames: true), "Galeria")
+    }
 }

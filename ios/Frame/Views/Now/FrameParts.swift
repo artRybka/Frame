@@ -50,12 +50,13 @@ extension View {
     /// The upper part of a frame's card: the wall the frame hangs on.
     /// `bottom`: the shadow the frame casts has its room in the spacing
     /// over the buttons, there whether they are shown or not.
-    func frameWall(bottom: CGFloat = 14) -> some View {
+    /// `colours`: of the work on the frame (`FrameWall`).
+    func frameWall(_ colours: [ColorSwatch], bottom: CGFloat = 14) -> some View {
         frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, Theme.gutter)
             .padding(.top, 16)
             .padding(.bottom, bottom)
-            .background(LinearGradient(colors: [Theme.wall, Theme.wallLow], startPoint: .top, endPoint: .bottom))
+            .background(FrameWall(swatches: colours))
     }
 
     /// A part of a frame's card under the wall; `divided`: a line over it.
@@ -262,7 +263,7 @@ struct FrameTimeline {
 /// flicked), it goes off that side and the next one comes in from the
 /// other: to the left is ahead, to the right is back, as pages turn.
 /// Where there is nothing more, it only gives a little. A finger that
-/// moves up or down first scrolls the page as before.
+/// moves up or down scrolls the page (`BrowsePan`).
 struct BrowseSwipe: ViewModifier {
     let enabled: Bool
     let canGo: (Int) -> Bool
@@ -270,15 +271,13 @@ struct BrowseSwipe: ViewModifier {
 
     /// How far the picture follows the finger, browsing sideways.
     @State private var swipe: CGFloat = 0
-    /// The finger moved sideways first: the swipe is a browse, not a scroll.
-    @State private var axis: Axis?
 
     func body(content: Content) -> some View {
         content
             .offset(x: swipe)
             .frame(maxWidth: .infinity)
             .contentShape(Rectangle())
-            .simultaneousGesture(gesture, including: enabled ? .all : .subviews)
+            .gesture(BrowsePan(on: enabled, changed: follow, ended: letGo))
             .accessibilityAdjustableAction { direction in
                 switch direction {
                 case .increment: browse(1)
@@ -288,36 +287,27 @@ struct BrowseSwipe: ViewModifier {
             }
     }
 
-    private var gesture: some Gesture {
-        DragGesture(minimumDistance: 12)
-            .onChanged { value in
-                let dx = value.translation.width, dy = value.translation.height
-                if axis == nil { axis = abs(dx) > abs(dy) ? .horizontal : .vertical }
-                guard axis == .horizontal else { return }
-                swipe = canGo(dx < 0 ? 1 : -1) ? dx : dx / 4
+    private func follow(_ move: CGFloat) {
+        swipe = canGo(move < 0 ? 1 : -1) ? move : move / 4
+    }
+
+    private func letGo(_ move: CGFloat, _ flung: CGFloat) {
+        let direction = move < 0 ? 1 : -1
+        let far = abs(move) > 70 || (abs(flung) > 180 && flung * move > 0)
+        guard far, canGo(direction) else {
+            withAnimation(.spring(duration: 0.3)) { swipe = 0 }
+            return
+        }
+        let away: CGFloat = 420 * (move < 0 ? -1 : 1)
+        withAnimation(.easeIn(duration: 0.14)) { swipe = away } completion: {
+            var instant = Transaction()
+            instant.disablesAnimations = true
+            withTransaction(instant) {
+                browse(direction)
+                swipe = -away
             }
-            .onEnded { value in
-                defer { axis = nil }
-                guard axis == .horizontal else { return }
-                let dx = value.translation.width
-                let flung = value.predictedEndTranslation.width
-                let direction = dx < 0 ? 1 : -1
-                let far = abs(dx) > 70 || abs(flung) > 180
-                guard far, canGo(direction) else {
-                    withAnimation(.spring(duration: 0.3)) { swipe = 0 }
-                    return
-                }
-                let away: CGFloat = 420 * (dx < 0 ? -1 : 1)
-                withAnimation(.easeIn(duration: 0.14)) { swipe = away } completion: {
-                    var instant = Transaction()
-                    instant.disablesAnimations = true
-                    withTransaction(instant) {
-                        browse(direction)
-                        swipe = -away
-                    }
-                    withAnimation(.spring(duration: 0.32, bounce: 0.12)) { swipe = 0 }
-                }
-            }
+            withAnimation(.spring(duration: 0.32, bounce: 0.12)) { swipe = 0 }
+        }
     }
 }
 

@@ -97,6 +97,12 @@ struct RootView: View {
             }
         }
 
+        /// The frames' tab by how many there are (Mateusz 2026-12-27:
+        /// "zmień na „Ramki” gdy jest więcej niż jedna").
+        func name(severalFrames: Bool) -> String {
+            self == .now && severalFrames ? "Ramki" : name
+        }
+
         /// Its icon in the tab bar (and in the bar folded on its side).
         var icon: String {
             switch self {
@@ -162,7 +168,7 @@ struct RootView: View {
         let tabs: [Screen] = model.isGuest ? [.gallery, .discover, .playlists] : [.gallery, .discover, .playlists, .now]
         let selection = tabSelection
         let model = model
-        return TabFold(current: screen, tabs: tabs) { chosen in
+        return TabFold(current: screen, tabs: tabs, severalFrames: model.severalFrames) { chosen in
             // The page's own tab again: back to its first page, as the
             // system's bar does (the reviewer's note).
             if chosen == screen { model.tabChosenAgain[chosen, default: 0] += 1 }
@@ -198,7 +204,7 @@ struct RootView: View {
                 PlaylistsView().environment(\.tabFold, fold(.playlists))
             }
             if !model.isGuest {
-                Tab(tabName(Screen.now.name), systemImage: Screen.now.icon, value: Screen.now) {
+                Tab(tabName(Screen.now.name(severalFrames: model.severalFrames)), systemImage: Screen.now.icon, value: Screen.now) {
                     NowView().environment(\.tabFold, fold(.now))
                 }
             }

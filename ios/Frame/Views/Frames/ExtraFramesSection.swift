@@ -86,7 +86,7 @@ struct ExtraFramesSection: View {
                     .buttonStyle(PrimaryButtonStyle())
                     .disabled(trimmed.isEmpty || adding || !ready)
                     .opacity(trimmed.isEmpty || !ready ? 0.45 : 1)
-                Text(bound: kind == .inkJoy ? "Nasz serwer będzie wysyłał obrazy na ramkę przez chmurę InkJoy, także Twoje zdjęcia, jeśli je na niej pokażesz. Aplikacja InkJoy działa dalej." : "Ramka dostanie własny adres, kolejkę i harmonogram. Pojawi się na karcie Ramka, a na jej stronie adres do wpisania w ramce.")
+                Text(bound: kind == .inkJoy ? "Nasz serwer będzie wysyłał obrazy na ramkę przez chmurę InkJoy, także Twoje zdjęcia, jeśli je na niej pokażesz. Aplikacja InkJoy działa dalej." : "Ramka dostanie własny adres, kolejkę i harmonogram. Pojawi się na karcie Ramki, a na jej stronie adres do wpisania w ramce.")
                     .font(.caption)
                     .foregroundStyle(Theme.inkSoft)
             }

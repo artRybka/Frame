@@ -15,6 +15,8 @@ struct ExtraFrameModule: View {
     let view: ExtraFrameView
     /// Opens a work's card.
     let open: (String) -> Void
+    /// The colours of the work shown here, for the page's glow.
+    var lights: ([ColorSwatch]) -> Void = { _ in }
 
     @State private var browsed: Browsed?
     @State private var details: [String: Item] = [:]
@@ -29,6 +31,11 @@ struct ExtraFrameModule: View {
     /// The work shown here: on the frame, or browsed to.
     private var shown: ItemSummary? { offset == 0 ? view.current : browsed?.summary }
 
+    private var colours: [ColorSwatch] {
+        guard let shown else { return [] }
+        return shown.colors.isEmpty ? details[shown.id]?.colors ?? [] : shown.colors
+    }
+
     var body: some View {
         FrameCard {
             VStack(alignment: .leading, spacing: 18) {
@@ -39,13 +46,14 @@ struct ExtraFrameModule: View {
                 hero
                 controls
             }
-            .frameWall()
+            .frameWall(colours)
             work
             if !view.upcoming.isEmpty {
                 QueueRow(target: .extra(view.id), items: view.upcoming, queued: Set(view.queued), open: open)
                     .frameSection(divided: true)
             }
         }
+        .onChange(of: colours, initial: true) { _, now in lights(now) }
         .task(id: shown?.id) { await loadDetails() }
         .onChange(of: view.current?.id) { _, id in
             // The picture sent has arrived: back to "on the frame now".
@@ -73,7 +81,7 @@ struct ExtraFrameModule: View {
             withAnimation(.easeOut(duration: 0.3)) { loadedHero = ref }
         }
         .frameShadow()
-        .picturePress(enabled: canCrop) { _ in
+        .pictureTap(enabled: canCrop) {
             guard let shown else { return }
             CropScreen.present { model.extraCrop = ExtraCropAsk(frame: view, item: shown) }
         }
