@@ -57,6 +57,17 @@ struct ExtraFrame: Codable, Hashable, Identifiable, Sendable {
     /// No longer gone by nor offered (the inks are their plain fields',
     /// 1.145.627): what the server still keeps of a frame.
     var inksMixed: Bool?
+    /// What it looks like in the app (`FrameMoulding`); "": none chosen, nil:
+    /// a server that keeps none.
+    var moulding: String? = nil
+
+    /// The one chosen, else as frames of its kind hang on his walls: an
+    /// OpenPaper L in light wood with a mount, an InkJoy in its own thin
+    /// black (his photographs of 2026-12-27).
+    var drawnMoulding: FrameMoulding {
+        get { FrameMoulding.named(moulding) ?? (kind == ExtraFrameKind.inkJoy.rawValue ? .black : .wood) }
+        set { moulding = newValue.id }
+    }
 }
 
 /// What a further frame said of itself when it last asked (`frames.models.Seen`).
@@ -146,6 +157,7 @@ struct ExtraFrameView: Codable, Hashable, Identifiable, Sendable {
 
     var id: String { frame.id }
     var isPushed: Bool { pushed == true }
+    var moulding: FrameMoulding { frame.drawnMoulding }
     var aspect: Double { height > 0 ? Double(width) / Double(height) : 4.0 / 3.0 }
 
     /// The server puts its line in order, keeps a work's own way on it and
@@ -325,6 +337,7 @@ struct ExtraFrameUpdate: Codable, Sendable {
     var look: InkLook?
     var dots: Bool?
     var inksMixed: Bool?
+    var moulding: String?
 
     /// What turns `old` into `new`.
     static func from(_ old: ExtraFrame, to new: ExtraFrame) -> ExtraFrameUpdate {
@@ -347,6 +360,7 @@ struct ExtraFrameUpdate: Codable, Sendable {
         if new.look != old.look { update.look = new.look }
         if new.dots != old.dots { update.dots = new.dots }
         if new.inksMixed != old.inksMixed { update.inksMixed = new.inksMixed }
+        if new.moulding != old.moulding { update.moulding = new.moulding }
         return update
     }
 }

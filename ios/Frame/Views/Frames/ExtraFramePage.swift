@@ -42,6 +42,12 @@ struct ExtraFramePage: View {
                     if model.isOwner, draft != nil {
                         ExtraScheduleSection(frame: binding, pushed: view.isPushed)
                         ExtraPresentationSection(frame: binding, shortMm: view.shortMm ?? 203, describes: view.describes, pushed: view.isPushed)
+                        // Only where the server keeps it.
+                        if view.frame.moulding != nil {
+                            MouldingSection(
+                                moulding: binding.drawnMoulding, ref: view.pictureRef(width: 800), aspect: view.aspect
+                            )
+                        }
                         ExtraLookSection(frame: binding, view: view)
                         ExtraAddressSection(view: view)
                         remove(view)
@@ -137,10 +143,16 @@ struct ExtraFramePage: View {
 
     // MARK: The frame
 
+    /// As he is choosing it below, before it is saved.
+    private func drawnMoulding(_ view: ExtraFrameView) -> FrameMoulding { (draft ?? view.frame).drawnMoulding }
+
     private func hero(_ view: ExtraFrameView) -> some View {
         HStack(spacing: 18) {
-            FramedArtwork(ref: view.pictureRef(width: 800), aspectRatio: view.aspect, placeholder: Theme.matWhite)
-                .frame(width: view.frame.upright ? 108 : 150)
+            FramedArtwork(
+                ref: view.pictureRef(width: 800), aspectRatio: view.aspect, moulding: drawnMoulding(view),
+                placeholder: Theme.matWhite
+            )
+                .frame(width: drawnMoulding(view).standing(view.frame.upright ? 108 : 150, most: view.frame.upright ? 136 : 164))
                 // Tapped, the work on it is cropped for this frame's shape,
                 // as the main frame's preview on Ramka is.
                 .onTapGesture {

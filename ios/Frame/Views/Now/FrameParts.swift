@@ -44,6 +44,9 @@ enum FrameCardLook {
     /// How wide the picture of a frame standing up is: lower than it was
     /// alone on the page, so its card's title is seen with it.
     static let standing: CGFloat = 232
+
+    /// Broader with a mount round the picture, as far as the wall goes.
+    static func standing(_ moulding: FrameMoulding) -> CGFloat { moulding.standing(standing, most: 300) }
 }
 
 extension View {

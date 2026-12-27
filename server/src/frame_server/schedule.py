@@ -105,6 +105,9 @@ class FrameSettings(BaseModel):
     # most eight, in the order chosen); empty: the photos that would join
     # the one previewed (Mateusz 2026-11-08).
     multi_photos: list[str] = Field(default_factory=list, max_length=8)
+    # What the frame looks like on the wall, as the app draws it round its
+    # pictures (Mateusz 2026-12-27); the picture on it does not change.
+    moulding: Literal["white", "wood", "black"] = "white"
 
     @model_validator(mode="before")
     @classmethod

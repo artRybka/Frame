@@ -71,7 +71,8 @@ struct ExtraFrameModule: View {
 
     private var hero: some View {
         FramedArtwork(
-            ref: heroRef, aspectRatio: view.aspect, placeholder: shown?.placeholderColor ?? Theme.matWhite,
+            ref: heroRef, aspectRatio: view.aspect, moulding: view.moulding,
+            placeholder: shown?.placeholderColor ?? Theme.matWhite,
             shadow: false, crossfade: offset == 0
         ) {
             EmptyView()
@@ -91,7 +92,7 @@ struct ExtraFrameModule: View {
         .overlay {
             if heroRef != nil, loadedHero != heroRef { LoadingBadge(text: "Wczytuję podgląd…") }
         }
-        .frame(maxWidth: view.frame.upright ? FrameCardLook.standing : .infinity)
+        .frame(maxWidth: view.frame.upright ? FrameCardLook.standing(view.moulding) : .infinity)
         .modifier(BrowseSwipe(
             enabled: !sending, canGo: { timeline.canGo($0, from: offset) },
             browse: { direction in

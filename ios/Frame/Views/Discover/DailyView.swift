@@ -409,7 +409,7 @@ struct DailyView: View {
             if let work {
                 CropScreen(
                     itemID: work.item.id, preview: previewRef,
-                    aspectRatio: model.isPortrait ? 9.0 / 16.0 : 16.0 / 9.0,
+                    aspectRatio: model.isPortrait ? 9.0 / 16.0 : 16.0 / 9.0, moulding: model.moulding,
                     placeholder: work.item.item.placeholderColor,
                     onFrame: model.player?.current?.item?.id == work.item.id,
                     draft: $draft, save: saveCrop, home: cropHome, previewLoaded: loadedPreview,
@@ -1659,12 +1659,14 @@ struct DailyView: View {
     private func framePreview(_ work: DailyWork, width: CGFloat) -> some View {
         let ratio: CGFloat = model.isPortrait ? 9.0 / 16.0 : 16.0 / 9.0
         let ref = previewRef
-        return FramedArtwork(ref: ref, aspectRatio: ratio, placeholder: work.item.item.placeholderColor)
+        return FramedArtwork(
+            ref: ref, aspectRatio: ratio, moulding: model.moulding, placeholder: work.item.item.placeholderColor
+        )
         .environment(\.artImageLoaded) { loaded in
             guard loaded == previewRef else { return }
             loadedPreview = loaded
         }
-        .frame(width: width, height: Moulding.height(width: width, aspect: ratio))
+        .frame(width: width, height: model.moulding.height(width: width, aspect: ratio))
         // Under the crop screen's frame while it is open: that one flies.
         .opacity(cropping && cropAway ? 0 : 1)
         // Tap or hold (the phone taps closer and closer), as on Teraz and the card.

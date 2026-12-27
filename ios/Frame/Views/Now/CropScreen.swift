@@ -13,6 +13,9 @@ struct CropScreen: View {
     /// shape needs a new mat.
     let preview: ImageRef?
     let aspectRatio: CGFloat
+    /// The look of the frame it is cropped for: the preview's own where it
+    /// flies out of one (`home`), or the two would not be one frame.
+    let moulding: FrameMoulding
     var placeholder: Color = Theme.mat
     /// The picture is on the frame now, so saving redraws it there.
     var onFrame = false
@@ -41,7 +44,7 @@ struct CropScreen: View {
     var savedHint: String?
 
     init(
-        itemID: String, preview: ImageRef?, aspectRatio: CGFloat, placeholder: Color = Theme.mat,
+        itemID: String, preview: ImageRef?, aspectRatio: CGFloat, moulding: FrameMoulding, placeholder: Color = Theme.mat,
         onFrame: Bool = false, draft: Binding<FramingDraft>, save: @escaping () async -> Bool, home: CGRect? = nil,
         previewLoaded: ImageRef? = nil, onOpen: (() -> Void)? = nil, onClose: (() -> Void)? = nil,
         homeGrow: CGFloat = 1, automatic: (() async throws -> FramingView)? = nil, savedHint: String? = nil
@@ -49,6 +52,7 @@ struct CropScreen: View {
         self.itemID = itemID
         self.preview = preview
         self.aspectRatio = aspectRatio
+        self.moulding = home == nil ? moulding.forCropping : moulding
         self.placeholder = placeholder
         self.onFrame = onFrame
         _draft = draft
@@ -116,7 +120,9 @@ struct CropScreen: View {
                 let turn = turned && turns(in: geo.size)
                 // Turned, it is laid out in the space with its sides swapped.
                 let box = turn ? CGSize(width: geo.size.height, height: geo.size.width) : geo.size
-                FramedArtwork(ref: preview, aspectRatio: aspectRatio, placeholder: placeholder, shadow: false) {
+                FramedArtwork(
+                    ref: preview, aspectRatio: aspectRatio, moulding: moulding, placeholder: placeholder, shadow: false
+                ) {
                     if ready, loaded != nil {
                         CropWindows(itemID: itemID, draft: $draft)
                             // On the preview it lands as the preview itself,
@@ -247,7 +253,7 @@ struct CropScreen: View {
     private func homeMove(in geo: GeometryProxy) -> AtHome.Move? {
         guard let home, home.width > 0 else { return nil }
         let space = geo.frame(in: .global)
-        let width = Moulding.fitted(aspectRatio, in: space.size).width
+        let width = moulding.fitted(aspectRatio, in: space.size).width
         guard width > 0 else { return nil }
         return AtHome.Move(
             // The moulding is in proportion, so the frame scaled down is the

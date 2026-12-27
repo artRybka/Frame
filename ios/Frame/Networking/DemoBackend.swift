@@ -2614,7 +2614,7 @@ actor DemoBackend: FrameBackend {
             changeEveryDays: 1, checkEveryHours: 0, shuffle: true, avoidRepeatDays: 14, upright: upright,
             flipped: false, art: ExtraShow(fit: fit, mat: "white", margin: 0.05, label: false),
             photo: ExtraShow(fit: "fill", mat: "white", margin: 0.05, label: false), buttonNext: true,
-            look: InkLook(), deviceId: kind == .inkJoy ? "demo-1" : nil, dots: false, inksMixed: false
+            look: InkLook(), deviceId: kind == .inkJoy ? "demo-1" : nil, dots: false, inksMixed: false, moulding: ""
         )
     }
 
@@ -2729,6 +2729,7 @@ actor DemoBackend: FrameBackend {
         if let look = update.look { frame.look = look }
         if let dots = update.dots { frame.dots = dots }
         if let mixed = update.inksMixed { frame.inksMixed = mixed }
+        if let moulding = update.moulding { frame.moulding = moulding }
         extra[index] = frame
         return extraView(frame)
     }

@@ -31,9 +31,21 @@ enum Theme {
     static let inkSoft = Color(light: 0x6E675E, dark: 0xA79F94)
     static let hairline = Color(light: 0xDDD5C8, dark: 0x34302B)
     static let vermilion = Color(light: 0xB8432F, dark: 0xE58A6F)
-    /// The frame around the panel: white, like the real one.
+    /// The main frame's moulding: white, like the real one (`FrameMoulding`).
     static let moulding = Color(light: 0xFFFFFF, dark: 0xE6E2DA)
     static let mouldingEdge = Color(light: 0xD3CBBE, dark: 0x4A453F)
+    /// The light wood of a further frame (`FrameMoulding.wood`), its grain
+    /// and the joints at its corners, by his own on the wall.
+    static let wood = Color(light: 0xE0C39D, dark: 0xC9AC87)
+    static let woodGrain = Color(light: 0x9A7343, dark: 0x7A5A34)
+    static let woodEdge = Color(light: 0xA9875D, dark: 0x6E5636)
+    /// The thin black metal one.
+    static let metal = Color(light: 0x24282B, dark: 0x1B1E20)
+    static let metalLit = Color(light: 0x4A5157, dark: 0x3D4347)
+    static let metalEdge = Color(light: 0x15181A, dark: 0x5A6167)
+    /// The mount board in both, and its core where the window is cut.
+    static let mount = Color(light: 0xFAF6EE, dark: 0xE4DED3)
+    static let mountCore = Color(light: 0xFFFFFF, dark: 0xF3EFE7)
     /// The light-oak moulding of the small framed works in the Styl sheet
     /// (Mateusz 2026-11-08, "K5").
     static let oak = Color(light: 0xB89466, dark: 0xA88758)

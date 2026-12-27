@@ -48,46 +48,15 @@ struct SectionHeader: View {
     }
 }
 
-/// The white moulding around the screen, as a share of the screen's shorter
-/// side, so a frame keeps its proportions at any size: the preview on Teraz,
-/// the card or the study and the large one in Kadr flying out of it are the
-/// same frame (Mateusz 2026-11-07: a fixed width jumped as Kadr opened and
-/// closed). About the EM32DX's own (~14 mm around a 398 mm tall screen).
-enum Moulding {
-    static let share: CGFloat = 1.0 / 30
-
-    /// The whole frame's shape, the moulding included, for a screen of `aspect`.
-    static func frameAspect(_ aspect: CGFloat) -> CGFloat {
-        let screen = aspect >= 1 ? CGSize(width: aspect, height: 1) : CGSize(width: 1, height: 1 / aspect)
-        return (screen.width + 2 * share) / (screen.height + 2 * share)
-    }
-
-    /// The moulding's width on a frame of `size` (the moulding included).
-    static func width(frame size: CGSize) -> CGFloat {
-        max(min(size.width, size.height), 0) * share / (1 + 2 * share)
-    }
-
-    /// A frame's height at `width`, the moulding included.
-    static func height(width: CGFloat, aspect: CGFloat) -> CGFloat {
-        width / frameAspect(aspect)
-    }
-
-    /// The frame (moulding included) as large as fits in `space`.
-    static func fitted(_ aspect: CGFloat, in space: CGSize) -> CGSize {
-        let shape = frameAspect(aspect)
-        guard space.width > 0, space.height > 0 else { return .zero }
-        return space.width / space.height > shape
-            ? CGSize(width: space.height * shape, height: space.height)
-            : CGSize(width: space.width, height: space.width / shape)
-    }
-}
-
-/// A picture in a real-looking frame: white moulding, as the real frame,
-/// in proportion to its size (`Moulding`).
+/// A picture in a real-looking frame, as the frame on the wall is
+/// (`FrameMoulding`), in proportion to its size.
 /// `inner` is laid over the picture (e.g. the crop windows on "Teraz").
 struct FramedArtwork<Inner: View>: View {
     let ref: ImageRef?
     var aspectRatio: CGFloat = 16.0 / 9.0
+    /// What the frame shown looks like: never left out, for every frame has
+    /// its own (`AppModel.moulding`, `ExtraFrameView.moulding`).
+    let moulding: FrameMoulding
     var placeholder: Color = Theme.mat
     /// Off when the frame is turned: the caller casts it, so it keeps falling down.
     var shadow = true
@@ -101,23 +70,19 @@ struct FramedArtwork<Inner: View>: View {
         // Orientacja changed) sits in it with the mat around, instead of
         // giving the frame its own shape and shrinking it.
         Color.clear
-            .aspectRatio(Moulding.frameAspect(aspectRatio), contentMode: .fit)
+            .aspectRatio(moulding.frameAspect(aspectRatio), contentMode: .fit)
             .overlay {
                 GeometryReader { geo in
+                    let around = moulding.around(frame: geo.size, aspect: aspectRatio)
                     screen
-                        .padding(Moulding.width(frame: geo.size))
+                        .padding(.horizontal, around.width)
+                        .padding(.vertical, around.height)
                         .frame(width: geo.size.width, height: geo.size.height)
                 }
             }
-            .background(
-                LinearGradient(
-                    colors: [Theme.moulding, Theme.moulding.opacity(0.94)],
-                    startPoint: .topLeading,
-                    endPoint: .bottomTrailing
-                )
-            )
-            .clipShape(RoundedRectangle(cornerRadius: 2))
-            .overlay(RoundedRectangle(cornerRadius: 2).strokeBorder(Theme.mouldingEdge, lineWidth: 0.5))
+            .background(MouldingView(moulding: moulding, aspect: aspectRatio))
+            .clipShape(RoundedRectangle(cornerRadius: moulding.corner))
+            .overlay(RoundedRectangle(cornerRadius: moulding.corner).strokeBorder(moulding.edge, lineWidth: 0.5))
             .frameShadow(shadow)
     }
 
@@ -166,8 +131,11 @@ private struct ScreenEdge: View {
 }
 
 extension FramedArtwork where Inner == EmptyView {
-    init(ref: ImageRef?, aspectRatio: CGFloat = 16.0 / 9.0, placeholder: Color = Theme.mat, shadow: Bool = true) {
-        self.init(ref: ref, aspectRatio: aspectRatio, placeholder: placeholder, shadow: shadow) {
+    init(
+        ref: ImageRef?, aspectRatio: CGFloat = 16.0 / 9.0, moulding: FrameMoulding, placeholder: Color = Theme.mat,
+        shadow: Bool = true
+    ) {
+        self.init(ref: ref, aspectRatio: aspectRatio, moulding: moulding, placeholder: placeholder, shadow: shadow) {
             EmptyView()
         }
     }

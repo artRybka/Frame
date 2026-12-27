@@ -68,7 +68,7 @@ struct ExtraFrameCrop: View {
         CropScreen(
             itemID: ask.item.id,
             preview: ask.frame.cutPreviewRef(itemID: ask.item.id, framing: draft.trial ?? applied, version: opened),
-            aspectRatio: ask.frame.aspect, placeholder: Theme.matWhite,
+            aspectRatio: ask.frame.aspect, moulding: frame.moulding, placeholder: Theme.matWhite,
             draft: $draft, save: save, onClose: { model.extraCrop = nil },
             automatic: {
                 try await model.backend.extraFrameFraming(id: ask.frame.id, itemID: ask.item.id, automatic: true)

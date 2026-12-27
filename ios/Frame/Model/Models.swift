@@ -2809,6 +2809,10 @@ struct FrameSettings: Codable, Hashable, Sendable {
     /// The photos Prezentacja tries Multi grids on (at most eight, in the
     /// order chosen); nil or empty: those that would join the one previewed.
     var multiPhotos: [String]? = nil
+    /// What the frame looks like in the app (`FrameMoulding`); nil: a
+    /// server before it. Never part of `presentationKey`: the picture on
+    /// the frame is the same.
+    var moulding: String? = nil
 
     var isEconomy: Bool { powerMode == "economy" }
 
@@ -2829,7 +2833,7 @@ struct FrameSettings: Codable, Hashable, Sendable {
         art: Presentation(preset: "auto", fit: "fit", margin: 0.05, label: false),
         photo: Presentation(preset: "auto", fit: "fill", margin: Panel.photoMargin, label: false),
         timezone: "Europe/Warsaw", statusPollMinutes: 15, powerMode: "online", checkEveryHours: 0,
-        checkQuietStart: "22:00", checkQuietEnd: "07:00"
+        checkQuietStart: "22:00", checkQuietEnd: "07:00", moulding: "white"
     )
 }
 
@@ -2862,6 +2866,7 @@ extension FrameSettings {
         follow(\.checkQuietStart)
         follow(\.checkQuietEnd)
         follow(\.multiPhotos)
+        follow(\.moulding)
         return out
     }
 }
@@ -2872,7 +2877,7 @@ extension FrameSettings {
         case orientation, rotation, art, photo, timezone, statusPollMinutes, privateUse, name
         case sourcesOff
         case powerMode, checkEveryHours, checkQuietStart, checkQuietEnd
-        case multiPhotos
+        case multiPhotos, moulding
         case quietEnd  // older servers: decoded only
     }
 
@@ -2900,6 +2905,7 @@ extension FrameSettings {
         checkQuietStart = try c.decodeIfPresent(String.self, forKey: .checkQuietStart)
         checkQuietEnd = try c.decodeIfPresent(String.self, forKey: .checkQuietEnd)
         multiPhotos = try c.decodeIfPresent([String].self, forKey: .multiPhotos)
+        moulding = try c.decodeIfPresent(String.self, forKey: .moulding)
     }
 
     func encode(to encoder: Encoder) throws {
@@ -2926,6 +2932,7 @@ extension FrameSettings {
             try c.encode(end, forKey: .checkQuietEnd)
         }
         try c.encodeIfPresent(multiPhotos, forKey: .multiPhotos)
+        try c.encodeIfPresent(moulding, forKey: .moulding)
     }
 
     /// Economy: the short wakes between the changes, every `checkEveryHours`

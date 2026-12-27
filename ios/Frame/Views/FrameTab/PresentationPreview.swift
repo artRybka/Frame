@@ -41,6 +41,7 @@ struct PresentationPreview<Note: View>: View {
     @Environment(AppModel.self) private var model
     let ref: ImageRef?
     let layout: PreviewLayout
+    var moulding = FrameMoulding.white
     /// Previews likely asked for next (the other orientation, the other
     /// grids), loaded once this one is in, so they come at once.
     var warm: [ImageRef] = []
@@ -76,8 +77,8 @@ struct PresentationPreview<Note: View>: View {
 
     var body: some View {
         GeometryReader { geo in
-            let box = Self.box(portrait: layout.portrait, width: geo.size.width)
-            let other = Self.box(portrait: !layout.portrait, width: geo.size.width)
+            let box = Self.box(portrait: layout.portrait, width: geo.size.width, moulding: moulding)
+            let other = Self.box(portrait: !layout.portrait, width: geo.size.width, moulding: moulding)
             KeyframeAnimator(initialValue: Turn(), trigger: layout.portrait) { turn in
                 framed(fade: turn.fade)
                     .frame(width: box.width, height: box.height)
@@ -109,7 +110,7 @@ struct PresentationPreview<Note: View>: View {
             .onAppear { width = geo.size.width }
             .onChange(of: geo.size.width) { _, new in width = new }
         }
-        .frame(height: width > 0 ? Self.box(portrait: layout.portrait, width: width).height : Self.height)
+        .frame(height: width > 0 ? Self.box(portrait: layout.portrait, width: width, moulding: moulding).height : Self.height)
         .task(id: ref) { await load() }
         .task(id: board?.photos) { await loadThumbs() }
     }
@@ -139,13 +140,13 @@ struct PresentationPreview<Note: View>: View {
 
     /// The frame at its size on the wall, the moulding included: a
     /// landscape one as wide as there is room, a portrait one `height` tall.
-    static func box(portrait: Bool, width: CGFloat) -> CGSize {
+    static func box(portrait: Bool, width: CGFloat, moulding: FrameMoulding = .white) -> CGSize {
         if portrait {
-            let shape = Moulding.frameAspect(9.0 / 16.0)
+            let shape = moulding.frameAspect(9.0 / 16.0)
             let height = min(Self.height, width / shape)
             return CGSize(width: height * shape, height: height)
         }
-        return CGSize(width: width, height: Moulding.height(width: width, aspect: 16.0 / 9.0))
+        return CGSize(width: width, height: moulding.height(width: width, aspect: 16.0 / 9.0))
     }
 
     /// The picture to show: the one asked for, else one of the same work
@@ -165,6 +166,7 @@ struct PresentationPreview<Note: View>: View {
         FramedArtwork(
             ref: nil,
             aspectRatio: layout.portrait ? 9.0 / 16.0 : 16.0 / 9.0,
+            moulding: moulding,
             placeholder: MatSwatch.color(layout.mat),
             shadow: false
         ) {

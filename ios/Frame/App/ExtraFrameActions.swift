@@ -99,11 +99,19 @@ extension AppModel {
     func frameName(_ view: ExtraFrameView) -> String { frameName(.extra(view.id)) }
 
     static let mainNameKey = "mainFrameName"
+    static let mainMouldingKey = "mainFrameMoulding"
     static let severalFramesKey = "severalFrames"
 
     func rememberMainName() {
         guard let settings else { return }
         UserDefaults.standard.set(settings.name, forKey: Self.mainNameKey)
+        UserDefaults.standard.set(settings.moulding, forKey: Self.mainMouldingKey)
+    }
+
+    /// The main frame's look; before the settings came, as at the last launch.
+    var moulding: FrameMoulding {
+        let name = settings == nil ? UserDefaults.standard.string(forKey: Self.mainMouldingKey) : settings?.moulding
+        return FrameMoulding.named(name) ?? .white
     }
 
     /// "Pokaż na ramce": the work there now, or as soon as that frame wakes.

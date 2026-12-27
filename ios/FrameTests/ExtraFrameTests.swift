@@ -248,6 +248,44 @@ final class ExtraFrameTests: XCTestCase {
         XCTAssertEqual(sent?["change_times"] as? [String], ["07:00", "19:00"])
     }
 
+    /// "Wygląd ramki": not chosen, a frame looks as those of its kind do on
+    /// his walls; the server is told of a choice alone.
+    func testAFrameLooksAsItsKindUntilOneIsChosen() throws {
+        var frame = try view().frame
+        XCTAssertNil(frame.moulding)
+        XCTAssertEqual(frame.drawnMoulding, .wood)
+        frame.kind = ExtraFrameKind.inkJoy.rawValue
+        XCTAssertEqual(frame.drawnMoulding, .black)
+        frame.moulding = "gold"
+        XCTAssertEqual(frame.drawnMoulding, .black)
+        let old = frame
+        frame.drawnMoulding = .white
+        XCTAssertEqual(ExtraFrameUpdate.from(old, to: frame).moulding, "white")
+        let sent = try JSONSerialization.jsonObject(
+            with: LiveBackend.encoder().encode(ExtraFrameUpdate.from(old, to: frame))
+        ) as? [String: Any]
+        XCTAssertEqual(sent?.count, 1)
+    }
+
+    /// In every look the screen keeps its own shape, whichever way it hangs,
+    /// and the whole frame is as large as the place it is given.
+    func testTheScreenKeepsItsShapeInEveryLook() {
+        for look in FrameMoulding.all + FrameMoulding.all.map(\.forCropping) {
+            for aspect in [9.0 / 16, 3.0 / 4, 1, 4.0 / 3, 16.0 / 9] as [CGFloat] {
+                let frame = look.fitted(aspect, in: CGSize(width: 320, height: 300))
+                XCTAssertTrue(frame.width <= 320.01 && frame.height <= 300.01)
+                XCTAssertEqual(look.height(width: frame.width, aspect: aspect), frame.height, accuracy: 0.01)
+                let around = look.around(frame: frame, aspect: aspect)
+                let screen = CGSize(width: frame.width - 2 * around.width, height: frame.height - 2 * around.height)
+                XCTAssertEqual(screen.width / screen.height, aspect, accuracy: 0.001, "\(look.id) \(aspect)")
+            }
+        }
+        // The white one as it was: nothing of the main frame's has moved.
+        XCTAssertEqual(FrameMoulding.white.around(frame: CGSize(width: 320, height: 192), aspect: 16.0 / 9).width, 6, accuracy: 0.001)
+        XCTAssertEqual(FrameMoulding.white.standing(232, most: 300), 232)
+        XCTAssertEqual(FrameMoulding.wood.standing(232, most: 300), 300)
+    }
+
     /// "Propozycje dnia" in place of a playlist is said in words: a
     /// playlist left out is "leave it" to the server.
     func testBackToSuggestionsIsSaid() throws {
@@ -383,6 +421,11 @@ final class ExtraFrameTests: XCTestCase {
             XCTAssertLessThanOrEqual(WallTone.luminance(WallTone.shelf(work, dark: true)), WallTone.shelfNight + 0.001, hex)
         }
         XCTAssertLessThan(WallTone.shelfPalest, WallTone.lightest - 0.1)
+        // Muted by day, whatever the work: "zdecydowanie bardziej stonowane".
+        for hex in ["#0A1A33", "#F2C230", "#8B1E1E", "#00A0FF"] {
+            let day = WallTone.shelf(try XCTUnwrap(WallTone.rgb(hex)), dark: false)
+            XCTAssertLessThan((day.max() ?? 1) - (day.min() ?? 0), 0.2, hex)
+        }
         XCTAssertLessThan(WallTone.shelfNight, Self.light(Theme.frameCard, dark: true))
         for ink in [Theme.shelfInk, Theme.shelfVermilion] {
             XCTAssertGreaterThanOrEqual((WallTone.shelfDeepest + 0.05) / (Self.light(ink, dark: false) + 0.05), 4.5)

@@ -679,7 +679,12 @@ uv run mypy src
   frame lies on the page beside it; the wall and, for the frame on the
   screen, the page's glow are in its work's colours, 2026-12-27 09:48 UTC:
   `FrameLight.swift`, and "Następne" lies on a darker ground lit by the works
-  that wait, `QueueShelf`; a tap alone crops a work there, and a finger moving
+  that wait, `QueueShelf`, by day only a hint of them (12:56 UTC: "W trybie
+  jasnym zdecydowanie bardziej stonowane"); a frame is drawn as it hangs on his
+  wall, `FrameMoulding`: white, light wood with a mount or thin black, chosen on
+  its page and kept by the server as `moulding`, which draws nothing by it;
+  every `FramedArtwork` is told whose look it has; a tap alone crops a work
+  there, and a finger moving
   up or down is the page's: no hold and no SwiftUI drag on these pictures),
   a page of its own behind the arrow by its
   name, and wherever a work is sent to the frame any of them can be chosen

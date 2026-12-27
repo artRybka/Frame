@@ -117,7 +117,7 @@ struct RootView: View {
         /// The frame's own pages (once the tab "Ramka"), pushed on "Ramka".
         static let frameScreens: Set<String> = [
             "frame", "notices", "connection", "battery", "schedule", "schedule-economy",
-            "presentation", "presentation-photo", "orientation",
+            "presentation", "presentation-photo", "orientation", "moulding",
         ]
 
         static var initial: Screen {

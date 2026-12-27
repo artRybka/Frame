@@ -2873,3 +2873,31 @@ def test_a_work_with_its_description_on_a_further_frame(service) -> None:
     x, y, w, h = plan.texts[0].rect
     inks = np.unique(frames.render(frame, work).indices[y : y + h, x : x + w])
     assert set(inks) == {PALETTE.index("black"), PALETTE.index("white")}
+
+
+def test_the_look_of_a_frame_is_kept_and_nothing_is_drawn_for_it(service) -> None:
+    """ "Wygląd ramki" (Mateusz 2026-12-27) is the app's drawing of the
+    frame: kept here for every phone, its pictures left as they are."""
+    from fastapi.testclient import TestClient
+
+    from frame_server.web import create_app
+
+    app = create_app(service.settings)
+    svc = app.state.service
+    frame = svc.frames.add(NewFrame(name="Kuchnia"))
+    assert frame.moulding == ""
+    version = svc.frames.state(frame.id).version
+    with TestClient(app) as client:
+        url = f"/api/frames/{frame.id}"
+        assert client.patch(url, json={"moulding": "wood"}).json()["frame"]["moulding"] == "wood"
+        assert client.patch(url, json={"moulding": "gold"}).status_code == 422
+        assert client.get(url).json()["frame"]["moulding"] == "wood"
+        assert svc.frames.state(frame.id).version == version
+
+        settings = client.get("/api/settings").json()
+        assert settings["moulding"] == "white"
+        settings["moulding"] = "black"
+        assert client.put("/api/settings", json=settings).json()["moulding"] == "black"
+        # An app that knows nothing of it sends the rest and leaves it.
+        del settings["moulding"]
+        assert client.put("/api/settings", json=settings).json()["moulding"] == "black"

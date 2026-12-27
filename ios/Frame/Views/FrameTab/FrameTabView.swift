@@ -51,6 +51,14 @@ struct FrameTabView: View {
                         if draft != nil {
                             ScheduleSection(settings: binding).id("schedule")
                             PresentationSection(settings: binding).id("presentation")
+                            // Only where the server keeps it.
+                            if model.settings?.moulding != nil {
+                                MouldingSection(
+                                    moulding: Binding(get: { moulding }, set: { draft?.moulding = $0.id }),
+                                    ref: model.player?.current.map { ImageRef.path($0.previewUrl) },
+                                    aspect: model.isPortrait ? 9.0 / 16.0 : 16.0 / 9.0
+                                ).id("moulding")
+                            }
                         }
                     }
                     .pageWidth()
@@ -61,6 +69,7 @@ struct FrameTabView: View {
                     // CI screenshots
                     guard ready else { return }
                     let screen = LaunchRoute.screen
+                    if screen == "moulding" { proxy.scrollTo("moulding", anchor: .center) }
                     if screen.hasPrefix("schedule") { proxy.scrollTo("schedule", anchor: .top) }
                     if screen.hasPrefix("presentation") || screen == "orientation" {
                         proxy.scrollTo("presentation", anchor: .top)
@@ -246,15 +255,19 @@ struct FrameTabView: View {
 
     // MARK: Device
 
+    /// The frame's look as it is being chosen below, before it is saved.
+    private var moulding: FrameMoulding { FrameMoulding.named(draft?.moulding) ?? model.moulding }
+
     private var deviceHero: some View {
         HStack(spacing: 18) {
             // The screen's own proportions (2560 × 1440), as in "Teraz".
             FramedArtwork(
                 ref: model.player?.current.map { ImageRef.path($0.previewUrl) },
                 aspectRatio: model.isPortrait ? 9.0 / 16.0 : 16.0 / 9.0,
+                moulding: moulding,
                 placeholder: Theme.matWhite
             )
-            .frame(width: model.isPortrait ? 108 : 150)
+            .frame(width: moulding.standing(model.isPortrait ? 108 : 150, most: model.isPortrait ? 136 : 164))
             VStack(alignment: .leading, spacing: 4) {
                 // Held (as a title is, `PressHold`): rename the frame. The
                 // name is the owner's, so for others it is plain text.
@@ -1450,6 +1463,7 @@ struct PresentationSection: View {
         return PresentationPreview(
             ref: ref(previewed ?? settings),
             layout: PreviewLayout(portrait: settings.orientation == "portrait", presentation: presentation.wrappedValue),
+            moulding: FrameMoulding.named(settings.moulding) ?? .white,
             warm: warmRefs,
             board: shownBoard
         ) {
