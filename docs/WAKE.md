@@ -925,8 +925,28 @@ przegląd Samsunga jedzie na budziku według godziny i minuty zegara ramki
 ustawiony dobrze, ramka przechodzi tę godzinę i minutę dwa razy: ok. 10 min
 po zaśnięciu i przy budziku (17.11: 21:10 tego samego wieczoru, budzik na
 21:10:30 według zegara ramki, czyli 21:00). Nie da się tego ominąć
-ustawieniem zegara ani budzika; serwer tę pierwszą pobudkę zostawia bez
-aplikacji (`PanelApp._refresh_wake`), więc obraz nie jest rysowany drugi raz.
+ustawieniem zegara ani budzika. Do 27.12 serwer tę pobudkę zostawiał bez
+aplikacji; to był błąd (niżej).
+
+**Pobudka bez aplikacji niszczy obraz (2026-12-28, 1.145.653):** zostawiona
+sama ramka po 4–5 min zaczyna rysować ekran ładowania Samsunga i ok. 5,5 min po
+pobudce zasypia w trakcie (20.12 o 16:00 i 18:00, 27.12 o 21:10; zdjęcia
+Mateusza: wyblakły obraz z kropkami i paskiem). Szóstego listopada kamera tego
+nie widziała, więc nie dzieje się to zawsze, ale nie wolno na to liczyć. Każda
+pobudka, która nie jest sprawdzeniem z planu, od razu dostaje aplikację
+(`PanelApp._attend`, do czterech prób co 45 s; pobudkę w chwili zasypiania
+sprawdza `_look_again`): ten sam obraz rysuje się do końca i aplikacja usypia
+ramkę. Puste sprawdzenia trybu oszczędnego dalej zostają bez aplikacji
+(`CHECK_REDRAWS`), dlatego są wyłączone.
+
+**Każdy wieczór kończy się po minutach, które przychodzą dwa razy
+(1.145.653):** zegar cofnięty o 11 min przechodzi drugi raz przez godzinę
+budzika i przeglądu. Drugą pobudkę widać w logach 17.11 i 27.12, a 18.11, przy
+tej samej minucie przeglądu i dwóch budzikach 12 ms od siebie, nie; z 19.11–16.12
+logów nie ma. Która z dwóch rzeczy budzi, nie wiadomo, więc aplikacja przeczekuje
+obie (`_hold`, do minuty budzika + 90 s), z przeglądem odsuniętym o 12 h
+(`park_ms`) i skreślonym budzikiem Tizena. Koszt: ok. 8 min czuwania, ok. 0,6 %
+baterii na dobę.
 
 **Stare budziki (2026-12-25, zmienione 27.12):** budzików nie da się
 skasować, a ten sam budzik na 21:00 ustawiony w nocy i po południu ma różne
@@ -940,14 +960,8 @@ planu policzonego od nowa (inny o ułamek sekundy lub kilka sekund), a od
 25.12 dochodził zapasowy na zmianę po następnej. Kolejne mijały podczas startu
 ramki, a po cofnięciu zegara o ok. 11 min najpewniej przychodziły drugi raz
 (pobudka 27.12 o 21:10, E27). Teraz serwer podaje moment budzika, który już
-stoi (`_as_set`), a zapasowego nie ma. Dlatego z budzików, które
-minęły tylko według spieszącego zegara, serwer skreśla sam pierwszy, a resztę
-przeczekuje (`_forget_rung`). Cena: gdy budzik przepadnie, ramka milczy do
-naciśnięcia przycisku.
-Samo czuwanie nie chroni przed przeglądem: 26.12 jego minuta (21:08) przyszła
-drugi raz przy działającej aplikacji i ekran najpewniej narysował się od nowa.
-Dlatego na czas czuwania przegląd jest odsunięty o 12 h (`park_ms`), a w zwykłe
-dni ostatni budzik trzyma się jego minuty (`_on_refresh`) i czuwania nie ma.
+stoi (`_as_set`), a zapasowego nie ma. Cena: gdy budzik przepadnie, ramka
+milczy do naciśnięcia przycisku.
 
 **Odpięcie w trybie oszczędnym (2026-11-04 19:31 UTC):** ostatnie pytanie
 20:31:02 czasu polskiego na zasilaczu, po odpięciu panel od razu w głębokim śnie

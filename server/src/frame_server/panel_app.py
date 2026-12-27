@@ -21,9 +21,10 @@ alarms for every economy check up to the next change at once. Left alone
 at a check with nothing new the panel draws Samsung's loading screen by
 itself and went back to sleep in the middle of it (2026-12-20: the picture
 gone, a dim screen with the loading dots); starting the app at every check
-(``CHECK_REDRAWS``) would redraw the picture each time, and is off. At the
-last of those alarms the app sets the next ones (and Tizen's alarm for it,
-so it starts by itself, PLAN 2.6j). Its new page is white, so at every
+(``CHECK_REDRAWS``) would redraw the picture each time, and is off. A wake
+that is no check of the plan always gets the app (``PanelApp._attend``). At
+the last of those alarms the app sets the next ones (and Tizen's alarm for
+it, so it starts by itself, PLAN 2.6j). Its new page is white, so at every
 start the server has it draw its picture again (``redraw``).
 
 With ``base_screen_resolution`` "always" in its config.xml the app's page is
@@ -50,6 +51,7 @@ import hashlib
 import json
 import logging
 import re
+from collections.abc import Coroutine
 from datetime import UTC, datetime, time, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
@@ -183,29 +185,31 @@ ALARM_LEAD = timedelta(seconds=30)
 # passed unheard at the wake of the first and came round again once the
 # clock was set back, the likely cause of a wake at 21:10 (2026-12-27).
 # One that passes while the app runs does nothing, so the app stays up past
-# those due within ``HOLD_MOST``, by ``HOLD_PAST``. An alarm as far as
-# ``RUNG_AHEAD`` ahead of the panel's clock at a wake is the one that rang.
+# those due within ``HOLD_MOST``, by ``HOLD_PAST``.
+#
+# The panel's clock gains ~11 min in a day's sleep and is set right at the
+# wake, so every evening the minutes up to its alarm come twice, and
+# Samsung's daily refresh, which rides on the alarm by its hour and minute,
+# twice with them: at the alarm and ~10 min after it. That second time woke
+# the sleeping panel on 2026-11-17, not on 2026-11-18, and something in those
+# minutes did on 2026-12-27; which of the two it is no log says. So every
+# such evening the app stays up past all of them (~8 min more, ~0.6 % of the
+# battery) and nothing is left to wake the panel.
 HOLD_MOST = timedelta(minutes=15)
 HOLD_PAST = timedelta(minutes=1)
 HOLD_POLL = timedelta(seconds=20)
-# Samsung's refresh rides on the last alarm by its hour and minute. Its old
-# minute came round again in such a stay, the clock set right by then, and
-# the screen was drawn once more (2026-12-26 21:08): meanwhile the refresh is
-# out of the way, this far off. And the last alarm keeps to the refresh's
-# minute when it is this near: the minute moves no more from day to day by
-# the clock's gain being learnt, and there is nothing to stay up for.
+# Meanwhile the refresh is out of the way, this far off: its minute came
+# round in such a stay and the screen was drawn once more (2026-12-26 21:08).
+# It is put back at the sleep, this long after its minute began.
+REFRESH_PAST = timedelta(seconds=90)
 PARK_AFTER = timedelta(hours=12)
+# An alarm this near one set already is that one (``_as_set``).
 SAME_MINUTE = timedelta(seconds=60)
-RUNG_AHEAD = timedelta(minutes=2)
-# Samsung's daily screen refresh rides on the last alarm of a sleep (app.js
-# refreshAt), by the hour and minute of the panel's clock. Set right as it
-# goes to sleep, that clock passes that hour and minute twice in a day's
-# sleep when it gains: once at the alarm, and once ~10 min after it went
-# to sleep (2026-11-17: woke at 21:10 for nothing, refresh moved to 21:10
-# with the alarm). That first wake is left alone (no app, no redraw); the
-# panel goes back to sleep by itself. Counted this long around it.
-REFRESH_BEFORE = timedelta(minutes=2)
-REFRESH_AFTER = timedelta(minutes=7)
+# Woken with no alarm of its plan due, the panel gets its app started
+# (``PanelApp._attend``): tried this many times, this far apart, all before it
+# would draw its own loading screen (4-5 min after the wake).
+ATTEND_EVERY = timedelta(seconds=45)
+ATTEND_TRIES = 4
 # "Obudź ramkę" keeps the woken app awake (asking every ``POLL``) this long.
 KEEP_AWAKE = timedelta(minutes=10)
 # "Sprawdź stan" keeps it up this long after it asks: a picture sent right
@@ -531,6 +535,7 @@ class PanelApp:
         self._images: dict[str, str] = {}  # file_id -> the path the app gets
         self._shown: dict[str, asyncio.Event] = {}
         self._waiting: set[asyncio.Task[None]] = set()
+        self._looking_again = False
         self.empty_sleep_after = EMPTY_SLEEP_AFTER.total_seconds()
         self.change_early_wait = CHANGE_EARLY_WAIT
         self.self_start_wait = SELF_START_WAIT.total_seconds()
@@ -917,9 +922,7 @@ class PanelApp:
         standby = not self._deep(now)
         alarms = [wake] if standby else self.alarms(now, wake)
         alarm_ms = (
-            [_ms(a) for a in alarms]
-            if standby
-            else self._as_set(self._on_refresh(self._on_panel(alarms, now)))
+            [_ms(a) for a in alarms] if standby else self._as_set(self._on_panel(alarms, now))
         )
         hold = None if standby or self.sleep_requested else self._hold(now, alarm_ms)
         if hold is not None:
@@ -1074,21 +1077,6 @@ class PanelApp:
             for a in alarms
         ]
 
-    def _on_refresh(self, alarm_ms: list[int]) -> list[int]:
-        """The last alarm within the minute Samsung's refresh is set to, when
-        it is no more than ``SAME_MINUTE`` out of it."""
-        refresh_ms = self.state.refresh_ms
-        if refresh_ms is None:
-            return alarm_ms
-        tz = self.service.player.settings.tz()
-        last = datetime.fromtimestamp(alarm_ms[-1] / 1000, tz)
-        at = datetime.fromtimestamp(refresh_ms / 1000, tz)
-        first = last.replace(hour=at.hour, minute=at.minute, second=5, microsecond=0)
-        kept = min(max(last, first), first + timedelta(seconds=50))
-        if abs(kept - last) > SAME_MINUTE or (len(alarm_ms) > 1 and _ms(kept) <= alarm_ms[-2]):
-            return alarm_ms
-        return [*alarm_ms[:-1], _ms(kept)]
-
     def _as_set(self, alarm_ms: list[int]) -> list[int]:
         """Each alarm at the very moment one is set for already, when that is
         no more than ``SAME_MINUTE`` off. Reckoned anew at every question it
@@ -1103,50 +1091,37 @@ class PanelApp:
         return kept
 
     def _forget_rung(self, state: AppState, now: datetime) -> None:
-        """Drops the alarms that rang or passed. At a wake the panel's clock
-        is ahead by what it gained in the sleep; the app sets it right a
-        moment later, and what had passed by the fast clock comes round
-        again: only the first of them, the one that rang, is done with
-        (2026-12-27: of two a few seconds apart the second is the likely
-        cause of the wake at 21:10, after the change at 21:01)."""
+        """Drops the alarms that passed by the right time. At a wake the
+        panel's clock is ahead by what it gained in the sleep; the app sets
+        it right a moment later, and every minute it had reached comes round
+        again: also the one that rang counts as still to ring."""
         if state.asleep:
-            clock = now
-            if state.clock_set_at is not None and not state.standby:
-                spent = (now - datetime.fromisoformat(state.clock_set_at)).total_seconds()
-                clock += timedelta(seconds=_clock_gain(state) * max(0.0, spent))
-            ahead = _ms(clock + RUNG_AHEAD)
-            left = sorted(a for a in {*state.set_ms, *state.alarm_ms} if a > _ms(now))
-            state.set_ms = left[1:] if left and left[0] <= ahead else left
+            state.set_ms = sorted({*state.set_ms, *state.alarm_ms})
             self._holding = False
-        else:
-            passed = _ms(now - HOLD_PAST)
-            state.set_ms = [a for a in state.set_ms if a > passed]
+        passed = _ms(now - HOLD_PAST)
+        state.set_ms = [a for a in state.set_ms if a > passed]
 
     def _hold(self, now: datetime, alarm_ms: list[int]) -> datetime | None:
-        """Up until then before a sleep with the Wi-Fi off, past the alarms
-        of older plans due soon (``HOLD_MOST``), and past the minute the
-        refresh moves to: set before it, it wakes the panel the same evening
-        (2026-11-17 21:10; left where it was it does not, 2026-11-18)."""
+        """Up until then before a sleep with the Wi-Fi off, past everything
+        that could wake the panel again within ``HOLD_MOST``: the alarms it
+        was given, and the minute the refresh is about to be put on."""
         state = self.state
         past = _ms(now)
         near = int(HOLD_PAST.total_seconds() * 1000)
-        due = [
-            datetime.fromtimestamp(a / 1000, UTC)
+        until = [
+            datetime.fromtimestamp(a / 1000, UTC) + HOLD_PAST
             for a in state.set_ms
             if a > past - near and all(abs(a - own) > near for own in alarm_ms)
         ]
-        if state.refresh_ms is not None:
-            tz = self.service.player.settings.tz()
-            old, new = (
-                datetime.fromtimestamp(ms / 1000, tz) for ms in (state.refresh_ms, alarm_ms[-1])
-            )
-            if (old.hour, old.minute) != (new.hour, new.minute):
-                at = now.astimezone(tz).replace(
-                    hour=new.hour, minute=new.minute, second=0, microsecond=0
-                )
-                due.append(at if at + HOLD_PAST > now else at + timedelta(days=1))
-        until = [a + HOLD_PAST for a in due if a - now <= HOLD_MOST]
-        return max(until, default=None)
+        tz = self.service.player.settings.tz()
+        rides = datetime.fromtimestamp(alarm_ms[-1] / 1000, tz)
+        minute = now.astimezone(tz).replace(
+            hour=rides.hour, minute=rides.minute, second=0, microsecond=0
+        )
+        if minute + REFRESH_PAST <= now:
+            minute += timedelta(days=1)
+        until.append(minute + REFRESH_PAST)
+        return max((u for u in until if now < u <= now + HOLD_MOST + HOLD_PAST), default=None)
 
     def _note_clock(self, data: dict[str, object], now: datetime) -> None:
         """The app's "clock" report: the panel's clock was ``before_s`` off
@@ -1683,27 +1658,7 @@ class PanelApp:
         waiting = self.service.power.state.pending_push
         if not state.asleep or (state.standby and not waiting):
             return False
-        if self._refresh_wake(state, now):
-            return False
         return not (_settling(state, now) or _near_alarm(state, now))
-
-    def _refresh_wake(self, state: AppState, now: datetime) -> bool:
-        """Up now for Samsung's screen refresh, not an alarm: its hour and
-        minute come round before the alarm it rides on (``REFRESH_BEFORE``),
-        about a panel's day earlier, in a sleep with the Wi-Fi off."""
-        if not state.asleep or state.standby or state.refresh_for is None:
-            return False
-        if _near_alarm(state, now):
-            return False
-        gain = _clock_gain(state)
-        day = timedelta(days=1) / (1 + gain)  # a day of the panel's clock
-        slept = datetime.fromisoformat(state.slept_at) if state.slept_at else None
-        moment = datetime.fromisoformat(state.refresh_for) - day
-        while slept is not None and moment > slept:
-            if moment - REFRESH_BEFORE <= now <= moment + REFRESH_AFTER:
-                return True
-            moment -= day
-        return False
 
     async def panel_up(self, now: datetime) -> None:
         """The panel answered MDC (a status look): it is up. An app asleep as
@@ -1717,7 +1672,7 @@ class PanelApp:
         heard = self.heard_at or self.started_at
         if not state.active or now - heard < HEARD_EVERY:
             return
-        if _settling(state, now) or _near_alarm(state, now) or self._refresh_wake(state, now):
+        if _settling(state, now) or _near_alarm(state, now):
             return
         if self._kicked is not None and now - self._kicked < KICK_EVERY:
             return
@@ -1730,9 +1685,7 @@ class PanelApp:
         """The panel's launcher fetched ``sssp_config.xml``: started at once
         when the server would start the app anyway a little later
         (``RING_EARLY``), in the background."""
-        task = asyncio.create_task(self.launcher_up(datetime.now(UTC)))
-        self._waiting.add(task)
-        task.add_done_callback(self._waiting.discard)
+        self._in_background(self.launcher_up(datetime.now(UTC)))
 
     async def launcher_up(self, now: datetime) -> None:
         """The launcher is up and waits (a cold boot: it does not start the
@@ -1747,7 +1700,11 @@ class PanelApp:
         heard = self.heard_at
         if not state.active or (heard is not None and now - heard < HEARD_EVERY):
             return
-        if self._going_down(now) or self._backing_off(now):
+        if self._going_down(now):
+            if state.asleep and not state.standby:
+                self._look_again(self.down_in(now))
+            return
+        if self._backing_off(now):
             return
         if self._kicked is not None and now - self._kicked < KICK_EVERY:
             return
@@ -1766,17 +1723,61 @@ class PanelApp:
         if rung is not None:
             self._kicked = now
             await self._kick(why="was not started by the launcher after its alarm")
-        elif self._refresh_wake(state, now):
-            log.info("Samsung's screen refresh woke the frame: left alone")
-        elif CHECK_REDRAWS and not state.standby and _stray_rung(state, now):
-            # Left alone it would cut its own loading screen short.
-            self._kicked = now
-            await self._kick(why="was woken by an alarm of an older plan")
+        elif not state.standby and not _near_check(state, now):
+            await self._attend(now)
         elif self._button_wake(now):
             self._kicked = self._looked = now
             await self._kick(quiet=True)
         else:
             await self._sleep_empty_check(now)
+
+    def _look_again(self, after: float) -> None:
+        """The launcher asked while the panel goes down: it does at some
+        goToSleep(), and so does a panel woken again at once (2026-12-20
+        21:04:59, 100 s after its sleep). Up still once it had to be down,
+        it was woken."""
+        if self._looking_again:
+            return
+        self._looking_again = True
+
+        async def look() -> None:
+            try:
+                await asyncio.sleep(after + 1)
+            finally:
+                self._looking_again = False
+            if self.state.asleep:
+                await self.launcher_up(datetime.now(UTC))
+
+        self._in_background(look())
+
+    async def _attend(self, now: datetime) -> None:
+        """Up from a sleep with the Wi-Fi off though no alarm of its plan is
+        due: the button, Samsung's refresh, an old alarm. Whatever it was,
+        the app is started: left alone the panel draws its loading screen by
+        itself 4-5 min later and falls asleep in the middle of it (2026-12-20
+        16:00 and 18:00, 2026-12-27 21:10: the picture gone until the next
+        start). The app draws the picture and puts the panel to sleep. Tried
+        again (``ATTEND_EVERY``) while the panel does not answer or the app
+        does not ask."""
+        self._kicked = self._looked = now
+        contacts = self.contacts
+        log.info("the frame woke with no alarm of its plan due: its app is started")
+        await self._kick(quiet=True)
+
+        async def again() -> None:
+            for _ in range(ATTEND_TRIES - 1):
+                await asyncio.sleep(ATTEND_EVERY.total_seconds())
+                if self.contacts != contacts or self._unanswered >= FROZEN_STARTS:
+                    return
+                self._kicked = self._looked = datetime.now(UTC)
+                await self._kick(quiet=True)
+
+        self._in_background(again())
+
+    def _in_background(self, work: Coroutine[None, None, None]) -> None:
+        task = asyncio.create_task(work)
+        self._waiting.add(task)
+        task.add_done_callback(self._waiting.discard)
 
     async def _self_start(self, rung: datetime) -> None:
         """Tizen's alarm starts the app some 30 s after the panel's; silent
@@ -2251,11 +2252,11 @@ def _still_to_ring(state: AppState, new: list[str], now: datetime) -> list[str]:
     return sorted(kept - set(new))
 
 
-def _stray_rung(state: AppState, now: datetime) -> bool:
-    """An alarm of an older plan rings about now."""
+def _near_check(state: AppState, now: datetime) -> bool:
+    """An alarm of the sleep's own plan about to ring or just rung."""
     return any(
         datetime.fromisoformat(a) - STRAY_BEFORE <= now <= datetime.fromisoformat(a) + STRAY_AFTER
-        for a in state.stray
+        for a in state.wakes
     )
 
 
