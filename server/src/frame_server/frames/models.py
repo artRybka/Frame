@@ -87,6 +87,10 @@ class ExtraFrame(BaseModel):
     #: ("": by the cloud, from the picture in its own colours).
     device_id: str = ""
     dots: bool = False
+    #: What the frame looks like on the wall, as the app draws it round its
+    #: pictures ("": not chosen, as frames of its kind do). Nothing here
+    #: goes by it.
+    moulding: Literal["", "white", "wood", "black"] = ""
     #: No longer gone by (the inks are their plain fields', always:
     #: ``Calibration.palette``): what an app before 1.145.627 sends and
     #: frames kept before it have.
@@ -143,6 +147,7 @@ class FrameUpdate(BaseModel):
     tint: Tint | None = None
     dots: bool | None = None
     inks_mixed: bool | None = None
+    moulding: Literal["", "white", "wood", "black"] | None = None
 
 
 class Drawn(BaseModel):

@@ -77,7 +77,12 @@ final class AppModel {
     /// A work to be cropped for a further frame's shape ("Kadruj dla tej
     /// ramki", `ExtraCropButton`): the root shows the crop screen, then
     /// clears it.
-    var extraCrop: ExtraCropAsk?
+    var extraCrop: ExtraCropAsk? {
+        didSet { if extraCrop == nil { extraCropAway = nil } }
+    }
+    /// The frame whose preview flew out onto that screen (its id): hidden
+    /// where it was until it is back.
+    var extraCropAway: String?
     /// How the server reaches the panel; nil before it is loaded or on an older server.
     var panelConfig: PanelConfig?
     /// The Frame app on the panel; loaded when Konfiguracja opens, nil on

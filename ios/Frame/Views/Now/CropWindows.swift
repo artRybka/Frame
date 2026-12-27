@@ -83,6 +83,11 @@ enum FramingChange: Equatable {
 struct CropTools: View {
     @Binding var draft: FramingDraft
 
+    /// The room they take, before the crop is there to say which they are.
+    static var place: some View {
+        Label("Kształt", systemImage: "aspectratio").toolChip().hidden()
+    }
+
     var body: some View {
         if draft.view?.fit == "fit" {
             Menu {

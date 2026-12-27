@@ -155,12 +155,13 @@ enum WallTone {
 
     /// Between these the ground of "Następne" and its glows lie by day, and
     /// under the last one in the dark (`Theme.shelfInk` is read on them).
-    static let shelfDeepest = 0.36
-    static let shelfPalest = 0.45
+    static let shelfDeepest = 0.42
+    static let shelfPalest = 0.5
     /// (in the dark no lighter than the card over it, `Theme.frameCard`).
     static let shelfNight = 0.016
 
-    /// A waiting work's glow: more of its colour than on the wall, deeper.
+    /// A waiting work's glow: in the dark more of its colour than on the
+    /// wall, by day only a hint of it.
     static func shelf(_ rgb: [Double], dark: Bool) -> [Double] {
         dark ? night(rgb, bright: 0.27, liveliest: 0.85, most: shelfNight) : shelfDay(rgb)
     }
@@ -169,17 +170,21 @@ enum WallTone {
     /// waiting works' colours together.
     static func shelfGround(_ glows: [[Double]], dark: Bool) -> [Double] {
         if dark { return [0.027, 0.024, 0.022] }
-        guard !glows.isEmpty else { return shelfDay([0.65, 0.58, 0.48]) }
+        guard !glows.isEmpty else { return shelfDay(stone) }
         return shelfDay((0 ..< 3).map { at in glows.reduce(0) { $0 + $1[at] } / Double(glows.count) })
     }
 
+    /// By day a warm stone with a little of the work's hue in it (Mateusz
+    /// 2026-12-27 12:56 UTC, of glows as lively as in the dark: "W trybie
+    /// jasnym zdecydowanie bardziej stonowane").
+    static let stone = [0.755, 0.725, 0.68]
+    static let shelfChroma = 0.11
+
     private static func shelfDay(_ rgb: [Double]) -> [Double] {
-        let laid = zip(rgb, paper).map { $0 * 0.6 + $1 * 0.4 }
-        let grey = laid.reduce(0, +) / 3
-        // Livelier, for most works' colours are browns, but never garish.
-        let chroma = (laid.max() ?? 0) - (laid.min() ?? 0)
-        let lively = min(1.4, 0.36 / max(chroma, 0.001))
-        var tone = laid.map { min(1, max(0, grey + ($0 - grey) * lively)) }
+        let grey = rgb.reduce(0, +) / 3
+        let chroma = (rgb.max() ?? 0) - (rgb.min() ?? 0)
+        let share = min(0.3, shelfChroma / max(chroma, 0.001))
+        var tone = zip(stone, rgb).map { min(1, max(0, $0 + ($1 - grey) * share)) }
         for _ in 0 ..< 60 where luminance(tone) < shelfDeepest { tone = tone.map { min(1, $0 + 0.01) } }
         for _ in 0 ..< 60 where luminance(tone) > shelfPalest { tone = tone.map { $0 * 0.985 } }
         return tone

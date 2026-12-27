@@ -282,6 +282,9 @@ async def put_settings(settings: FrameSettings, svc: Svc, user: CurrentUser) -> 
     old = player.settings
     if not user.is_owner:
         _member_may(svc, user, old, settings)
+    if "moulding" not in settings.model_fields_set:
+        # An app before it sends all the settings but this one.
+        settings.moulding = old.moulding
     saved = player.save_settings(settings)
     svc.power.publish_status()  # a mode the sleeping frame takes on later
     if player.needs_restyle(old, saved):

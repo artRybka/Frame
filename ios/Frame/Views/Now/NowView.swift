@@ -299,7 +299,7 @@ struct NowView: View {
                 if let id = selectedID {
                     CropScreen(
                         itemID: id, preview: heroRef,
-                        aspectRatio: model.isPortrait ? 9.0 / 16.0 : 16.0 / 9.0,
+                        aspectRatio: model.isPortrait ? 9.0 / 16.0 : 16.0 / 9.0, moulding: model.moulding,
                         placeholder: selectedItem?.placeholderColor ?? browsed?.summary.placeholderColor ?? Theme.mat,
                         onFrame: offset == 0,
                         draft: $draft, save: saveCrop, home: cropHome.frame, previewLoaded: loadedHero,
@@ -431,6 +431,7 @@ struct NowView: View {
             name: model.frameName(.main), line: line, marks: FrameMarks(model.status?.device), route: FrameSettingsRoute()
         )
         .onChange(of: model.settings?.name, initial: true) { model.rememberMainName() }
+        .onChange(of: model.settings?.moulding) { model.rememberMainName() }
     }
 
     /// "Zmiana jutro, 07:00", or how long the picture is pinned.
@@ -698,7 +699,7 @@ struct NowView: View {
     private var hero: some View {
         let aspect: CGFloat = model.isPortrait ? 9.0 / 16.0 : 16.0 / 9.0
         return FramedArtwork(
-                ref: heroRef, aspectRatio: aspect,
+                ref: heroRef, aspectRatio: aspect, moulding: model.moulding,
                 placeholder: shownItem?.placeholderColor ?? browsed?.summary.placeholderColor ?? Theme.mat,
                 shadow: false,
                 // The last launch's picture to the fresh one; a swap ends on
@@ -754,7 +755,7 @@ struct NowView: View {
                     LoadingBadge(text: "Wczytuję podgląd…")
                 }
             }
-            .frame(maxWidth: model.isPortrait ? FrameCardLook.standing : .infinity)
+            .frame(maxWidth: model.isPortrait ? FrameCardLook.standing(model.moulding) : .infinity)
             .modifier(BrowseSwipe(enabled: canBrowse, canGo: canGo, browse: browse))
             .animation(.easeInOut, value: model.working)
     }

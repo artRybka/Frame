@@ -90,7 +90,7 @@ struct SendSheet: View {
     /// The frame with nothing on it yet: a tap on its screen picks the photo.
     private var emptyFrame: some View {
         PhotosPicker(selection: $selection, matching: .images) {
-            FramedArtwork(ref: nil, aspectRatio: frameAspect) {
+            FramedArtwork(ref: nil, aspectRatio: frameAspect, moulding: model.moulding) {
                 if !uploading {
                     VStack(spacing: 12) {
                         Image(systemName: "photo.on.rectangle.angled")
@@ -120,7 +120,7 @@ struct SendSheet: View {
     /// cropped right here: dragged and pinched in its window.
     private func framePreview(_ item: Item) -> some View {
         let ref = previewRef
-        return FramedArtwork(ref: ref, aspectRatio: frameAspect) {
+        return FramedArtwork(ref: ref, aspectRatio: frameAspect, moulding: model.moulding) {
             if cropReady, loadedPreview != nil, !sending {
                 CropWindows(itemID: item.id, draft: $draft)
                     .transition(.opacity)

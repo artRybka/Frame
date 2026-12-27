@@ -42,6 +42,12 @@ struct ExtraFramePage: View {
                     if model.isOwner, draft != nil {
                         ExtraScheduleSection(frame: binding, pushed: view.isPushed)
                         ExtraPresentationSection(frame: binding, shortMm: view.shortMm ?? 203, describes: view.describes, pushed: view.isPushed)
+                        // Only where the server keeps it.
+                        if view.frame.moulding != nil {
+                            MouldingSection(
+                                moulding: binding.drawnMoulding, ref: view.pictureRef(width: 800), aspect: view.aspect
+                            )
+                        }
                         ExtraLookSection(frame: binding, view: view)
                         ExtraAddressSection(view: view)
                         remove(view)
@@ -137,16 +143,31 @@ struct ExtraFramePage: View {
 
     // MARK: The frame
 
+    @State private var cropHome = CropHome()
+
+    /// As he is choosing it below, before it is saved.
+    private func drawnMoulding(_ view: ExtraFrameView) -> FrameMoulding { (draft ?? view.frame).drawnMoulding }
+
     private func hero(_ view: ExtraFrameView) -> some View {
         HStack(spacing: 18) {
-            FramedArtwork(ref: view.pictureRef(width: 800), aspectRatio: view.aspect, placeholder: Theme.matWhite)
-                .frame(width: view.frame.upright ? 108 : 150)
+            FramedArtwork(
+                ref: view.pictureRef(width: 800), aspectRatio: view.aspect, moulding: drawnMoulding(view),
+                placeholder: Theme.matWhite
+            )
+                .frame(width: drawnMoulding(view).standing(view.frame.upright ? 108 : 150, most: view.frame.upright ? 136 : 164))
                 // Tapped, the work on it is cropped for this frame's shape,
                 // as the main frame's preview on Ramka is.
                 .onTapGesture {
                     guard !model.isGuest, let item = view.current else { return }
-                    CropScreen.present { model.extraCrop = ExtraCropAsk(frame: view, item: item) }
+                    CropScreen.present {
+                        model.extraCrop = ExtraCropAsk(
+                            frame: view, item: item, home: cropHome.frame, shown: view.pictureRef(width: 800)
+                        )
+                    }
                 }
+                // Under the crop screen's frame while it is open.
+                .opacity(model.extraCropAway == view.id ? 0 : 1)
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { cropHome.frame = $0 }
                 .accessibilityAddTraits(!model.isGuest && view.current != nil ? .isButton : [])
                 .accessibilityHint(Text(!model.isGuest && view.current != nil ? "Otwiera kadrowanie dla tej ramki" : ""))
             VStack(alignment: .leading, spacing: 4) {

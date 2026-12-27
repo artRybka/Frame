@@ -2008,7 +2008,7 @@ struct ItemDetailView: View {
             case .crop:
                 CropScreen(
                     itemID: item.id, preview: previewRef,
-                    aspectRatio: model.isPortrait ? 9.0 / 16.0 : 16.0 / 9.0,
+                    aspectRatio: model.isPortrait ? 9.0 / 16.0 : 16.0 / 9.0, moulding: model.moulding,
                     placeholder: item.placeholderColor,
                     onFrame: model.player?.current?.item?.id == item.id,
                     draft: $draft, save: saveFromCropScreen, home: cropHome, previewLoaded: loadedPreview,
@@ -2024,7 +2024,7 @@ struct ItemDetailView: View {
     private func framePreview(_ item: Item) -> some View {
         let ref = previewRef
         return FramedArtwork(
-            ref: ref, aspectRatio: model.isPortrait ? 9.0 / 16.0 : 16.0 / 9.0,
+            ref: ref, aspectRatio: model.isPortrait ? 9.0 / 16.0 : 16.0 / 9.0, moulding: model.moulding,
             placeholder: item.placeholderColor, shadow: false
         ) {
             EmptyView()

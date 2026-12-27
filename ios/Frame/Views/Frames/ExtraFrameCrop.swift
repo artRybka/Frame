@@ -4,6 +4,10 @@ import SwiftUI
 struct ExtraCropAsk: Identifiable {
     let frame: ExtraFrameView
     let item: ItemSummary
+    /// The preview tapped, which the screen's frame flies out of: where it
+    /// lies (global) and its picture. nil from a menu: the screen fades in.
+    var home: CGRect?
+    var shown: ImageRef?
     /// Each asking is a screen of its own.
     let id = UUID()
 }
@@ -50,8 +54,15 @@ struct ExtraFrameCrop: View {
     /// Its key never changes while the screen is up: the crop comes in
     /// under it (`CropScreen` closes when another picture's does).
     @State private var draft: FramingDraft
+    /// The crop asked for, kept back while the frame is in flight: its
+    /// windows and its preview coming in on the way slid in the frame.
+    @State private var fetched: FramingView?
+    @State private var flying: Bool
     /// The cut saved here: the preview under the windows is its.
     @State private var applied: FramingCrops?
+    /// The preview it came from shows what is on the frame, which takes the
+    /// new cut only when it wakes: nothing to fly back onto then.
+    @State private var saved = false
     /// One address for this opening's previews: a picture kept from
     /// before another cut is not shown.
     @State private var opened = String(Int(Date.now.timeIntervalSince1970))
@@ -59,6 +70,7 @@ struct ExtraFrameCrop: View {
     init(ask: ExtraCropAsk) {
         self.ask = ask
         _draft = State(initialValue: FramingDraft(key: "\(ask.frame.id)|\(ask.item.id)"))
+        _flying = State(initialValue: ask.home != nil)
     }
 
     /// The frame as the server has it now (asked again after a cut is saved).
@@ -67,16 +79,30 @@ struct ExtraFrameCrop: View {
     var body: some View {
         CropScreen(
             itemID: ask.item.id,
-            preview: ask.frame.cutPreviewRef(itemID: ask.item.id, framing: draft.trial ?? applied, version: opened),
-            aspectRatio: ask.frame.aspect, placeholder: Theme.matWhite,
-            draft: $draft, save: save, onClose: { model.extraCrop = nil },
+            preview: preview,
+            aspectRatio: ask.frame.aspect, moulding: frame.moulding, placeholder: Theme.matWhite,
+            draft: $draft, save: save, home: saved ? nil : ask.home, previewLoaded: ask.shown,
+            onOpen: ask.home == nil ? nil : { model.extraCropAway = ask.frame.id },
+            onClose: { model.extraCrop = nil },
             automatic: {
                 try await model.backend.extraFrameFraming(id: ask.frame.id, itemID: ask.item.id, automatic: true)
             },
-            savedHint: hint
+            savedHint: hint,
+            toolsToCome: (ask.frame.fits?[ask.item.id] ?? ask.frame.settingsFit(ask.item)) == "fit",
+            onFlight: { sets in
+                flying = sets
+                settle()
+            }
         )
         .standsUpright()
         .task { await load() }
+    }
+
+    /// The preview tapped until its crop came in, so the frame flies with
+    /// its picture in it.
+    private var preview: ImageRef {
+        if draft.view == nil, let shown = ask.shown { return shown }
+        return ask.frame.cutPreviewRef(itemID: ask.item.id, framing: draft.trial ?? applied, version: opened)
     }
 
     /// The frame shows the work or has it waiting: it is drawn again.
@@ -94,10 +120,18 @@ struct ExtraFrameCrop: View {
         guard draft.view == nil else { return }
         do {
             let view = try await model.backend.extraFrameFraming(id: ask.frame.id, itemID: ask.item.id, automatic: false)
-            draft = FramingDraft(saved: view, key: draft.key)
+            fetched = view
+            settle()
         } catch {
             model.show(error)
             CropScreen.present { model.extraCrop = nil }
+        }
+    }
+
+    private func settle() {
+        guard !flying, draft.view == nil, let fetched else { return }
+        withAnimation(.easeOut(duration: 0.2)) {
+            draft = FramingDraft(saved: fetched, key: draft.key)
         }
     }
 
@@ -108,6 +142,8 @@ struct ExtraFrameCrop: View {
             let saved = try await model.applyExtraFraming(ask.frame, itemID: ask.item.id, change)
             draft = FramingDraft(saved: saved, key: draft.key)
             applied = draft.savedCrops
+            self.saved = true
+            model.extraCropAway = nil
         } catch {
             model.show(error)
             return false

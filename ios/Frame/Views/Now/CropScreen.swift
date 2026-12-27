@@ -13,6 +13,9 @@ struct CropScreen: View {
     /// shape needs a new mat.
     let preview: ImageRef?
     let aspectRatio: CGFloat
+    /// The look of the frame it is cropped for: the preview's own as it
+    /// flies out of it and back, without its mount in between.
+    let moulding: FrameMoulding
     var placeholder: Color = Theme.mat
     /// The picture is on the frame now, so saving redraws it there.
     var onFrame = false
@@ -39,16 +42,26 @@ struct CropScreen: View {
     /// What is said under the picture once the crop is changed, where the
     /// frame it is cropped for is not the main one.
     var savedHint: String?
+    /// The crop is still to come under the open screen, and will bring the
+    /// window's shapes (`CropTools`): their row is kept free for them, or the
+    /// frame would be laid out anew in the middle of its flight.
+    var toolsToCome = false
+    /// The frame sets off, out of its preview or back onto it (true), and is
+    /// there (false): nothing may come in under it on the way.
+    var onFlight: ((Bool) -> Void)?
 
     init(
-        itemID: String, preview: ImageRef?, aspectRatio: CGFloat, placeholder: Color = Theme.mat,
+        itemID: String, preview: ImageRef?, aspectRatio: CGFloat, moulding: FrameMoulding, placeholder: Color = Theme.mat,
         onFrame: Bool = false, draft: Binding<FramingDraft>, save: @escaping () async -> Bool, home: CGRect? = nil,
         previewLoaded: ImageRef? = nil, onOpen: (() -> Void)? = nil, onClose: (() -> Void)? = nil,
-        homeGrow: CGFloat = 1, automatic: (() async throws -> FramingView)? = nil, savedHint: String? = nil
+        homeGrow: CGFloat = 1, automatic: (() async throws -> FramingView)? = nil, savedHint: String? = nil,
+        toolsToCome: Bool = false, onFlight: ((Bool) -> Void)? = nil
     ) {
         self.itemID = itemID
         self.preview = preview
         self.aspectRatio = aspectRatio
+        self.moulding = moulding
+        _landing = State(initialValue: home)
         self.placeholder = placeholder
         self.onFrame = onFrame
         _draft = draft
@@ -58,6 +71,8 @@ struct CropScreen: View {
         self.onClose = onClose
         self.automatic = automatic
         self.savedHint = savedHint
+        self.toolsToCome = toolsToCome
+        self.onFlight = onFlight
         // The preview the parent shows already: the windows are up from
         // the first frame, not dropped in halfway through the flight with
         // "Wczytuję podgląd…" over it for a moment.
@@ -78,11 +93,17 @@ struct CropScreen: View {
     /// The draft as it was when the screen opened, for "Anuluj".
     @State private var original: FramingDraft?
     @State private var loaded: ImageRef?
+    /// The preview waited for long enough to say so: a word that comes and
+    /// goes at once over a picture already there is only a blink.
+    @State private var awaited: ImageRef?
     /// The frame has left its preview (`onOpen`) and casts its own shadow.
     @State private var away: Bool
     /// `preview` as the parent has it now: closing waits for the saved
     /// crop's, which `self` in a task started before saving does not know.
     @State private var latest: ImageRef?
+    /// `home` as the parent has it now, for closing, like `latest`: none
+    /// where the preview it came from does not show the crop just saved.
+    @State private var landing: CGRect?
     @State private var saving = false
     @State private var confirmingDiscard = false
     /// A landscape frame lies on its side here, larger on the upright
@@ -106,7 +127,7 @@ struct CropScreen: View {
 
     /// Opened from no preview to fly out of: the frame comes and goes
     /// with the page, not before it.
-    private var fades: Bool { home == nil && onOpen == nil }
+    private var fades: Bool { home == nil }
 
     var body: some View {
         VStack(spacing: 14) {
@@ -116,7 +137,10 @@ struct CropScreen: View {
                 let turn = turned && turns(in: geo.size)
                 // Turned, it is laid out in the space with its sides swapped.
                 let box = turn ? CGSize(width: geo.size.height, height: geo.size.width) : geo.size
-                FramedArtwork(ref: preview, aspectRatio: aspectRatio, placeholder: placeholder, shadow: false) {
+                FramedArtwork(
+                    ref: preview, aspectRatio: aspectRatio, moulding: atHome ? moulding : moulding.forCropping,
+                    placeholder: placeholder, shadow: false
+                ) {
                     if ready, loaded != nil {
                         CropWindows(itemID: itemID, draft: $draft)
                             // On the preview it lands as the preview itself,
@@ -138,7 +162,7 @@ struct CropScreen: View {
                 .opacity(gone || fades && !shown ? 0 : 1)
                 .frame(width: geo.size.width, height: geo.size.height)
                 .overlay {
-                    if loaded != preview, !closing {
+                    if loaded != preview, !closing, loaded == nil || awaited == preview {
                         LoadingBadge(text: "Wczytuję podgląd…")
                     }
                 }
@@ -156,6 +180,8 @@ struct CropScreen: View {
                     .contentTransition(.opacity)
                 if ready {
                     CropTools(draft: $draft)
+                } else if toolsToCome {
+                    CropTools.place
                 }
                 HStack(spacing: 10) {
                     Button {
@@ -203,6 +229,11 @@ struct CropScreen: View {
             if came, original?.view == nil { original = draft }
         }
         .onChange(of: preview, initial: true) { latest = preview }
+        .onChange(of: home) { landing = home }
+        .task(id: preview) {
+            try? await Task.sleep(for: .seconds(0.6))
+            if !Task.isCancelled { awaited = preview }
+        }
         .task {
             // One frame on the preview first, so it is seen to come out of it.
             try? await Task.sleep(for: .seconds(0.03))
@@ -211,12 +242,13 @@ struct CropScreen: View {
                 away = true
                 onOpen?()
             }
-            withAnimation(Self.out) {
+            withAnimation(Self.turnIn) { turned = true }
+            await animate(Self.out, until: .removed) {
                 atHome = false
                 shown = true
                 grow = 1
             }
-            withAnimation(Self.turnIn) { turned = true }
+            if !closing { onFlight?(false) }
         }
         .onChange(of: draft.key) { _, _ in
             // Another picture or presentation came in under it: nothing to crop.
@@ -247,7 +279,7 @@ struct CropScreen: View {
     private func homeMove(in geo: GeometryProxy) -> AtHome.Move? {
         guard let home, home.width > 0 else { return nil }
         let space = geo.frame(in: .global)
-        let width = Moulding.fitted(aspectRatio, in: space.size).width
+        let width = moulding.fitted(aspectRatio, in: space.size).width
         guard width > 0 else { return nil }
         return AtHome.Move(
             // The moulding is in proportion, so the frame scaled down is the
@@ -286,6 +318,7 @@ struct CropScreen: View {
     private func close() async {
         guard !closing else { return }
         closing = true
+        onFlight?(true)
         // A saved crop's preview first, so it lands as the card will show it.
         // At least a moment: the parent hands over the saved crop's preview
         // in the next update after saving.
@@ -298,7 +331,7 @@ struct CropScreen: View {
         }
         // To the very end: swapped while a spring still crept, it jumped.
         await animate(Self.back, until: .removed) {
-            atHome = home != nil
+            atHome = landing != nil
             shown = false
         }
         Self.present {
