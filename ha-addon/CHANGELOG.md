@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.145.654
+
+- Ramka Samsung: budzik na następną zmianę ustawiany jest jeszcze raz tuż przed snem. W 1.145.653 ustawiony wcześniej najpewniej przepadał podczas czuwania po zmianie i następnego dnia o 21:00 ramka się nie budziła. Wystarczy aktualizacja serwera.
+
 ## 1.145.653
 
 - Ramka Samsung: gdy coś ją obudzi poza planem, serwer zawsze uruchamia aplikację, więc obraz rysuje się do końca. Wcześniej ramka zostawiona sama zasypiała w połowie rysowania ekranu ładowania i obraz znikał.

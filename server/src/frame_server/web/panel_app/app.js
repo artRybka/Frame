@@ -456,7 +456,7 @@
     // before sleep() sets them: started again 6-7 min after it had gone to
     // sleep (tvctx-manager, 2026-12-20 21:09 and 2026-12-24 21:10), it went
     // down without a word, and on 2026-12-21 nothing rang at 21:00.
-    // sleep() sets none again: the server keeps to the moments already set.
+    // sleep() sets them once more (anew()).
     if (answer.action === "sleep" && ep && answer.wake_ms) spare([answer.wake_ms].concat(answer.wakes_ms || []));
     // The probe only on the charger: "stay" is also a frame kept awake
     // from the iOS app on battery.
@@ -680,8 +680,28 @@
     if (result.ok) {
       armed.push(ms);
       saved("alarms", armed);
+      armedId = result.value;
     }
     return result;
+  }
+
+  // The last alarm set in this awake period, to ask the panel for it.
+  var armedId = null;
+  // An alarm set minutes before the sleep does not always ring. Set at 21:01
+  // for 21:10:17 the next day, the panel's clock put right, up past 21:10 and
+  // down at 21:11 with "already set": nothing rang (2026-12-28), as at 07:00
+  // on 2026-11-02. Every one set again as the panel went down did
+  // (2026-12-26 21:11). So at a sleep each is set once more, a few seconds
+  // off, lest the panel take it for the one it has: the minute they share is
+  // one wake.
+  var ANEW_MS = 5000;
+
+  function anew(times) {
+    var armed = saved("alarms") || [];
+    var again = times.map(function (ms) { return armed.indexOf(ms) >= 0 ? ms + ANEW_MS : ms; });
+    var held = armedId === null ? null : holds(armedId);
+    saved("alarms", null);
+    return { times: again, held: held };
   }
 
   function spare(times) {
@@ -740,7 +760,10 @@
         }
       }
       if (wakeMs) {
-        r.alarm = arm(wakeMs);
+        // held: whether the panel still knew the alarm set before.
+        var set = anew([wakeMs].concat(more || []));
+        r.held = set.held;
+        r.alarm = arm(set.times[0]);
         var refreshFor = more && more.length ? more[more.length - 1] : wakeMs;
         r.refresh = refreshAt(refreshFor);
         // The server puts an empty check to sleep over MDC only when it
@@ -748,8 +771,8 @@
         r.refreshFor = refreshFor;
       }
       if (more && more.length) {
-        r.more = more.map(function (ms) {
-          var a = arm(ms);
+        r.more = more.map(function (ms, i) {
+          var a = arm(set.times[i + 1]);
           return a.ok ? new Date(ms).toTimeString().slice(0, 5) : a.error;
         });
         r.shift_s = r.alarm && r.alarm.shift_s;

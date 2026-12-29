@@ -89,6 +89,8 @@ MIN_SLEEP = timedelta(minutes=5)
 # economy checks before the next change (every hour there can be more: the
 # server starts the app at the last one set, and it sets the next ones).
 MAX_ALARMS = 12
+# How much of the app's reports goes into the log (letters).
+REPORT_LOGGED = {"probe": 12000, "sleep": 1500}
 # After a sleep with the Wi-Fi off the panel boots cold, and the launcher
 # does not start the app when it finds the same version on the server (E16):
 # MDC 0xC7 81 01 does (5 of 5 within 10 s), so this is the usual way, not a
@@ -1243,7 +1245,7 @@ class PanelApp:
 
     def report(self, event: str, data: dict[str, object]) -> None:
         """What the app did: drew a picture, set its alarm, fell asleep, failed."""
-        text = json.dumps(data, ensure_ascii=False)[: 12000 if event == "probe" else 600]
+        text = json.dumps(data, ensure_ascii=False)[: REPORT_LOGGED.get(event, 600)]
         if event not in ("sleep", "visibility"):
             self.heard_at = datetime.now(UTC)  # hidden as it goes down is no sign of life
         if event == "error":
