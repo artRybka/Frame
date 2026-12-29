@@ -948,6 +948,17 @@ obie (`_hold`, do minuty budzika + 90 s), z przeglądem odsuniętym o 12 h
 (`park_ms`) i skreślonym budzikiem Tizena. Koszt: ok. 8 min czuwania, ok. 0,6 %
 baterii na dobę.
 
+**Budzik ustawia się od nowa tuż przed snem (2026-12-29, 1.145.654):** 28.12
+aplikacja ustawiła budzik raz, o 21:01:31, na 21:10:17 następnego dnia, czuwała
+przez 21:10 i zasnęła o 21:11:35 z `already set`. 29.12 nic nie zadzwoniło, także
+przegląd Samsunga ustawiony na tę samą minutę (E28). Tak samo przepadł budzik
+07:00 z 2.11. Budzik ustawiony ponownie w chwili zasypiania po takim czuwaniu
+zadzwonił (26.12 o 21:11). Najpewniej budzik „zużywa się”, gdy jego godzina i
+minuta mijają na przytomnej ramce albo gdy mija wtedy starszy; dowodu nie ma.
+Przed każdym snem aplikacja ustawia więc wszystkie budziki jeszcze raz, o 5 s
+później (`anew` w `app.js`), a w raporcie `sleep` pisze, czy ramka znała
+poprzedni (`held`). Pilnuje tego `tests/test_panel_app_js.py`.
+
 **Stare budziki (2026-12-25, zmienione 27.12):** budzików nie da się
 skasować, a ten sam budzik na 21:00 ustawiony w nocy i po południu ma różne
 godziny według zegara ramki (dłuższy sen, większa poprawka). Starszy dzwonił
